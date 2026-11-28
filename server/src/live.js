@@ -1,0 +1,54 @@
+// WebSocket sécurisé (WSS terminé par Caddy) : événements en direct. Première trame du client : {type:"auth", token, after}.
+// Le service répond par une mise à jour complète (état + événements manqués depuis le curseur), puis pousse chaque changement APRÈS sa validation en base.
+import { WebSocketServer } from 'ws';
+
+export function attachLive({ server, world, auth, log }) {
+  const wss = new WebSocketServer({ noServer: true, perMessageDeflate: { threshold: 1024 }, maxPayload: 16 * 1024 });
+  server.on('upgrade', (req, socket, head) => {
+    if (!req.url?.startsWith('/v1/live')) { socket.destroy(); return; }
+    wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
+  });
+
+  wss.on('connection', (ws) => {
+    const client = {
+      holdingId: 0, accountId: 0, alive: true,
+      send(obj) { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(obj)); },
+      close() { try { ws.close(1001, 'arrêt du service'); } catch { /* ignoré */ } },
+    };
+    const authTimer = setTimeout(() => ws.close(4001, 'auth requise'), 5000);
+    ws.on('pong', () => { client.alive = true; });
+    ws.on('message', async (data) => {
+      let msg;
+      try { msg = JSON.parse(data.toString()); } catch { return; }
+      try {
+        if (msg.type === 'auth') {
+          const account = await auth.authenticate(msg.token);
+          if (!account) { ws.close(4401, 'session invalide'); return; }
+          clearTimeout(authTimer);
+          client.holdingId = account.holdingId; client.accountId = account.accountId;
+          world.clients.add(client);
+          const snap = await world.sync(account, Number.isFinite(msg.after) ? msg.after : 0);
+          client.send({ type: 'update', hello: true, ...snap });
+        } else if (msg.type === 'sync' && client.holdingId) {
+          const snap = await world.sync({ accountId: client.accountId, holdingId: client.holdingId }, Number.isFinite(msg.after) ? msg.after : 0);
+          client.send({ type: 'update', ...snap });
+        } else if (msg.type === 'ping') {
+          client.send({ type: 'pong', ...world.clock() });
+        }
+      } catch (e) { log('ws', e.message); }
+    });
+    ws.on('close', () => { clearTimeout(authTimer); world.clients.delete(client); });
+  });
+
+  // Pings réguliers : Cloudflare/Caddy coupent les connexions silencieuses, et on détecte les téléphones disparus.
+  const beat = setInterval(() => {
+    for (const ws of wss.clients) {
+      if (ws.isAlive === false) { ws.terminate(); continue; }
+      ws.isAlive = false;
+      ws.ping();
+    }
+  }, 25000);
+  wss.on('connection', (ws) => { ws.isAlive = true; ws.on('pong', () => { ws.isAlive = true; }); });
+  wss.on('close', () => clearInterval(beat));
+  return wss;
+}

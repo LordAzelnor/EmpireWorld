@@ -1,0 +1,271 @@
+extends SceneTree
+## Tests headless du monde partagé (WorldHost) : deux sociétés, parcelle unique, annonce publique, achat entre joueurs, course sur le dernier lot,
+## annulation d'une transaction (revert), aller-retour des lignes SQL (HoldingCodec), échéances.
+##   godot --headless --path . --script res://empire/tests/run_multi_tests.gd
+## Code de sortie 0 = tout est vert.
+
+var _failures: PackedStringArray = PackedStringArray()
+var _checks: int = 0
+var _rs: Ruleset
+var _host: WorldHost
+
+
+func check(c: bool, m: String) -> void:
+	_checks += 1
+	if not c:
+		_failures.append(m)
+
+
+func check_eq(actual: Variant, expected: Variant, m: String) -> void:
+	check(actual == expected, "%s (obtenu %s, attendu %s)" % [m, str(actual), str(expected)])
+
+
+func _initialize() -> void:
+	_rs = Ruleset.load_from_dir()
+	_host = WorldHost.new(_rs, 2026)
+	test_shared_world()
+	test_codec_roundtrip()
+	test_revert()
+	test_catchup_and_deadlines()
+	print("--------------------------------")
+	if _failures.is_empty():
+		print("OK : %d vérifications" % _checks)
+		quit(0)
+	else:
+		for f in _failures:
+			printerr("ECHEC : " + f)
+		printerr("%d échec(s) sur %d vérifications" % [_failures.size(), _checks])
+		quit(1)
+
+
+func _pick(rarities: Array, family: String, skip: Array = []) -> int:
+	for p in _host.world["parcels"]:
+		var d: Dictionary = p
+		if rarities.has(str(d["rarity"])) and str(d["family"]) == family and str(d["family2"]) == "" and not skip.has(int(d["id"])):
+			return int(d["id"])
+	return -1
+
+
+func _do(hid: int, type: String, payload: Dictionary = {}) -> Dictionary:
+	var out: Dictionary = _host.process_command(hid, {"command_id": "t", "type": type, "payload": payload})
+	_host.confirm(int(out["token"]))
+	return out
+
+
+func _reason(out: Dictionary) -> String:
+	return str((out["result"] as Dictionary)["reason"])
+
+
+func _ok(out: Dictionary) -> bool:
+	return bool((out["result"] as Dictionary)["accepted"])
+
+
+func _cash(hid: int) -> int:
+	return (_host.engines[hid] as LocalAuthority).state.cash()
+
+
+func _stock(hid: int, pid: String) -> int:
+	return (_host.engines[hid] as LocalAuthority).state.stock(pid)
+
+
+func _events(out: Dictionary, type: String, holding: int) -> Array:
+	var r: Array = []
+	for e in out["events"]:
+		if str((e as Dictionary)["type"]) == type and int((e as Dictionary)["holding_id"]) == holding:
+			r.append(e)
+	return r
+
+
+func test_shared_world() -> void:
+	var cheap: Array = ["E", "F", "G", "H"]
+	var pa: int = _pick(cheap, "agriculture")
+	var pb: int = _pick(cheap, "agriculture", [pa])
+	check(_ok(_do(1, "FoundSociety", {"name": "Alpha", "family": "agriculture"})), "A fonde sa société")
+	check(_ok(_do(2, "FoundSociety", {"name": "Beta", "family": "agriculture"})), "B fonde sa société")
+	check(_ok(_do(3, "FoundSociety", {"name": "Gamma", "family": "agriculture"})), "C fonde sa société")
+	check_eq(_cash(1), 1000000, "capital de A")
+
+	# Une parcelle n'a qu'un propriétaire
+	var acq: Dictionary = _do(1, "AcquireParcel", {"parcel_id": pa})
+	check(_ok(acq), "A acquiert une parcelle")
+	check_eq(_events(acq, "ParcelOwnerChanged", 0).size(), 1, "événement public : la parcelle change de propriétaire")
+	var denied: Dictionary = _do(2, "AcquireParcel", {"parcel_id": pa})
+	check_eq(_reason(denied), "parcel_taken", "B ne peut pas acquérir la parcelle de A")
+	check_eq(_cash(2), 1000000, "B refusé : aucun débit")
+	check(denied["rows"].is_empty(), "un refus ne produit aucune ligne à écrire")
+	check(_ok(_do(2, "AcquireParcel", {"parcel_id": pb})), "B acquiert une autre parcelle")
+	var vb: Dictionary = _host.view(2)
+	check(not (vb["world_owners"] as Dictionary).is_empty(), "la vue de B connaît les propriétaires de parcelles")
+	check_eq(int(((vb["world_owners"] as Dictionary)[str(pa)] as Dictionary)["holding"]), 1, "…dont A pour la parcelle de A")
+
+	# Production chez A
+	check(_ok(_do(1, "BuildBuilding", {"parcel_id": pa, "building_id": "field_wheat"})), "A construit un champ de blé")
+	var bid: int = int((_host.engines[1] as LocalAuthority).state.building_on(pa)["id"])
+	check(_ok(_do(1, "AssignEmployee", {"employee_id": 1000000, "building_id": bid})), "A affecte son employé")
+	var dl: Array = _host.deadlines_of(1)
+	check(dl.is_empty() or str((dl[0] as Dictionary)["kind"]) != "", "échéances calculables")
+	var adv: Dictionary = _host.advance_to(_host.tick + 1)
+	_host.confirm(int(adv["token"]))
+	check(_stock(1, "wheat") >= 10, "une heure de jeu : A a produit au moins 10 blés (%d)" % _stock(1, "wheat"))
+	check_eq(_stock(2, "wheat"), 0, "B n'a rien reçu de la production de A")
+	check((adv["rows"] as Dictionary).has("1"), "le tick produit les lignes de A")
+	check((adv["deadlines"] as Dictionary).has("1"), "…et ses échéances")
+	var deadl: Array = adv["deadlines"]["1"]
+	var has_prod: bool = false
+	for d in deadl:
+		has_prod = has_prod or str((d as Dictionary)["kind"]) == "production_unit"
+	check(has_prod, "échéance de production enregistrée")
+
+	# Mise en vente : l'annonce est publique, sans rien de privé
+	var unit: int = 120   # prix doublé : les acheteurs PNJ ne s'en mêlent pas
+	var stock_a0: int = _stock(1, "wheat")
+	var listed: Dictionary = _do(1, "ListProduct", {"product": "wheat", "qty": 10, "unit_cents": unit})
+	check(_ok(listed), "A met 10 blés en vente")
+	check_eq(_stock(1, "wheat"), stock_a0 - 10, "les unités réservées quittent l'entrepôt de A")
+	check_eq(_events(listed, "PublicListingUpserted", 0).size(), 1, "annonce publiée au marché")
+	var pub: Dictionary = (_events(listed, "PublicListingUpserted", 0)[0] as Dictionary)["payload"]["listing"]
+	check(not (pub as Dictionary).has("src"), "l'annonce publique ne révèle pas la provenance")
+	var seen_b: Array = (_host.view(2)["foreign_listings"] as Array)
+	check_eq(seen_b.size(), 1, "B voit l'annonce publique de A")
+	check_eq(int((seen_b[0] as Dictionary)["id"]), TradeRules.view_id(1, int(pub["id"]) % TradeRules.VIEW_ID_BASE), "identifiant de vue = société × base + id local")
+	check_eq((_host.view(1)["foreign_listings"] as Array).size(), 0, "A ne voit pas sa propre annonce parmi celles des autres")
+	var lid: int = int((seen_b[0] as Dictionary)["id"])
+	var local_lid: int = TradeRules.local_id(lid)
+
+	# Seul A peut agir sur son entrepôt : B ne peut ni annuler ni retirer l'annonce de A
+	check_eq(_reason(_do(2, "CancelListing", {"listing_id": local_lid})), "unknown_listing", "B ne peut pas annuler l'annonce de A (id local de A inconnu de B)")
+	check_eq(_reason(_do(2, "CancelListing", {"listing_id": lid})), "unknown_listing", "…ni avec l'identifiant de vue")
+	check_eq(_stock(1, "wheat"), stock_a0 - 10, "l'entrepôt de A est intact")
+
+	# Refus explicites
+	check_eq(_reason(_do(1, "BuyListing", {"listing_id": lid})), "own_listing", "A ne peut pas acheter sa propre annonce")
+	check_eq(_reason(_do(2, "BuyListing", {"listing_id": lid, "qty": 11})), "quantity_unavailable", "plus que le lot : refus explicite")
+	var b_cash: int = _cash(2)
+	var a_cash: int = _cash(1)
+	var buy: Dictionary = _do(2, "BuyListing", {"listing_id": lid, "qty": 10})
+	check(_ok(buy), "B achète le lot de A")
+	check_eq(_cash(2), b_cash - 10 * unit, "B débité de 10 × prix")
+	check_eq(_cash(1), a_cash + 10 * unit, "A crédité du prix plein (aucun frais dans les règles)")
+	check_eq(_stock(2, "wheat"), 10, "B reçoit 10 blés dans son entrepôt")
+	check_eq(int((_host.engines[1] as LocalAuthority).state.society["sales_total"]), 10 * unit, "chiffre d'affaires de A")
+	check_eq(_events(buy, "ListingSold", 1).size(), 1, "A reçoit « ListingSold » (privé)")
+	check_eq(_events(buy, "CashChanged", 1).size(), 1, "A reçoit son nouveau solde")
+	check_eq(_events(buy, "ListingBought", 2).size(), 1, "B reçoit « ListingBought »")
+	check_eq(_events(buy, "PublicListingRemoved", 0).size(), 1, "l'annonce disparaît du marché public")
+	check_eq((buy["rows"] as Dictionary).size(), 2, "deux sociétés à écrire dans la même transaction")
+	check_eq(_reason(_do(2, "BuyListing", {"listing_id": lid, "qty": 1})), "listing_gone", "le lot est parti : motif « listing_gone »")
+	check_eq(_reason(_do(2, "ResetGame")), "unsupported_online", "ResetGame refusé en ligne")
+
+	# Course sur le dernier lot : B et C visent la même annonce, une seule vente aboutit, le perdant garde son argent
+	check(_ok(_do(1, "ListProduct", {"product": "wheat", "qty": 5, "unit_cents": unit})), "A republie un dernier lot")
+	var last: int = int((_host.view(3)["foreign_listings"] as Array)[0]["id"])
+	var b0: int = _cash(2)
+	var c0: int = _cash(3)
+	var rb: Dictionary = _do(2, "BuyListing", {"listing_id": last, "qty": 5})
+	var rc: Dictionary = _do(3, "BuyListing", {"listing_id": last, "qty": 5})
+	check(_ok(rb) != _ok(rc), "une seule des deux ventes aboutit")
+	check_eq(_reason(rc), "listing_gone", "le perdant reçoit un motif explicite")
+	check_eq(_cash(3), c0, "le perdant conserve son argent")
+	check_eq(_cash(2), b0 - 5 * unit, "le gagnant est débité une seule fois")
+	check_eq(_stock(3, "wheat"), 0, "le perdant ne reçoit rien")
+
+	# Annulation : le reliquat retourne dans l'entrepôt d'origine
+	var more: Dictionary = _host.advance_to(_host.tick + 1)
+	_host.confirm(int(more["token"]))
+	var st_a: GameState = (_host.engines[1] as LocalAuthority).state
+	check(_ok(_do(1, "ListProduct", {"product": "wheat", "qty": 4, "unit_cents": unit})), "A publie 4 blés")
+	var eid0: int = int(st_a.enterprises[0]["id"])
+	var in_wh: int = StockRules.in_enterprise(st_a, eid0, "wheat")
+	var mine: Dictionary = {}
+	for l in st_a.listings:
+		if str((l as Dictionary)["seller"]) == "player":
+			mine = l
+	check_eq(StockRules.src_total(mine["src"]), 4, "provenance des 4 unités conservée")
+	var partial: Dictionary = _do(3, "BuyListing", {"listing_id": TradeRules.view_id(1, int(mine["id"])), "qty": 3})
+	check(_ok(partial), "C achète 3 des 4 blés")
+	check_eq(StockRules.src_total((st_a.listing(int(mine["id"])))["src"]), 1, "la provenance suit les unités restantes")
+	check(_ok(_do(1, "CancelListing", {"listing_id": int(mine["id"])})), "A annule le reliquat")
+	check_eq(StockRules.in_enterprise(st_a, eid0, "wheat"), in_wh + 1, "le reliquat revient dans le bon entrepôt")
+
+	# Fonds insuffisants / propre annonce
+	check(_ok(_do(1, "ListProduct", {"product": "wheat", "qty": 5, "unit_cents": 300})), "A publie à 3 $ pièce")
+	var lid2: int = int((_host.view(3)["foreign_listings"] as Array)[0]["id"])
+	(_host.engines[3] as LocalAuthority).state.society["cash"] = 100
+	check_eq(_reason(_do(3, "BuyListing", {"listing_id": lid2})), "insufficient_funds", "fonds insuffisants")
+	check_eq(_cash(3), 100, "…sans débit")
+	check_eq(_reason(_do(1, "BuyListing", {"listing_id": TradeRules.view_id(1, TradeRules.local_id(lid2))})), "own_listing", "on n'achète pas sa propre annonce")
+
+
+func test_codec_roundtrip() -> void:
+	for hid in _host.holding_ids():
+		var st: GameState = (_host.engines[hid] as LocalAuthority).state
+		var before: String = _norm(GameState.from_dict(st.to_dict()))   # forme normalisée (from_dict complète les champs absents)
+		var rows: Dictionary = HoldingCodec.to_rows(int(hid), st)
+		var json: Variant = JSON.parse_string(JSON.stringify(rows))   # aller-retour JSON comme sur le réseau (entiers devenus flottants)
+		var after: String = _norm(HoldingCodec.from_rows(json))
+		check(after == before, "aller-retour SQL de la société %d sans perte : %s" % [hid, _diff(JSON.parse_string(before), JSON.parse_string(after), "")])
+		for s in rows["stocks"]:
+			check(int((s as Dictionary)["qty"]) > 0, "aucune ligne de stock vide")
+
+
+## Forme comparable : annonces triées par identifiant (leur ordre n'a pas de sens métier).
+func _norm(st: GameState) -> String:
+	var d: Dictionary = st.to_dict()
+	(d["listings"] as Array).sort_custom(func(x: Variant, y: Variant) -> bool: return int((x as Dictionary)["id"]) < int((y as Dictionary)["id"]))
+	return JSON.stringify(d)
+
+
+func _diff(a: Variant, b: Variant, path: String) -> String:
+	if typeof(a) == TYPE_DICTIONARY and typeof(b) == TYPE_DICTIONARY:
+		for k in (a as Dictionary):
+			if not (b as Dictionary).has(k):
+				return "%s/%s absent" % [path, k]
+			var d: String = _diff(a[k], b[k], "%s/%s" % [path, k])
+			if d != "":
+				return d
+		for k in (b as Dictionary):
+			if not (a as Dictionary).has(k):
+				return "%s/%s en trop" % [path, k]
+		return ""
+	if typeof(a) == TYPE_ARRAY and typeof(b) == TYPE_ARRAY:
+		if (a as Array).size() != (b as Array).size():
+			return "%s taille %d/%d" % [path, (a as Array).size(), (b as Array).size()]
+		for i in (a as Array).size():
+			var d2: String = _diff(a[i], b[i], "%s[%d]" % [path, i])
+			if d2 != "":
+				return d2
+		return ""
+	return "" if a == b else "%s : %s != %s" % [path, str(a), str(b)]
+
+
+func test_revert() -> void:
+	var st: GameState = (_host.engines[1] as LocalAuthority).state
+	var before: String = JSON.stringify(GameState.from_dict(st.to_dict()).to_dict())
+	var cash0: int = _cash(1)
+	var pa: int = _pick(["E", "F", "G", "H"], "agriculture", _host.owners_all.keys())
+	var out: Dictionary = _host.process_command(1, {"command_id": "x", "type": "AcquireParcel", "payload": {"parcel_id": pa}})
+	check(_ok(out), "acquisition avant annulation")
+	check(_cash(1) < cash0, "argent débité en mémoire")
+	check(_host.owners_all.has(pa), "registre mis à jour")
+	check(_host.revert(int(out["token"])), "annulation de la transaction")
+	check_eq(JSON.stringify((_host.engines[1] as LocalAuthority).state.to_dict()), before, "état de A restitué à l'identique")
+	check(not _host.owners_all.has(pa), "registre des parcelles restitué")
+	check_eq(_cash(1), cash0, "argent restitué")
+	var again: Dictionary = _do(1, "AcquireParcel", {"parcel_id": pa})
+	check(_ok(again), "la même commande, rejouée après annulation, s'applique (pas de résultat périmé en mémoire)")
+	# une transaction à la fois
+	var open: Dictionary = _host.process_command(1, {"command_id": "y", "type": "Ping", "payload": {}})
+	check_eq(str(_host.process_command(1, {"command_id": "z", "type": "Ping", "payload": {}}).get("error", "")), "transaction_open", "pas de deuxième transaction avant confirmation")
+	_host.confirm(int(open["token"]))
+
+
+func test_catchup_and_deadlines() -> void:
+	var t0: int = _host.tick
+	var step1: Dictionary = _host.advance_to(t0 + 100, 24)
+	check_eq(int(step1["to"]) - int(step1["from"]), 24, "rattrapage borné à 24 ticks par lot")
+	_host.confirm(int(step1["token"]))
+	var step2: Dictionary = _host.advance_to(t0 + 100, 24)
+	check_eq(int(step2["from"]), t0 + 24, "le lot suivant reprend où le précédent s'est arrêté")
+	_host.revert(int(step2["token"]))
+	check_eq(_host.tick, t0 + 24, "un lot annulé n'avance pas l'horloge")
+	check_eq(((_host.engines[1] as LocalAuthority).state.tick), t0 + 24, "…ni les sociétés")

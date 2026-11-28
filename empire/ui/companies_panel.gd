@@ -7,9 +7,13 @@ extends Control
 signal closed()
 signal sell_pressed(product_id: String)
 signal locate_pressed(parcel_id: int)
+signal sell_from_pressed(enterprise_id: int, product_id: String)   # vente lancée depuis l'entrepôt d'une entreprise
 
 var _box: VBoxContainer
 var _cash_label: Label
+var _scroll: ScrollContainer
+var _focus: Dictionary = {}          # {eid, product} : entrepôt et produit à mettre en évidence (recherche)
+var _focus_nodes: Dictionary = {}    # eid -> carte de l'entrepôt
 
 
 func _init() -> void:
@@ -34,7 +38,7 @@ func _init() -> void:
 	top.add_theme_constant_override("separation", 12)
 	outer.add_child(top)
 	top.add_child(UiIcon.make(UiIcon.Kind.FACTORY, 52))
-	var title: Label = UiTheme.label("ENTREPRISES ET PARCELLES", 38, UiTheme.GOLD, 8)
+	var title: Label = UiTheme.label("Entreprises et parcelles", 38, UiTheme.GOLD, 8)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	top.add_child(title)
@@ -47,10 +51,12 @@ func _init() -> void:
 	var x: UiIcon = UiIcon.make(UiIcon.Kind.CLOSE, 36)
 	x.position = Vector2(14, 12)
 	close.add_child(x)
+	close.set_meta("tut", "panel_close")
 	close.pressed.connect(func() -> void: closed.emit())
 	top.add_child(close)
 
 	var scroll := ScrollContainer.new()
+	_scroll = scroll
 	UiTheme.touch_scroll(scroll)
 	scroll.custom_minimum_size = Vector2(0, 560)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -67,9 +73,19 @@ func refresh(info: Dictionary) -> void:
 	_cash_label.text = str(info.get("cash_text", ""))
 	for c in _box.get_children():
 		c.queue_free()
+	_focus_nodes.clear()
 	for e in info.get("enterprises", []):
 		_box.add_child(_enterprise_card(e))
 	_box.add_child(_stock_card(info.get("stock", [])))
+
+
+## Ouvre l'entrepôt d'une entreprise : défile jusqu'à lui et met le produit en évidence (recherche « Ouvrir l'entrepôt »).
+func focus_stock(eid: int, product_id: String) -> void:
+	_focus = {"eid": eid, "product": product_id}
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if _focus_nodes.has(eid) and is_instance_valid(_focus_nodes[eid]) and _scroll != null:
+		_scroll.scroll_vertical = int((_focus_nodes[eid] as Control).position.y)
 
 
 func _card(color: Color) -> PanelContainer:
@@ -119,7 +135,50 @@ func _enterprise_card(e: Dictionary) -> Control:
 		bl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row2.add_child(bl)
 		row2.add_child(_see_button(int(bpd["parcel_id"])))
+	v.add_child(_enterprise_stock(e))
 	return card
+
+
+## Entrepôt propre à l'entreprise : ses produits et sa capacité par produit.
+func _enterprise_stock(e: Dictionary) -> Control:
+	var eid: int = int(e["id"])
+	var box := PanelContainer.new()
+	box.add_theme_stylebox_override("panel", UiTheme.box(UiTheme.NAVY_DARK, 14, 3, UiTheme.OUTLINE, false))
+	_focus_nodes[eid] = box
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 6)
+	box.add_child(v)
+	var stock: Array = e.get("stock", [])
+	v.add_child(UiTheme.label("Entrepôt de l'entreprise · capacité %d par produit" % int(e.get("capacity", 0)), 20, UiTheme.GOLD, 4))
+	if stock.is_empty():
+		v.add_child(UiTheme.label("Vide : la production de cette entreprise y arrive unité par unité.", 18, UiTheme.TEXT_SOFT, 3))
+	for sv in stock:
+		var sd: Dictionary = sv
+		var hl: bool = int(_focus.get("eid", -1)) == eid and str(_focus.get("product", "")) == str(sd["id"])
+		var row := HBoxContainer.new()
+		row.name = "stock_%d_%s" % [eid, str(sd["id"])]
+		row.add_theme_constant_override("separation", 12)
+		var holder: Control = row
+		if hl:
+			var pc := PanelContainer.new()
+			pc.add_theme_stylebox_override("panel", UiTheme.box(UiTheme.GOLD.darkened(0.6), 10, 3, UiTheme.GOLD, false))
+			pc.add_child(row)
+			holder = pc
+		v.add_child(holder)
+		var nl: Label = UiTheme.label("%s × %d" % [str(sd["name"]), int(sd["qty"])], 22, UiTheme.GOLD if hl else UiTheme.TEXT, 4)
+		nl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(nl)
+		row.add_child(UiTheme.label("%s l'unité" % str(sd["price_text"]), 18, UiTheme.TEXT_SOFT, 3))
+		var sell := Button.new()
+		sell.custom_minimum_size = Vector2(160, 48)
+		UiTheme.style_button(sell, UiTheme.GREEN, 14)
+		sell.text = "Vendre"
+		sell.add_theme_font_size_override("font_size", 20)
+		var spid: String = str(sd["id"])
+		sell.pressed.connect(func() -> void: sell_from_pressed.emit(eid, spid))
+		sell.set_meta("tut", "sell_product")
+		row.add_child(sell)
+	return box
 
 
 ## Une ligne de production du bâtiment : produit en cours, avancement, ou cadenas avec la condition de déblocage.
@@ -167,7 +226,7 @@ func _see_button(parcel_id: int) -> Button:
 	var b := Button.new()
 	b.custom_minimum_size = Vector2(140, 54)
 	UiTheme.style_button(b, UiTheme.BLUE, 16)
-	b.text = "VOIR"
+	b.text = "Voir"
 	b.add_theme_font_size_override("font_size", 20)
 	b.pressed.connect(func() -> void: locate_pressed.emit(parcel_id))
 	return b
@@ -182,9 +241,9 @@ func _stock_card(stock: Array) -> Control:
 	head.add_theme_constant_override("separation", 10)
 	v.add_child(head)
 	head.add_child(UiIcon.make(UiIcon.Kind.COINS, 40))
-	head.add_child(UiTheme.label("ENTREPÔT DE LA SOCIÉTÉ", 28, UiTheme.GOLD, 5))
+	head.add_child(UiTheme.label("Disponible au total (toutes les entreprises)", 28, UiTheme.GOLD, 5))
 	if stock.is_empty():
-		v.add_child(UiTheme.label("Vide pour l'instant : la production arrive après le premier cycle.", 20, UiTheme.TEXT_SOFT, 3))
+		v.add_child(UiTheme.label("Vide pour l'instant : la production arrive dès la première unité terminée.", 20, UiTheme.TEXT_SOFT, 3))
 	for s in stock:
 		var sd: Dictionary = s
 		var row := HBoxContainer.new()
@@ -199,11 +258,14 @@ func _stock_card(stock: Array) -> Control:
 		var price: Label = UiTheme.label("%s l'unité" % str(sd["price_text"]), 20, UiTheme.TEXT_SOFT, 3)
 		price.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		price.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		if str(sd.get("detail", "")) != "":
+			price.text += "  ·  " + str(sd["detail"])
+			price.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		row.add_child(price)
 		var btn := Button.new()
 		btn.custom_minimum_size = Vector2(260, 56)
 		UiTheme.style_button(btn, UiTheme.GREEN, 18)
-		btn.text = "VENDRE · %s" % str(sd["value_text"])
+		btn.text = "Vendre · %s" % str(sd["value_text"])
 		btn.add_theme_font_size_override("font_size", 22)
 		btn.disabled = int(sd["qty"]) <= 0
 		var pid: String = str(sd["id"])

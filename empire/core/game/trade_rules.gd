@@ -1,0 +1,77 @@
+class_name TradeRules
+extends RefCounted
+## Achat d'une annonce de produit publiée par un AUTRE joueur (monde partagé). Fonction pure : le serveur s'en sert pour
+## décider, l'interface pour expliquer un refus. Les effets (argent, stocks, annonce, XP) sont appliqués par chaque autorité
+## (LocalAuthority.apply_player_purchase / apply_player_sale), de sorte qu'une règle de vente ne vit qu'à un seul endroit.
+##
+## Une annonce d'un autre joueur est présentée à l'acheteur avec un identifiant de VUE : holding * VIEW_ID_BASE + id local.
+## (Les identifiants locaux se répètent d'une société à l'autre, ceux des annonces PNJ de l'acheteur aussi.)
+## Aucun frais de marché n'existe dans les règles de la branche : le vendeur reçoit exactement `qté × prix unitaire`.
+
+const VIEW_ID_BASE: int = 1000000000
+
+
+static func view_id(holding_id: int, listing_id: int) -> int:
+	return holding_id * VIEW_ID_BASE + listing_id
+
+
+static func is_view_id(listing_id: int) -> bool:
+	return listing_id >= VIEW_ID_BASE
+
+
+static func holding_of(listing_id: int) -> int:
+	return listing_id / VIEW_ID_BASE
+
+
+static func local_id(listing_id: int) -> int:
+	return listing_id % VIEW_ID_BASE
+
+
+## Version publique d'une annonce de produit d'un joueur (ce que voient les autres comptes : rien de privé, pas de provenance).
+static func public_listing(holding_id: int, seller_name: String, l: Dictionary) -> Dictionary:
+	return {"id": view_id(holding_id, int(l["id"])), "kind": "product", "seller": "other", "holding_id": holding_id, "seller_name": seller_name,
+		"product": str(l["product"]), "qty": int(l["qty"]), "unit_cents": int(l["unit_cents"]), "expires": int(l.get("expires", 0)), "employee": {}}
+
+
+## Contrôle d'un achat. `qty_req` <= 0 : toute l'annonce. Renvoie { ok, reason, qty, cost, dest, unit_cents }.
+static func check(rs: Ruleset, buyer: GameState, buyer_holding: int, seller: GameState, seller_holding: int, local_listing_id: int, qty_req: int, dest_req: int) -> Dictionary:
+	var out: Dictionary = {"ok": false, "reason": "", "qty": 0, "cost": 0, "dest": 0, "unit_cents": 0}
+	if not buyer.has_society():
+		out["reason"] = "no_society"
+		return out
+	if buyer_holding == seller_holding:
+		out["reason"] = "own_listing"
+		return out
+	var l: Dictionary = seller.listing(local_listing_id) if seller != null else {}
+	if l.is_empty() or str(l["seller"]) != "player" or int(l.get("expires", seller.tick + 1)) <= seller.tick:
+		out["reason"] = "listing_gone"   # déjà vendue, retirée ou expirée
+		return out
+	if str(l["kind"]) != "product":
+		out["reason"] = "employee_trade_unavailable"
+		return out
+	var left: int = int(l["qty"])
+	if left <= 0:
+		out["reason"] = "listing_gone"
+		return out
+	var qty: int = qty_req if qty_req > 0 else left
+	if qty > left:
+		out["reason"] = "quantity_unavailable"   # quelqu'un a acheté une partie du lot : on ne change pas la quantité à l'insu de l'acheteur
+		out["qty"] = left
+		return out
+	var pid: String = str(l["product"])
+	var dest: int = dest_req
+	if buyer.enterprise(dest).is_empty():
+		dest = StockRules.default_enterprise(rs, buyer, pid)
+	if StockRules.room(rs, buyer, dest, pid) < qty:
+		out["reason"] = "warehouse_full"
+		return out
+	var cost: int = qty * int(l["unit_cents"])
+	if buyer.cash() < cost:
+		out["reason"] = "insufficient_funds"
+		return out
+	out["ok"] = true
+	out["qty"] = qty
+	out["cost"] = cost
+	out["dest"] = dest
+	out["unit_cents"] = int(l["unit_cents"])
+	return out

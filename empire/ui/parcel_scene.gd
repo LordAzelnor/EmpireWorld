@@ -276,7 +276,7 @@ func _draw_pad(i: int, k: float) -> void:
 		draw_arc(ctr + Vector2(0, -8) * k, 24 * k, 0.0, TAU, 20, Color(0, 0, 0, 0.45), 3.0)
 		draw_line(ctr + Vector2(-12, -8) * k, ctr + Vector2(12, -8) * k, Color.WHITE, 5.0)
 		draw_line(ctr + Vector2(0, -20) * k, ctr + Vector2(0, 4) * k, Color.WHITE, 5.0)
-		draw_string(UiTheme.bold_font(), r.position + Vector2(0, r.size.y - 14 * k), "EMPLACEMENT", HORIZONTAL_ALIGNMENT_CENTER, r.size.x, int(17.0 * k), Color(1, 1, 1, 0.95))
+		draw_string(UiTheme.bold_font(), r.position + Vector2(0, r.size.y - 14 * k), "Emplacement", HORIZONTAL_ALIGNMENT_CENTER, r.size.x, int(17.0 * k), Color(1, 1, 1, 0.95))
 	else:
 		var kind: String = str(d["kind"])
 		var lv: int = int(d["level"])
@@ -365,7 +365,7 @@ func _draw_free_zone(c: Vector2, k: float) -> void:
 		draw_line(Vector2(q.end.x, q.position.y + y), Vector2(q.end.x, q.position.y + y + 14), dash, 3.0)
 	for corner in [q.position, Vector2(q.end.x, q.position.y), Vector2(q.position.x, q.end.y), q.end]:
 		draw_rect(Rect2((corner as Vector2) - Vector2(5, 14) * k, Vector2(10, 28) * k), Color("#d4a24a"))
-	draw_string(UiTheme.bold_font(), r.position + Vector2(0, r.size.y * 0.55), "TERRAIN LIBRE", HORIZONTAL_ALIGNMENT_CENTER, r.size.x, int(24.0 * k), Color(1, 1, 1, 0.95))
+	draw_string(UiTheme.bold_font(), r.position + Vector2(0, r.size.y * 0.55), "Terrain libre", HORIZONTAL_ALIGNMENT_CENTER, r.size.x, int(24.0 * k), Color(1, 1, 1, 0.95))
 	if _hover:
 		draw_rect(r.grow(5), Color(1, 1, 1, 0.75), false, 3.0)
 
@@ -605,7 +605,7 @@ func _draw_agri() -> void:
 			kit.ci.draw_line(kit.P(5.0, 3.0 + 2.0 * f0), kit.P(5.0, 3.0 + 2.0 * f1), dash, 3.0)
 		for tp in [Vector2(1.0, 5.5), Vector2(6.5, 1.2), Vector2(7.0, 5.0), Vector2(1.2, 1.2)]:
 			kit.tree(tp.x, tp.y)
-		draw_string(UiTheme.bold_font(), kit.P(4.0, 4.1, 0.0) + Vector2(-110, 8), "TERRAIN LIBRE", HORIZONTAL_ALIGNMENT_CENTER, 220.0, int(26.0 * kk), Color(1, 1, 1, 0.95))
+		draw_string(UiTheme.bold_font(), kit.P(4.0, 4.1, 0.0) + Vector2(-110, 8), "Terrain libre", HORIZONTAL_ALIGNMENT_CENTER, 220.0, int(26.0 * kk), Color(1, 1, 1, 0.95))
 		if _hover:
 			draw_rect(_hit_rect(), Color(1, 1, 1, 0.7), false, 3.0)
 		return

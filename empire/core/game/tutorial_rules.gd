@@ -3,6 +3,8 @@ extends RefCounted
 ## Aide progressive. Les étapes sont des données (`empire/data/tutorial.json`) : { id, title, text, check }.
 ## `check` : "manual" (bouton OK), "flag:<nom>" (le joueur a ouvert un écran), ou une condition
 ## sur l'état du jeu : selected_parcel, has_parcel, has_building, employees_2, assigned_2, running, sold, level2.
+## Champs facultatifs : `targets` (noms des éléments à entourer, du plus précis au plus général), `lock` (écran verrouillé
+## sauf la cible), `wait` / `wait_text` (condition d'attente : tant qu'elle est vraie, on explique au lieu de guider).
 ## Pour ajouter une étape, ajouter une ligne au JSON (et une condition ici si elle est nouvelle).
 
 const PATH: String = "res://empire/data/tutorial.json"
@@ -40,6 +42,23 @@ static func is_done(check: String, state: GameState, flags: Dictionary, selected
 		"level2":
 			for b in state.buildings:
 				if int((b as Dictionary)["level"]) >= 2:
+					return true
+			return false
+	return false
+
+
+## Conditions d'attente : l'étape n'est pas guidable pour le moment (ex. rien à vendre tant qu'aucun cycle n'a livré).
+static func is_waiting(cond: String, state: GameState) -> bool:
+	match cond:
+		"no_stock":
+			var t: Dictionary = StockRules.totals(state)
+			for k in t:
+				if int(t[k]) > 0:
+					return false
+			return true
+		"upgrading":
+			for b in state.buildings:
+				if int((b as Dictionary).get("upgrade_left", 0)) > 0:
 					return true
 			return false
 	return false

@@ -1,0 +1,332 @@
+class_name WorldHost
+extends RefCounted
+## Monde partagé du serveur headless. Une société (« holding ») = un moteur LocalAuthority : les règles de production, de vente,
+## d'énergie, d'entrepôts et de formation sont donc EXACTEMENT celles du mode solo. Le serveur ajoute seulement ce qui est
+## commun au monde : registre des parcelles, annonces publiques, achat entre joueurs, avance de l'horloge.
+##
+## Protocole transactionnel avec le service Node (qui possède la base) :
+##   process_command() / advance_to()  -> modifient la mémoire et renvoient les lignes à écrire + les événements ; un jeton est ouvert ;
+##   confirm(jeton)  -> la transaction SQL a été validée : on oublie les images « avant » ;
+##   revert(jeton)   -> la transaction a échoué : la mémoire revient EXACTEMENT au dernier état validé.
+## Un seul jeton à la fois (Node sérialise les écritures d'un monde).
+
+const MAX_CATCHUP_TICKS: int = 24
+
+var rs: Ruleset
+var seed_value: int = 0
+var world: Dictionary = {}
+var tick: int = 0
+var engines: Dictionary = {}       # id de société (int) -> LocalAuthority
+var owners_all: Dictionary = {}    # id de parcelle -> { holding, name } : partagé par référence avec chaque GameState (state.world_owners)
+
+var _sink: Array = []              # événements collectés pendant l'opération courante
+var _open: Dictionary = {}         # jeton ouvert : { token, pre: { holding -> état }, tick }
+var _next_token: int = 1
+var _seq: int = 0
+var _trade: Dictionary = {}        # dernier échange entre joueurs de la commande en cours (décrit à la base pour ses gardes SQL)
+
+
+func _init(p_rs: Ruleset, p_seed: int, p_world: Dictionary = {}) -> void:
+	rs = p_rs
+	seed_value = p_seed
+	world = p_world if not p_world.is_empty() else WorldGenerator.generate(rs, p_seed, int(rs.world.get("mvp_parcel_count", 4200)))
+
+
+# --- Sociétés ------------------------------------------------------------------------------
+
+func ensure_holding(hid: int) -> LocalAuthority:
+	if engines.has(hid):
+		return engines[hid]
+	var a := LocalAuthority.new()
+	a.dedupe_commands = false   # l'idempotence durable est celle de la base (par monde et par compte) ; une commande annulée peut être rejouée
+	a.setup(rs, seed_value, "", world)
+	a.state.tick = tick
+	a.state.world_owners = owners_all
+	a.event_emitted.connect(func(e: GameEvent) -> void: _sink.append({"holding_id": hid, "type": e.type, "payload": e.payload, "tick": e.tick}))
+	engines[hid] = a
+	return a
+
+
+## Installe une société lue en base (démarrage ou reprise après redémarrage de ce processus).
+func load_holding(rows: Dictionary) -> void:
+	var hid: int = int(rows["holding_id"])
+	var a: LocalAuthority = ensure_holding(hid)
+	a.state = HoldingCodec.from_rows(rows)
+	a.state.world_owners = owners_all
+	if not a.state.has_society():
+		a.state.tick = tick
+	_rebuild_owners()
+
+
+func set_tick(t: int) -> void:
+	tick = t
+	for hid in engines:
+		var a: LocalAuthority = engines[hid]
+		if not a.state.has_society():
+			a.state.tick = t
+
+
+func holding_ids() -> Array:
+	var ids: Array = engines.keys()
+	ids.sort()
+	return ids
+
+
+func holding_name(hid: int) -> String:
+	return str((engines[hid] as LocalAuthority).state.society.get("name", "")) if engines.has(hid) else ""
+
+
+func _rebuild_owners() -> void:
+	owners_all.clear()
+	for hid in holding_ids():
+		var a: LocalAuthority = engines[hid]
+		for pid in a.state.owners:
+			owners_all[int(pid)] = {"holding": int(hid), "name": holding_name(int(hid))}
+
+
+# --- Transactions ----------------------------------------------------------------------------
+
+func _begin(hids: Array) -> int:
+	var token: int = _next_token
+	_next_token += 1
+	var pre: Dictionary = {}
+	for hid in hids:
+		pre[int(hid)] = (engines[hid] as LocalAuthority).state.to_dict()
+	_open = {"token": token, "pre": pre, "tick": tick}
+	_sink.clear()
+	return token
+
+
+func confirm(token: int) -> bool:
+	if _open.is_empty() or int(_open["token"]) != token:
+		return false
+	_open = {}
+	return true
+
+
+## Remet la mémoire dans l'état validé précédent (la transaction SQL a échoué).
+func revert(token: int) -> bool:
+	if _open.is_empty() or int(_open["token"]) != token:
+		return false
+	var pre: Dictionary = _open["pre"]
+	for hid in pre:
+		var a: LocalAuthority = engines[int(hid)]
+		a.state = GameState.from_dict(pre[hid])
+		a.state.world_owners = owners_all
+	tick = int(_open["tick"])
+	_open = {}
+	_sink.clear()
+	_rebuild_owners()
+	return true
+
+
+# --- Commandes -------------------------------------------------------------------------------
+
+func process_command(hid: int, cmd: Dictionary) -> Dictionary:
+	if not _open.is_empty():
+		return {"error": "transaction_open"}
+	var a: LocalAuthority = ensure_holding(hid)
+	var type: String = str(cmd.get("type", ""))
+	var payload: Dictionary = cmd.get("payload", {})
+	var touched: Array = [hid]
+	var seller: int = 0
+	var view_lid: int = int(payload.get("listing_id", 0))
+	if type == "BuyListing" and TradeRules.is_view_id(view_lid):
+		seller = TradeRules.holding_of(view_lid)
+		if engines.has(seller) and seller != hid:
+			touched.append(seller)
+	var before_public: Dictionary = _public_snapshot(touched)
+	var token: int = _begin(touched)
+	_trade = {}
+	var result: CommandResult
+	if type == "ResetGame":
+		result = CommandResult.rejected("unsupported_online")   # on n'efface pas une société d'un monde partagé
+	elif type == "BuyListing" and TradeRules.is_view_id(view_lid):
+		result = _buy_player_listing(hid, seller, payload)
+	else:
+		if type == "CheckIn" or type == "ClaimDaily":
+			payload["date"] = Time.get_date_string_from_unix_time(int(Time.get_unix_time_from_system()))   # la date de référence est celle du serveur
+		_seq += 1
+		var gc := GameCommand.new()
+		gc.command_id = "srv-%d" % _seq
+		gc.type = type
+		gc.payload = payload
+		result = a.submit(gc)
+	var events: Array = _sink.duplicate()
+	_sink.clear()
+	events.append_array(_public_events(touched, before_public))
+	var rows: Dictionary = {}
+	var pre: Dictionary = _open["pre"]
+	for h in touched:
+		var st: GameState = (engines[h] as LocalAuthority).state
+		if JSON.stringify(st.to_dict()) != JSON.stringify(pre[h]):
+			rows[str(h)] = HoldingCodec.to_rows(int(h), st)
+	var res_events: Array = []
+	for e in result.events:
+		res_events.append({"type": (e as GameEvent).type, "payload": (e as GameEvent).payload, "tick": (e as GameEvent).tick})
+	var out: Dictionary = {"token": token, "result": {"accepted": result.accepted, "reason": result.reason_code, "events": res_events}, "rows": rows, "events": events, "tick": tick,
+		"deadlines": _deadlines_of(rows.keys())}
+	if result.accepted and not _trade.is_empty():
+		out["trade"] = _trade
+	return out
+
+
+## Achat d'une annonce d'un autre joueur : contrôle (TradeRules) puis effets sur les deux sociétés (une autorité chacune).
+func _buy_player_listing(buyer: int, seller: int, payload: Dictionary) -> CommandResult:
+	var b: LocalAuthority = engines[buyer]
+	if not engines.has(seller):
+		return CommandResult.rejected("listing_gone")
+	var s: LocalAuthority = engines[seller]
+	var view_id: int = int(payload["listing_id"])
+	var chk: Dictionary = TradeRules.check(rs, b.state, buyer, s.state, seller, TradeRules.local_id(view_id), int(payload.get("qty", -1)), int(payload.get("enterprise_id", 0)))
+	if not bool(chk["ok"]):
+		return CommandResult.rejected(str(chk["reason"]))
+	var l: Dictionary = s.state.listing(TradeRules.local_id(view_id))
+	var pid: String = str(l["product"])
+	var qty: int = int(chk["qty"])
+	var cost: int = int(chk["cost"])
+	_trade = {"seller": seller, "buyer": buyer, "listing_id": int(l["id"]), "product": pid, "qty": qty, "cost": cost, "unit_cents": int(chk["unit_cents"]), "dest": int(chk["dest"])}
+	var sale_events: Array = s.apply_player_sale(int(l["id"]), qty, cost)
+	var buy_events: Array = b.apply_player_purchase(view_id, pid, qty, cost, int(chk["dest"]))
+	for e in sale_events:
+		_sink.append({"holding_id": seller, "type": (e as GameEvent).type, "payload": (e as GameEvent).payload, "tick": (e as GameEvent).tick})
+	for e in buy_events:
+		_sink.append({"holding_id": buyer, "type": (e as GameEvent).type, "payload": (e as GameEvent).payload, "tick": (e as GameEvent).tick})
+	return CommandResult.ok(buy_events)
+
+
+# --- Horloge ---------------------------------------------------------------------------------
+
+## Fait avancer le monde jusqu'au tick `target` (au plus `max_ticks` d'un coup). Ordre de simulation de la branche : une heure de jeu
+## après l'autre, sociétés par identifiant croissant ; chaque société fait sa propre heure complète (marché, salaires, contrats, ventes PNJ, production).
+func advance_to(target: int, max_ticks: int = MAX_CATCHUP_TICKS) -> Dictionary:
+	if not _open.is_empty():
+		return {"error": "transaction_open"}
+	var n: int = mini(target - tick, max_ticks)
+	if n <= 0:
+		return {"token": 0, "from": tick, "to": tick, "rows": {}, "events": [], "deadlines": {}}
+	var all: Array = holding_ids()
+	var before_public: Dictionary = _public_snapshot(all)
+	var from_tick: int = tick
+	var token: int = _begin(all)
+	for i in n:
+		tick += 1
+		for hid in all:
+			(engines[hid] as LocalAuthority).advance(1)
+	var events: Array = _sink.duplicate()
+	_sink.clear()
+	events.append_array(_public_events(all, before_public))
+	var rows: Dictionary = {}
+	for hid in all:
+		var st: GameState = (engines[hid] as LocalAuthority).state
+		if st.has_society():
+			rows[str(hid)] = HoldingCodec.to_rows(int(hid), st)
+	return {"token": token, "from": from_tick, "to": tick, "rows": rows, "events": events, "deadlines": _deadlines_of(rows.keys())}
+
+
+# --- Vues publiques ---------------------------------------------------------------------------
+
+## Annonces de produits publiées par les sociétés (hors `except_holding`) : { id de vue -> annonce publique }.
+func public_listings(except_holding: int = 0) -> Array:
+	var out: Array = []
+	for hid in holding_ids():
+		if int(hid) == except_holding:
+			continue
+		var a: LocalAuthority = engines[hid]
+		for l in a.state.listings:
+			var ld: Dictionary = l
+			if str(ld["seller"]) == "player" and str(ld["kind"]) == "product" and int(ld["qty"]) > 0:
+				out.append(TradeRules.public_listing(int(hid), holding_name(int(hid)), ld))
+	return out
+
+
+## Copie de l'état d'une société telle que son propriétaire la voit : son état privé + les informations publiques du monde.
+func view(hid: int) -> Dictionary:
+	var a: LocalAuthority = ensure_holding(hid)
+	var d: Dictionary = a.state.to_dict()
+	var wo: Dictionary = {}
+	for pid in owners_all:
+		wo[str(pid)] = owners_all[pid]
+	d["world_owners"] = wo
+	d["foreign_listings"] = public_listings(hid)
+	d["holding_id"] = hid
+	return d
+
+
+func _public_snapshot(hids: Array) -> Dictionary:
+	var listings: Dictionary = {}
+	for l in public_listings(0):
+		listings[int((l as Dictionary)["id"])] = l
+	var owners: Dictionary = owners_all.duplicate(true)
+	return {"listings": listings, "owners": owners}
+
+
+## Événements publics (journal sans propriétaire) : différences d'annonces et de propriétaires de parcelles.
+func _public_events(_hids: Array, before: Dictionary) -> Array:
+	_rebuild_owners()
+	var out: Array = []
+	var after_l: Dictionary = {}
+	for l in public_listings(0):
+		after_l[int((l as Dictionary)["id"])] = l
+	var before_l: Dictionary = before["listings"]
+	var ids: Array = after_l.keys()
+	ids.sort()
+	for id in ids:
+		if not before_l.has(id) or JSON.stringify(before_l[id]) != JSON.stringify(after_l[id]):
+			out.append({"holding_id": 0, "type": "PublicListingUpserted", "payload": {"listing": after_l[id]}, "tick": tick})
+	var gone: Array = before_l.keys()
+	gone.sort()
+	for id in gone:
+		if not after_l.has(id):
+			out.append({"holding_id": 0, "type": "PublicListingRemoved", "payload": {"listing_id": int(id), "holding_id": TradeRules.holding_of(int(id))}, "tick": tick})
+	var before_o: Dictionary = before["owners"]
+	var pids: Array = owners_all.keys()
+	pids.sort()
+	for pid in pids:
+		if not before_o.has(pid) or int((before_o[pid] as Dictionary)["holding"]) != int((owners_all[pid] as Dictionary)["holding"]):
+			out.append({"holding_id": 0, "type": "ParcelOwnerChanged", "payload": {"parcel_id": int(pid), "holding_id": int((owners_all[pid] as Dictionary)["holding"]), "name": str((owners_all[pid] as Dictionary)["name"])}, "tick": tick})
+	return out
+
+
+# --- Échéances ---------------------------------------------------------------------------------
+
+## Échéances en cours d'une société : [{ kind, ref, due_tick }]. Le décompte affiché sur le téléphone en découle (heure serveur).
+func deadlines_of(hid: int) -> Array:
+	var out: Array = []
+	if not engines.has(hid):
+		return out
+	var a: LocalAuthority = engines[hid]
+	var st: GameState = a.state
+	for bv in st.buildings:
+		var b: Dictionary = bv
+		if int(b.get("upgrade_to", 0)) > 0:
+			out.append({"kind": "building_upgrade", "ref": "b%d" % int(b["id"]), "due_tick": st.tick + int(b["upgrade_left"])})
+		if rs.is_sales(rs.building(str(b["type"]))):
+			continue
+		for li in (b["lines"] as Array).size():
+			var line: Dictionary = (b["lines"] as Array)[li]
+			if not bool(line.get("running", false)) or (line["queue"] as Array).is_empty():
+				continue
+			var mult: int = a.production_mult(b, li)
+			if mult <= 0:
+				continue
+			var recipe: Dictionary = rs.recipe_at(rs.building(str(b["type"])), int(((line["queue"] as Array)[0] as Dictionary)["recipe"]))
+			var left: int = maxi(ProductionRules.unit_work(recipe) - int(line.get("acc", 0)), 0)
+			var budget: int = maxi(ProductionRules.hour_budget(mult), 1)
+			out.append({"kind": "production_unit", "ref": "b%d:l%d" % [int(b["id"]), li], "due_tick": st.tick + maxi((left + budget - 1) / budget, 1)})
+	for l in st.listings:
+		var ld: Dictionary = l
+		if str(ld["seller"]) == "player":
+			out.append({"kind": "listing_expiry", "ref": "l%d" % int(ld["id"]), "due_tick": int(ld["expires"])})
+	for e in st.employees:
+		var tr: Dictionary = (e as Dictionary).get("training", {})
+		if not tr.is_empty():
+			out.append({"kind": "training", "ref": "e%d" % int((e as Dictionary)["id"]), "due_tick": int(tr["end"])})
+	return out
+
+
+func _deadlines_of(hid_keys: Array) -> Dictionary:
+	var out: Dictionary = {}
+	for k in hid_keys:
+		out[str(k)] = deadlines_of(int(k))
+	return out

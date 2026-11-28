@@ -198,7 +198,7 @@ La population régionale produit de **nouveaux entrants** (18-25 ans) et des pro
 
 ## 8. Formation, évolution, fin de carrière
 
-- **Formation** : coûte de l'argent et du temps (l'employé est indisponible quelques jours) ; accélère la progression vers le potentiel ; **augmente la valeur** (plus-value à la revente).
+- **Formation (implémentée)** : bouton « Former », une compétence +1 par formation, coût 5000 + (niveau de formation − 1) × 2000 centimes, 24 h de jeu, plafond 100 (voir README, section « Entrepôts, formation… »). Principe général : coûte de l'argent et du temps (l'employé est indisponible quelques jours) ; accélère la progression vers le potentiel ; **augmente la valeur** (plus-value à la revente).
 - **Vieillissement** : `age` augmente d'un an par année de jeu (≈ 15 jours réels). Apprentissage rapide jusqu'à ~30 ans ; productivité physique en déclin après ~55 (extraction, agriculture) ; leadership et gestion en croissance jusqu'à ~60.
 - **[DÉCISION D-13]** Retraite entre 62 et 68 ans. Carrière complète ≈ 40 ans de jeu ≈ 20 mois réels. Un employé retraité sort du jeu : il disparaît du roster de son propriétaire. Argument : un employé est un actif de longue durée mais pas éternel, ce qui entretient le marché. Alternative : vieillissement accéléré (plus de renouvellement, moins d'attachement).
 - Un jeune à fort potentiel est un **investissement** (acheté tôt, formé, revendu cher) ; un employé âgé est bon marché mais proche de la retraite.

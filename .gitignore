@@ -2,3 +2,12 @@
 
 /android/
 .godot/
+
+# Service multijoueur (Node)
+/server/node_modules/
+/server/.data/
+/server/.env
+/captures/online/
+
+# secrets du staging
+/server/deploy/staging/.secrets.env

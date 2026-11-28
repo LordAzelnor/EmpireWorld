@@ -124,6 +124,12 @@
 		"Faure",
 		"Marchand"
 	],
+	"training": {
+		"base_cents": 5000,
+		"step_cents": 2000,
+		"hours": 24,
+		"skill_max": 100
+	},
 	"starter": {
 		"rarity": "E",
 		"skill": 62,

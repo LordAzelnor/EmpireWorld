@@ -1,0 +1,80 @@
+// API HTTPS (derrière Caddy) : sessions, commandes idempotentes, synchronisation d'état, marché public.
+import express from 'express';
+import { HttpError, CrashSimulated } from './world.js';
+
+export const PROTOCOL = 1;
+
+export function createApp({ world, auth, config, log }) {
+  const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', config.http.trustProxy);
+  app.use(express.json({ limit: '64kb' }));
+
+  app.use((req, res, next) => {   // CORS : seulement les origines configurées (site Vercel / back-office pour les routes publiques)
+    const origin = req.headers.origin;
+    if (origin && config.http.corsOrigins.includes(origin)) {
+      res.set('Access-Control-Allow-Origin', origin);
+      res.set('Vary', 'Origin');
+      res.set('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+      res.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    }
+    if (req.method === 'OPTIONS') return res.sendStatus(204);
+    next();
+  });
+
+  const authRate = new Map();
+  const limitAuth = (req) => {   // limite simple par IP contre l'énumération de mots de passe
+    const now = Date.now();
+    const arr = (authRate.get(req.ip) || []).filter((t) => now - t < 60000);
+    if (arr.length >= 20) throw new HttpError(429, 'rate_limited', 'trop de tentatives : patiente une minute');
+    arr.push(now); authRate.set(req.ip, arr);
+  };
+
+  const needAuth = async (req, _res, next) => {
+    const m = /^Bearer (.+)$/.exec(req.headers.authorization || '');
+    const account = m ? await auth.authenticate(m[1]) : null;
+    if (!account) throw new HttpError(401, 'unauthorized', 'session absente ou expirée');
+    req.account = account;
+    next();
+  };
+
+  app.get('/healthz', (_req, res) => res.json({ ok: true, tick: world.tick, godot: world.link.up }));
+
+  app.get('/v1/world', (_req, res) => res.json({ protocol: PROTOCOL, code: config.worldCode, seed: config.worldSeed, tick: world.tick, ...world.clock() }));
+
+  app.post('/v1/auth/register', async (req, res) => { limitAuth(req); res.status(201).json(await auth.register(req.body?.username, req.body?.password)); });
+  app.post('/v1/auth/login', async (req, res) => { limitAuth(req); res.json(await auth.login(req.body?.username, req.body?.password)); });
+  app.post('/v1/auth/logout', needAuth, async (req, res) => { await auth.logout(req.account.sessionId); res.json({ ok: true }); });
+
+  app.get('/v1/sync', needAuth, async (req, res) => {
+    const after = Number.parseInt(req.query.after ?? '0', 10);
+    res.json(await world.sync(req.account, Number.isFinite(after) ? after : 0));
+  });
+
+  app.post('/v1/commands', needAuth, async (req, res) => {
+    const out = await world.submit(req.account, req.body);
+    if (out.dropResponse) { req.socket.destroy(); return; }   // panne simulée (tests) : la commande est validée mais la réponse n'arrive jamais
+    res.status(out.accepted ? 200 : 200).json(out);
+  });
+
+  // Données publiques (site, back-office) : annonces ouvertes du marché, lues dans l'état VALIDÉ en base.
+  app.get('/v1/market', async (_req, res) => {
+    const r = await world.pool.query(
+      `SELECT l.holding_id, l.id AS listing_id, h.name AS seller_name, l.product, l.qty, l.unit_cents, l.expires_tick
+         FROM listings l JOIN holdings h ON h.world_id = l.world_id AND h.id = l.holding_id
+        WHERE l.world_id = $1 AND l.kind = 'product' ORDER BY l.product, l.unit_cents, l.holding_id, l.id LIMIT 500`, [world.worldId]);
+    res.json({ tick: world.tick, listings: r.rows });
+  });
+
+  app.use((req, _res, next) => next(new HttpError(404, 'not_found', `${req.method} ${req.path}`)));
+  // eslint-disable-next-line no-unused-vars
+  app.use((err, req, res, _next) => {
+    if (err instanceof CrashSimulated) { req.socket.destroy(); return; }
+    if (err instanceof HttpError) return res.status(err.status).json({ error: err.code, message: err.message });
+    if (err?.type === 'entity.parse.failed' || err?.status === 400) return res.status(400).json({ error: 'bad_request', message: 'JSON invalide' });
+    if (err?.type === 'entity.too.large') return res.status(413).json({ error: 'too_large', message: 'requête trop volumineuse' });
+    log('erreur', err?.stack || String(err));
+    return res.status(500).json({ error: 'internal', message: 'erreur interne' });
+  });
+  return app;
+}

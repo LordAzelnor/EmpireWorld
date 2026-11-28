@@ -3292,8 +3292,8 @@
 			"id": "supermarket",
 			"name": "Supermarché",
 			"family": "commerce",
-			"unlock_level": 20,
-			"cost_cents": 1500000,
+			"unlock_level": 5,
+			"cost_cents": 600000,
 			"recipe": null,
 			"sales": {
 				"lines_every": 1,
@@ -3305,7 +3305,7 @@
 			"id": "clothes_store",
 			"name": "Magasin de vêtements",
 			"family": "commerce",
-			"unlock_level": 21,
+			"unlock_level": 16,
 			"cost_cents": 1800000,
 			"recipe": null,
 			"sales": {
@@ -3318,7 +3318,7 @@
 			"id": "furniture_store",
 			"name": "Magasin de meubles",
 			"family": "commerce",
-			"unlock_level": 23,
+			"unlock_level": 18,
 			"cost_cents": 2400000,
 			"recipe": null,
 			"sales": {
@@ -3331,7 +3331,7 @@
 			"id": "electronics_store",
 			"name": "Magasin électronique",
 			"family": "commerce",
-			"unlock_level": 25,
+			"unlock_level": 22,
 			"cost_cents": 3500000,
 			"recipe": null,
 			"sales": {
@@ -3344,7 +3344,7 @@
 			"id": "car_dealer",
 			"name": "Concession automobile",
 			"family": "commerce",
-			"unlock_level": 28,
+			"unlock_level": 26,
 			"cost_cents": 6000000,
 			"recipe": null,
 			"sales": {

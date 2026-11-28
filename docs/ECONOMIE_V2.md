@@ -211,4 +211,11 @@ Les matériaux de construction (Briques, Tuiles, Ciment, Béton, Verre, Acier, P
 - Camions : décor animé uniquement pendant qu'un contrat est en cours.
 - Élevage dans la famille Agriculture. Épicerie/Boutique supprimées (regroupées sous Supermarché), Eau ajoutée.
 - Services (énergie en intrant) et toute mécanique d'énergie : reportés (système défini séparément). Gaz naturel retiré pour l'instant. Les matériaux de construction, serveurs et équipements réseau existent mais attendent leurs usages (améliorations de bâtiments, services).
-- Les niveaux de déblocage des commerces (20 à 28) suivent le déblocage de la famille Commerce au niveau 20 ; les bâtiments de production ont des niveaux et coûts proposés, à rééquilibrer.
+- **Commerce débloqué dès le niveau 5** pour que la vente aux PNJ soit accessible tôt : Supermarché niv. 5 (6 000 $, fruits, légumes et viande de l'agriculture, puis l'alimentaire au fil des usines) ; les autres commerces suivent l'arrivée de leurs produits : vêtements 16, meubles 18, électronique 22, concession 26 ; les bâtiments de production ont des niveaux et coûts proposés, à rééquilibrer.
+
+
+## Addendum : production et ventes progressives
+- Une recette est un lot de référence ; la production est **unité par unité** : durée d'une unité = `cycle_hours / qty`, intrants et énergie par unité = part cumulée du lot, unité créditée dès qu'elle est finie.
+- Les commandes se font en **quantité** ; l'arrêt garde les unités produites et rend l'unité en cours.
+- Les bonus (équipe, manager, siège, niveau du bâtiment) **accélèrent** la production ; les ventes (rayons et annonces du Marché) s'écoulent en **flux régulier** à chaque heure de jeu, débit selon le produit et le prix, avec les mêmes bonus de vente.
+- Détails et formules : README, section « Production et ventes progressives ».

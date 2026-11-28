@@ -63,7 +63,7 @@ func setup(cfg: Dictionary) -> void:
 		_qty_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		qrow.add_child(_qty_label)
 		qrow.add_child(_btn("+10", func() -> void: _set_qty(_qty + 10), 90))
-		qrow.add_child(_btn("TOUT", func() -> void: _set_qty(_max_qty), 110))
+		qrow.add_child(_btn("Tout", func() -> void: _set_qty(_max_qty), 110))
 
 	v.add_child(UiTheme.label("Ton prix" + ("" if _kind_employee else " (à l'unité)"), 20, UiTheme.TEXT_SOFT, 3))
 	var prow := HBoxContainer.new()
@@ -77,7 +77,7 @@ func setup(cfg: Dictionary) -> void:
 	prow.add_child(_price_label)
 	prow.add_child(_btn("+1 %", func() -> void: _step(10), 90))
 	prow.add_child(_btn("+10 %", func() -> void: _step(100), 100))
-	var reset: Button = _btn(str(cfg.get("ref_label", "AU COURS")), func() -> void: _set_price(_ref), 0)
+	var reset: Button = _btn(str(cfg.get("ref_label", "Au cours")), func() -> void: _set_price(_ref), 0)
 	v.add_child(reset)
 
 	_info_label = UiTheme.label("", 20, UiTheme.TEXT_SOFT, 3)
@@ -93,12 +93,13 @@ func setup(cfg: Dictionary) -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
 	v.add_child(row)
-	var cancel: Button = _btn("ANNULER", func() -> void: cancelled.emit(), 0)
+	var cancel: Button = _btn("Annuler", func() -> void: cancelled.emit(), 0)
 	UiTheme.style_button(cancel, UiTheme.GREY, 18)
 	cancel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(cancel)
-	var ok: Button = _btn("METTRE EN VENTE", func() -> void: confirmed.emit(_price, _qty if not _kind_employee else 1), 0)
+	var ok: Button = _btn("Mettre en vente", func() -> void: confirmed.emit(_price, _qty if not _kind_employee else 1), 0)
 	UiTheme.style_button(ok, UiTheme.GREEN, 18)
+	ok.set_meta("tut", "price_ok")
 	ok.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ok.custom_minimum_size = Vector2(0, 68)
 	ok.add_theme_font_size_override("font_size", 26)

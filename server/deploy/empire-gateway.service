@@ -1,0 +1,20 @@
+# /etc/systemd/system/empire-gateway.service — la passerelle Node (HTTPS/WSS vers l'extérieur via Caddy, PostgreSQL, serveur Godot)
+[Unit]
+Description=Empire World - passerelle HTTPS/WSS + PostgreSQL
+After=network-online.target empire-godot.service
+Wants=network-online.target empire-godot.service
+
+[Service]
+User=empire
+WorkingDirectory=/opt/empire-world/server
+# Les secrets (DATABASE_URL Neon…) sont dans ce fichier, lisible par « empire » seulement (chmod 600), jamais dans le dépôt.
+EnvironmentFile=/etc/empire-world/gateway.env
+ExecStart=/usr/bin/node src/index.js
+Restart=always
+RestartSec=2
+NoNewPrivileges=true
+ProtectSystem=full
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

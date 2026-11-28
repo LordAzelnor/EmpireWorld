@@ -1,0 +1,170 @@
+// Schéma Prisma du premier monde multijoueur. La VÉRITÉ du schéma ce sont les migrations SQL versionnées (prisma/migrations) :
+// elles contiennent ce que Prisma n'exprime pas (CHECK, clés étrangères composites, index partiel, contraintes d'unicité de parcelle).
+// Appliquer en production : `npx prisma migrate deploy` (URL directe Neon). Le service utilise `pg` pour ses transactions
+// (SELECT … FOR UPDATE, bulk jsonb_to_recordset) ; ce fichier sert aux outils (Prisma Studio, back-office, requêtes typées du site).
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model World {
+  id        Int      @id
+  code      String   @unique
+  seed      BigInt
+  epochMs   BigInt   @map("epoch_ms")
+  tickMs    Int      @map("tick_ms")
+  lastTick  BigInt   @default(0) @map("last_tick")
+  eventSeq  BigInt   @default(0) @map("event_seq")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("worlds")
+}
+
+model Account {
+  id           BigInt   @id @default(autoincrement())
+  username     String
+  usernameKey  String   @unique @map("username_key")
+  passwordHash String   @map("password_hash")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("accounts")
+}
+
+model Session {
+  id        BigInt    @id @default(autoincrement())
+  accountId BigInt    @map("account_id")
+  tokenHash Bytes     @unique @map("token_hash")
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(6)
+
+  @@index([accountId])
+  @@map("sessions")
+}
+
+model Holding {
+  worldId     Int      @map("world_id")
+  id          BigInt   @default(autoincrement())
+  accountId   BigInt   @map("account_id")
+  name        String   @default("")
+  founded     Boolean  @default(false)
+  cashCents   BigInt   @default(0) @map("cash_cents")
+  level       Int      @default(1)
+  xp          BigInt   @default(0)
+  extra       Json     @default("{}")
+  version     BigInt   @default(0)
+  updatedTick BigInt   @default(0) @map("updated_tick")
+  updatedAt   DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@id([worldId, id])
+  @@unique([worldId, accountId])
+  @@map("holdings")
+}
+
+model Enterprise {
+  worldId   Int    @map("world_id")
+  holdingId BigInt @map("holding_id")
+  id        Int
+  name      String
+  family    String
+  hq        Json   @default("{}")
+
+  @@id([worldId, holdingId, id])
+  @@map("enterprises")
+}
+
+model ParcelOwner {
+  worldId      Int    @map("world_id")
+  parcelId     Int    @map("parcel_id")
+  holdingId    BigInt @map("holding_id")
+  enterpriseId Int    @map("enterprise_id")
+
+  @@id([worldId, parcelId])
+  @@index([worldId, holdingId])
+  @@map("parcel_owners")
+}
+
+model Stock {
+  worldId      Int    @map("world_id")
+  holdingId    BigInt @map("holding_id")
+  enterpriseId Int    @map("enterprise_id")
+  product      String
+  qty          BigInt
+
+  @@id([worldId, holdingId, enterpriseId, product])
+  @@map("stocks")
+}
+
+model Listing {
+  worldId     Int    @map("world_id")
+  holdingId   BigInt @map("holding_id")
+  id          Int
+  kind        String
+  product     String @default("")
+  qty         BigInt
+  qty0        BigInt
+  unitCents   BigInt @map("unit_cents")
+  expiresTick BigInt @map("expires_tick")
+  sold        BigInt @default(0)
+  earnedCents BigInt @default(0) @map("earned_cents")
+  acc         Int    @default(0)
+  src         Json   @default("[]")
+  sellerName  String @default("") @map("seller_name")
+  employee    Json   @default("{}")
+
+  @@id([worldId, holdingId, id])
+  @@map("listings")
+}
+
+model Command {
+  worldId     Int      @map("world_id")
+  accountId   BigInt   @map("account_id")
+  commandId   String   @map("command_id")
+  holdingId   BigInt   @map("holding_id")
+  type        String
+  requestHash String   @map("request_hash")
+  accepted    Boolean
+  reason      String   @default("")
+  result      Json
+  firstSeq    BigInt?  @map("first_seq")
+  lastSeq     BigInt?  @map("last_seq")
+  tick        BigInt
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@id([worldId, accountId, commandId])
+  @@map("commands")
+}
+
+model Event {
+  worldId   Int      @map("world_id")
+  seq       BigInt
+  holdingId BigInt?  @map("holding_id")
+  kind      String
+  payload   Json
+  tick      BigInt
+  commandId String?  @map("command_id")
+  accountId BigInt?  @map("account_id")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@id([worldId, seq])
+  @@index([worldId, holdingId, seq])
+  @@map("events")
+}
+
+model Deadline {
+  worldId   Int      @map("world_id")
+  holdingId BigInt   @map("holding_id")
+  kind      String
+  ref       String
+  dueTick   BigInt   @map("due_tick")
+  dueAt     DateTime @map("due_at") @db.Timestamptz(6)
+
+  @@id([worldId, holdingId, kind, ref])
+  @@index([worldId, dueTick])
+  @@map("deadlines")
+}

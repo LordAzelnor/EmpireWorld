@@ -1,0 +1,48 @@
+import http from 'node:http';
+import { spawn } from 'node:child_process';
+import { loadConfig } from './config.js';
+import { createPool } from './db.js';
+import { migrate } from './migrate.js';
+import { GodotLink } from './godot_link.js';
+import { World } from './world.js';
+import { Auth } from './auth.js';
+import { createApp } from './http.js';
+import { attachLive } from './live.js';
+import { Faults } from './faults.js';
+
+/** Assemble et démarre le service. Retourne { stop, world, server, config } (utilisé par le programme principal et par les tests). */
+export async function startService(overrides = {}) {
+  const config = loadConfig(overrides);
+  const log = (...a) => { if (!config.quiet) console.log(new Date().toISOString(), ...a); };
+  if (config.autoMigrate) await migrate(config.directUrl, { log });
+  const pool = createPool(config.databaseUrl, config.poolMax);
+  let godotProc = null;
+  if (config.godot.spawn) {
+    godotProc = spawn(config.godot.bin, ['--headless', '--path', config.godot.project, '--script', 'res://tools/server.gd', '--', '--port', String(config.godot.port), '--seed', String(config.worldSeed), ...(config.godot.testControls ? ['--test-controls'] : [])], { stdio: config.quiet ? 'ignore' : 'inherit' });
+  }
+  const link = new GodotLink(config.godot);
+  const world = new World({ pool, link, config, log, faults: new Faults(config.fault) });
+  await world.start();
+  const auth = new Auth({ pool, world, sessionDays: config.sessionDays });
+  const app = createApp({ world, auth, config, log });
+  const server = http.createServer(app);
+  const wss = attachLive({ server, world, auth, log });
+  await new Promise((resolve) => server.listen(config.http.port, config.http.host, resolve));
+  log(`service prêt sur http://${config.http.host}:${server.address().port} (monde ${config.worldCode}, tick ${world.tick})`);
+  const stop = async () => {
+    await world.stop();
+    for (const ws of wss.clients) ws.terminate();
+    server.closeAllConnections?.();
+    await new Promise((r) => server.close(r));
+    await pool.end();
+    if (godotProc) godotProc.kill('SIGTERM');
+  };
+  return { stop, world, server, config, pool, godotProc };
+}
+
+if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
+  const svc = await startService();
+  const shutdown = async () => { await svc.stop(); process.exit(0); };
+  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', shutdown);
+}

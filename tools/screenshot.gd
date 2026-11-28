@@ -1,7 +1,7 @@
 extends SceneTree
 ## Capture d'écran de la scène principale (nécessite un rendu, pas --headless).
 ##   godot --path . --rendering-method gl_compatibility --script res://tools/screenshot.gd -- --out cap.png
-##        [--scale F] [--select PID] [--back] [--open N] [--focus N] [--zoom 3] [--click] [--reset] [--found Nom:famille] [--buy id,id] [--build id:bâtiment,…] [--advance heures] [--sell produit] [--panel]
+##        [--scale F] [--select PID] [--back] [--open N] [--focus N] [--zoom 3] [--click] [--reset] [--found Nom:famille] [--buy id,id] [--build id:bâtiment,…] [--advance heures] [--sell produit] [--panel] [--train] [--tuto welcome|N] [--energy] [--order pid:ligne:recette:qté[:remplace]] [--search texte [--search-modal groupe]]
 
 func _initialize() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
@@ -9,11 +9,17 @@ func _initialize() -> void:
 	var i: int = args.find("--out")
 	if i >= 0 and i + 1 < args.size():
 		out = args[i + 1]
-	root.size = Vector2i(1280, 720)
+	var zi: int = args.find("--size")
+	if zi >= 0:
+		var wh: PackedStringArray = args[zi + 1].split("x")
+		root.size = Vector2i(int(wh[0]), int(wh[1]))
+	else:
+		root.size = Vector2i(1280, 720)
 	var sc: int = args.find("--scale")
 	if sc >= 0:
 		await process_frame
 		root.get_node("GameSettings").values["ui_scale"] = float(args[sc + 1])
+	root.get_node("Authority").set("online_default", false)   # ces outils jouent en solo (le jeu, lui, démarre en ligne)
 	var scene: Node = load("res://main.tscn").instantiate()
 	root.add_child(scene)
 	await process_frame
@@ -23,6 +29,8 @@ func _initialize() -> void:
 		await process_frame
 		waited += 1
 	var authority: Node = root.get_node("Authority")
+	if args.has("--notuto"):
+		root.get_node("GameSettings").set_value("show_tutorial", false)
 	if args.has("--reset") or args.has("--found"):
 		authority.submit(GameCommand.make("ResetGame"))
 	var fi: int = args.find("--found")
@@ -58,7 +66,7 @@ func _initialize() -> void:
 					var wl: int = root.get_node("DataRegistry").ruleset.building_lines(int(args[args.find("--auto-view") + 1]))
 					var bl2: Dictionary = authority.current.state.building_on(int(p["id"]))
 					while (bl2["lines"] as Array).size() < wl:
-						(bl2["lines"] as Array).append({"queue": [], "progress": 0, "running": false})
+						(bl2["lines"] as Array).append({"queue": [], "acc": 0, "running": false})
 					scene.call("_open_parcel_view", int(p["id"]))
 					await process_frame
 					await process_frame
@@ -78,12 +86,26 @@ func _initialize() -> void:
 		var bl: Dictionary = authority.current.state.building_on(5)
 		var want: int = root.get_node("DataRegistry").ruleset.building_lines(int(args[lvl + 1]))
 		while (bl["lines"] as Array).size() < want:
-			(bl["lines"] as Array).append({"queue": [], "progress": 0, "running": false})
+			(bl["lines"] as Array).append({"queue": [], "acc": 0, "running": false})
 		var ql: int = args.find("--queue")
 		if ql >= 0:
 			authority.submit(GameCommand.make("QueueProduction", {"parcel_id": 5, "line": 0, "recipe": 1, "count": 3}))
 	if args.has("--upgrade"):
 		authority.submit(GameCommand.make("UpgradeBuilding", {"parcel_id": 5}))
+	var ord: int = args.find("--order")   # --order pid:ligne:recette:quantité[:remplace] : commande en quantité (remplace = retire d'abord l'ordre en cours)
+	if ord >= 0:
+		var op: PackedStringArray = args[ord + 1].split(":")
+		if op.size() > 4:
+			authority.submit(GameCommand.make("RemoveOrder", {"parcel_id": int(op[0]), "line": int(op[1]), "index": 0}))
+		authority.submit(GameCommand.make("QueueProduction", {"parcel_id": int(op[0]), "line": int(op[1]), "recipe": int(op[2]), "count": int(op[3])}))
+	var adv2: int = args.find("--advance-after")   # heures de jeu écoulées APRÈS --order (barres d'avancement visibles)
+	if adv2 >= 0:
+		authority.current.advance(int(args[adv2 + 1]))
+	var stk0: int = args.find("--stock0")
+	if stk0 >= 0:
+		for spec0 in args[stk0 + 1].split(","):
+			var sp0: PackedStringArray = spec0.split(":")
+			StockRules.give(authority.current._rs, authority.current.state, sp0[0], int(sp0[1]))
 	var lst: int = args.find("--list")
 	if lst >= 0:
 		var lp: PackedStringArray = args[lst + 1].split(":")
@@ -111,6 +133,9 @@ func _initialize() -> void:
 	if asg >= 0:
 		var ap: PackedStringArray = args[asg + 1].split(":")
 		authority.submit(GameCommand.make("AssignEmployee", {"employee_id": int(ap[0]), "building_id": int(ap[1])}))
+	var af: int = args.find("--assign-first")
+	if af >= 0 and not authority.current.state.employees.is_empty():
+		authority.submit(GameCommand.make("AssignEmployee", {"employee_id": int((authority.current.state.employees[0] as Dictionary)["id"]), "building_id": int(args[af + 1])}))
 	if args.has("--ranking"):
 		scene.call("_open_ranking", "level")
 		await process_frame
@@ -121,7 +146,7 @@ func _initialize() -> void:
 	if stk >= 0:
 		for spec in args[stk + 1].split(","):
 			var sp: PackedStringArray = spec.split(":")
-			authority.current.state.add_stock(sp[0], int(sp[1]))
+			StockRules.give(authority.current._rs, authority.current.state, sp[0], int(sp[1]))
 	var sl: int = args.find("--sale")
 	if sl >= 0:
 		var sa: PackedStringArray = args[sl + 1].split(":")
@@ -166,6 +191,35 @@ func _initialize() -> void:
 			scene.call("_on_nav_pressed", "p:" + args[sec + 1])
 			await process_frame
 			await process_frame
+	var pvs: int = args.find("--pvset")
+	var scroll_to: int = -1
+	if pvs >= 0 and scene.get("_parcel_view") != null:
+		for kv in args[pvs + 1].split(";"):
+			var pair: PackedStringArray = kv.split("=")
+			var val: Variant = pair[1]
+			if pair[0] == "qty_text":
+				val = str(pair[1])
+			elif pair[1] == "true" or pair[1] == "false":
+				val = pair[1] == "true"
+			elif pair[1].is_valid_int():
+				val = int(pair[1])
+			if pair[0].begins_with("draft_"):
+				(scene.get("_parcel_view").call("_sale_draft", str(scene.get("_parcel_view").get("_prod"))) as Dictionary)[pair[0].substr(6)] = val
+			elif pair[0] == "flow_prod":
+				(scene.get("_parcel_view").get("_flow_sel") as Dictionary)["prod"] = str(val)
+			elif pair[0] == "lock":
+				scene.get("_parcel_view").set("_lock", {"parcel_id": int(scene.get("_parcel_view_id")), "line": int(val)})
+			elif pair[0] == "scroll":
+				scroll_to = int(val)
+			else:
+				scene.get("_parcel_view").set("_" + pair[0], val)
+		scene.get("_parcel_view").call("_render")
+		await process_frame
+		await process_frame
+		if scroll_to >= 0:   # après la mise en page, sinon le conteneur n'a pas encore de hauteur à défiler
+			scene.get("_parcel_view").get("_scroll").set("scroll_vertical", scroll_to)
+			await process_frame
+			await process_frame
 	var hv: int = args.find("--hq-view")
 	if hv >= 0:
 		scene.get("_parcel_view").call("_on_spot", "hq:" + args[hv + 1])
@@ -190,10 +244,53 @@ func _initialize() -> void:
 			scene.get("_market_panel").call("_render")
 		await process_frame
 		await process_frame
+	var ovl: int = args.find("--overlay")
+	if ovl >= 0:
+		scene.call("_open_sale_overlay", args[ovl + 1])
+		await process_frame
+		await process_frame
 	if args.has("--price"):
 		scene.call("_ask_price_product", "wheat")
 		await process_frame
 		await process_frame
+	if args.has("--tuto"):
+		# --tuto welcome | <n° d'étape à partir de 1> : active le tutoriel (écran de bienvenue ou étape donnée)
+		var tv: String = args[args.find("--tuto") + 1]
+		root.get_node("GameSettings").set_value("show_tutorial", true)
+		root.get_node("GameSettings").set_value("tutorial_step", 0 if tv == "welcome" else int(tv) - 1)
+		if tv == "welcome":
+			scene.call("_tut_offer", scene.call("_state"))
+		else:
+			scene.set("_tut_welcome", false)
+			(scene.get("_guide") as TutorialGuide).close_welcome()
+		scene.call("_refresh_tutorial", scene.call("_state"))
+		for k in 12:
+			await process_frame
+	if args.has("--train"):
+		scene.call("_open_employees")
+		await process_frame
+		await process_frame
+		var tp: Control = scene.get("_emp_panel")
+		tp.call("show_training", scene.call("_training_info", scene.call("_state"), 1000000))
+		await process_frame
+		await process_frame
+	if args.has("--energy"):
+		scene.call("_show_energy_detail")
+		await process_frame
+		await process_frame
+	var sq: int = args.find("--search")
+	if sq >= 0:
+		var sb: Node = scene.get("_search")
+		sb.call("field").grab_focus()
+		sb.call("set_text", args[sq + 1])
+		sb.call("run_now")
+		await process_frame
+		await process_frame
+		var smi: int = args.find("--search-modal")
+		if smi >= 0:
+			sb.call("open_modal", args[smi + 1])
+			await process_frame
+			await process_frame
 	var view: WorldMapView = _find_view(scene)
 	var z: int = args.find("--zoom")
 	if view != null and z >= 0:

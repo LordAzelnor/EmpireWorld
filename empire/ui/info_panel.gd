@@ -9,6 +9,7 @@ signal action_pressed(id: String)
 
 var _box: VBoxContainer
 var _title: Label
+var _scroll: ScrollContainer
 
 
 func _init(title: String = "") -> void:
@@ -40,6 +41,7 @@ func _init(title: String = "") -> void:
 	var x: UiIcon = UiIcon.make(UiIcon.Kind.CLOSE, 36)
 	x.position = Vector2(14, 12)
 	close.add_child(x)
+	close.set_meta("tut", "panel_close")
 	close.pressed.connect(func() -> void: closed.emit())
 	top.add_child(close)
 	var scroll := ScrollContainer.new()
@@ -47,6 +49,7 @@ func _init(title: String = "") -> void:
 	scroll.custom_minimum_size = Vector2(0, 520)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	outer.add_child(scroll)
+	_scroll = scroll
 	_box = VBoxContainer.new()
 	_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_box.add_theme_constant_override("separation", 12)
@@ -96,6 +99,9 @@ func show_sections(sections: Array) -> void:
 			bar.add_theme_stylebox_override("background", bg)
 			bar.add_theme_stylebox_override("fill", fg)
 			v.add_child(bar)
+		if sd.has("timeline"):
+			_scroll.custom_minimum_size.y = 680.0
+			_add_timeline(v, sd["timeline"])
 		for r in sd.get("rows", []):
 			var row := HBoxContainer.new()
 			v.add_child(row)
@@ -112,6 +118,73 @@ func show_sections(sections: Array) -> void:
 			var bid: String = str(bt[0])
 			btn.pressed.connect(func() -> void: action_pressed.emit(bid))
 			v.add_child(btn)
+
+
+## Frise chronologique à défilement horizontal. steps = [{label, items: [texte…], state: "done"|"current"|"todo"}]
+func _add_timeline(v: VBoxContainer, steps: Array) -> void:
+	var sc := ScrollContainer.new()
+	UiTheme.touch_scroll(sc)
+	sc.custom_minimum_size = Vector2(0, 360)
+	sc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	v.add_child(sc)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 0)
+	sc.add_child(row)
+	var cur_x: float = 0.0
+	var colw: float = 310.0
+	for i in steps.size():
+		var st: Dictionary = steps[i]
+		var state: String = str(st.get("state", "todo"))
+		if state == "current":
+			cur_x = float(i) * colw
+		var col := VBoxContainer.new()
+		col.custom_minimum_size = Vector2(colw, 0)
+		col.add_theme_constant_override("separation", 12)
+		row.add_child(col)
+		# rail + pastille du niveau
+		var rail := Control.new()
+		rail.custom_minimum_size = Vector2(colw, 76)
+		col.add_child(rail)
+		var done: bool = state != "todo"
+		var line := ColorRect.new()
+		line.color = UiTheme.GREEN if done and state != "current" else UiTheme.OUTLINE
+		line.position = Vector2(0 if i > 0 else colw / 2.0, 34)
+		line.size = Vector2(colw if i > 0 and i < steps.size() - 1 else colw / 2.0, 8)
+		if i > 0 and i == steps.size() - 1:
+			line.size.x = colw / 2.0
+		rail.add_child(line)
+		var dot := PanelContainer.new()
+		var dc: Color = UiTheme.GOLD if state == "current" else (UiTheme.GREEN if done else UiTheme.NAVY)
+		dot.add_theme_stylebox_override("panel", UiTheme.box(dc, 38, 5, UiTheme.OUTLINE, false))
+		dot.custom_minimum_size = Vector2(76, 76)
+		dot.position = Vector2(colw / 2.0 - 38.0, 0)
+		rail.add_child(dot)
+		var num: Label = UiTheme.label(str(st.get("label", "")), 28, Color.WHITE if state != "current" else UiTheme.NAVY_DARK, 4)
+		num.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		num.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		num.size = Vector2(76, 76)
+		dot.add_child(num)
+		# déblocages
+		var card := PanelContainer.new()
+		card.add_theme_stylebox_override("panel", UiTheme.box(UiTheme.NAVY if done else UiTheme.NAVY_DARK, 18, 4, UiTheme.OUTLINE, false))
+		card.custom_minimum_size = Vector2(colw - 28.0, 0)
+		var wrap := MarginContainer.new()
+		wrap.add_theme_constant_override("margin_left", 14)
+		wrap.add_theme_constant_override("margin_right", 14)
+		col.add_child(wrap)
+		wrap.add_child(card)
+		var iv := VBoxContainer.new()
+		iv.add_theme_constant_override("separation", 8)
+		card.add_child(iv)
+		for it in st.get("items", []):
+			var l: Label = UiTheme.label("• " + str(it), 19, UiTheme.TEXT if done else UiTheme.TEXT_SOFT, 3)
+			l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			l.custom_minimum_size = Vector2(colw - 70.0, 0)
+			iv.add_child(l)
+	var target: float = maxf(cur_x - colw, 0.0)
+	sc.set_deferred("scroll_horizontal", int(target))
+	get_tree().process_frame.connect(func() -> void: sc.scroll_horizontal = int(target), CONNECT_ONE_SHOT)
 
 
 ## schema : GameSettings.SCHEMA ; values : GameSettings.values. Les réglages pas encore actifs sont grisés.
@@ -179,7 +252,7 @@ func show_ranking(metrics: Array, current: String, rows: Array) -> void:
 	var contracts_btn := Button.new()
 	contracts_btn.custom_minimum_size = Vector2(0, 52)
 	UiTheme.style_button(contracts_btn, UiTheme.GREEN, 14)
-	contracts_btn.text = "MES CONTRATS"
+	contracts_btn.text = "Mes contrats"
 	contracts_btn.add_theme_font_size_override("font_size", 20)
 	contracts_btn.pressed.connect(func() -> void: action_pressed.emit("contracts"))
 	flow.add_child(contracts_btn)
@@ -206,7 +279,7 @@ func show_ranking(metrics: Array, current: String, rows: Array) -> void:
 		var see := Button.new()
 		see.custom_minimum_size = Vector2(120, 54)
 		UiTheme.style_button(see, UiTheme.BLUE, 16)
-		see.text = "FICHE"
+		see.text = "Fiche"
 		see.add_theme_font_size_override("font_size", 19)
 		var pid: int = int(rd["id"])
 		see.pressed.connect(func() -> void: action_pressed.emit("player:%d" % pid))

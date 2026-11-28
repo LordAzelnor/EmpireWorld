@@ -1,0 +1,95 @@
+// Scénario « Concurrence » : deux acheteurs visent en même temps le dernier lot d'un troisième compte.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { startDb, startGodot, startNode, pickParcels, Player, waitFor, rawQuery, setupProducer, assertOk } from './helpers/stack.js';
+
+let db, godot, svc, parcels;
+before(async () => {
+  db = await startDb();
+  godot = await startGodot(47600 + Math.floor(Math.random() * 300));
+  parcels = await pickParcels(godot.port, 'agriculture', 6);
+  svc = await startNode(db.url, godot.port);
+});
+after(async () => { await svc?.stop(); await godot?.stop(); await db?.stop(); });
+
+async function makeBuyer(name, parcel) {
+  const P = new Player(svc.base, name);
+  await P.register();
+  assertOk(await P.cmd('FoundSociety', { name: `Soc-${name}`, family: 'agriculture' }), 'fondation acheteur');
+  assertOk(await P.cmd('AcquireParcel', { parcel_id: parcel }), 'parcelle acheteur');
+  await P.sync();
+  return P;
+}
+
+test('deux acheteurs, un seul lot : une vente aboutit, le perdant garde son argent et reçoit un motif', async () => {
+  const S = new Player(svc.base, 'vendeur'); await S.register();
+  await setupProducer(S, 'Vendeuse', parcels[0]);
+  await waitFor(async () => { await S.sync(); return S.stock('wheat') >= 5; }, { what: 'stock du vendeur', timeout: 40000 });
+  const B = await makeBuyer('bruno', parcels[1]);
+  const C = await makeBuyer('carla', parcels[2]);
+  assertOk(await S.cmd('ListProduct', { product: 'wheat', qty: 5, unit_cents: 120 }), 'annonce');
+  await B.sync(); await C.sync();
+  const lid = B.state.foreign_listings[0].id;
+  const [b0, c0] = [B.cash, C.cash];
+  const [rb, rc] = await Promise.all([B.cmd('BuyListing', { listing_id: lid, qty: 5 }), C.cmd('BuyListing', { listing_id: lid, qty: 5 })]);
+  const winners = [rb, rc].filter((r) => r.accepted);
+  const losers = [rb, rc].filter((r) => !r.accepted);
+  assert.equal(winners.length, 1, 'une seule vente aboutit');
+  assert.equal(losers.length, 1);
+  assert.equal(losers[0].reason, 'listing_gone', 'motif explicite pour le perdant');
+  await B.sync(); await C.sync(); await S.sync();
+  const [winner, loser] = rb.accepted ? [B, C] : [C, B];
+  assert.equal(loser.cash, loser === B ? b0 : c0, 'le perdant conserve son argent');
+  assert.equal(loser.stock('wheat'), 0, 'le perdant ne reçoit rien');
+  assert.equal(winner.cash, (winner === B ? b0 : c0) - 600, 'le gagnant est débité une fois');
+  assert.equal(winner.stock('wheat'), 5);
+  const debits = await rawQuery(db.url, "SELECT count(*)::int AS n FROM events WHERE kind='ListingBought'");
+  assert.equal(debits[0].n, 1, 'une seule livraison dans le journal');
+  const cmds = await rawQuery(db.url, "SELECT accepted, reason FROM commands WHERE type='BuyListing' ORDER BY accepted DESC");
+  assert.deepEqual(cmds.map((c) => c.reason), ['', 'listing_gone'], 'les deux résultats sont conservés durablement');
+});
+
+test('garde SQL : si l\'annonce a changé en base entre la décision et la validation, la transaction refuse et la mémoire revient à la base', async () => {
+  const S = new Player(svc.base, 'vendeur2'); await S.register();
+  await setupProducer(S, 'Vendeuse2', parcels[3]);
+  await waitFor(async () => { await S.sync(); return S.stock('wheat') >= 5; }, { what: 'stock du vendeur 2', timeout: 40000 });
+  const B = await makeBuyer('basile', parcels[4]);
+  assertOk(await S.cmd('ListProduct', { product: 'wheat', qty: 5, unit_cents: 120 }), 'annonce');
+  await B.sync();
+  const lid = B.state.foreign_listings.find((l) => l.seller_name === 'Vendeuse2').id;
+  const cashBefore = B.cash;
+  // Un autre écrivain vide l'annonce en base après la décision de Godot : la garde « FOR UPDATE + qty >= n » doit le voir.
+  svc.world.hooks = { afterWorldLock: async () => { await rawQuery(db.url, "UPDATE listings SET qty = 2 WHERE holding_id = (SELECT id FROM holdings WHERE name='Vendeuse2')"); } };
+  const r = await B.cmd('BuyListing', { listing_id: lid, qty: 5 });
+  svc.world.hooks = null;
+  assert.equal(r.accepted, false);
+  assert.equal(r.reason, 'quantity_unavailable', 'motif explicite');
+  await B.sync();
+  assert.equal(B.cash, cashBefore, 'aucun débit');
+  assert.equal(B.stock('wheat'), 0, 'aucune livraison');
+  const row = (await rawQuery(db.url, "SELECT cash_cents FROM holdings WHERE name = 'Soc-basile'"))[0];
+  assert.equal(row.cash_cents, cashBefore, 'base inchangée pour l\'acheteur');
+  const l = await rawQuery(db.url, "SELECT qty FROM listings WHERE holding_id = (SELECT id FROM holdings WHERE name='Vendeuse2')");
+  assert.equal(l[0].qty, 2, 'la mémoire du jeu a été rechargée depuis la base (qui fait foi)');
+  await S.sync();
+  const mine = S.state.listings.find((x) => x.seller === 'player');
+  assert.equal(mine.qty, 2);
+});
+
+test('parcelle : la clé primaire de la base est la barrière ultime contre deux acquisitions', async () => {
+  const B = await makeBuyer('barnabe', parcels[5]);
+  const target = (await pickParcels(godot.port, 'agriculture', 1, parcels))[0];
+  const holding = (await rawQuery(db.url, "SELECT id FROM holdings WHERE name = 'Soc-barnabe'"))[0].id;
+  // Une autre société « prend » la parcelle en base juste avant la validation (écrivain concurrent)
+  const other = (await rawQuery(db.url, "SELECT id FROM holdings WHERE name = 'Vendeuse2'"))[0].id;
+  const ent = (await rawQuery(db.url, 'SELECT id FROM enterprises WHERE holding_id = $1', [other]))[0].id;
+  svc.world.hooks = { afterWorldLock: async () => { await rawQuery(db.url, 'INSERT INTO parcel_owners (world_id, parcel_id, holding_id, enterprise_id) VALUES (1,$1,$2,$3)', [target, other, ent]); } };
+  const r = await B.cmd('AcquireParcel', { parcel_id: target });
+  svc.world.hooks = null;
+  assert.equal(r.accepted, false);
+  assert.equal(r.reason, 'parcel_taken');
+  const n = await rawQuery(db.url, 'SELECT count(*)::int AS n FROM parcel_owners WHERE parcel_id = $1', [target]);
+  assert.equal(n[0].n, 1, 'un seul propriétaire en base');
+  const mine = await rawQuery(db.url, 'SELECT count(*)::int AS n FROM parcel_owners WHERE holding_id = $1', [holding]);
+  assert.equal(mine[0].n, 1, 'B n\'a que sa première parcelle');
+});

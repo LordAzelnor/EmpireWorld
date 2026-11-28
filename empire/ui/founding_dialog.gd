@@ -30,7 +30,7 @@ func setup(rs: Ruleset) -> void:
 	box.add_theme_constant_override("separation", 16)
 	card.add_child(box)
 
-	var title: Label = UiTheme.label("FONDE TA SOCIÉTÉ", 44, UiTheme.GOLD, 9)
+	var title: Label = UiTheme.label("Fonde ta société", 44, UiTheme.GOLD, 9)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
 
@@ -94,7 +94,7 @@ func setup(rs: Ruleset) -> void:
 	box.add_child(cash_row)
 
 	_start_button = Button.new()
-	_start_button.text = "COMMENCER"
+	_start_button.text = "Commencer"
 	_start_button.custom_minimum_size = Vector2(0, 84)
 	UiTheme.style_button(_start_button, UiTheme.GREEN, 26)
 	_start_button.add_theme_font_size_override("font_size", 36)

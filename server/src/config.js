@@ -1,0 +1,44 @@
+// Configuration lue dans l'environnement (voir .env.example). Aucun secret par défaut.
+import fs from 'node:fs';
+import path from 'node:path';
+
+function loadDotEnv(file) {
+  if (!fs.existsSync(file)) return;
+  for (const line of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
+    const m = /^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/.exec(line);
+    if (m && !line.trim().startsWith('#') && process.env[m[1]] === undefined) {
+      process.env[m[1]] = m[2].replace(/^"(.*)"$/, '$1');
+    }
+  }
+}
+loadDotEnv(path.resolve(process.cwd(), '.env'));
+
+const env = process.env;
+const int = (v, d) => (v === undefined || v === '' ? d : Number.parseInt(v, 10));
+
+export function loadConfig(overrides = {}) {
+  const cfg = {
+    databaseUrl: env.DATABASE_URL,
+    directUrl: env.DIRECT_URL || env.DATABASE_URL,
+    autoMigrate: env.AUTO_MIGRATE !== '0',
+    poolMax: int(env.PG_POOL_MAX, 10),
+    worldCode: env.WORLD_CODE || 'main',
+    worldSeed: int(env.WORLD_SEED, 2026),
+    tickMs: int(env.TICK_MS, 150000),
+    godot: {
+      host: env.GODOT_HOST || '127.0.0.1',
+      port: int(env.GODOT_PORT, 47001),
+      spawn: env.GODOT_SPAWN === '1',
+      bin: env.GODOT_BIN || 'godot',
+      project: path.resolve(process.cwd(), env.GODOT_PROJECT || '..'),
+      testControls: env.TEST_CONTROLS === '1' && env.NODE_ENV !== 'production',
+    },
+    http: { host: env.HOST || '127.0.0.1', port: int(env.PORT, 8080), trustProxy: int(env.TRUST_PROXY, 1), corsOrigins: (env.CORS_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean) },
+    sessionDays: int(env.SESSION_DAYS, 30),
+    fault: env.NODE_ENV === 'production' ? '' : env.EMPIRE_FAULT || '',   // injection de pannes pour les tests (jamais en production)
+    commandRate: { windowMs: 10000, max: 60 },
+    ...overrides,
+  };
+  if (!cfg.databaseUrl) throw new Error('DATABASE_URL manquant (voir server/.env.example)');
+  return cfg;
+}

@@ -1,0 +1,18 @@
+# Terminaison TLS : Caddy obtient et renouvelle seul le certificat (Let's Encrypt). Les WebSockets (WSS) passent sans réglage.
+# Remplacer play.exemple.fr par le sous-domaine géré dans Cloudflare (enregistrement A/AAAA vers l'IP du VPS).
+play.exemple.fr {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:8080 {
+		# Pas de délai de lecture : /v1/live reste ouverte (ping toutes les 25 s côté service)
+		transport http {
+			read_timeout 0
+		}
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+	}
+	log {
+		output file /var/log/caddy/empire.log
+	}
+}

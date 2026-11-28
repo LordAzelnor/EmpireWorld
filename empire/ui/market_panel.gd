@@ -77,12 +77,13 @@ func _init() -> void:
 	top.add_theme_constant_override("separation", 12)
 	outer.add_child(top)
 	top.add_child(UiIcon.make(UiIcon.Kind.COINS, 52))
-	var title: Label = UiTheme.label("MARCHÉ", 38, UiTheme.GOLD, 8)
+	var title: Label = UiTheme.label("Marché", 38, UiTheme.GOLD, 8)
 	title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	top.add_child(title)
-	_tab_products = _tab_button("PRODUITS", "products")
+	_tab_products = _tab_button("Produits", "products")
 	top.add_child(_tab_products)
-	_tab_employees = _tab_button("EMPLOYÉS", "employees")
+	_tab_employees = _tab_button("Employés", "employees")
+	_tab_employees.set_meta("tut", "market_employees")
 	top.add_child(_tab_employees)
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -96,6 +97,7 @@ func _init() -> void:
 	var x: UiIcon = UiIcon.make(UiIcon.Kind.CLOSE, 36)
 	x.position = Vector2(14, 12)
 	close.add_child(x)
+	close.set_meta("tut", "panel_close")
 	close.pressed.connect(func() -> void: closed.emit())
 	top.add_child(close)
 
@@ -212,7 +214,7 @@ func _render() -> void:
 	_cash_label.text = str(_info.get("cash_text", ""))
 	UiTheme.style_button(_tab_products, UiTheme.TEAL if tab == "products" else UiTheme.NAVY_LIGHT, 18)
 	UiTheme.style_button(_tab_employees, UiTheme.TEAL if tab == "employees" else UiTheme.NAVY_LIGHT, 18)
-	_sort_btn.text = {"cat": "TRI : CATÉGORIE", "price_asc": "TRI : PRIX ▲", "price_desc": "TRI : PRIX ▼", "name": "TRI : NOM A-Z", "best": "TRI : QUANTITÉ / NIVEAU"}[sort_mode]
+	_sort_btn.text = {"cat": "Tri : catégorie", "price_asc": "Tri : prix ▲", "price_desc": "Tri : prix ▼", "name": "Tri : nom A-Z", "best": "Tri : quantité / niveau"}[sort_mode]
 	for c in _bar_holder.get_children():
 		c.queue_free()
 	var bar_filters: Array = (_info.get("filters", []) as Array).duplicate()
@@ -242,7 +244,7 @@ func _render_lists() -> void:
 			_left.add_child(UiTheme.label("Aucune offre dans cette catégorie pour l'instant : le marché se renouvelle chaque jour.", 20, UiTheme.TEXT_SOFT, 3))
 		for o in offers:
 			_left.add_child(_product_offer(o))
-		_right.add_child(UiTheme.label("MON STOCK · à vendre", 24, UiTheme.GOLD, 5))
+		_right.add_child(UiTheme.label("Mon stock · à vendre", 24, UiTheme.GOLD, 5))
 		var stock: Array = _sorted(_info.get("stock", []), "price_cents")
 		if stock.is_empty():
 			_right.add_child(UiTheme.label("Rien à vendre dans cette catégorie.", 19, UiTheme.TEXT_SOFT, 3))
@@ -255,10 +257,10 @@ func _render_lists() -> void:
 			_left.add_child(UiTheme.label("Personne dans cette catégorie : de nouvelles cartes arrivent chaque jour.", 20, UiTheme.TEXT_SOFT, 3))
 		for o in offers_e:
 			_left.add_child(_employee_offer(o))
-		_right.add_child(UiTheme.label("MON ÉQUIPE · %s" % str(_info.get("count_text", "")), 24, UiTheme.GOLD, 5))
+		_right.add_child(UiTheme.label("Mon équipe · %s" % str(_info.get("count_text", "")), 24, UiTheme.GOLD, 5))
 		for e in _sorted(_info.get("team", []), "value_cents"):
 			_right.add_child(_team_row(e))
-	_right.add_child(UiTheme.label("MES ANNONCES (%d)" % mine.size(), 24, UiTheme.GOLD, 5))
+	_right.add_child(UiTheme.label("Mes annonces (%d)" % mine.size(), 24, UiTheme.GOLD, 5))
 	if mine.is_empty():
 		_right.add_child(UiTheme.label("Aucune annonce en cours.", 19, UiTheme.TEXT_SOFT, 3))
 	for l in mine:
@@ -310,12 +312,12 @@ func _product_offer(o: Dictionary) -> Control:
 	btns.add_theme_constant_override("separation", 6)
 	h.add_child(btns)
 	var lid: int = int(o["listing_id"])
-	var b_all: Button = _btn("TOUT · %s" % str(o["total_text"]), UiTheme.GREEN if bool(o["affordable"]) else UiTheme.GREY, 250, 50, func() -> void: buy_pressed.emit(lid, -1))
+	var b_all: Button = _btn("Tout · %s" % str(o["total_text"]), UiTheme.GREEN if bool(o["affordable"]) else UiTheme.GREY, 250, 50, func() -> void: buy_pressed.emit(lid, -1))
 	b_all.disabled = not bool(o["affordable"])
 	btns.add_child(b_all)
 	var small: int = mini(10, int(o["qty"]))
 	if int(o["qty"]) > 10:
-		var b10: Button = _btn("ACHETER 10 · %s" % str(o["small_text"]), UiTheme.BLUE, 250, 42, func() -> void: buy_pressed.emit(lid, small), 17)
+		var b10: Button = _btn("Acheter 10 · %s" % str(o["small_text"]), UiTheme.BLUE, 250, 42, func() -> void: buy_pressed.emit(lid, small), 17)
 		b10.disabled = not bool(o["small_affordable"])
 		btns.add_child(b10)
 	return card
@@ -337,7 +339,7 @@ func _employee_offer(e: Dictionary) -> Control:
 	line.add_child(UiTheme.label(str(e["name"]), 26, UiTheme.TEXT, 5))
 	line.add_child(UiTheme.chip(str(e["spec_name"]), e["spec_color"], 16))
 	if int(e.get("manager_level", 0)) > 0:
-		line.add_child(UiTheme.chip("MANAGER niv. %d" % int(e["manager_level"]), UiTheme.GOLD, 16))
+		line.add_child(UiTheme.chip("Manager niv. %d" % int(e["manager_level"]), UiTheme.GOLD, 16))
 	info.add_child(UiTheme.label("%d ans · %s" % [int(e["age"]), str(e["skills_text"])], 18, UiTheme.TEXT_SOFT, 3))
 	if int(e.get("manager_level", 0)) > 0:
 		info.add_child(UiTheme.label(str(e["bonus_text"]), 17, UiTheme.GOLD, 3))
@@ -348,7 +350,9 @@ func _employee_offer(e: Dictionary) -> Control:
 	pr.add_child(UiTheme.label(str(e["price_text"]), 28, UiTheme.GOLD, 5))
 	pr.add_child(_delta_chip(float(e["delta_pct"]), "vs valeur"))
 	var lid: int = int(e["listing_id"])
-	var buy: Button = _btn("ACHETER", UiTheme.GREEN if bool(e["affordable"]) else UiTheme.GREY, 150, 56, func() -> void: buy_pressed.emit(lid, 1), 21)
+	var buy: Button = _btn("Acheter", UiTheme.GREEN if bool(e["affordable"]) else UiTheme.GREY, 150, 56, func() -> void: buy_pressed.emit(lid, 1), 21)
+	if bool(e["affordable"]):
+		buy.set_meta("tut", "hire")
 	buy.disabled = not bool(e["affordable"])
 	h.add_child(buy)
 	return card
@@ -364,6 +368,13 @@ func _stock_row(s: Dictionary) -> Control:
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(left)
 	left.add_child(UiTheme.label("%s  × %d" % [str(s["name"]), int(s["qty"])], 24, UiTheme.TEXT, 5))
+	var avail: String = "Disponible au total : %d" % int(s["qty"])
+	if str(s.get("detail", "")) != "":
+		avail += "\n" + str(s["detail"])
+	var al: Label = UiTheme.label(avail, 16, UiTheme.TEXT_SOFT, 3)
+	al.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	al.custom_minimum_size = Vector2(200, 0)
+	left.add_child(al)
 	var pct: float = float(s["change_pct"])
 	left.add_child(UiTheme.label("Cours %s %s %.1f %%" % [str(s["price_text"]), "▲" if pct >= 0.0 else "▼", absf(pct)], 17, UiTheme.GREEN if pct >= 0.0 else UiTheme.RED, 3))
 	var spark := Sparkline.new()
@@ -372,7 +383,14 @@ func _stock_row(s: Dictionary) -> Control:
 	spark.color = UiTheme.GREEN if pct >= 0.0 else UiTheme.RED
 	h.add_child(spark)
 	var pid: String = str(s["id"])
-	h.add_child(_btn("VENDRE", UiTheme.ORANGE, 118, 52, func() -> void: sell_product_pressed.emit(pid), 20))
+	var sell_btn: Button = _btn("Vendre", UiTheme.ORANGE, 118, 52, func() -> void: sell_product_pressed.emit(pid), 20)
+	sell_btn.set_meta("tut", "sell_product")
+	h.add_child(sell_btn)
+	spark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	card.gui_input.connect(func(ev: InputEvent) -> void:   # toucher le produit ouvre sa fiche « Stock et ventes »
+		if ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+			sell_product_pressed.emit(pid))
 	return card
 
 
@@ -388,7 +406,7 @@ func _team_row(e: Dictionary) -> Control:
 	left.add_child(UiTheme.label(str(e["name"]), 22, UiTheme.TEXT, 4))
 	left.add_child(UiTheme.label("%s · valeur %s" % [str(e["spec_name"]), str(e["value_text"])], 16, UiTheme.TEXT_SOFT, 3))
 	var id: int = int(e["id"])
-	h.add_child(_btn("VENDRE", UiTheme.ORANGE, 118, 50, func() -> void: sell_employee_pressed.emit(id), 20))
+	h.add_child(_btn("Vendre", UiTheme.ORANGE, 118, 50, func() -> void: sell_employee_pressed.emit(id), 20))
 	return card
 
 
@@ -405,6 +423,6 @@ func _my_listing_row(l: Dictionary) -> Control:
 	left.add_child(UiTheme.label("%s · %s" % [str(l["price_text"]), str(l["detail"])], 16, UiTheme.GOLD, 3))
 	left.add_child(UiTheme.label(str(l.get("left_text", "")), 15, UiTheme.ORANGE if int(l.get("hours_left", 99)) <= 12 else UiTheme.TEXT_SOFT, 2))
 	var lid: int = int(l["listing_id"])
-	h.add_child(_btn("PRIX", UiTheme.BLUE, 90, 46, func() -> void: relist_pressed.emit(lid), 18))
-	h.add_child(_btn("RETIRER", UiTheme.GREY, 118, 46, func() -> void: cancel_pressed.emit(lid), 18))
+	h.add_child(_btn("Prix", UiTheme.BLUE, 90, 46, func() -> void: relist_pressed.emit(lid), 18))
+	h.add_child(_btn("Retirer", UiTheme.GREY, 118, 46, func() -> void: cancel_pressed.emit(lid), 18))
 	return card

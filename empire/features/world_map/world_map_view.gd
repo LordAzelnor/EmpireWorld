@@ -79,6 +79,7 @@ var _auto_latched: bool = false
 var _hover_parcel: int = -1
 var _hover_bubble: int = -1
 var _owned: Dictionary = {}
+var _pies: Dictionary = {}   # région -> [[couleur, part], …] : répartition des parcelles par métier
 var _status: Dictionary = {}   # id de parcelle -> "buyable" | "auction" | "locked"
 var _anim: bool = false
 var _target_camera: Vector2 = Vector2.ZERO
@@ -323,6 +324,44 @@ func _world_to_screen(w: Vector2) -> Vector2:
 
 func _bubble_radius(region: Dictionary) -> float:
 	return clampf(14.0 + sqrt(float(int(region["available_count"]))) * 1.1, 17.0, 38.0)
+
+
+## Répartition (fixe) des parcelles de la région par métier, dans l'ordre des métiers.
+func _pie_of(region_index: int) -> Array:
+	if _pies.has(region_index):
+		return _pies[region_index]
+	var counts: Dictionary = {}
+	var total: int = 0
+	for i in _index.by_region.get(region_index, PackedInt32Array()):
+		var fam: String = str((_index.parcels[i] as Dictionary)["family"])
+		counts[fam] = int(counts.get(fam, 0)) + 1
+		total += 1
+	var out: Array = []
+	var keys: Array = counts.keys()
+	keys.sort()
+	for k in keys:
+		out.append([FAMILY_COLORS.get(k, Color.GRAY), float(counts[k]) / float(maxi(total, 1))])
+	_pies[region_index] = out
+	return out
+
+
+func _draw_pie(c: Vector2, r: float, slices: Array) -> void:
+	var a0: float = -PI / 2.0
+	for s in slices:
+		var frac: float = float((s as Array)[1])
+		var a1: float = a0 + TAU * frac
+		var steps: int = maxi(3, int(ceil(frac * 36.0)))
+		var pts := PackedVector2Array([c])
+		for k in steps + 1:
+			var a: float = lerpf(a0, a1, float(k) / float(steps))
+			pts.append(c + Vector2(cos(a), sin(a)) * r)
+		draw_colored_polygon_safe(pts, (s as Array)[0])
+		a0 = a1
+
+
+func draw_colored_polygon_safe(pts: PackedVector2Array, col: Color) -> void:
+	if pts.size() >= 3:
+		_ov.draw_colored_polygon(pts, col)
 
 
 func _bubble_at(screen_pos: Vector2) -> int:
@@ -579,9 +618,15 @@ func _draw_bubbles(font: Font) -> void:
 		_ov.draw_circle(c + Vector2(0, 4), rr + 2.0, Color(0, 0, 0, 0.35))
 		_ov.draw_colored_polygon(PackedVector2Array([c + Vector2(-rr * 0.5, rr * 0.7), c + Vector2(rr * 0.5, rr * 0.7), c + Vector2(0, rr + 11.0)]), Color("#0a1226"))
 		_ov.draw_circle(c, rr + 3.0, Color("#0a1226"))
-		_ov.draw_circle(c, rr, Color("#16315a") if not hot else Color("#21457d"))
-		_ov.draw_arc(c, rr - 1.5, 0.0, TAU, 28, Color("#ffc94d") if hot else Color("#ffb020"), 4.0, true)
-		_ov.draw_arc(c, rr - 8.0, PI * 1.1, PI * 1.9, 20, Color(1, 1, 1, 0.3), 3.0, true)
+		_ov.draw_circle(c, rr, Color("#16315a"))
+		var pie: Array = _pie_of(i)
+		if pie.is_empty():
+			_ov.draw_circle(c, rr, Color("#21457d") if hot else Color("#16315a"))
+		else:
+			_draw_pie(c, rr, pie)
+		if hot:
+			_ov.draw_arc(c, rr + 1.0, 0.0, TAU, 28, Color(1, 1, 1, 0.9), 3.0, true)
+		_ov.draw_arc(c, rr - 1.0, PI * 1.1, PI * 1.9, 20, Color(1, 1, 1, 0.25), 3.0, true)
 		var txt: String = str(count)
 		var fs: int = 22 if count < 1000 else 17
 		var bf: Font = UiTheme.bold_font()

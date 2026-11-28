@@ -1,0 +1,207 @@
+// Écritures SQL du monde. Une seule transaction par commande ou par lot de ticks :
+//   état des sociétés touchées + résultat de la commande + journal d'événements + échéances + dernier tick réglé.
+// Le serveur de jeu (Godot) décide ; ici on VÉRIFIE avant d'écrire (versions, annonce, fonds) et on refuse de valider si les deux versions du monde divergent.
+
+export class GuardFailed extends Error {
+  constructor(reason, detail = '') { super(`${reason}${detail ? ` (${detail})` : ''}`); this.reason = reason; }
+}
+export class StaleState extends Error {
+  constructor(detail) { super(`état périmé : ${detail}`); }
+}
+export class Desync extends Error {
+  constructor(detail) { super(`écart entre le serveur de jeu et la base : ${detail}`); }
+}
+
+const NOISY = new Set(['MarketTick']);   // recréé côté client à chaque mise à jour : inutile dans le journal
+
+/** Lit toutes les sociétés du monde au format de lignes attendu par le serveur de jeu (HoldingCodec.from_rows). */
+export async function loadWorldRows(db, worldId) {
+  const [h, e, o, s, l] = await Promise.all([
+    db.query('SELECT id, name, founded, cash_cents, level, xp, extra, version FROM holdings WHERE world_id=$1 ORDER BY id', [worldId]),
+    db.query('SELECT holding_id, id, name, family, hq FROM enterprises WHERE world_id=$1 ORDER BY holding_id, id', [worldId]),
+    db.query('SELECT holding_id, parcel_id, enterprise_id FROM parcel_owners WHERE world_id=$1 ORDER BY holding_id, parcel_id', [worldId]),
+    db.query('SELECT holding_id, enterprise_id, product, qty FROM stocks WHERE world_id=$1 ORDER BY holding_id, enterprise_id, product', [worldId]),
+    db.query('SELECT holding_id, id, kind, product, qty, qty0, unit_cents, expires_tick, sold, earned_cents, acc, src, seller_name, employee FROM listings WHERE world_id=$1 ORDER BY holding_id, id', [worldId]),
+  ]);
+  const by = new Map();
+  const versions = new Map();
+  for (const r of h.rows) {
+    by.set(r.id, {
+      holding_id: r.id,
+      holding: { name: r.name, founded: r.founded, cash_cents: r.cash_cents, level: r.level, xp: r.xp },
+      enterprises: [], stocks: [], owners: [], listings: [], extra: r.extra || {},
+    });
+    versions.set(r.id, r.version);
+  }
+  for (const r of e.rows) by.get(r.holding_id)?.enterprises.push({ id: r.id, name: r.name, family: r.family, hq: r.hq });
+  for (const r of o.rows) by.get(r.holding_id)?.owners.push({ parcel_id: r.parcel_id, enterprise_id: r.enterprise_id });
+  for (const r of s.rows) by.get(r.holding_id)?.stocks.push({ enterprise_id: r.enterprise_id, product: r.product, qty: r.qty });
+  for (const r of l.rows) by.get(r.holding_id)?.listings.push({ id: r.id, kind: r.kind, product: r.product, qty: r.qty, qty0: r.qty0, unit_cents: r.unit_cents, expires_tick: r.expires_tick, sold: r.sold, earned_cents: r.earned_cents, acc: r.acc, src: r.src, seller_name: r.seller_name, employee: r.employee });
+  return { holdings: [...by.values()], versions };
+}
+
+async function replaceHolding(c, worldId, hid, rows, tick, expectedVersion) {
+  const h = rows.holding;
+  const up = await c.query(
+    `UPDATE holdings SET name=$3, founded=$4, cash_cents=$5, level=$6, xp=$7, extra=$8::jsonb, version=version+1, updated_tick=$9, updated_at=now()
+      WHERE world_id=$1 AND id=$2 AND version=$10 RETURNING version`,
+    [worldId, hid, h.name, h.founded, h.cash_cents, h.level, h.xp, JSON.stringify(rows.extra || {}), tick, expectedVersion],
+  );
+  if (up.rowCount !== 1) throw new StaleState(`société ${hid}`);
+  await c.query('DELETE FROM listings WHERE world_id=$1 AND holding_id=$2', [worldId, hid]);
+  await c.query('DELETE FROM stocks WHERE world_id=$1 AND holding_id=$2', [worldId, hid]);
+  await c.query('DELETE FROM parcel_owners WHERE world_id=$1 AND holding_id=$2', [worldId, hid]);
+  await c.query('DELETE FROM enterprises WHERE world_id=$1 AND holding_id=$2', [worldId, hid]);
+  const J = (a) => JSON.stringify(a || []);
+  if (rows.enterprises?.length) {
+    await c.query(`INSERT INTO enterprises (world_id, holding_id, id, name, family, hq)
+      SELECT $1, $2, x.id, x.name, x.family, COALESCE(x.hq, '{}'::jsonb) FROM jsonb_to_recordset($3::jsonb) AS x(id int, name text, family text, hq jsonb)`, [worldId, hid, J(rows.enterprises)]);
+  }
+  if (rows.owners?.length) {
+    try {
+      await c.query(`INSERT INTO parcel_owners (world_id, parcel_id, holding_id, enterprise_id)
+        SELECT $1, x.parcel_id, $2, x.enterprise_id FROM jsonb_to_recordset($3::jsonb) AS x(parcel_id int, enterprise_id int)`, [worldId, hid, J(rows.owners)]);
+    } catch (e) {
+      if (e.code === '23505') throw new GuardFailed('parcel_taken', 'parcelle déjà attribuée à une autre société');
+      throw e;
+    }
+  }
+  if (rows.stocks?.length) {
+    await c.query(`INSERT INTO stocks (world_id, holding_id, enterprise_id, product, qty)
+      SELECT $1, $2, x.enterprise_id, x.product, x.qty FROM jsonb_to_recordset($3::jsonb) AS x(enterprise_id int, product text, qty bigint)`, [worldId, hid, J(rows.stocks)]);
+  }
+  if (rows.listings?.length) {
+    await c.query(`INSERT INTO listings (world_id, holding_id, id, kind, product, qty, qty0, unit_cents, expires_tick, sold, earned_cents, acc, src, seller_name, employee)
+      SELECT $1, $2, x.id, x.kind, x.product, x.qty, x.qty0, x.unit_cents, x.expires_tick, x.sold, x.earned_cents, x.acc, COALESCE(x.src, '[]'::jsonb), x.seller_name, COALESCE(x.employee, '{}'::jsonb)
+        FROM jsonb_to_recordset($3::jsonb) AS x(id int, kind text, product text, qty bigint, qty0 bigint, unit_cents bigint, expires_tick bigint, sold bigint, earned_cents bigint, acc int, src jsonb, seller_name text, employee jsonb)`, [worldId, hid, J(rows.listings)]);
+  }
+  return expectedVersion + 1;
+}
+
+/**
+ * Garde de l'achat entre joueurs, exécutée DANS la transaction avec les verrous de ligne :
+ *   - l'annonce existe encore, avec assez d'unités et au prix décidé ;
+ *   - l'acheteur a les fonds ;
+ *   - mises à jour conditionnelles (qty >= n, cash >= coût) : même si deux transactions se croisent, la seconde échoue proprement.
+ * Retourne les valeurs attendues après l'échange, comparées ensuite à ce que le serveur de jeu a calculé.
+ */
+async function guardTrade(c, worldId, trade) {
+  const { seller, buyer, listing_id: lid, qty, cost, unit_cents: unit } = trade;
+  const l = await c.query('SELECT qty, unit_cents FROM listings WHERE world_id=$1 AND holding_id=$2 AND id=$3 FOR UPDATE', [worldId, seller, lid]);
+  if (l.rowCount === 0) throw new GuardFailed('listing_gone', 'annonce absente ou déjà vendue');
+  if (l.rows[0].qty < qty) throw new GuardFailed('quantity_unavailable', `reste ${l.rows[0].qty}`);
+  if (l.rows[0].unit_cents !== unit || unit * qty !== cost) throw new GuardFailed('price_changed', 'le prix de l\'annonce a changé');
+  const b = await c.query('SELECT cash_cents FROM holdings WHERE world_id=$1 AND id=$2 FOR UPDATE', [worldId, buyer]);
+  if (b.rowCount === 0 || b.rows[0].cash_cents < cost) throw new GuardFailed('insufficient_funds', 'fonds insuffisants à la validation');
+  const upL = await c.query('UPDATE listings SET qty = qty - $4 WHERE world_id=$1 AND holding_id=$2 AND id=$3 AND qty >= $4', [worldId, seller, lid, qty]);
+  const upB = await c.query('UPDATE holdings SET cash_cents = cash_cents - $3 WHERE world_id=$1 AND id=$2 AND cash_cents >= $3 RETURNING cash_cents', [worldId, buyer, cost]);
+  if (upL.rowCount !== 1 || upB.rowCount !== 1) throw new GuardFailed('listing_gone', 'mise à jour conditionnelle refusée');
+  const upS = await c.query('UPDATE holdings SET cash_cents = cash_cents + $3 WHERE world_id=$1 AND id=$2 RETURNING cash_cents', [worldId, seller, cost]);
+  return { buyerCash: upB.rows[0].cash_cents, sellerCash: upS.rows[0].cash_cents, listingLeft: l.rows[0].qty - qty };
+}
+
+/**
+ * Valide un lot dans UNE transaction.
+ * batch = { worldId, rows: {hid: rows}, versions: Map, events: [{holding_id, type, payload, tick}], deadlines: {hid: [...]}, tick, lastTick?,
+ *           command?: {accountId, commandId, holdingId, type, requestHash, accepted, reason, result}, trade?, hooks? }
+ * Retourne { firstSeq, lastSeq, versions: Map(nouvelles versions) }.
+ */
+export async function commitBatch(pool, batch) {
+  const { worldId } = batch;
+  const c = await pool.connect();
+  try {
+    await c.query('BEGIN');
+    const w = (await c.query('SELECT event_seq, last_tick, epoch_ms, tick_ms FROM worlds WHERE id=$1 FOR UPDATE', [worldId])).rows[0];
+    if (!w) throw new Error('monde inconnu');
+    if (batch.hooks?.afterWorldLock) await batch.hooks.afterWorldLock(c);   // points d'injection des tests de concurrence
+    const hids = Object.keys(batch.rows).map(Number).sort((a, b) => a - b);   // même ordre de verrouillage partout : pas d'interblocage
+    const locked = new Map();
+    for (const hid of hids) {
+      const r = await c.query('SELECT version, cash_cents FROM holdings WHERE world_id=$1 AND id=$2 FOR UPDATE', [worldId, hid]);
+      if (r.rowCount === 0) throw new StaleState(`société ${hid} inconnue`);
+      if (r.rows[0].version !== batch.versions.get(hid)) throw new StaleState(`société ${hid} : version ${r.rows[0].version} en base, ${batch.versions.get(hid)} en mémoire`);
+      locked.set(hid, r.rows[0]);
+    }
+    let expectedAfter = null;
+    if (batch.trade) {
+      expectedAfter = await guardTrade(c, worldId, batch.trade);
+      const rb = batch.rows[String(batch.trade.buyer)];
+      const rs = batch.rows[String(batch.trade.seller)];
+      if (!rb || !rs) throw new Desync('lignes de l\'acheteur ou du vendeur absentes');
+      if (rb.holding.cash_cents !== expectedAfter.buyerCash) throw new Desync(`solde acheteur ${rb.holding.cash_cents} ≠ ${expectedAfter.buyerCash}`);
+      if (rs.holding.cash_cents !== expectedAfter.sellerCash) throw new Desync(`solde vendeur ${rs.holding.cash_cents} ≠ ${expectedAfter.sellerCash}`);
+      const left = rs.listings.find((x) => x.id === batch.trade.listing_id);
+      if ((left ? left.qty : 0) !== expectedAfter.listingLeft) throw new Desync('quantité restante de l\'annonce');
+    }
+    const newVersions = new Map();
+    for (const hid of hids) newVersions.set(hid, await replaceHolding(c, worldId, hid, batch.rows[String(hid)], batch.tick, batch.versions.get(hid)));
+    // échéances : réécrites pour chaque société écrite
+    for (const hid of hids) {
+      await c.query('DELETE FROM deadlines WHERE world_id=$1 AND holding_id=$2', [worldId, hid]);
+      const dl = (batch.deadlines?.[String(hid)] || []).map((d) => ({ kind: d.kind, ref: d.ref, due_tick: d.due_tick }));
+      if (dl.length) {
+        await c.query(`INSERT INTO deadlines (world_id, holding_id, kind, ref, due_tick, due_at)
+          SELECT $1, $2, x.kind, x.ref, x.due_tick, to_timestamp(($3::bigint + x.due_tick * $4::bigint) / 1000.0)
+            FROM jsonb_to_recordset($5::jsonb) AS x(kind text, ref text, due_tick bigint)`, [worldId, hid, w.epoch_ms, w.tick_ms, JSON.stringify(dl)]);
+      }
+    }
+    // journal d'événements (numéros sans trou, attribués sous le verrou du monde)
+    const evs = (batch.events || []).filter((e) => !NOISY.has(e.type));
+    let seq = w.event_seq;
+    const firstSeq = evs.length ? seq + 1 : null;
+    const rowsEv = evs.map((e) => ({ seq: ++seq, holding_id: e.holding_id || null, kind: e.type, payload: e.payload || {}, tick: e.tick ?? batch.tick, command_id: batch.command?.commandId ?? null, account_id: batch.command?.accountId ?? null }));
+    if (rowsEv.length) {
+      await c.query(`INSERT INTO events (world_id, seq, holding_id, kind, payload, tick, command_id, account_id)
+        SELECT $1, x.seq, x.holding_id, x.kind, x.payload, x.tick, x.command_id, x.account_id
+          FROM jsonb_to_recordset($2::jsonb) AS x(seq bigint, holding_id bigint, kind text, payload jsonb, tick bigint, command_id text, account_id bigint)`, [worldId, JSON.stringify(rowsEv)]);
+    }
+    const lastSeq = evs.length ? seq : null;
+    if (batch.command) {
+      const k = batch.command;
+      await c.query(`INSERT INTO commands (world_id, account_id, command_id, holding_id, type, request_hash, accepted, reason, result, first_seq, last_seq, tick)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11,$12)`,
+      [worldId, k.accountId, k.commandId, k.holdingId, k.type, k.requestHash, k.accepted, k.reason || '', JSON.stringify({ ...k.result, cursor: seq }), firstSeq, lastSeq, batch.tick]);
+    }
+    await c.query('UPDATE worlds SET event_seq=$2, last_tick=GREATEST(last_tick,$3) WHERE id=$1', [worldId, seq, batch.lastTick ?? w.last_tick]);
+    if (batch.hooks?.beforeCommit) await batch.hooks.beforeCommit(c);
+    await c.query('COMMIT');
+    return { firstSeq, lastSeq, cursor: seq, versions: newVersions, journal: rowsEv };
+  } catch (e) {
+    try { await c.query('ROLLBACK'); } catch { /* connexion perdue */ }
+    throw e;
+  } finally {
+    c.release();
+  }
+}
+
+/** Mémorise le résultat d'un refus décidé à la validation (la mémoire du jeu a été restituée, aucune ligne n'est écrite). */
+export async function recordRejection(pool, worldId, command) {
+  const c = await pool.connect();
+  try {
+    await c.query('BEGIN');
+    const w = (await c.query('SELECT event_seq FROM worlds WHERE id=$1 FOR UPDATE', [worldId])).rows[0];
+    await c.query(`INSERT INTO commands (world_id, account_id, command_id, holding_id, type, request_hash, accepted, reason, result, tick)
+      VALUES ($1,$2,$3,$4,$5,$6,false,$7,$8::jsonb,$9) ON CONFLICT DO NOTHING`,
+    [worldId, command.accountId, command.commandId, command.holdingId, command.type, command.requestHash, command.reason, JSON.stringify({ ...command.result, cursor: w.event_seq }), command.tick]);
+    await c.query('COMMIT');
+    return w.event_seq;
+  } catch (e) {
+    try { await c.query('ROLLBACK'); } catch { /* ignoré */ }
+    throw e;
+  } finally {
+    c.release();
+  }
+}
+
+export async function findCommand(pool, worldId, accountId, commandId) {
+  const r = await pool.query('SELECT request_hash, accepted, reason, result, type FROM commands WHERE world_id=$1 AND account_id=$2 AND command_id=$3', [worldId, accountId, commandId]);
+  return r.rows[0] || null;
+}
+
+/** Événements visibles d'un compte après le curseur : les publics et ceux de sa société. */
+export async function eventsAfter(pool, worldId, holdingId, after, limit = 1000) {
+  const r = await pool.query(
+    `SELECT seq, holding_id, kind, payload, tick FROM events WHERE world_id=$1 AND seq > $2 AND (holding_id IS NULL OR holding_id = $3) ORDER BY seq LIMIT $4`,
+    [worldId, after, holdingId, limit + 1]);
+  return r.rows;
+}

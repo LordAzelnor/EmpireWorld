@@ -11,6 +11,8 @@ signal zoom_pressed(factor: float)
 signal home_pressed()
 signal action_pressed(kind: String, parcel_id: int)
 signal modal_choice(id: String)
+signal card_changed()
+signal energy_pressed()
 
 const NAV: Array = [
 	["map", "Monde", UiIcon.Kind.MAP, "#3d9bff"],
@@ -19,12 +21,14 @@ const NAV: Array = [
 	["employees", "Employés", UiIcon.Kind.PERSON, "#1dd1a1"],
 	["finance", "Finance", UiIcon.Kind.CHART, "#a55eea"],
 	["ranking", "Social", UiIcon.Kind.TROPHY, "#ffd32a"],
-	["messages", "Missions", UiIcon.Kind.MAIL, "#ff6b9d"],
+	["messages", "Messages", UiIcon.Kind.MAIL, "#ff6b9d"],
 ]
 
 var _level_icon: UiIcon
 var _xp_bar: ProgressBar
 var _money_label: Label
+var _energy_label: Label
+var _search_slot: Control
 var _parcels_label: Label
 var _modal: Control
 var _time_label: Label
@@ -34,10 +38,16 @@ var _card_box: VBoxContainer
 var _toast: PanelContainer
 var _toast_label: Label
 var _toast_tween: Tween
+var _conn: PanelContainer = null     # bandeau de connexion (monde en ligne) : « Reconnexion… », actions en attente
+var _conn_label: Label = null
 var _card_tween: Tween
 var _nav_row: HBoxContainer
 var _nav_buttons: Dictionary = {}
 var _zoom_col: VBoxContainer
+var _help_slot: VBoxContainer = null
+var _parcel_card: bool = false
+var _k: float = 1.0          # facteur d'unités : 1 sur grand écran, 1/échelle sur écran compact (pour garder des cibles de 44 px)
+var _compact: bool = false
 
 
 func _ready() -> void:
@@ -49,6 +59,7 @@ func _ready() -> void:
 	_build_back()
 	_build_card()
 	_build_toast()
+	_build_connection_banner()
 
 
 # --- API ---------------------------------------------------------------------
@@ -57,6 +68,16 @@ func set_level(level: int, xp_ratio: float = 0.0) -> void:
 	_level_icon.badge_text = str(level)
 	_level_icon.queue_redraw()
 	_xp_bar.value = clampf(xp_ratio, 0.0, 1.0) * 100.0
+
+
+## Énergie commune du joueur : « solde/plafond » dans la barre du haut.
+func set_energy_text(text: String) -> void:
+	_energy_label.text = text
+
+
+## Emplacement réservé au champ de recherche (au centre de la barre du haut).
+func search_slot() -> Control:
+	return _search_slot
 
 
 func set_money_text(text: String) -> void:
@@ -75,6 +96,24 @@ func set_back_visible(visible_flag: bool) -> void:
 	_back_button.visible = visible_flag
 
 
+## Monde en ligne : état de la connexion et nombre d'actions envoyées sans réponse définitive. Rien d'affiché si tout va bien.
+func set_connection(status: String, pending: int) -> void:
+	if _conn == null:
+		return
+	var text: String = ""
+	var warn: bool = false
+	if status == "reconnecting" or status == "offline":
+		text = "Reconnexion au monde…" if status == "reconnecting" else "Hors ligne"
+		warn = true
+		if pending > 0:
+			text += " · %d action%s en attente" % [pending, "s" if pending > 1 else ""]
+	elif pending > 0:
+		text = "Envoi en cours…" if pending == 1 else "%d actions en cours…" % pending
+	_conn.visible = text != ""
+	_conn_label.text = text
+	_conn_label.add_theme_color_override("font_color", UiTheme.A_WARN if warn else UiTheme.A_SOFT)
+
+
 func toast(text: String) -> void:
 	_toast_label.text = text
 	_toast.visible = true
@@ -89,6 +128,68 @@ func toast(text: String) -> void:
 
 func hide_card() -> void:
 	_card.visible = false
+	_parcel_card = false
+	_help_slot = null
+	card_changed.emit()
+
+
+## Emplacement réel de l'aide dans la fiche de parcelle (au-dessus des actions) ; null si aucune fiche de parcelle n'est ouverte.
+func help_slot() -> VBoxContainer:
+	if _card.visible and _parcel_card and _help_slot != null and is_instance_valid(_help_slot):
+		return _help_slot
+	return null
+
+
+func is_compact() -> bool:
+	return _compact
+
+
+func ui_k() -> float:
+	return _k
+
+
+func _measure() -> void:
+	var win: Vector2 = Vector2(get_window().size)
+	var sc: float = maxf(minf(win.x / 1920.0, win.y / 1080.0), 0.1)
+	_compact = win.x < 1100.0
+	_k = (1.0 / sc) if _compact else 1.0
+
+
+## Taille en unités de conception : les valeurs de la maquette (px écran) sont multipliées par _k sur écran compact.
+func _s(px: float) -> int:
+	return int(round(px * _k))
+
+
+## Fiche docked à droite (parcelle) ou flottante (région).
+func _layout_card(docked: bool) -> void:
+	_measure()
+	_parcel_card = docked
+	if docked:
+		var w: float = 360.0 * _k if _compact else 570.0
+		_card.custom_minimum_size = Vector2(w, 0)
+		_card.anchor_left = 1.0
+		_card.anchor_right = 1.0
+		_card.anchor_top = 0.0
+		_card.anchor_bottom = 1.0
+		_card.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+		_card.grow_vertical = Control.GROW_DIRECTION_BOTH
+		_card.offset_right = -16.0
+		_card.offset_left = -16.0 - w
+		_card.offset_top = 104.0 if _compact else 112.0
+		_card.offset_bottom = -150.0 if _compact else -160.0
+	else:
+		_card.add_theme_stylebox_override("panel", UiTheme.panel(UiTheme.NAVY, 28))
+		_card.custom_minimum_size = Vector2(480, 0)
+		_card.anchor_left = 1.0
+		_card.anchor_right = 1.0
+		_card.anchor_top = 0.5
+		_card.anchor_bottom = 0.5
+		_card.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+		_card.grow_vertical = Control.GROW_DIRECTION_BOTH
+		_card.offset_left = -24.0
+		_card.offset_right = -24.0
+		_card.offset_top = -20.0
+		_card.offset_bottom = 20.0
 
 
 func is_card_open() -> bool:
@@ -97,8 +198,9 @@ func is_card_open() -> bool:
 
 ## biomes : Array de [nom, Color].
 func show_region(region_name: String, available: int, biomes: Array) -> void:
+	_layout_card(false)
 	_reset_card()
-	_card_box.add_child(_header(region_name.to_upper(), UiTheme.ORANGE, UiIcon.make(UiIcon.Kind.MAP, 54)))
+	_card_box.add_child(_header(region_name, UiTheme.ORANGE, UiIcon.make(UiIcon.Kind.MAP, 54)))
 	var count_row := HBoxContainer.new()
 	count_row.add_theme_constant_override("separation", 12)
 	count_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -117,82 +219,199 @@ func show_region(region_name: String, available: int, biomes: Array) -> void:
 	var hint: Label = UiTheme.label("Touche un rond pour voir la parcelle.", 18, UiTheme.TEXT_SOFT, 3)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_card_box.add_child(hint)
+	_help_slot = null
 	_pop()
+	card_changed.emit()
 
 
 ## info : title, id, region, biome, biome_color, family, family_color, family2, family2_color,
 ## rarity, rarity_color, mode ("purchase"/"system_auction"), required_level, can_acquire.
+## Fiche « Atlas » : métier / biome, parcelle, disponibilité, détails, aide (emplacement réel), puis actions toujours visibles.
 func show_parcel(info: Dictionary) -> void:
+	_layout_card(true)
 	_reset_card()
-	var accent: Color = info["family_color"]
-	_card_box.add_child(_header(str(info["title"]), accent, UiIcon.badge(str(info["rarity"]), info["rarity_color"], 56)))
-	var flow := HFlowContainer.new()
-	flow.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	flow.add_theme_constant_override("h_separation", 8)
-	flow.add_theme_constant_override("v_separation", 8)
-	flow.add_child(UiTheme.chip(str(info["family"]), info["family_color"]))
-	if str(info["family2"]) != "":
-		flow.add_child(UiTheme.chip(str(info["family2"]), info["family2_color"]))
-	flow.add_child(UiTheme.chip(str(info["biome"]), info["biome_color"]))
-	if bool(info.get("owned", false)):
-		flow.add_child(UiTheme.chip("À TOI", UiTheme.GOLD))
-	else:
-		flow.add_child(UiTheme.chip("LIBRE", UiTheme.GREEN))
-	_card_box.add_child(flow)
-	for r in info.get("rows", []):
-		_card_box.add_child(_row((r as Array)[0], str((r as Array)[1]), str((r as Array)[2])))
-
+	var k: float = _k
 	var pid: int = int(info["id"])
+	var owned_here: bool = bool(info.get("owned", false))
+	var action: String = str(info.get("action", "blocked"))
+	_card.add_theme_stylebox_override("panel", UiTheme.a_box(UiTheme.A_PANEL, UiTheme.A_BORDER, 0, 4, _s(16)))
+	_card_box.add_theme_constant_override("separation", _s(4 if _compact else 8))
+	# --- zone défilante : métier, parcelle, disponibilité, détails
+	var scroll := ScrollContainer.new()
+	UiTheme.touch_scroll(scroll)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_card_box.add_child(scroll)
+	var pad := MarginContainer.new()
+	pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pad.add_theme_constant_override("margin_right", _s(12 if _compact else 20))
+	scroll.add_child(pad)
+	var body := VBoxContainer.new()
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation", _s(3 if _compact else 12))
+	pad.add_child(body)
+	var top := HBoxContainer.new()
+	body.add_child(top)
+	var crumb: String = str(info["family"]) + ("  /  " + str(info["family2"]) if str(info["family2"]) != "" else "") + "  /  " + str(info["biome"])
+	var cl: Label = UiTheme.a_label(crumb.to_upper(), _s(11 if _compact else 20), UiTheme.A_ACTION, true)
+	cl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	top.add_child(cl)
+	var close: Button = Button.new()
+	close.text = "✕"
+	close.tooltip_text = "Fermer la fiche"
+	close.custom_minimum_size = Vector2(UiTheme.min_target(1.0 / k if _compact else 1.0), UiTheme.min_target(1.0 / k if _compact else 1.0))
+	UiTheme.atlas_button(close, "secondary", close.custom_minimum_size.y, _s(14 if _compact else 22))
+	close.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	close.pressed.connect(hide_card)
+	close.visible = not _compact   # écran compact : on referme par la carte, le menu ou Retour
+	top.add_child(close)
+	var tl: Label = UiTheme.a_label(str(info["title"]), _s(24 if _compact else 52), UiTheme.A_TEXT, true)
+	tl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.add_child(tl)
+	# disponibilité : pictogramme + texte (information, pas un bouton)
+	var st_kind: UiIcon.Kind = UiIcon.Kind.PIN
+	var st_text: String = "Libre · achetable"
+	if owned_here:
+		st_kind = UiIcon.Kind.STAR
+		st_text = "À toi"
+	elif action == "blocked":
+		st_kind = UiIcon.Kind.LOCK
+		st_text = "Libre · verrouillée"
+	elif action == "bid":
+		st_kind = UiIcon.Kind.HAMMER
+		st_text = "Libre · aux enchères"
+	var srow := HBoxContainer.new()
+	srow.add_theme_constant_override("separation", _s(8))
+	srow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	srow.add_child(UiIcon.make(st_kind, _s(14 if _compact else 30)))
+	var sl: Label = UiTheme.a_label(st_text, _s(14 if _compact else 26), UiTheme.A_ACTION, true)
+	sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	srow.add_child(sl)
+	body.add_child(srow)
+	# bâtiments : phrase courte + détail à la demande
 	var buildings: Array = info.get("buildings", [])
 	var built: Dictionary = info.get("building", {})
-	var owned_here: bool = bool(info.get("owned", false))
 	if owned_here and not built.is_empty():
-		_card_box.add_child(UiTheme.label("Bâtiment", 20, UiTheme.GOLD, 4))
-		_card_box.add_child(_row(UiIcon.Kind.HAMMER, str(built["name"]), str(built["status"])))
+		body.add_child(_a_row("Bâtiment", str(built["name"])))
+		body.add_child(_a_row("État", str(built["status"])))
 		var bar := ProgressBar.new()
-		bar.custom_minimum_size = Vector2(0, 18)
+		bar.custom_minimum_size = Vector2(0, _s(6))
 		bar.show_percentage = false
 		bar.max_value = 1.0
 		bar.value = float(built["ratio"])
-		bar.add_theme_stylebox_override("background", _flat(UiTheme.NAVY_DARK, 9))
-		bar.add_theme_stylebox_override("fill", _flat(UiTheme.GREEN, 9))
+		bar.add_theme_stylebox_override("background", _flat(UiTheme.A_BG, 2))
+		bar.add_theme_stylebox_override("fill", _flat(UiTheme.A_ACTION, 2))
 		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_card_box.add_child(bar)
-		_card_box.add_child(UiTheme.label(str(built["recipe_text"]), 18, UiTheme.TEXT_SOFT, 3))
-		_card_box.add_child(UiTheme.label("Équipe · %s · niveau %d" % [str(built.get("team_text", "")), int(built.get("level", 1))], 20, UiTheme.GOLD, 4))
+		body.add_child(bar)
+		var rt: Label = UiTheme.a_label(str(built["recipe_text"]), _s(12 if _compact else 20), UiTheme.A_SOFT)
+		rt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		body.add_child(rt)
+		body.add_child(_a_row("Équipe", "%s · niveau %d" % [str(built.get("team_text", "")), int(built.get("level", 1))]))
 	elif not buildings.is_empty():
-		_card_box.add_child(UiTheme.label("Constructible ici" if owned_here else "Constructible après acquisition", 20, UiTheme.GOLD, 4))
-		var bflow := HFlowContainer.new()
-		bflow.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		bflow.add_theme_constant_override("h_separation", 8)
-		bflow.add_theme_constant_override("v_separation", 8)
+		var first: Dictionary = buildings[0]
+		var sentence: String = "%s disponible au niveau %d" % [str(first["name"]), int(first["level"])]
+		if owned_here:
+			sentence = "Constructible ici : " + sentence
+		var bl: Label = UiTheme.a_label(sentence, _s(14 if _compact else 22), UiTheme.A_TEXT)
+		bl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		body.add_child(bl)
+	# détails du terrain (repliés sur écran compact)
+	var details := VBoxContainer.new()
+	details.add_theme_constant_override("separation", _s(4))
+	details.visible = not _compact
+	body.add_child(details)
+	details.add_child(_a_row("Région", str(info.get("region", ""))))
+	details.add_child(_a_row("Rareté", "Rareté " + str(info["rarity"])))
+	details.add_child(_a_row("Propriétaire", str(info.get("owner_text", "")) if owned_here else "Aucun"))
+	details.add_child(_a_row("Niveau requis", str(info.get("required_level", 1))))
+	if buildings.size() > 1:
+		details.add_child(UiTheme.a_label("Constructions possibles", _s(12 if _compact else 20), UiTheme.A_SOFT, true))
 		for b in buildings:
 			var bd: Dictionary = b
-			if not bool(bd["available"]):
-				bflow.add_child(UiTheme.chip("%s · bientôt" % str(bd["name"]), UiTheme.GREY, 17))
-			elif bool(bd["ok"]):
-				bflow.add_child(UiTheme.chip(str(bd["name"]), bd["color"], 17))
-			else:
-				bflow.add_child(UiTheme.chip("%s · niv. %d" % [str(bd["name"]), int(bd["level"])], UiTheme.GREY, 17))
-		_card_box.add_child(bflow)
-
-	_card_box.add_child(_manage_button(pid, "VOIR LA PARCELLE"))
-	var action: String = str(info.get("action", "blocked"))
-	if action != "owned":
-		var button := Button.new()
-		button.custom_minimum_size = Vector2(0, 78)
+			var tag: String = "bientôt" if not bool(bd["available"]) else ("niveau %d" % int(bd["level"]))
+			details.add_child(_a_row(str(bd["name"]), tag))
+	var toggle: Button = Button.new()
+	toggle.flat = true
+	toggle.text = "Détails du terrain ›"
+	toggle.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	toggle.custom_minimum_size.y = UiTheme.min_target(1.0 / k if _compact else 1.0)
+	UiTheme.atlas_button(toggle, "secondary", toggle.custom_minimum_size.y, _s(13 if _compact else 20))
+	toggle.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+	toggle.add_theme_stylebox_override("hover", StyleBoxEmpty.new())
+	toggle.add_theme_color_override("font_color", UiTheme.A_TEXT)
+	toggle.add_theme_color_override("font_hover_color", UiTheme.A_ACTION)
+	toggle.visible = _compact
+	toggle.pressed.connect(func() -> void:
+		details.visible = not details.visible
+		toggle.text = "Masquer les détails ‹" if details.visible else "Détails du terrain ›")
+	body.add_child(toggle)
+	# --- aide (emplacement réel du layout) puis actions
+	_help_slot = VBoxContainer.new()
+	_help_slot.add_theme_constant_override("separation", 0)
+	_card_box.add_child(_help_slot)
+	var actions := VBoxContainer.new()
+	actions.add_theme_constant_override("separation", _s(4 if _compact else 8))
+	_card_box.add_child(actions)
+	var min_h: float = maxf(UiTheme.min_target(1.0 / k if _compact else 1.0), 44.0 if _compact else 60.0)
+	if owned_here:
+		actions.add_child(_a_action("Ouvrir la parcelle", "", UiIcon.Kind.PIN, "primary", min_h, func() -> void: action_pressed.emit("view", pid), "open"))
+	else:
+		actions.add_child(_a_action("Voir la parcelle", "", UiIcon.Kind.PIN, "secondary", min_h, func() -> void: action_pressed.emit("view", pid), "view"))
 		match action:
 			"acquire":
-				_style_action(button, UiTheme.GREEN, UiIcon.Kind.COINS, "ACQUÉRIR · " + str(info["price_text"]))
-				button.pressed.connect(func() -> void: action_pressed.emit("acquire", pid))
+				actions.add_child(_a_action("Acquérir", str(info["price_text"]), UiIcon.Kind.COINS, "primary", min_h, func() -> void: action_pressed.emit("acquire", pid), "acquire"))
 			"bid":
-				_style_action(button, UiTheme.ORANGE, UiIcon.Kind.HAMMER, "ENCHÉRIR")
-				button.pressed.connect(func() -> void: action_pressed.emit("bid", pid))
+				actions.add_child(_a_action("Enchérir", "", UiIcon.Kind.HAMMER, "primary", min_h, func() -> void: action_pressed.emit("bid", pid), "bid"))
 			_:
-				_style_action(button, UiTheme.GREY, UiIcon.Kind.LOCK, str(info["blocked_text"]))
-				button.disabled = true
-		_card_box.add_child(button)
+				var lock: Button = _a_action(str(info["blocked_text"]), "", UiIcon.Kind.LOCK, "locked", min_h, Callable(), "locked")
+				lock.disabled = true
+				actions.add_child(lock)
 	_pop()
+	card_changed.emit()
+
+
+func _a_row(key: String, value: String) -> HBoxContainer:
+	var r := HBoxContainer.new()
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var kl: Label = UiTheme.a_label(key, _s(12 if _compact else 21), UiTheme.A_SOFT)
+	kl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	r.add_child(kl)
+	var vl: Label = UiTheme.a_label(value, _s(12 if _compact else 21), UiTheme.A_TEXT, true)
+	vl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	r.add_child(vl)
+	return r
+
+
+## Bouton d'action Atlas : pièce / pictogramme à gauche, libellé, montant aligné à droite. Les enfants décoratifs
+## ignorent la souris : le clic atteint toujours le bouton lui-même.
+func _a_action(text: String, amount: String, kind: UiIcon.Kind, role: String, min_h: float, cb: Callable, tag: String) -> Button:
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(0, min_h)
+	b.tooltip_text = text if amount == "" else "%s · %s" % [text, amount]
+	b.set_meta("atlas_action", tag)
+	UiTheme.atlas_button(b, role, min_h, _s(15 if _compact else 26))
+	var row := HBoxContainer.new()
+	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, _s(8 if _compact else 16))
+	row.add_theme_constant_override("separation", _s(8))
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(row)
+	var ic: UiIcon = UiIcon.make(kind, _s(16 if _compact else 32))
+	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(ic)
+	var tl: Label = UiTheme.a_label(text, _s(15 if _compact else 26), UiTheme.A_BG if role == "primary" else (UiTheme.A_SOFT if role == "locked" else UiTheme.A_TEXT), true)
+	tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	tl.clip_text = true
+	row.add_child(tl)
+	if amount != "":
+		var al: Label = UiTheme.a_label(amount, _s(15 if _compact else 26), UiTheme.A_BG, true)
+		al.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(al)
+	if cb.is_valid():
+		b.pressed.connect(cb)
+	return b
 
 
 ## Fenêtre modale : choices = Array de [id, texte, Color].
@@ -229,6 +448,8 @@ func show_modal(title: String, text: String, choices: Array) -> void:
 		b.custom_minimum_size = Vector2(0, 68)
 		UiTheme.style_button(b, (c as Array)[2], 22)
 		b.add_theme_font_size_override("font_size", 28)
+		if id == "close":
+			b.set_meta("tut", "modal_close")
 		b.pressed.connect(func() -> void:
 			hide_modal()
 			modal_choice.emit(id))
@@ -280,6 +501,7 @@ func _build_top_bar() -> void:
 	bar.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE, Control.PRESET_MODE_MINSIZE, 16)
 
 	var player := PanelContainer.new()
+	player.set_meta("tut", "hud_profile")
 	player.add_theme_stylebox_override("panel", UiTheme.panel(UiTheme.NAVY, 24))
 	player.gui_input.connect(func(ev: InputEvent) -> void:
 		if ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
@@ -309,7 +531,27 @@ func _build_top_bar() -> void:
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bar.add_child(spacer)
+	_search_slot = Control.new()   # le champ de recherche (SearchBar) s'y centre
+	_search_slot.name = "SearchSlot"
+	_search_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_search_slot.custom_minimum_size = Vector2(UiTheme.tap() if UiTheme.compact_mode() else 360.0, 56.0)
+	bar.add_child(_search_slot)
+	var spacer2 := Control.new()
+	spacer2.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	spacer2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar.add_child(spacer2)
 
+	_energy_label = UiTheme.label("—", 24, UiTheme.A_ACTION, 6)
+	_energy_label.name = "EnergyLabel"
+	var epill: PanelContainer = _pill_text("⚡", _energy_label)
+	epill.name = "EnergyPill"
+	epill.set_meta("tut", "hud_energy")
+	epill.mouse_filter = Control.MOUSE_FILTER_STOP
+	epill.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	epill.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+			energy_pressed.emit())
+	bar.add_child(epill)
 	_parcels_label = UiTheme.label("0/3", 24)
 	bar.add_child(_pill(UiIcon.Kind.PIN, _parcels_label))
 	_money_label = UiTheme.label("—", 26, UiTheme.GOLD, 6)
@@ -319,6 +561,24 @@ func _build_top_bar() -> void:
 	var gear: Button = _icon_button(UiIcon.Kind.GEAR, UiTheme.BLUE, 70, 44)
 	gear.pressed.connect(func() -> void: nav_pressed.emit("settings"))
 	bar.add_child(gear)
+
+
+## Pastille dont l'icône est un glyphe texte (énergie).
+func _pill_text(glyph: String, label: Label) -> PanelContainer:
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", UiTheme.panel(UiTheme.NAVY, 26))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var g: Label = UiTheme.label(glyph, 34, UiTheme.GOLD, 4)
+	g.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	g.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(g)
+	label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(label)
+	p.add_child(row)
+	return p
 
 
 func _pill(kind: UiIcon.Kind, label: Label) -> PanelContainer:
@@ -381,6 +641,7 @@ func set_nav(items: Array, active: String = "") -> void:
 		col.add_child(name_label)
 		b.add_child(col)
 		b.pressed.connect(func() -> void: nav_pressed.emit(id))
+		b.set_meta("tut", "nav_" + id)   # cible du tutoriel
 		_nav_row.add_child(b)
 		_nav_buttons[id] = b
 
@@ -444,7 +705,7 @@ func toggle_legend() -> void:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 6)
 	_legend.add_child(v)
-	v.add_child(UiTheme.label("LÉGENDE", 26, UiTheme.GOLD, 6))
+	v.add_child(UiTheme.label("Légende", 26, UiTheme.GOLD, 6))
 	v.add_child(UiTheme.label("Couleur = activité de la parcelle", 17, UiTheme.TEXT_SOFT, 2))
 	for f in EmployeeRules.FAMILIES:
 		v.add_child(_legend_row("dot", WorldMapView.FAMILY_COLORS.get(f, UiTheme.GREY), rs.family_name(f)))
@@ -537,6 +798,21 @@ func _build_toast() -> void:
 	_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_toast.visible = false
 	add_child(_toast)
+
+
+func _build_connection_banner() -> void:
+	_conn = PanelContainer.new()
+	_conn.add_theme_stylebox_override("panel", UiTheme.a_panel(UiTheme.A_BG))
+	_conn_label = UiTheme.a_label("", 20, UiTheme.A_SOFT, true)
+	_conn.add_child(_conn_label)
+	_conn.anchor_left = 1.0
+	_conn.anchor_right = 1.0
+	_conn.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_conn.offset_right = -16.0
+	_conn.offset_top = 92.0
+	_conn.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_conn.visible = false
+	add_child(_conn)
 
 
 # --- Fiche -------------------------------------------------------------------

@@ -1,0 +1,17 @@
+# Staging Empire World : TLS automatique (Let's Encrypt) + proxy vers la passerelle Node (127.0.0.1:8080). WSS inclus.
+# DNS Cloudflare : enregistrement A (et AAAA) staging -> IP du VPS. Nuage orange accepté, sinon « DNS seul ».
+staging.empworld.fun {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:8080 {
+		transport http {
+			read_timeout 0
+		}
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+	}
+	log {
+		output file /var/log/caddy/empire-staging.log
+	}
+}

@@ -11,15 +11,21 @@ var enterprises: Array = []        # { id, name, family }
 var owners: Dictionary = {}        # id de parcelle (int) -> id d'entreprise (int)
 var next_enterprise_id: int = 1
 var buildings: Array = []          # { id, parcel_id, enterprise_id, type, progress (heures), running }
-var inventory: Dictionary = {}     # id de produit -> quantité (entier), commun à la société
+var stocks: Dictionary = {}        # id d'entreprise -> { id de produit -> quantité } : un entrepôt par entreprise (voir StockRules ; clé 0 = sans entreprise)
+var legacy_inventory: Dictionary = {}   # lecture d'une ancienne sauvegarde (inventaire global), migrée au chargement
 var next_building_id: int = 1
 var market: Dictionary = {}        # id de produit -> { sat (unités vendues récemment), hist (prix) }
 var employees: Array = []          # employés du joueur (voir EmployeeRules)
 var hired_candidates: Array = []   # ids de candidats déjà embauchés (retirés du pool)
 var listings: Array = []           # annonces du marché (voir ListingRules)
 var next_listing_id: int = 1
-var energy: Dictionary = {}        # id de parcelle -> énergie en millièmes d'unité (voir Ruleset.energy_*)
+var energy_pool: int = 0           # réserve d'énergie commune au joueur, en millièmes d'unité (voir EnergyRules)
+var energy_ready: bool = false     # la réserve a-t-elle été initialisée ? (ensuite, plus de capacité ne crée pas d'énergie)
+var legacy_energy: Dictionary = {} # ancienne énergie par parcelle (migration)
 var tick: int = 0                  # heures de jeu écoulées (temps autoritaire)
+## Monde partagé (multijoueur) — jamais sauvegardé ici : fourni par le serveur dans la copie envoyée au client. Vides en solo.
+var world_owners: Dictionary = {}     # id de parcelle -> { holding, name } pour TOUTES les sociétés du monde
+var foreign_listings: Array = []      # annonces de produits publiées par les AUTRES joueurs (voir TradeRules.public_listing)
 
 
 func has_society() -> bool:
@@ -32,6 +38,11 @@ func cash() -> int:
 
 func level() -> int:
 	return int(society.get("level", 1))
+
+
+## Parcelle possédée par une autre société du monde (multijoueur) ?
+func taken_by_other(parcel_id: int) -> bool:
+	return world_owners.has(parcel_id) and not owners.has(parcel_id)
 
 
 func owned_count() -> int:
@@ -105,11 +116,6 @@ func team_of(building_id: int) -> Array:
 	return team
 
 
-## Énergie (millièmes) de la parcelle.
-func energy_of(parcel_id: int) -> int:
-	return int(energy.get(parcel_id, 0))
-
-
 ## Niveau d'un bâtiment d'entreprise (0 = pas construit).
 func hq_level(enterprise_id: int, kind: String) -> int:
 	return int((enterprise(enterprise_id).get("hq", {}) as Dictionary).get(kind, 0))
@@ -120,18 +126,15 @@ func enterprise_of_building(b: Dictionary) -> Dictionary:
 	return enterprise(int(b.get("enterprise_id", -1)))
 
 
+## Quantité disponible au total (toutes les entreprises) ; le détail par entrepôt est dans StockRules.
 func stock(product_id: String) -> int:
-	return int(inventory.get(product_id, 0))
+	return StockRules.total(self, product_id)
 
 
-func add_stock(product_id: String, qty: int) -> void:
-	inventory[product_id] = stock(product_id) + qty
-
-
-func _energy_out() -> Dictionary:
+func _stocks_out() -> Dictionary:
 	var out: Dictionary = {}
-	for k in energy:
-		out[str(k)] = int(energy[k])
+	for eid in stocks:
+		out[str(eid)] = (stocks[eid] as Dictionary).duplicate()
 	return out
 
 
@@ -169,10 +172,11 @@ func to_dict() -> Dictionary:
 		"society": society.duplicate(true),
 		"enterprises": enterprises.duplicate(true),
 		"owners": o,
-		"energy": _energy_out(),
+		"energy_pool": energy_pool,
+		"energy_ready": energy_ready,
 		"next_enterprise_id": next_enterprise_id,
 		"buildings": buildings.duplicate(true),
-		"inventory": inventory.duplicate(true),
+		"stocks": _stocks_out(),
 		"next_building_id": next_building_id,
 		"tick": tick,
 		"market": market.duplicate(true),
@@ -196,9 +200,11 @@ static func from_dict(d: Dictionary) -> GameState:
 	for e in d.get("enterprises", []):
 		var ed: Dictionary = e
 		s.enterprises.append({"id": int(ed["id"]), "name": str(ed["name"]), "family": str(ed["family"]), "hq": _hq_from(ed.get("hq", {}))})
-	var energy_in: Dictionary = d.get("energy", {})
+	var energy_in: Dictionary = d.get("energy", {})   # ancienne sauvegarde : énergie par parcelle
 	for k in energy_in:
-		s.energy[int(k)] = int(energy_in[k])
+		s.legacy_energy[int(k)] = int(energy_in[k])
+	s.energy_pool = int(d.get("energy_pool", 0))
+	s.energy_ready = bool(d.get("energy_ready", false))
 	var owners_in: Dictionary = d.get("owners", {})
 	for k in owners_in:
 		s.owners[int(k)] = int(owners_in[k])
@@ -209,21 +215,39 @@ static func from_dict(d: Dictionary) -> GameState:
 		for ln in bd.get("lines", []):
 			var q: Array = []
 			for o in (ln as Dictionary).get("queue", []):
-				q.append({"recipe": int((o as Dictionary)["recipe"]), "left": int((o as Dictionary)["left"])})
-			var line_out: Dictionary = {"queue": q, "progress": int((ln as Dictionary).get("progress", 0)), "running": bool((ln as Dictionary).get("running", false))}
+				q.append({"recipe": int((o as Dictionary)["recipe"]), "left": int((o as Dictionary)["left"]), "made": int((o as Dictionary).get("made", 0)), "qty0": int((o as Dictionary).get("qty0", 0))})
+			var line_out: Dictionary = {"queue": q, "acc": int((ln as Dictionary).get("acc", 0)), "running": bool((ln as Dictionary).get("running", false)),
+				"e_paid": int((ln as Dictionary).get("e_paid", 0)), "cyc": int((ln as Dictionary).get("cyc", 0))}
+			if (ln as Dictionary).has("progress"):
+				line_out["legacy_progress"] = int((ln as Dictionary)["progress"])   # sauvegarde v1-v2 : heures écoulées du cycle (converti par la migration v3)
+			if (ln as Dictionary).has("taken"):
+				var taken_in: Array = []
+				for t in ((ln as Dictionary)["taken"] as Array):
+					taken_in.append({"product": str((t as Dictionary)["product"]), "eid": int((t as Dictionary)["eid"]), "qty": int((t as Dictionary)["qty"])})
+				line_out["taken"] = taken_in
 			var sale_in: Dictionary = (ln as Dictionary).get("sale", {})
 			if not sale_in.is_empty():
 				line_out["sale"] = {"product": str(sale_in["product"]), "qty": int(sale_in["qty"]), "left": int(sale_in["left"]), "unit_cents": int(sale_in["unit_cents"]),
-					"acc": int(sale_in.get("acc", 0)), "earned": int(sale_in.get("earned", 0))}
+					"acc": int(sale_in.get("acc", 0)), "earned": int(sale_in.get("earned", 0)), "src": _src_from(sale_in.get("src", []))}
 			lines.append(line_out)
 		if lines.is_empty():   # ancienne sauvegarde : une seule ligne en continu
-			lines.append({"queue": [{"recipe": int(bd.get("recipe_idx", 0)), "left": -1}], "progress": int(bd.get("progress", 0)), "running": bool(bd.get("running", false))})
+			lines.append({"queue": [{"recipe": int(bd.get("recipe_idx", 0)), "left": -1, "made": 0, "qty0": 0}], "acc": 0, "legacy_progress": int(bd.get("progress", 0)), "running": bool(bd.get("running", false))})
 		s.buildings.append({"id": int(bd["id"]), "parcel_id": int(bd["parcel_id"]), "enterprise_id": int(bd["enterprise_id"]),
 			"type": str(bd["type"]), "level": int(bd.get("level", 1)), "progress": int(bd.get("progress", 0)), "running": bool(bd.get("running", false)),
 			"lines": lines, "upgrade_to": int(bd.get("upgrade_to", 0)), "upgrade_left": int(bd.get("upgrade_left", 0)), "cycles": int(bd.get("cycles", 0))})
-	var inv: Dictionary = d.get("inventory", {})
+	var inv: Dictionary = d.get("inventory", {})   # ancienne sauvegarde : inventaire global
 	for k in inv:
-		s.inventory[str(k)] = int(inv[k])
+		s.legacy_inventory[str(k)] = int(inv[k])
+	var stocks_in: Dictionary = d.get("stocks", {})
+	for k in stocks_in:
+		var one: Dictionary = {}
+		for pid in (stocks_in[k] as Dictionary):
+			if int(stocks_in[k][pid]) > 0:
+				one[str(pid)] = int(stocks_in[k][pid])
+		s.stocks[int(k)] = one
+	for e in s.enterprises:
+		if not s.stocks.has(int((e as Dictionary)["id"])):
+			s.stocks[int((e as Dictionary)["id"])] = {}
 	s.next_building_id = int(d.get("next_building_id", s.buildings.size() + 1))
 	s.tick = int(d.get("tick", 0))
 	for e in d.get("employees", []):
@@ -233,9 +257,17 @@ static func from_dict(d: Dictionary) -> GameState:
 		var ld: Dictionary = l
 		s.listings.append({"id": int(ld["id"]), "kind": str(ld["kind"]), "seller": str(ld["seller"]), "seller_name": str(ld.get("seller_name", "")),
 			"product": str(ld.get("product", "")), "qty": int(ld.get("qty", 1)), "unit_cents": int(ld["unit_cents"]), "expires": int(ld.get("expires", s.tick + ListingRules.LISTING_HOURS)),
-			"employee": _employee_from(ld["employee"]) if not (ld.get("employee", {}) as Dictionary).is_empty() else {}})
+			"employee": _employee_from(ld["employee"]) if not (ld.get("employee", {}) as Dictionary).is_empty() else {},
+			"qty0": int(ld.get("qty0", ld.get("qty", 1))), "sold": int(ld.get("sold", 0)), "earned": int(ld.get("earned", 0)), "acc": int(ld.get("acc", 0)), "src": _src_from(ld.get("src", []))})
 	for h in d.get("hired_candidates", []):
 		s.hired_candidates.append(int(h))
+	var wo: Dictionary = d.get("world_owners", {})
+	for k in wo:
+		s.world_owners[int(k)] = {"holding": int((wo[k] as Dictionary)["holding"]), "name": str((wo[k] as Dictionary).get("name", ""))}
+	for fl in d.get("foreign_listings", []):
+		var fd: Dictionary = fl
+		s.foreign_listings.append({"id": int(fd["id"]), "kind": "product", "seller": "other", "holding_id": int(fd.get("holding_id", 0)), "seller_name": str(fd.get("seller_name", "")),
+			"product": str(fd["product"]), "qty": int(fd["qty"]), "unit_cents": int(fd["unit_cents"]), "expires": int(fd.get("expires", 0)), "employee": {}})
 	var mk: Dictionary = d.get("market", {})
 	for k in mk:
 		var hist: Array = []
@@ -245,12 +277,28 @@ static func from_dict(d: Dictionary) -> GameState:
 	return s
 
 
+## Provenance d'une réservation : [{eid, qty}].
+static func _src_from(a: Variant) -> Array:
+	var out: Array = []
+	for x in (a as Array):
+		out.append({"eid": int((x as Dictionary)["eid"]), "qty": int((x as Dictionary)["qty"])})
+	return out
+
+
+static func _training_from(t: Dictionary) -> Dictionary:
+	if t.is_empty():
+		return {}
+	return {"skill": str(t["skill"]), "from": int(t["from"]), "to": int(t["to"]), "start": int(t["start"]), "end": int(t["end"]), "cost": int(t.get("cost", 0)),
+		"assigned": int(t.get("assigned", 0)), "line": int(t.get("line", 0)), "enterprise": int(t.get("enterprise", 0))}
+
+
 static func _employee_from(ed: Dictionary) -> Dictionary:
 	var sk: Dictionary = {}
 	for k in (ed["skills"] as Dictionary):
 		sk[str(k)] = int(ed["skills"][k])
 	return {"id": int(ed["id"]), "name": str(ed["name"]), "age": int(ed["age"]), "rarity": str(ed["rarity"]),
-		"skills": sk, "spec": str(ed["spec"]), "assigned": int(ed.get("assigned", 0)), "line": int(ed.get("line", 0)), "role": str(ed.get("role", "worker")), "enterprise": int(ed.get("enterprise", 0)), "suspended": bool(ed.get("suspended", false))}
+		"skills": sk, "spec": str(ed["spec"]), "assigned": int(ed.get("assigned", 0)), "line": int(ed.get("line", 0)), "role": str(ed.get("role", "worker")), "enterprise": int(ed.get("enterprise", 0)), "suspended": bool(ed.get("suspended", false)),
+		"train_level": int(ed.get("train_level", 1)), "training": _training_from(ed.get("training", {}))}
 
 
 func listing(id: int) -> Dictionary:

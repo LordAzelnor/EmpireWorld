@@ -1,0 +1,4 @@
+{
+  "server_url": "https://staging.empworld.fun",
+  "_note": "Adresse du monde en ligne par défaut (surchargée par --server, EMPIRE_SERVER ou le réglage server_url). Staging de test ; remplacer par l'adresse de production le moment venu."
+}

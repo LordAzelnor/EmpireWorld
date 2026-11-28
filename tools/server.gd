@@ -1,0 +1,137 @@
+extends SceneTree
+## Serveur de monde headless (processus permanent). Il n'a PAS d'accès réseau public : il n'écoute que sur la boucle locale et
+## n'obéit qu'au service Node (passerelle HTTPS/WSS + PostgreSQL), qui lui transmet des opérations au format JSON, une par ligne.
+##   godot --headless --path . --script res://tools/server.gd -- --port 47001 [--seed 2026] [--bind 127.0.0.1]
+## Aucune règle n'est écrite ici : tout vit dans WorldHost et dans les règles du dépôt (empire/core).
+
+const DEFAULT_PORT: int = 47001
+
+var _tcp := TCPServer.new()
+var _peer: StreamPeerTCP = null
+var _buf := PackedByteArray()
+var _host: WorldHost
+var _seed: int = 2026
+var _test_controls: bool = false   # --test-controls : opérations réservées aux tests automatisés (jamais en production)
+
+
+func _initialize() -> void:
+	var port: int = DEFAULT_PORT
+	var bind: String = "127.0.0.1"
+	var args: PackedStringArray = OS.get_cmdline_user_args()
+	var i: int = 0
+	while i < args.size():
+		match args[i]:
+			"--port":
+				i += 1
+				port = int(args[i])
+			"--seed":
+				i += 1
+				_seed = int(args[i])
+			"--bind":
+				i += 1
+				bind = args[i]
+			"--test-controls":
+				_test_controls = true
+		i += 1
+	var rs: Ruleset = Ruleset.load_from_dir()
+	if not rs.errors.is_empty():
+		push_error("Données invalides : %s" % str(rs.errors))
+		quit(2)
+		return
+	_host = WorldHost.new(rs, _seed)
+	var err: int = _tcp.listen(port, bind)
+	if err != OK:
+		push_error("Écoute impossible sur %s:%d (erreur %d)" % [bind, port, err])
+		quit(3)
+		return
+	print("SERVER_READY port=%d seed=%d parcels=%d" % [port, _seed, (_host.world["parcels"] as Array).size()])
+
+
+func _process(_delta: float) -> bool:
+	if _tcp.is_connection_available():
+		if _peer != null:
+			_peer.disconnect_from_host()   # un seul client : la passerelle ; une nouvelle connexion remplace l'ancienne
+		_peer = _tcp.take_connection()
+		_buf = PackedByteArray()
+	if _peer == null:
+		return false
+	_peer.poll()
+	if _peer.get_status() != StreamPeerTCP.STATUS_CONNECTED:
+		_peer = null
+		return false
+	var n: int = _peer.get_available_bytes()
+	if n > 0:
+		var got: Array = _peer.get_data(n)
+		if int(got[0]) == OK:
+			_buf.append_array(got[1])
+	while true:
+		var nl: int = _buf.find(10)
+		if nl < 0:
+			break
+		var line: String = _buf.slice(0, nl).get_string_from_utf8()
+		_buf = _buf.slice(nl + 1)
+		if line.strip_edges() != "":
+			_handle(line)
+	return false
+
+
+func _reply(rid: Variant, body: Dictionary) -> void:
+	body["rid"] = rid
+	if _peer != null:
+		_peer.put_data((JSON.stringify(body) + "\n").to_utf8_buffer())
+
+
+func _handle(line: String) -> void:
+	var parsed: Variant = JSON.parse_string(line)
+	if typeof(parsed) != TYPE_DICTIONARY:
+		_reply(null, {"ok": false, "error": "bad_json"})
+		return
+	var req: Dictionary = parsed
+	var rid: Variant = req.get("rid")
+	match str(req.get("op", "")):
+		"hello":
+			_reply(rid, {"ok": true, "protocol": 1, "seed": _seed, "tick": _host.tick, "parcels": (_host.world["parcels"] as Array).size(), "holdings": _host.engines.size()})
+		"reset":   # Node recharge tout le monde (démarrage du service, reconnexion)
+			var rs: Ruleset = _host.rs
+			_host = WorldHost.new(rs, _seed, _host.world)
+			_host.set_tick(int(req.get("tick", 0)))
+			for rows in req.get("holdings", []):
+				_host.load_holding(rows)
+			_reply(rid, {"ok": true, "holdings": _host.engines.size(), "tick": _host.tick})
+		"ensure":
+			_host.ensure_holding(int(req["holding_id"]))
+			_reply(rid, {"ok": true})
+		"command":
+			var out: Dictionary = _host.process_command(int(req["holding_id"]), req.get("command", {}))
+			out["ok"] = not out.has("error")
+			_reply(rid, out)
+		"advance":
+			var out2: Dictionary = _host.advance_to(int(req["target"]), int(req.get("max", WorldHost.MAX_CATCHUP_TICKS)))
+			out2["ok"] = not out2.has("error")
+			_reply(rid, out2)
+		"view":
+			_reply(rid, {"ok": true, "state": _host.view(int(req["holding_id"])), "tick": _host.tick, "deadlines": _host.deadlines_of(int(req["holding_id"]))})
+		"confirm":
+			_reply(rid, {"ok": _host.confirm(int(req["token"]))})
+		"revert":
+			_reply(rid, {"ok": _host.revert(int(req["token"]))})
+		"pick_parcels":   # tests : parcelles peu chères d'une famille, hors liste d'exclusion
+			if not _test_controls:
+				_reply(rid, {"ok": false, "error": "test_controls_disabled"})
+				return
+			var ids: Array = []
+			var skip: Array = []
+			for sk in req.get("skip", []):   # JSON → flottants : on compare en entiers
+				skip.append(int(sk))
+			for p in _host.world["parcels"]:
+				var d: Dictionary = p
+				if ids.size() >= int(req.get("count", 1)):
+					break
+				if ["E", "F", "G", "H"].has(str(d["rarity"])) and str(d["family"]) == str(req.get("family", "agriculture")) and str(d["family2"]) == "" and not skip.has(int(d["id"])):
+					ids.append(int(d["id"]))
+			_reply(rid, {"ok": true, "ids": ids})
+		"shutdown":
+			_reply(rid, {"ok": true})
+			quit(0)
+		_:
+			_reply(rid, {"ok": false, "error": "unknown_op"})

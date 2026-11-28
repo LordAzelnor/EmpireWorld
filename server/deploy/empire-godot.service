@@ -1,0 +1,19 @@
+# /etc/systemd/system/empire-godot.service — le serveur de monde Godot (processus permanent, écoute 127.0.0.1 seulement)
+[Unit]
+Description=Empire World - serveur de monde (Godot headless)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=empire
+WorkingDirectory=/opt/empire-world
+ExecStart=/opt/godot/godot --headless --path /opt/empire-world --script res://tools/server.gd -- --port 47001 --seed 2026
+Restart=always
+RestartSec=2
+# Les règles et le monde viennent du dépôt ; aucun secret ici. L'état durable est dans PostgreSQL, pas dans ce processus.
+NoNewPrivileges=true
+ProtectSystem=full
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

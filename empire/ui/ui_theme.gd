@@ -3,22 +3,24 @@ extends RefCounted
 ## Style « jeu mobile » : carrés arrondis épais, couleurs vives, texte blanc cerné.
 ## Tout le style passe par ici pour pouvoir le changer à un seul endroit.
 
-const NAVY_DARK: Color = Color("#0e1a33")
-const NAVY: Color = Color("#1b2d52")
-const NAVY_LIGHT: Color = Color("#2c4f8c")
-const OUTLINE: Color = Color("#0a1226")
-const TEXT: Color = Color("#ffffff")
-const TEXT_SOFT: Color = Color("#b9cdf0")
+# Direction « Atlas de terrain » appliquée à tout le jeu : fonds sombres verts-bleus, texte crème, action vert lime,
+# boutons rectangulaires (rayon 4, bord 1, relief bas 2). Les noms de constantes sont conservés pour ne rien casser.
+const NAVY_DARK: Color = Color("#122629")
+const NAVY: Color = Color("#173338")
+const NAVY_LIGHT: Color = Color("#2b5157")
+const OUTLINE: Color = Color("#39595D")
+const TEXT: Color = Color("#F4F5E9")
+const TEXT_SOFT: Color = Color("#B0C2BD")
 
-const GREEN: Color = Color("#4cd137")
-const BLUE: Color = Color("#3d9bff")
-const ORANGE: Color = Color("#ff9f1c")
-const RED: Color = Color("#ff4757")
-const PURPLE: Color = Color("#a55eea")
-const GOLD: Color = Color("#ffd32a")
-const TEAL: Color = Color("#1dd1a1")
-const PINK: Color = Color("#ff6b9d")
-const GREY: Color = Color("#7f8fa6")
+const GREEN: Color = Color("#CEF071")
+const BLUE: Color = Color("#6fb7d6")
+const ORANGE: Color = Color("#e8a04a")
+const RED: Color = Color("#d9554a")
+const PURPLE: Color = Color("#9c8ad6")
+const GOLD: Color = Color("#f2d15c")
+const TEAL: Color = Color("#5fc9b0")
+const PINK: Color = Color("#d98aa8")
+const GREY: Color = Color("#5e7478")
 
 static var _bold: FontVariation = null
 
@@ -27,32 +29,27 @@ static func bold_font() -> Font:
 	if _bold == null:
 		_bold = FontVariation.new()
 		_bold.base_font = ThemeDB.fallback_font
-		_bold.variation_embolden = 0.55
+		_bold.variation_embolden = 0.3
 	return _bold
 
 
-## Fond arrondi avec « lèvre » plus sombre en bas (effet bouton en relief) et ombre portée.
+## Fond rectangulaire (rayon 4) : bord de 1, relief bas de 2. Les très grands rayons (pastilles rondes) sont conservés.
 static func box(color: Color, radius: int = 18, lip: int = 6, border: Color = Color(-1, 0, 0), shadow: bool = true) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
 	s.bg_color = color
-	s.set_corner_radius_all(radius)
-	var b: Color = border if border.r >= 0.0 else color.darkened(0.45)
-	s.border_color = b
-	s.set_border_width_all(3)
-	s.border_width_bottom = 3 + lip
-	if shadow:
-		s.shadow_color = Color(0, 0, 0, 0.35)
-		s.shadow_size = 7
-		s.shadow_offset = Vector2(0, 5)
+	s.set_corner_radius_all(radius if radius >= 31 else 4)
+	s.border_color = border if border.r >= 0.0 else color.darkened(0.35)
+	s.set_border_width_all(1)
+	s.border_width_bottom = 1 + mini(lip, 2)
 	s.content_margin_left = 14
 	s.content_margin_right = 14
 	s.content_margin_top = 10
-	s.content_margin_bottom = 10 + lip
+	s.content_margin_bottom = 10 + mini(lip, 2)
 	return s
 
 
 static func panel(color: Color = NAVY, radius: int = 24) -> StyleBoxFlat:
-	return box(color, radius, 6, OUTLINE)
+	return box(color, radius, 0, OUTLINE)
 
 
 ## Hauteur minimale d'un bouton pour un appui tactile confortable.
@@ -67,26 +64,15 @@ static func touch_scroll(sc: ScrollContainer) -> void:
 
 static func style_button(b: Button, color: Color, radius: int = 18, lip_color: Color = Color(-1, 0, 0)) -> void:
 	b.custom_minimum_size.y = maxf(b.custom_minimum_size.y, TOUCH_MIN_H)
-	var lip: Color = lip_color if lip_color.r >= 0.0 else color.darkened(0.4)
-	var normal: StyleBoxFlat = box(color, radius, 7, lip)
-	var hover: StyleBoxFlat = box(color.lightened(0.15), radius, 7, lip)
-	var pressed: StyleBoxFlat = box(color.darkened(0.08), radius, 2, lip, false)
-	pressed.content_margin_top = 10 + 5
-	pressed.content_margin_bottom = 10 + 2
-	var disabled: StyleBoxFlat = box(Color("#5b6b86"), radius, 5, Color("#3a465c"), false)
-	b.add_theme_stylebox_override("normal", normal)
-	b.add_theme_stylebox_override("hover", hover)
-	b.add_theme_stylebox_override("pressed", pressed)
-	b.add_theme_stylebox_override("disabled", disabled)
-	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-	b.focus_mode = Control.FOCUS_NONE
-	b.add_theme_font_override("font", bold_font())
-	b.add_theme_color_override("font_color", TEXT)
-	b.add_theme_color_override("font_hover_color", TEXT)
-	b.add_theme_color_override("font_pressed_color", TEXT)
-	b.add_theme_color_override("font_disabled_color", Color("#c3cde0"))
-	b.add_theme_color_override("font_outline_color", OUTLINE)
-	b.add_theme_constant_override("outline_size", 6)
+	var role: String = "secondary"
+	if color == GREEN or color == GOLD or color == ORANGE:
+		role = "primary"
+	elif color == GREY:
+		role = "locked"
+	elif color == RED:
+		role = "danger"
+	atlas_button(b, role, b.custom_minimum_size.y, 0)
+	b.alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 
 static func label(text: String, size: int = 20, color: Color = TEXT, outline: int = 5) -> Label:
@@ -95,8 +81,6 @@ static func label(text: String, size: int = 20, color: Color = TEXT, outline: in
 	l.add_theme_font_override("font", bold_font())
 	l.add_theme_font_size_override("font_size", size)
 	l.add_theme_color_override("font_color", color)
-	l.add_theme_color_override("font_outline_color", OUTLINE)
-	l.add_theme_constant_override("outline_size", outline)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return l
 
@@ -115,6 +99,145 @@ static func chip(text: String, color: Color, size: int = 18) -> PanelContainer:
 	s.content_margin_left = 12
 	s.content_margin_right = 12
 	p.add_theme_stylebox_override("panel", s)
-	p.add_child(label(text, size, TEXT, 4))
+	p.add_child(label(text, size, A_BG if color.get_luminance() > 0.55 else TEXT, 0))
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return p
+
+
+# --- Atlas de terrain (écrans pilotes : fiche de parcelle et production) ----------------------------
+# Boutons rectangulaires (rayon 4, bord 1, relief bas 2), palette sobre, rythme 8 / 16 / 24.
+
+const A_BG: Color = NAVY_DARK
+const A_PANEL: Color = NAVY
+const A_BORDER: Color = OUTLINE
+const A_TEXT: Color = TEXT
+const A_SOFT: Color = TEXT_SOFT
+const A_ACTION: Color = GREEN
+const A_FOCUS: Color = Color("#A4DBEE")
+const A_LOCKED: Color = Color("#44585C")
+const A_WARN: Color = Color("#F2B866")
+
+## Cible minimale de toucher : 44 unités à l'écran (converties en unités de conception quand l'écran est réduit).
+static func min_target(scale: float) -> float:
+	return maxf(44.0 / maxf(scale, 0.1), 44.0)
+
+
+static func a_box(fill: Color, border: Color, lip: int = 2, radius: int = 4, margin: int = 16) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = fill
+	s.set_corner_radius_all(radius)
+	s.border_color = border
+	s.set_border_width_all(1)
+	s.border_width_bottom = 1 + lip
+	s.content_margin_left = margin
+	s.content_margin_right = margin
+	s.content_margin_top = 8
+	s.content_margin_bottom = 8
+	return s
+
+
+static func a_panel(fill: Color = A_PANEL) -> StyleBoxFlat:
+	var s: StyleBoxFlat = a_box(fill, A_BORDER, 0, 4, 16)
+	s.set_border_width_all(1)
+	return s
+
+
+## role : "primary" (action pleine), "secondary" (contour discret), "locked" (verrouillé, cause lisible).
+static func atlas_button(b: Button, role: String = "primary", min_h: float = 44.0, font_size: int = 22) -> void:
+	b.custom_minimum_size.y = maxf(b.custom_minimum_size.y, min_h)
+	var fill: Color = A_ACTION
+	var border: Color = A_ACTION.darkened(0.35)
+	var txt: Color = A_BG
+	if role == "secondary":
+		fill = Color(A_BG, 0.0)
+		border = A_BORDER
+		txt = A_TEXT
+	elif role == "locked":
+		fill = A_LOCKED
+		border = A_BORDER
+		txt = A_SOFT
+	elif role == "danger":
+		fill = RED
+		border = RED.darkened(0.4)
+		txt = A_TEXT
+	var normal: StyleBoxFlat = a_box(fill if role != "secondary" else A_BG, border, 2)
+	var hover: StyleBoxFlat = a_box(fill.lightened(0.18) if role == "primary" or role == "danger" else (A_PANEL.lightened(0.08) if role == "secondary" else fill), border, 2)
+	var pressed: StyleBoxFlat = a_box(fill.darkened(0.08) if role == "primary" else A_PANEL, border, 0)
+	pressed.content_margin_top = 10
+	pressed.content_margin_bottom = 6
+	var disabled: StyleBoxFlat = a_box(A_LOCKED, A_BORDER, 2)
+	var focus := StyleBoxFlat.new()   # filet séparé autour du bouton, sans toucher à son contenu
+	focus.bg_color = Color(0, 0, 0, 0)
+	focus.draw_center = false
+	focus.border_color = A_FOCUS
+	focus.set_border_width_all(3)
+	focus.set_corner_radius_all(6)
+	focus.expand_margin_left = 4
+	focus.expand_margin_right = 4
+	focus.expand_margin_top = 4
+	focus.expand_margin_bottom = 4
+	b.add_theme_stylebox_override("normal", normal)
+	b.add_theme_stylebox_override("hover", hover)
+	b.add_theme_stylebox_override("pressed", pressed)
+	b.add_theme_stylebox_override("disabled", disabled)
+	b.add_theme_stylebox_override("focus", focus)
+	b.focus_mode = Control.FOCUS_ALL
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.add_theme_font_override("font", bold_font())
+	if font_size > 0:
+		b.add_theme_font_size_override("font_size", font_size)
+	for k in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		b.add_theme_color_override(k, txt)
+	b.add_theme_color_override("font_disabled_color", A_SOFT)
+	b.add_theme_constant_override("outline_size", 0)
+
+
+## Texte sans cerne, casse normale (style Atlas).
+static func a_label(text: String, size: int = 22, color: Color = A_TEXT, bold: bool = false) -> Label:
+	var l := Label.new()
+	l.text = text
+	if bold:
+		l.add_theme_font_override("font", bold_font())
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", color)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return l
+
+
+# --- Mise en page adaptative (grand écran / paysage mobile compact) ------------------------------
+
+## Taille réelle de la fenêtre principale (celle que lit aussi le HUD ; fonctionne aussi sans écran, pour les tests).
+static func window_size() -> Vector2:
+	var tree: SceneTree = Engine.get_main_loop() as SceneTree
+	if tree != null and tree.root != null:
+		return Vector2(tree.root.size)
+	return Vector2(DisplayServer.window_get_size())
+
+
+## Écran compact : fenêtre de moins de 1100 px de large (téléphone en paysage).
+static func compact_mode() -> bool:
+	var w: Vector2 = window_size()
+	return w.x > 0.0 and w.x < 1100.0
+
+
+## Unités de conception par pixel écran (1 sur grand écran) : 11 × design_k() = 11 px réels en compact.
+static func design_k() -> float:
+	var w: Vector2 = window_size()
+	if w.x <= 0.0 or w.x >= 1100.0:
+		return 1.0
+	return 1.0 / maxf(minf(w.x / 1920.0, w.y / 1080.0), 0.1)
+
+
+## Taille de police : `desktop` en unités de conception sur grand écran, `compact` en pixels réels en compact.
+static func fs(desktop: int, compact: int) -> int:
+	return int(round(float(compact) * design_k())) if compact_mode() else desktop
+
+
+## Espacement en pixels réels (converti en unités de conception).
+static func sp(px: float) -> int:
+	return int(round(px * design_k()))
+
+
+## Cible de toucher minimale (44 px réels en compact, 44 unités sinon).
+static func tap() -> float:
+	return min_target(1.0 / design_k() if compact_mode() else 1.0)

@@ -141,7 +141,7 @@
 		"extraction": 5,
 		"transformation": 10,
 		"manufacturing": 15,
-		"commerce": 20,
+		"commerce": 5,
 		"services_tech": 25
 	}
 }

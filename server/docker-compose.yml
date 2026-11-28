@@ -1,0 +1,14 @@
+# Alternative à `npm run db:local` pour qui préfère Docker : PostgreSQL 17 local, mêmes identifiants que .env.example.
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: empire
+      POSTGRES_PASSWORD: empire
+      POSTGRES_DB: empire
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - empire_pg:/var/lib/postgresql/data
+volumes:
+  empire_pg:

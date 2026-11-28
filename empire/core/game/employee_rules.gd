@@ -132,6 +132,8 @@ static func candidate(rs: Ruleset, world_seed: int, epoch: int, index: int) -> D
 		"spec": spec,
 		"assigned": 0,
 		"suspended": false,
+		"train_level": 1,
+		"training": {},
 	}
 
 
@@ -153,4 +155,70 @@ static func starter(rs: Ruleset, family: String, id: int, name: String) -> Dicti
 	for f in FAMILIES:
 		skills[f] = int(st["skill"]) - 14
 	skills[family] = int(st["skill"])
-	return {"id": id, "name": name, "age": int(st["age"]), "rarity": str(st["rarity"]), "skills": skills, "spec": family, "assigned": 0, "suspended": false}
+	return {"id": id, "name": name, "age": int(st["age"]), "rarity": str(st["rarity"]), "skills": skills, "spec": family, "assigned": 0, "suspended": false, "train_level": 1, "training": {}}
+
+
+# --- Formation (une compétence, un point, payé en centimes) ---------------------------------------------------
+
+static func training_cfg(rs: Ruleset) -> Dictionary:
+	return rs.employees.get("training", {})
+
+
+## Une formation est-elle en cours pour cet employé ?
+static func is_training(e: Dictionary) -> bool:
+	return not (e.get("training", {}) as Dictionary).is_empty()
+
+
+## Prix (centimes) de la prochaine formation : base + (niveau de formation − 1) × palier. Le niveau est celui du lancement.
+static func training_cost_cents(rs: Ruleset, e: Dictionary) -> int:
+	var cfg: Dictionary = training_cfg(rs)
+	return int(cfg.get("base_cents", 0)) + (maxi(int(e.get("train_level", 1)), 1) - 1) * int(cfg.get("step_cents", 0))
+
+
+static func training_hours(rs: Ruleset) -> int:
+	return maxi(int(training_cfg(rs).get("hours", 1)), 1)
+
+
+static func skill_max(rs: Ruleset) -> int:
+	return int(training_cfg(rs).get("skill_max", 100))
+
+
+## "" si la compétence peut être entraînée, sinon la raison (unknown_skill, skill_max, already_training).
+static func training_block(rs: Ruleset, e: Dictionary, skill: String) -> String:
+	if is_training(e):
+		return "already_training"
+	if not (e["skills"] as Dictionary).has(skill):
+		return "unknown_skill"
+	if int((e["skills"] as Dictionary)[skill]) >= skill_max(rs):
+		return "skill_max"
+	return ""
+
+
+## Effet attendu sur le poste occupé : rendement (‰) de l'équipe avant/après le point, ou {} si l'employé ne travaille nulle part.
+static func training_preview(rs: Ruleset, state: GameState, e: Dictionary, skill: String) -> Dictionary:
+	var out: Dictionary = {"skill": skill, "from": int((e["skills"] as Dictionary).get(skill, 0)), "cost": training_cost_cents(rs, e), "hours": training_hours(rs), "effect": ""}
+	out["to"] = int(out["from"]) + 1
+	if is_manager(e):
+		return out
+	var bid: int = int(e.get("assigned", 0))
+	if bid == 0:
+		return out
+	for b in state.buildings:
+		if int((b as Dictionary)["id"]) != bid:
+			continue
+		var family: String = str(rs.building(str((b as Dictionary)["type"]))["family"])
+		var li: int = int(e.get("line", 0))
+		var team: Array = state.team_of_line(bid, li)
+		var after: Array = []
+		for x in team:
+			if int((x as Dictionary)["id"]) == int(e["id"]):
+				var y: Dictionary = (x as Dictionary).duplicate(true)
+				y["skills"][skill] = int(y["skills"][skill]) + 1
+				after.append(y)
+			else:
+				after.append(x)
+		out["yield_before"] = team_yield_permille(rs, team, family)
+		out["yield_after"] = team_yield_permille(rs, after, family)
+		out["building_id"] = bid
+		out["line"] = li
+	return out

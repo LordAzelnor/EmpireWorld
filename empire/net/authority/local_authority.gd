@@ -3,7 +3,7 @@ extends GameAuthority
 ## Autorité locale (prototype solo) : valide les commandes, modifie l'état, émet des
 ## événements et sauvegarde. Commandes : Ping, FoundSociety, AcquireParcel, BuildBuilding, UpgradeBuilding, StartSale, CancelSale, ProposeDeal, AnswerDeal, CancelDeal, ListProduct, ListEmployee, CancelListing, BuyListing, AssignEmployee, DismissEmployee, ResetGame.
 
-const SAVE_VERSION: int = 1
+const SAVE_VERSION: int = 3   # 2 : stocks par entreprise, énergie commune, formation ; 3 : production unité par unité (voir _migrate_state)
 const STARTER_ID: int = 1000000
 const MAX_TEAM: int = 2   # ancien plafond fixe (voir Ruleset.staff_slots)
 const MAX_QUEUE: int = 6
@@ -16,6 +16,7 @@ var _seed: int = 2026
 var _world: Dictionary = {}
 var _parcels: Dictionary = {}            # id -> parcelle
 var _results_by_command: Dictionary = {} # command_id -> CommandResult (idempotence)
+var dedupe_commands: bool = true         # solo : mémorise les résultats ; serveur : l'idempotence durable est celle de la base (par monde et par compte)
 
 
 ## `p_world` permet d'injecter un monde déjà généré (tests) ; sinon il est généré.
@@ -49,7 +50,7 @@ func snapshot() -> Dictionary:
 
 
 func submit(command: GameCommand) -> CommandResult:
-	if _results_by_command.has(command.command_id):
+	if dedupe_commands and _results_by_command.has(command.command_id):
 		return _results_by_command[command.command_id]
 	var result: CommandResult
 	match command.type:
@@ -101,11 +102,14 @@ func submit(command: GameCommand) -> CommandResult:
 			result = _assign_employee(command.payload)
 		"DismissEmployee":
 			result = _dismiss_employee(command.payload)
+		"TrainEmployee":
+			result = _train_employee(command.payload)
 		"ResetGame":
 			result = _reset()
 		_:
 			result = CommandResult.rejected("unknown_command")
-	_results_by_command[command.command_id] = result
+	if dedupe_commands:
+		_results_by_command[command.command_id] = result
 	if result.accepted:
 		for e in result.events:
 			event_emitted.emit(e)
@@ -188,10 +192,10 @@ func _build_building(payload: Dictionary) -> CommandResult:
 	if state.cash() < cost:
 		return CommandResult.rejected("insufficient_funds")
 	state.society["cash"] = state.cash() - cost
-	var b: Dictionary = {"id": state.next_building_id, "parcel_id": pid, "enterprise_id": eid, "type": str(def["id"]), "level": 1, "progress": 0, "running": false, "lines": [{"queue": [] if _rs.is_sales(def) else [{"recipe": 0, "left": -1}], "progress": 0, "running": false}], "upgrade_to": 0, "upgrade_left": 0, "cycles": 0}
+	var b: Dictionary = {"id": state.next_building_id, "parcel_id": pid, "enterprise_id": eid, "type": str(def["id"]), "level": 1, "progress": 0, "running": false, "lines": [{"queue": [] if _rs.is_sales(def) else [_new_order(0, 0)], "acc": 0, "running": false}], "upgrade_to": 0, "upgrade_left": 0, "cycles": 0}
 	state.next_building_id += 1
 	state.buildings.append(b)
-	state.energy[pid] = _rs.energy_cap(1) * 1000
+	_init_energy()
 	_start_all(b)
 	_save()
 	var built_events: Array = [
@@ -260,13 +264,13 @@ func _set_production(payload: Dictionary) -> CommandResult:
 	if not _check_recipe(b, idx):
 		return CommandResult.rejected("unknown_recipe")
 	_refund_line(b, li)
-	((b["lines"] as Array)[li] as Dictionary)["queue"] = [{"recipe": idx, "left": -1}]
+	((b["lines"] as Array)[li] as Dictionary)["queue"] = [_new_order(idx, 0)]
 	_start_all(b)
 	_save()
 	return CommandResult.ok([GameEvent.make("ProductionChanged", {"building_id": int(b["id"]), "line": li, "recipe": idx}, state.tick)])
 
 
-## Ajoute une commande à la file d'une ligne : `count` cycles (0 ou moins = en continu, jusqu'à la commande suivante).
+## Ajoute une commande à la file d'une ligne : `count` unités du produit (0 ou moins = en continu, jusqu'à la commande suivante).
 func _queue_production(payload: Dictionary) -> CommandResult:
 	var ref: Dictionary = _line_ref(payload)
 	if ref.has("error"):
@@ -280,10 +284,17 @@ func _queue_production(payload: Dictionary) -> CommandResult:
 	if q.size() >= MAX_QUEUE:
 		return CommandResult.rejected("queue_full")
 	var count: int = int(payload.get("count", 0))
-	q.append({"recipe": idx, "left": count if count > 0 else -1})
+	if count > ProductionRules.MAX_ORDER_UNITS:
+		return CommandResult.rejected("invalid_count")
+	q.append(_new_order(idx, count))
 	_start_all(b)
 	_save()
 	return CommandResult.ok([GameEvent.make("ProductionQueued", {"building_id": int(b["id"]), "line": li}, state.tick)])
+
+
+## Commande de production : `units` unités à fabriquer (0 ou moins = en continu).
+func _new_order(recipe_idx: int, units: int) -> Dictionary:
+	return {"recipe": recipe_idx, "left": units if units > 0 else -1, "made": 0, "qty0": maxi(units, 0)}
 
 
 func _remove_order(payload: Dictionary) -> CommandResult:
@@ -322,9 +333,10 @@ func _list_product(payload: Dictionary) -> CommandResult:
 		return CommandResult.rejected("invalid_price")
 	if state.player_listing_count() >= ListingRules.MAX_PLAYER_LISTINGS:
 		return CommandResult.rejected("too_many_listings")
-	state.add_stock(pid, -qty)
+	var from_eid: int = int(payload.get("enterprise_id", StockRules.default_enterprise(_rs, state, pid)))   # vente lancée depuis un entrepôt : il passe en premier
+	var src: Array = StockRules.take(state, pid, qty, from_eid)
 	var l: Dictionary = {"id": state.next_listing_id, "kind": "product", "seller": "player", "seller_name": str(state.society["name"]),
-		"product": pid, "qty": qty, "unit_cents": unit, "expires": state.tick + ListingRules.LISTING_HOURS, "employee": {}}
+		"product": pid, "qty": qty, "unit_cents": unit, "expires": state.tick + ListingRules.LISTING_HOURS, "employee": {}, "qty0": qty, "sold": 0, "earned": 0, "src": src}
 	state.next_listing_id += 1
 	state.listings.append(l)
 	_save()
@@ -335,6 +347,8 @@ func _list_employee(payload: Dictionary) -> CommandResult:
 	var e: Dictionary = state.employee(int(payload.get("employee_id", -1)))
 	if e.is_empty():
 		return CommandResult.rejected("unknown_employee")
+	if EmployeeRules.is_training(e):
+		return CommandResult.rejected("training_busy")   # formation et mise en vente s'excluent
 	var price: int = int(payload.get("price_cents", 0))
 	if price < 1 or price > EmployeeRules.value_cents(_rs, e) * ListingRules.MAX_PRICE_FACTOR:
 		return CommandResult.rejected("invalid_price")
@@ -379,7 +393,7 @@ func _expire_listings() -> void:
 				continue
 			state.employees.append(d["employee"])
 		else:
-			state.add_stock(str(d["product"]), int(d["qty"]))
+			StockRules.give_back(_rs, state, str(d["product"]), d.get("src", []), int(d["qty"]))
 		state.listings.erase(d)
 		event_emitted.emit(GameEvent.make("ListingExpired", {"listing_id": int(d["id"])}, state.tick))
 
@@ -393,7 +407,7 @@ func _cancel_listing(payload: Dictionary) -> CommandResult:
 			return CommandResult.rejected("employee_cap_reached")
 		state.employees.append(l["employee"])
 	else:
-		state.add_stock(str(l["product"]), int(l["qty"]))
+		StockRules.give_back(_rs, state, str(l["product"]), l.get("src", []), int(l["qty"]))
 	state.listings.erase(l)
 	_save()
 	return CommandResult.ok([GameEvent.make("ListingCancelled", {"listing_id": int(l["id"])}, state.tick)])
@@ -424,10 +438,15 @@ func _buy_listing(payload: Dictionary) -> CommandResult:
 		if qty <= 0 or qty > int(l["qty"]):
 			qty = int(l["qty"])
 		var cost: int = qty * int(l["unit_cents"])
+		var dest: int = int(payload.get("enterprise_id", 0))   # sans destination explicite : famille du produit, sinon entreprise la plus ancienne
+		if state.enterprise(dest).is_empty():
+			dest = StockRules.default_enterprise(_rs, state, str(l["product"]))
+		if StockRules.room(_rs, state, dest, str(l["product"])) < qty:
+			return CommandResult.rejected("warehouse_full")   # capacité traitée avant de valider l'achat
 		if state.cash() < cost:
 			return CommandResult.rejected("insufficient_funds")
 		state.society["cash"] = state.cash() - cost
-		state.add_stock(str(l["product"]), qty)
+		StockRules.deposit(state, dest, str(l["product"]), qty)
 		l["qty"] = int(l["qty"]) - qty
 		if int(l["qty"]) <= 0:
 			state.listings.erase(l)
@@ -435,6 +454,37 @@ func _buy_listing(payload: Dictionary) -> CommandResult:
 	events.append(GameEvent.make("CashChanged", {"cash": state.cash()}, state.tick))
 	_save()
 	return CommandResult.ok(events)
+
+
+## Monde partagé — côté ACHETEUR : `qty` unités d'une annonce d'un autre joueur (déjà contrôlée par TradeRules.check) arrivent dans l'entrepôt `dest`.
+## Renvoie les événements (le serveur les publie au seul acheteur).
+func apply_player_purchase(view_listing_id: int, product: String, qty: int, cost: int, dest: int) -> Array:
+	state.society["cash"] = state.cash() - cost
+	StockRules.deposit(state, dest, product, qty)
+	return [GameEvent.make("ListingBought", {"listing_id": view_listing_id, "product": product, "qty": qty, "cost": cost}, state.tick),
+		GameEvent.make("CashChanged", {"cash": state.cash()}, state.tick)]
+
+
+## Monde partagé — côté VENDEUR : une de ses annonces est achetée par un autre joueur. Il encaisse le prix plein (aucun frais dans les règles),
+## l'annonce diminue (la provenance des unités restantes suit) et l'expérience de vente est créditée comme pour une vente PNJ.
+func apply_player_sale(listing_id: int, qty: int, cost: int) -> Array:
+	var events: Array = []
+	var d: Dictionary = state.listing(listing_id)
+	if d.is_empty():
+		return events
+	d["qty"] = int(d["qty"]) - qty
+	d["src"] = StockRules.consume(d.get("src", []), qty)
+	d["sold"] = int(d.get("sold", 0)) + qty
+	d["earned"] = int(d.get("earned", 0)) + cost
+	var product: String = str(d["product"])
+	if int(d["qty"]) <= 0:
+		state.listings.erase(d)
+	state.society["cash"] = state.cash() + cost
+	state.society["sales_total"] = int(state.society.get("sales_total", 0)) + cost
+	events.append(GameEvent.make("ListingSold", {"listing_id": listing_id, "kind": "product", "product": product, "qty": qty, "revenue": cost, "quiet": false}, state.tick))
+	events.append_array(_gain_xp(_rs.xp_for_sale(cost)))
+	events.append(GameEvent.make("CashChanged", {"cash": state.cash()}, state.tick))
+	return events
 
 
 ## Renouvelle les annonces PNJ à chaque époque (24 h de jeu) et fait agir les acheteurs PNJ.
@@ -449,34 +499,67 @@ func _refresh_npc_listings() -> void:
 	state.listings.append_array(fresh)
 
 
+## Acheteurs PNJ. Produits : flux régulier à chaque heure de jeu (pas de gros lots aléatoires) dont le débit dépend du produit
+## et de l'écart entre le prix demandé et le prix de référence ; mêmes bonus de vente que les rayons (manager, niveau de société).
+## Employés : une seule vente, tirée au sort selon l'écart de prix.
 func _npc_buyers() -> void:
 	for l in state.listings.duplicate():
 		var d: Dictionary = l
 		if str(d["seller"]) != "player":
 			continue
-		var ref: int
-		if str(d["kind"]) == "employee":
-			ref = EmployeeRules.value_cents(_rs, d["employee"])
-		else:
-			ref = _ref_price(str(d["product"]))
-		var ratio: int = int(d["unit_cents"]) * 1000 / maxi(ref, 1)
+		if str(d["kind"]) == "product":
+			_market_flow(d)
+			continue
+		var ratio: int = int(d["unit_cents"]) * 1000 / maxi(EmployeeRules.value_cents(_rs, d["employee"]), 1)
 		var roll: int = absi(hash([_seed, state.tick, int(d["id"])])) % 1000
 		if roll >= ListingRules.npc_chance_permille(ratio):
 			continue
-		var units: int = 1
-		if str(d["kind"]) == "product":
-			var frac: int = 30 + absi(hash([_seed, state.tick, int(d["id"]), "frac"])) % 71
-			units = clampi(int(d["qty"]) * frac / 100, 1, int(d["qty"]))
-			d["qty"] = int(d["qty"]) - units
-		var revenue: int = units * int(d["unit_cents"]) if str(d["kind"]) == "product" else int(d["unit_cents"])
-		if str(d["kind"]) == "employee" or int(d["qty"]) <= 0:
-			state.listings.erase(d)
+		var revenue: int = int(d["unit_cents"])
+		state.listings.erase(d)
 		state.society["cash"] = state.cash() + revenue
 		state.society["sales_total"] = int(state.society.get("sales_total", 0)) + revenue
-		event_emitted.emit(GameEvent.make("ListingSold", {"listing_id": int(d["id"]), "kind": str(d["kind"]), "product": str(d["product"]), "qty": units, "revenue": revenue}, state.tick))
+		event_emitted.emit(GameEvent.make("ListingSold", {"listing_id": int(d["id"]), "kind": str(d["kind"]), "product": str(d["product"]), "qty": 1, "revenue": revenue}, state.tick))
 		for e in _gain_xp(_rs.xp_for_sale(revenue)):
 			event_emitted.emit(e)
 		event_emitted.emit(GameEvent.make("CashChanged", {"cash": state.cash()}, state.tick))
+
+
+## Débit d'une annonce de produit (millièmes d'unité par heure de jeu) : débit du produit × facteur de prix (même table que les rayons).
+func market_flow_rate_milli(listing: Dictionary) -> int:
+	var ratio: int = int(listing["unit_cents"]) * 1000 / maxi(_ref_price(str(listing["product"])), 1)
+	return _rs.market_flow_milli(str(listing["product"])) * ProductionRules.sales_quality(_rs, state, _listing_eid(listing)) / 1000 * _rs.sales_speed_permille(ratio) / 1000
+
+
+## Entreprise qui fournit le stock d'une annonce (la première de sa provenance), sinon celle par défaut du produit.
+func _listing_eid(listing: Dictionary) -> int:
+	var src: Array = listing.get("src", [])
+	return int((src[0] as Dictionary)["eid"]) if not src.is_empty() else StockRules.default_enterprise(_rs, state, str(listing["product"]))
+
+
+## Bonus de revenu appliqué aux ventes d'une annonce : manager de l'entreprise qui fournit le stock, plus bonus de niveau de société.
+func market_revenue_permille(listing: Dictionary) -> int:
+	return ProductionRules.sales_revenue_permille(_rs, state, _listing_eid(listing))
+
+
+func _market_flow(d: Dictionary) -> void:
+	d["acc"] = int(d.get("acc", 0)) + market_flow_rate_milli(d)
+	var units: int = mini(int(d["acc"]) / 1000, int(d["qty"]))
+	d["acc"] = int(d["acc"]) % 1000
+	if units <= 0:
+		return
+	var revenue: int = units * int(d["unit_cents"]) * market_revenue_permille(d) / 1000
+	d["qty"] = int(d["qty"]) - units
+	d["src"] = StockRules.consume(d.get("src", []), units)   # les unités vendues sortent de la provenance dans l'ordre du prélèvement
+	d["sold"] = int(d.get("sold", 0)) + units
+	d["earned"] = int(d.get("earned", 0)) + revenue
+	if int(d["qty"]) <= 0:
+		state.listings.erase(d)
+	state.society["cash"] = state.cash() + revenue
+	state.society["sales_total"] = int(state.society.get("sales_total", 0)) + revenue
+	event_emitted.emit(GameEvent.make("ListingSold", {"listing_id": int(d["id"]), "kind": "product", "product": str(d["product"]), "qty": units, "revenue": revenue, "quiet": int(d["qty"]) > 0}, state.tick))
+	for e in _gain_xp(_rs.xp_for_sale(revenue)):
+		event_emitted.emit(e)
+	event_emitted.emit(GameEvent.make("CashChanged", {"cash": state.cash()}, state.tick))
 
 
 ## building_id = 0 : l'employé redevient libre.
@@ -512,17 +595,22 @@ func _assign_employee(payload: Dictionary) -> CommandResult:
 	return CommandResult.ok([GameEvent.make("EmployeeAssigned", {"employee_id": int(e["id"]), "building_id": bid}, state.tick)])
 
 
-# --- Énergie par parcelle ----------------------------------------------------------------
+# --- Énergie commune au joueur ----------------------------------------------------------------
 
-func _energy_cap_milli(b: Dictionary) -> int:
-	return _rs.energy_cap(int(b["level"])) * 1000
+## Première réserve : pleine au plafond du premier bâtiment. Ensuite, un plafond plus haut ne crée pas d'énergie.
+func _init_energy() -> void:
+	if not state.energy_ready:
+		state.energy_pool = EnergyRules.total_cap_milli(_rs, state)
+		state.energy_ready = true
 
 
-func _energy_now(b: Dictionary) -> int:
-	var pid: int = int(b["parcel_id"])
-	if not state.energy.has(pid):
-		state.energy[pid] = _energy_cap_milli(b)
-	return int(state.energy[pid])
+func _init_energy_if_built() -> void:
+	if not state.energy_ready and not state.buildings.is_empty():
+		_init_energy()
+
+
+func _energy_now() -> int:
+	return EnergyRules.now_milli(_rs, state)
 
 
 func energy_coverage(enterprise_id: int) -> int:
@@ -533,21 +621,29 @@ func energy_regen_milli(b: Dictionary) -> int:
 	return EnergyRules.regen_milli(_rs, state, b)
 
 
-func _regen_energy(b: Dictionary) -> void:
-	state.energy[int(b["parcel_id"])] = mini(_energy_now(b) + energy_regen_milli(b), _energy_cap_milli(b))
+## Une heure de jeu : la réserve commune se recharge une seule fois, de la somme des contributions des bâtiments.
+func _regen_energy_pool() -> void:
+	if not state.energy_ready:
+		return
+	var cap: int = EnergyRules.total_cap_milli(_rs, state)
+	state.energy_pool = maxi(state.energy_pool, mini(state.energy_pool + EnergyRules.total_regen_milli(_rs, state), cap))
 
 
-## Dépense `milli` d'énergie sur ces bâtiments, en commençant par les plus chargés.
-func _spend_energy(blds: Array, milli: int) -> void:
-	var left: int = milli
-	var order: Array = blds.duplicate()
-	order.sort_custom(func(a: Dictionary, c: Dictionary) -> bool: return _energy_now(a) > _energy_now(c))
-	for bv in order:
-		if left <= 0:
-			return
-		var take: int = mini(_energy_now(bv), left)
-		state.energy[int((bv as Dictionary)["parcel_id"])] = _energy_now(bv) - take
-		left -= take
+## Dépense `milli` sur la réserve commune ; false (rien débité) si le solde ne suffit pas.
+func _energy_take(milli: int) -> bool:
+	if milli <= 0:
+		return true
+	_init_energy_if_built()
+	if _energy_now() < milli:
+		return false
+	state.energy_pool = _energy_now() - milli
+	return true
+
+
+## Rend de l'énergie (annulation) sans dépasser le plafond commun.
+func _energy_give(milli: int) -> void:
+	_init_energy_if_built()
+	state.energy_pool = maxi(state.energy_pool, mini(_energy_now() + milli, EnergyRules.total_cap_milli(_rs, state)))
 
 
 ## Jour de connexion (date du jour fournie par le client) : série de jours consécutifs = rétention.
@@ -585,9 +681,9 @@ func _claim_daily(payload: Dictionary) -> CommandResult:
 	var refill: bool = _rs.daily_refills_energy(idx + 1)
 	state.society["last_claim"] = day
 	state.society["cash"] = state.cash() + cash
-	if refill:
-		for bv in state.buildings:
-			state.energy[int((bv as Dictionary)["parcel_id"])] = _energy_cap_milli(bv)
+	if refill and not state.buildings.is_empty():
+		_init_energy()
+		state.energy_pool = maxi(state.energy_pool, EnergyRules.total_cap_milli(_rs, state))
 	var events: Array = [GameEvent.make("DailyClaimed", {"day": idx + 1, "cash": cash, "xp": _rs.daily_xp(idx), "energy": refill}, state.tick),
 		GameEvent.make("CashChanged", {"cash": state.cash()}, state.tick)]
 	events.append_array(_gain_xp(_rs.daily_xp(idx)))
@@ -606,8 +702,7 @@ func _sales_building(pid: int) -> Dictionary:
 
 ## Bonus de vente (‰) : managers de vente et bureau d'entreprise. La capacité vient du niveau du bâtiment (courbe de sales.json).
 func _sales_quality(b: Dictionary) -> int:
-	var eid: int = int(b["enterprise_id"])
-	return 1000 + _manager_bonus(eid, "sales") + _rs.hq_bonus("management", "production_permille_per_level", state.hq_level(eid, "management"))
+	return ProductionRules.sales_quality(_rs, state, int(b["enterprise_id"]))
 
 
 func _start_sale(payload: Dictionary) -> CommandResult:
@@ -639,8 +734,8 @@ func _start_sale(payload: Dictionary) -> CommandResult:
 	var unit: int = int(payload.get("unit_cents", 0))
 	if unit < 1 or unit > _ref_price(pid) * ListingRules.MAX_PRICE_FACTOR:
 		return CommandResult.rejected("bad_price")
-	state.add_stock(pid, -qty)
-	line["sale"] = {"product": pid, "qty": qty, "left": qty, "unit_cents": unit, "acc": 0, "earned": 0}
+	var src: Array = StockRules.take(state, pid, qty, int(b["enterprise_id"]))   # l'entrepôt de l'entreprise du magasin passe en premier
+	line["sale"] = {"product": pid, "qty": qty, "left": qty, "unit_cents": unit, "acc": 0, "earned": 0, "src": src}
 	_save()
 	return CommandResult.ok([GameEvent.make("SaleStarted", {"parcel_id": int(b["parcel_id"]), "line": li, "product": pid, "qty": qty}, state.tick)])
 
@@ -656,7 +751,7 @@ func _cancel_sale(payload: Dictionary) -> CommandResult:
 	var sale: Dictionary = line.get("sale", {})
 	if sale.is_empty():
 		return CommandResult.rejected("no_sale")
-	state.add_stock(str(sale["product"]), int(sale["left"]))
+	StockRules.give_back(_rs, state, str(sale["product"]), sale.get("src", []), int(sale["left"]))
 	line["sale"] = {}
 	_save()
 	return CommandResult.ok([GameEvent.make("SaleCancelled", {"parcel_id": int(b["parcel_id"]), "line": li}, state.tick)])
@@ -691,6 +786,7 @@ func _tick_sales(b: Dictionary) -> void:
 		revenue = revenue * (1000 + _rs.sales_bonus_permille(state.level())) / 1000
 		MarketRules.register_sale(state, pid, units)
 		sale["left"] = int(sale["left"]) - units
+		sale["src"] = StockRules.consume(sale.get("src", []), units)
 		sale["earned"] = int(sale["earned"]) + revenue
 		state.society["cash"] = state.cash() + revenue
 		state.society["sales_total"] = int(state.society.get("sales_total", 0)) + revenue
@@ -728,14 +824,35 @@ func _count_deals(status: String) -> int:
 	return n
 
 
-func _new_deal(role: String, partner: String, product: String, qty: int, unit: int, status: String, proposer: String) -> Dictionary:
+func _new_deal(role: String, partner: String, product: String, qty: int, unit: int, status: String, proposer: String, recurrence: String = "daily") -> Dictionary:
 	var id: int = int(state.society.get("next_deal_id", 1))
 	state.society["next_deal_id"] = id + 1
-	var d: Dictionary = {"id": id, "role": role, "partner": partner, "product": product, "qty": qty, "unit_cents": unit, "status": status, "proposer": proposer, "delivered": 0, "balance": 0, "fails": 0}
+	var d: Dictionary = {"id": id, "role": role, "partner": partner, "product": product, "qty": qty, "unit_cents": unit, "status": status, "proposer": proposer, "delivered": 0, "balance": 0, "fails": 0, "recurrence": recurrence}
 	var list: Array = _deals()
 	list.append(d)
 	state.society["deals"] = list
 	return d
+
+
+## Intervalle (heures de jeu) entre deux livraisons selon la récurrence choisie.
+func deal_interval_hours(d: Dictionary) -> int:
+	return _rs.deal_param("weekly_hours") if str(d.get("recurrence", "daily")) == "weekly" else _rs.deal_param("interval_hours")
+
+
+## Le joueur a-t-il de quoi livrer (vendeur : stock et énergie) ou payer (acheteur : argent) ? Renvoie "" ou la raison.
+func deal_resources_missing(d: Dictionary) -> String:
+	var qty: int = int(d["qty"])
+	var pid: String = str(d["product"])
+	if str(d["role"]) == "seller":
+		if state.stock(pid) < qty:
+			return "not_enough_stock"
+		if _energy_now() < _delivery_energy_milli(_delivery_enterprise(pid), qty):
+			return "no_energy"
+	elif state.cash() < qty * int(d["unit_cents"]):
+		return "insufficient_funds"
+	elif StockRules.room(_rs, state, StockRules.default_enterprise(_rs, state, pid), pid) < qty:
+		return "storage_full"
+	return ""
 
 
 ## Produits fabriqués (sorties) ou consommés (entrées) par les bâtiments du joueur.
@@ -799,7 +916,15 @@ func _propose_deal(payload: Dictionary) -> CommandResult:
 	var partner: String = str(payload.get("partner", ""))
 	if partner == "":
 		partner = str(ListingRules.NPC_SELLERS[h % ListingRules.NPC_SELLERS.size()])
-	var d: Dictionary = _new_deal(role, partner, pid, qty, unit, "proposed", "player")
+	var rec: String = str(payload.get("recurrence", "daily"))
+	if rec != "once" and rec != "daily" and rec != "weekly":
+		return CommandResult.rejected("bad_recurrence")
+	var d: Dictionary = _new_deal(role, partner, pid, qty, unit, "proposed", "player", rec)
+	var lack: String = deal_resources_missing(d)   # impossible d'envoyer un contrat sans les ressources de la première livraison
+	if lack != "":
+		_deals().erase(d)
+		state.society["next_deal_id"] = int(d["id"])
+		return CommandResult.rejected(lack)
 	var fail: String = _activate_deal(d)   # la société simulée accepte aussitôt : première livraison immédiate
 	if fail != "":
 		_deals().erase(d)   # refus immédiat : rien n'est enregistré
@@ -816,6 +941,9 @@ func _answer_deal(payload: Dictionary) -> CommandResult:
 	if bool(payload.get("accept", false)):
 		if _count_deals("active") >= _rs.deal_param("max_active"):
 			return CommandResult.rejected("too_many_deals")
+		var lack: String = deal_resources_missing(d)
+		if lack != "":
+			return CommandResult.rejected(lack)   # la proposition reste en attente
 		var fail: String = _activate_deal(d)
 		if fail != "":
 			_save()
@@ -838,16 +966,9 @@ func _cancel_deal(payload: Dictionary) -> CommandResult:
 	return CommandResult.ok([GameEvent.make("DealUpdated", {"id": int(d["id"])}, state.tick)])
 
 
-## Énergie (millièmes) que le vendeur dépense pour livrer `qty` unités, et bâtiments qui la fournissent.
-func _delivery_sources(pid: String) -> Array:
-	var eid: int = state.enterprise_for_families(_rs.product_family(pid), "")
-	var sources: Array = []
-	for bv in state.buildings:
-		if eid < 0 or int((bv as Dictionary)["enterprise_id"]) == eid:
-			sources.append(bv)
-	if sources.is_empty():
-		sources = state.buildings.duplicate()
-	return [eid, sources]
+## Entreprise du vendeur pour une livraison : celle de la famille du produit, sinon -1 (aucune préférence).
+func _delivery_enterprise(pid: String) -> int:
+	return state.enterprise_for_families(_rs.product_family(pid), "")
 
 
 func _delivery_energy_milli(eid: int, qty: int) -> int:
@@ -858,8 +979,7 @@ func _delivery_energy_milli(eid: int, qty: int) -> int:
 
 ## Énergie (unités entières, arrondie au supérieur) que coûte une livraison du contrat au vendeur.
 func deal_energy_cost(d: Dictionary) -> int:
-	var src: Array = _delivery_sources(str(d["product"]))
-	return (_delivery_energy_milli(int(src[0]), int(d["qty"])) + 999) / 1000
+	return (_delivery_energy_milli(_delivery_enterprise(str(d["product"])), int(d["qty"])) + 999) / 1000
 
 
 ## Une livraison du contrat `d` : renvoie "" si elle a eu lieu, sinon la raison de l'échec.
@@ -868,33 +988,35 @@ func _deliver_deal(d: Dictionary) -> String:
 	var pid: String = str(d["product"])
 	var total: int = qty * int(d["unit_cents"])
 	if str(d["role"]) == "seller":
-		var src: Array = _delivery_sources(pid)
-		var need: int = _delivery_energy_milli(int(src[0]), qty)
-		var avail: int = 0
-		for sv in src[1]:
-			avail += _energy_now(sv)
+		var deal_eid: int = _delivery_enterprise(pid)
+		var need: int = _delivery_energy_milli(deal_eid, qty)
 		if state.stock(pid) < qty:
 			return "not_enough_stock"
-		if avail < need:
+		if _energy_now() < need:
 			return "no_energy"
-		_spend_energy(src[1], need)
-		state.add_stock(pid, -qty)
+		_energy_take(need)
+		StockRules.take(state, pid, qty, deal_eid)   # d'abord l'entreprise de la famille, puis les autres
 		state.society["cash"] = state.cash() + total
 		state.society["sales_total"] = int(state.society.get("sales_total", 0)) + total
 		d["balance"] = int(d["balance"]) + total
 	else:
 		if state.cash() < total:
 			return "insufficient_funds"
+		var dest: int = StockRules.default_enterprise(_rs, state, pid)
+		if StockRules.room(_rs, state, dest, pid) < qty:
+			return "storage_full"   # capacité traitée avant de payer
 		state.society["cash"] = state.cash() - total
-		state.add_stock(pid, qty)
+		StockRules.deposit(state, dest, pid, qty)
 		d["balance"] = int(d["balance"]) - total
 	d["delivered"] = int(d["delivered"]) + qty
-	d["next"] = state.tick + _rs.deal_param("interval_hours")
+	d["next"] = state.tick + deal_interval_hours(d)
 	event_emitted.emit(GameEvent.make("DealDelivered", {"id": int(d["id"]), "qty": qty, "product": pid, "role": str(d["role"]), "total": total}, state.tick))
 	event_emitted.emit(GameEvent.make("CashChanged", {"cash": state.cash()}, state.tick))
 	if str(d["role"]) == "seller":
 		for e in _gain_xp(_rs.xp_for_sale(total)):
 			event_emitted.emit(e)
+	if str(d.get("recurrence", "daily")) == "once":
+		_end_deal(d, "done")   # contrat ponctuel : une seule livraison
 	return ""
 
 
@@ -921,7 +1043,8 @@ func _activate_deal(d: Dictionary) -> String:
 	return fail
 
 
-## Échéance des contrats actifs : une livraison toutes les 24 h de jeu après l'acceptation. Un manquement annule le contrat.
+## Échéance des contrats actifs (selon la récurrence choisie). Un manque de stock, d'énergie ou d'argent ne casse pas
+## le contrat : la livraison est reportée à la prochaine échéance.
 func _run_deals() -> void:
 	for dv in _deals().duplicate():
 		var d: Dictionary = dv
@@ -929,7 +1052,9 @@ func _run_deals() -> void:
 			continue
 		var fail: String = _deliver_deal(d)
 		if fail != "":
-			_end_deal(d, fail)
+			d["fails"] = int(d.get("fails", 0)) + 1
+			d["next"] = state.tick + deal_interval_hours(d)
+			event_emitted.emit(GameEvent.make("DealSkipped", {"id": int(d["id"]), "reason": fail, "product": str(d["product"]), "partner": str(d["partner"])}, state.tick))
 
 
 ## Mémorise l'instant de la dernière activité (pour la progression hors ligne).
@@ -952,12 +1077,13 @@ func apply_offline(now_unix: float) -> Dictionary:
 	if hours < _rs.offline_min_game_hours():
 		return {}
 	var cash0: int = state.cash()
-	var inv0: Dictionary = state.inventory.duplicate()
+	var inv0: Dictionary = StockRules.totals(state)
 	var level0: int = state.level()
 	advance(hours)
 	var stock: Dictionary = {}
-	for k in state.inventory:
-		var d: int = int(state.inventory[k]) - int(inv0.get(k, 0))
+	var inv1: Dictionary = StockRules.totals(state)   # chaque entrepôt est compté une seule fois
+	for k in inv1:
+		var d: int = int(inv1[k]) - int(inv0.get(k, 0))
 		if d != 0:
 			stock[str(k)] = d
 	_save()
@@ -1091,17 +1217,18 @@ func advance(hours: int) -> void:
 			_run_deals()
 			_npc_buyers()
 			_expire_listings()
-		var produced: Array = []
+			_tick_training()
+		var produced: Dictionary = {"batches": [], "cycles": 0}   # unités terminées pendant cette heure de jeu
 		_tick_hq()
+		_regen_energy_pool()   # une seule recharge de la réserve commune par heure de jeu
 		for bv in state.buildings:
 			var b: Dictionary = bv
-			_regen_energy(b)
 			if int(b.get("upgrade_to", 0)) > 0:
 				b["upgrade_left"] = int(b["upgrade_left"]) - 1
 				if int(b["upgrade_left"]) <= 0:
 					b["level"] = int(b["upgrade_to"])
 					while (b["lines"] as Array).size() < _rs.lines_for(_rs.building(str(b["type"])), int(b["level"])):
-						(b["lines"] as Array).append({"queue": [], "progress": 0, "running": false})
+						(b["lines"] as Array).append({"queue": [], "acc": 0, "running": false})
 					b["upgrade_to"] = 0
 					b["upgrade_left"] = 0
 					event_emitted.emit(GameEvent.make("BuildingUpgraded", {"building_id": int(b["id"]), "level": int(b["level"])}, state.tick))
@@ -1111,41 +1238,12 @@ func advance(hours: int) -> void:
 			if _rs.is_sales(_rs.building(str(b["type"]))):
 				_tick_sales(b)
 				continue
-			var lines: Array = b["lines"]
-			for li in lines.size():
-				var line: Dictionary = lines[li]
-				if (line["queue"] as Array).is_empty():
-					line["running"] = false
-					continue
-				if not bool(line["running"]):
-					_try_start(b, li)
-					continue
-				var team: Array = state.team_of_line(int(b["id"]), li)
-				if team.is_empty():
-					continue   # personne sur la ligne : le cycle est en pause
-				line["progress"] = int(line["progress"]) + 1
-				var order: Dictionary = (line["queue"] as Array)[0]
-				var recipe: Dictionary = _rs.recipe_at(_rs.building(str(b["type"])), int(order["recipe"]))
-				if int(line["progress"]) >= int(recipe["cycle_hours"]):
-					var yield_pm: int = EmployeeRules.team_yield_permille(_rs, team, str(_rs.building(str(b["type"]))["family"]))
-					yield_pm = yield_pm * (1000 + _manager_bonus(int(b["enterprise_id"]), "production") + _rs.hq_bonus("management", "production_permille_per_level", state.hq_level(int(b["enterprise_id"]), "management"))) / 1000
-					for o in recipe["outputs"]:
-						state.add_stock(str((o as Dictionary)["product"]), int(round(float((o as Dictionary)["qty"]) * float(yield_pm) / 1000.0 * float(_rs.building_output_permille(int(b["level"]))) / 1000.0)))
-					produced.append({"building_id": int(b["id"]), "type": str(b["type"]), "line": li})
-					line["progress"] = 0
-					line["running"] = false
-					b["cycles"] = int(b.get("cycles", 0)) + 1
-					if int(order["left"]) > 0:
-						order["left"] = int(order["left"]) - 1
-						if int(order["left"]) <= 0:
-							(line["queue"] as Array).pop_front()
-					elif (line["queue"] as Array).size() > 1:
-						(line["queue"] as Array).pop_front()   # production continue : cède la place à la commande suivante
-					_try_start(b, li)
+			for li in (b["lines"] as Array).size():
+				_tick_line(b, li, produced)
 			_sync_building(b)
-		if not produced.is_empty():
-			event_emitted.emit(GameEvent.make("ProductionDone", {"batches": produced}, state.tick))
-			for e in _gain_xp(_rs.xp_gain("cycle") * produced.size()):
+		if not (produced["batches"] as Array).is_empty():
+			event_emitted.emit(GameEvent.make("ProductionDone", {"batches": produced["batches"]}, state.tick))
+			for e in _gain_xp(_rs.xp_gain("cycle") * int(produced["cycles"])):
 				event_emitted.emit(e)
 	if state.has_society():
 		event_emitted.emit(GameEvent.make("MarketTick", {}, state.tick))
@@ -1171,35 +1269,126 @@ func _pay_wages() -> void:
 	event_emitted.emit(GameEvent.make("WagesPaid" if can_pay else "WagesUnpaid", {"total": total}, state.tick))
 
 
-## Lance un cycle sur une ligne si elle a un employé, une commande en file et les intrants (consommés au démarrage).
+## Multiplicateur de production d'une ligne en ‰ (1000 = nominal) : rendement de l'équipe, manager et siège (production), niveau du bâtiment.
+## Il accélère la production : la durée d'une unité est divisée par ce multiplicateur.
+func production_mult(b: Dictionary, li: int) -> int:
+	return ProductionRules.line_mult_permille(_rs, state, b, li)
+
+
+## Une heure de jeu sur une ligne : paie et termine des unités tant que le travail disponible le permet (une ligne rapide en finit plusieurs).
+## Chaque unité terminée est déposée tout de suite dans l'entrepôt de l'entreprise propriétaire.
+func _tick_line(b: Dictionary, li: int, done: Dictionary) -> void:
+	var line: Dictionary = (b["lines"] as Array)[li]
+	var q: Array = line["queue"]
+	if q.is_empty():
+		line["running"] = false
+		line["acc"] = 0
+		return
+	var mult: int = production_mult(b, li)
+	if mult <= 0:
+		return   # personne sur la ligne : l'unité en cours est en pause
+	var budget: int = ProductionRules.hour_budget(mult)
+	var guard: int = 0
+	while guard < 600 and not q.is_empty():
+		guard += 1
+		var order: Dictionary = q[0]
+		var recipe: Dictionary = _rs.recipe_at(_rs.building(str(b["type"])), int(order["recipe"]))
+		if not bool(line["running"]) and not _pay_unit(b, li):
+			break   # intrants, énergie ou place en entrepôt manquants : la ligne attend
+		var w: int = ProductionRules.unit_work(recipe)
+		var need: int = w - int(line.get("acc", 0))
+		if budget < need:
+			line["acc"] = int(line.get("acc", 0)) + budget
+			break
+		if not _unit_fits(b, recipe, int(order.get("made", 0)) + 1):
+			line["acc"] = w   # unité terminée mais entrepôt plein : elle attend sa place
+			break
+		budget -= need
+		_complete_unit(b, li, done)
+
+
+## Les sorties de la n-ième unité tiennent-elles dans l'entrepôt de l'entreprise ?
+func _unit_fits(b: Dictionary, recipe: Dictionary, n: int) -> bool:
+	var q: int = ProductionRules.batch_units(recipe)
+	for o in recipe["outputs"]:
+		var amt: int = ProductionRules.floor_share(int((o as Dictionary)["qty"]), q, n)
+		if amt > 0 and StockRules.room(_rs, state, int(b["enterprise_id"]), str((o as Dictionary)["product"])) < amt:
+			return false
+	return true
+
+
+## Démarre la prochaine unité de la commande en tête : intrants (provenance mémorisée) et énergie prélevés pour CETTE unité seulement.
+func _pay_unit(b: Dictionary, li: int) -> bool:
+	var line: Dictionary = (b["lines"] as Array)[li]
+	if (line["queue"] as Array).is_empty():
+		return false
+	var order: Dictionary = (line["queue"] as Array)[0]
+	var recipe: Dictionary = _rs.recipe_at(_rs.building(str(b["type"])), int(order["recipe"]))
+	var n: int = int(order.get("made", 0)) + 1
+	var q: int = ProductionRules.batch_units(recipe)
+	var needs: Array = ProductionRules.inputs_for(recipe, 1, n - 1)
+	for i in needs:
+		if state.stock(str((i as Dictionary)["product"])) < int((i as Dictionary)["qty"]):   # disponible au total, toutes entreprises
+			return false
+	var family: String = str(_rs.building(str(b["type"]))["family"])
+	var e_cost: int = ProductionRules.ceil_share(_rs.energy_cycle_cost(family, recipe) * 1000, q, n)
+	if e_cost > 0 and _energy_now() < e_cost:
+		return false   # pas assez d'énergie commune : intrants intacts
+	if not _unit_fits(b, recipe, n):
+		return false   # entrepôt de l'entreprise plein
+	var taken: Array = []   # provenance des intrants : l'entreprise qui lance la production d'abord, puis les autres
+	for i in needs:
+		for f in StockRules.take(state, str((i as Dictionary)["product"]), int((i as Dictionary)["qty"]), int(b["enterprise_id"])):
+			taken.append({"product": str((i as Dictionary)["product"]), "eid": int((f as Dictionary)["eid"]), "qty": int((f as Dictionary)["qty"])})
+	_energy_take(e_cost)
+	line["taken"] = taken
+	line["e_paid"] = e_cost
+	line["running"] = true
+	line["acc"] = 0
+	return true
+
+
+## Termine l'unité en cours : sorties déposées, commande décomptée (et retirée quand elle est finie), cycles et XP fractionnés.
+func _complete_unit(b: Dictionary, li: int, done: Dictionary) -> void:
+	var line: Dictionary = (b["lines"] as Array)[li]
+	var q: Array = line["queue"]
+	var order: Dictionary = q[0]
+	var recipe: Dictionary = _rs.recipe_at(_rs.building(str(b["type"])), int(order["recipe"]))
+	var n: int = int(order.get("made", 0)) + 1
+	var qu: int = ProductionRules.batch_units(recipe)
+	for o in recipe["outputs"]:
+		var amt: int = ProductionRules.floor_share(int((o as Dictionary)["qty"]), qu, n)
+		if amt > 0:
+			StockRules.deposit(state, int(b["enterprise_id"]), str((o as Dictionary)["product"]), amt)
+	order["made"] = n
+	line["running"] = false
+	line["acc"] = 0
+	line["e_paid"] = 0
+	line.erase("taken")
+	var batches: Array = done["batches"]
+	var last: Dictionary = batches[batches.size() - 1] if not batches.is_empty() else {}
+	if not last.is_empty() and int(last["building_id"]) == int(b["id"]) and int(last["line"]) == li:
+		last["units"] = int(last["units"]) + 1
+	else:
+		batches.append({"building_id": int(b["id"]), "type": str(b["type"]), "line": li, "units": 1})
+	line["cyc"] = int(line.get("cyc", 0)) + (1000000 + qu - 1) / qu   # un lot de référence = un « cycle » (XP, statistiques)
+	while int(line["cyc"]) >= 1000000:
+		line["cyc"] = int(line["cyc"]) - 1000000
+		b["cycles"] = int(b.get("cycles", 0)) + 1
+		done["cycles"] = int(done["cycles"]) + 1
+	if int(order["left"]) > 0:
+		order["left"] = int(order["left"]) - 1
+		if int(order["left"]) <= 0:
+			q.pop_front()
+	elif q.size() > 1:
+		q.pop_front()   # production continue : cède la place à la commande suivante
+
+
+## Démarre (paie) la première unité d'une ligne si elle peut tourner ; sans effet sur une ligne en cours.
 func _try_start(b: Dictionary, li: int) -> void:
 	var line: Dictionary = (b["lines"] as Array)[li]
-	if (line["queue"] as Array).is_empty() or state.team_of_line(int(b["id"]), li).is_empty():
-		line["running"] = false
-		_sync_building(b)
-		return
-	var recipe: Dictionary = _rs.recipe_at(_rs.building(str(b["type"])), int(((line["queue"] as Array)[0] as Dictionary)["recipe"]))
-	for i in recipe["inputs"]:
-		if state.stock(str((i as Dictionary)["product"])) < int((i as Dictionary)["qty"]):
-			line["running"] = false
-			_sync_building(b)
-			return
-	var family: String = str(_rs.building(str(b["type"]))["family"])
-	var e_cost: int = _rs.energy_cycle_cost(family, recipe) * 1000
-	if _energy_now(b) < e_cost:
-		line["running"] = false   # pas assez d'énergie : la recharge automatique relancera le cycle
-		_sync_building(b)
-		return
-	for o in recipe["outputs"]:
-		if state.stock(str((o as Dictionary)["product"])) >= _rs.warehouse_capacity(state.hq_level(int(b["enterprise_id"]), "warehouse")):
-			line["running"] = false   # entrepôt plein
-			_sync_building(b)
-			return
-	for i in recipe["inputs"]:
-		state.add_stock(str((i as Dictionary)["product"]), -int((i as Dictionary)["qty"]))
-	state.energy[int(b["parcel_id"])] = _energy_now(b) - e_cost
-	line["running"] = true
-	line["progress"] = 0
+	if not bool(line["running"]) and not (line["queue"] as Array).is_empty() and not state.team_of_line(int(b["id"]), li).is_empty():
+		_pay_unit(b, li)
 	_sync_building(b)
 
 
@@ -1212,27 +1401,32 @@ func _start_all(b: Dictionary) -> void:
 			_try_start(b, li)
 
 
-## Champs agrégés (compatibilité) : running = une ligne tourne ; progress = celui de la ligne 0.
+## Champs agrégés (compatibilité) : running = une ligne tourne ; progress = avancement (‰) de l'unité en cours de la ligne 0.
 func _sync_building(b: Dictionary) -> void:
 	var any: bool = false
 	for ln in b["lines"]:
 		if bool((ln as Dictionary)["running"]):
 			any = true
 	b["running"] = any
-	b["progress"] = int(((b["lines"] as Array)[0] as Dictionary)["progress"])
+	b["progress"] = line_progress_permille(b, 0)
 
 
-## Rend les intrants d'un cycle en cours sur une ligne (annulation / changement de commande).
+## Avancement (0..1000) de l'unité en cours sur une ligne.
+func line_progress_permille(b: Dictionary, li: int) -> int:
+	return ProductionRules.unit_progress_permille(_rs, b, li)
+
+
+## Rend les intrants et l'énergie de l'unité EN COURS (annulation / changement de commande) ; les unités déjà produites restent en stock.
 func _refund_line(b: Dictionary, li: int) -> void:
 	var line: Dictionary = (b["lines"] as Array)[li]
 	if bool(line["running"]) and not (line["queue"] as Array).is_empty():
-		var recipe: Dictionary = _rs.recipe_at(_rs.building(str(b["type"])), int(((line["queue"] as Array)[0] as Dictionary)["recipe"]))
-		for i in recipe["inputs"]:
-			state.add_stock(str((i as Dictionary)["product"]), int((i as Dictionary)["qty"]))
-		var fam_r: String = str(_rs.building(str(b["type"]))["family"])
-		state.energy[int(b["parcel_id"])] = mini(_energy_now(b) + _rs.energy_cycle_cost(fam_r, recipe) * 1000, _energy_cap_milli(b))
+		for t in line.get("taken", []):   # chaque intrant retourne à l'entrepôt d'où il a été pris
+			StockRules.deposit(state, int((t as Dictionary)["eid"]), str((t as Dictionary)["product"]), int((t as Dictionary)["qty"]))
+		_energy_give(int(line.get("e_paid", 0)))
+	line.erase("taken")
+	line["e_paid"] = 0
 	line["running"] = false
-	line["progress"] = 0
+	line["acc"] = 0
 
 
 ## Ajoute de l'XP à la société ; retourne les événements (XpGained, et LevelUp par niveau franchi).
@@ -1265,6 +1459,7 @@ func _new_enterprise(family: String) -> Dictionary:
 	}
 	state.next_enterprise_id += 1
 	state.enterprises.append(e)
+	StockRules.adopt_unassigned(state, int(e["id"]))   # l'entreprise a son entrepôt dès sa création
 	return e
 
 
@@ -1287,13 +1482,17 @@ func _load() -> void:
 	if typeof(parsed) != TYPE_DICTIONARY:
 		return
 	var d: Dictionary = parsed
-	if int(d.get("version", 0)) != SAVE_VERSION or int(d.get("world_seed", -1)) != _seed:
-		return
+	var version: int = int(d.get("version", 0))
+	if version < 1 or version > SAVE_VERSION or int(d.get("world_seed", -1)) != _seed:
+		return   # versions 1 à SAVE_VERSION : les anciennes sont migrées (voir _migrate_state)
 	var loaded: GameState = GameState.from_dict(d.get("state", {}))
 	for pid in loaded.owners:
 		if not _parcels.has(int(pid)):
 			return
 	state = loaded
+	_migrate_state()
+	if version < 3:
+		_migrate_production()
 	_migrate_hq()
 	if state.has_society():
 		var has_npc: bool = false
@@ -1301,3 +1500,153 @@ func _load() -> void:
 			has_npc = has_npc or str((l as Dictionary)["seller"]) == "npc"
 		if not has_npc:
 			_refresh_npc_listings()
+
+
+## Migration des anciennes sauvegardes (idempotente : charger deux fois donne le même état).
+## - inventaire global -> entrepôt de l'entreprise de la famille du produit, sinon de la plus ancienne ; sans entreprise,
+##   le stock reste en réserve (clé 0) jusqu'à la première création. Quantités historiques conservées, même au-delà d'un plafond ;
+## - énergie par parcelle -> réserve commune : somme des soldes valides, bornée par la somme des plafonds ;
+## - annonces et rayons déjà engagés -> provenance = entrepôt par défaut du produit ; cycles en cours et files conservés.
+func _migrate_state() -> void:
+	for e in state.enterprises:
+		if not state.stocks.has(int((e as Dictionary)["id"])):
+			state.stocks[int((e as Dictionary)["id"])] = {}
+	StockRules.migrate_inventory(_rs, state)
+	EnergyRules.migrate_pool(_rs, state)
+	for l in state.listings:
+		var ld: Dictionary = l
+		if str(ld["seller"]) == "player" and str(ld["kind"]) == "product" and (ld.get("src", []) as Array).is_empty() and int(ld["qty"]) > 0:
+			ld["src"] = [{"eid": StockRules.default_enterprise(_rs, state, str(ld["product"])), "qty": int(ld["qty"])}]
+	for bv in state.buildings:
+		for ln in (bv as Dictionary)["lines"]:
+			var sale: Dictionary = (ln as Dictionary).get("sale", {})
+			if not sale.is_empty() and (sale.get("src", []) as Array).is_empty() and int(sale["left"]) > 0:
+				sale["src"] = [{"eid": int((bv as Dictionary)["enterprise_id"]), "qty": int(sale["left"])}]
+	StockRules.prune(state)
+
+
+## Sauvegardes v1-v2 : la production comptait des cycles entiers (progress en heures, left en cycles).
+## - cycle en cours : les unités déjà « faites » (progress × lot / cycle_hours, arrondi vers le bas) sont créditées au stock de l'entreprise
+##   (dans la limite de la place) ; les intrants du reste du cycle sont rendus au prorata (arrondi vers le haut pour l'unité en cours : rien n'est perdu) ;
+## - commande de n cycles -> n × lot unités ; en continu reste en continu ; files, affectations et progression des autres lignes conservées.
+func _migrate_production() -> void:
+	for bv in state.buildings:
+		var b: Dictionary = bv
+		if _rs.is_sales(_rs.building(str(b["type"]))):
+			continue
+		for ln in b["lines"]:
+			var line: Dictionary = ln
+			var q: Array = line["queue"]
+			var hours: int = int(line.get("legacy_progress", 0))
+			line.erase("legacy_progress")
+			line["acc"] = 0
+			line["cyc"] = 0
+			line["e_paid"] = 0
+			if q.is_empty():
+				line["running"] = false
+				line.erase("taken")
+				continue
+			var order: Dictionary = q[0]
+			var recipe: Dictionary = _rs.recipe_at(_rs.building(str(b["type"])), int(order["recipe"]))
+			var qu: int = ProductionRules.batch_units(recipe)
+			var cyc_h: int = maxi(int(recipe["cycle_hours"]), 1)
+			if bool(line.get("running", false)):
+				var done_u: int = clampi(hours * qu / cyc_h, 0, qu)
+				var kept: int = 0
+				for o in recipe["outputs"]:   # unités déjà terminées : créditées (au mieux de la place disponible)
+					var amt: int = done_u * int((o as Dictionary)["qty"]) / qu   # total cumulé des unités déjà faites
+					amt = mini(amt, maxi(StockRules.room(_rs, state, int(b["enterprise_id"]), str((o as Dictionary)["product"])), 0)) if amt > 0 else 0
+					if amt > 0:
+						StockRules.deposit(state, int(b["enterprise_id"]), str((o as Dictionary)["product"]), amt)
+				kept = done_u
+				for t in line.get("taken", []):   # intrants du cycle : la part consommée par les unités faites est gardée, le reste rendu
+					var tq: int = int((t as Dictionary)["qty"])
+					var back: int = tq - tq * kept / qu
+					if back > 0:
+						StockRules.deposit(state, int((t as Dictionary)["eid"]), str((t as Dictionary)["product"]), back)
+				var fam: String = str(_rs.building(str(b["type"]))["family"])
+				_energy_give(_rs.energy_cycle_cost(fam, recipe) * 1000 * (qu - kept) / qu)
+				if int(order["left"]) > 0:   # le cycle en cours est compté dans left : il reste (left − 1) cycles complets + la part non faite
+					order["left"] = (int(order["left"]) - 1) * qu + (qu - kept)
+					order["qty0"] = int(order["left"]) + kept
+					order["made"] = kept
+				else:
+					order["made"] = 0
+			elif int(order["left"]) > 0:
+				order["left"] = int(order["left"]) * qu
+				order["qty0"] = int(order["left"])
+				order["made"] = 0
+			line["running"] = false
+			line.erase("taken")
+			for k in range(1, q.size()):   # commandes suivantes : cycles -> unités
+				var o2: Dictionary = q[k]
+				if int(o2["left"]) > 0:
+					var r2: Dictionary = _rs.recipe_at(_rs.building(str(b["type"])), int(o2["recipe"]))
+					o2["left"] = int(o2["left"]) * ProductionRules.batch_units(r2)
+					o2["qty0"] = int(o2["left"])
+					o2["made"] = 0
+		_sync_building(b)
+
+
+# --- Formation des employés -----------------------------------------------------------------------
+
+## Lance la formation d'une compétence : validation (propriété, disponibilité, plafond, fonds), puis encaissement unique.
+## Pendant la formation, l'employé est retiré de son poste (contribution suspendue) ; il y revient à la fin si c'est encore valide.
+func _train_employee(payload: Dictionary) -> CommandResult:
+	if not state.has_society():
+		return CommandResult.rejected("no_society")
+	var e: Dictionary = state.employee(int(payload.get("employee_id", -1)))
+	if e.is_empty():
+		return CommandResult.rejected("unknown_employee")   # inclut les employés mis en vente : ils ne sont plus à nous
+	var skill: String = str(payload.get("skill", ""))
+	var block: String = EmployeeRules.training_block(_rs, e, skill)
+	if block != "":
+		return CommandResult.rejected(block)
+	var cost: int = EmployeeRules.training_cost_cents(_rs, e)
+	if state.cash() < cost:
+		return CommandResult.rejected("insufficient_funds")
+	state.society["cash"] = state.cash() - cost
+	var from_level: int = int((e["skills"] as Dictionary)[skill])
+	e["training"] = {"skill": skill, "from": from_level, "to": from_level + 1, "start": state.tick, "end": state.tick + EmployeeRules.training_hours(_rs), "cost": cost,
+		"assigned": int(e.get("assigned", 0)), "line": int(e.get("line", 0)), "enterprise": int(e.get("enterprise", 0))}
+	var bid: int = int(e.get("assigned", 0))
+	e["assigned"] = 0
+	e["line"] = 0
+	e["enterprise"] = 0
+	for b in state.buildings:
+		if int((b as Dictionary)["id"]) == bid:
+			_start_all(b)
+	_save()
+	return CommandResult.ok([GameEvent.make("TrainingStarted", {"employee_id": int(e["id"]), "skill": skill, "end": int((e["training"] as Dictionary)["end"]), "cost": cost}, state.tick),
+		GameEvent.make("CashChanged", {"cash": state.cash()}, state.tick)])
+
+
+## Fin des formations arrivées à échéance : +1 exactement, une seule fois (la formation est effacée dans le même geste).
+func _tick_training() -> void:
+	for ev in state.employees:
+		var e: Dictionary = ev
+		var t: Dictionary = e.get("training", {})
+		if t.is_empty() or int(t["end"]) > state.tick:
+			continue
+		var skill: String = str(t["skill"])
+		(e["skills"] as Dictionary)[skill] = mini(int((e["skills"] as Dictionary)[skill]) + 1, EmployeeRules.skill_max(_rs))
+		e["train_level"] = int(e.get("train_level", 1)) + 1
+		e["training"] = {}
+		var bid: int = int(t.get("assigned", 0))
+		if bid != 0:
+			var target: Dictionary = {}
+			for b in state.buildings:
+				if int((b as Dictionary)["id"]) == bid:
+					target = b
+			var taken: int = 0
+			for x in state.employees:
+				if int((x as Dictionary)["assigned"]) == bid and int((x as Dictionary)["id"]) != int(e["id"]):
+					taken += 1
+			if not target.is_empty() and int(t["line"]) < (target["lines"] as Array).size() and taken < _rs.staff_slots(int(target["level"])):
+				e["assigned"] = bid
+				e["line"] = int(t["line"])
+				_start_all(target)
+		var eid: int = int(t.get("enterprise", 0))
+		if eid != 0 and EmployeeRules.is_manager(e) and not state.enterprise(eid).is_empty() and state.manager_of(eid).is_empty():
+			e["enterprise"] = eid
+		event_emitted.emit(GameEvent.make("TrainingDone", {"employee_id": int(e["id"]), "skill": skill, "level": int((e["skills"] as Dictionary)[skill])}, state.tick))

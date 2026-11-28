@@ -12,7 +12,7 @@ static func check(rs: Ruleset, state: GameState, parcel: Dictionary) -> Dictiona
 	if not state.has_society():
 		out["reason"] = "no_society"
 		return out
-	if state.owners.has(int(parcel["id"])):
+	if state.owners.has(int(parcel["id"])) or state.world_owners.has(int(parcel["id"])):
 		out["reason"] = "parcel_taken"
 		return out
 	if rs.acquisition_mode(rarity) == "system_auction":

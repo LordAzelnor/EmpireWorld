@@ -8,7 +8,7 @@ static func build(entries: Array, current: String, on_pick: Callable) -> Control
 	var flow := HFlowContainer.new()
 	flow.add_theme_constant_override("h_separation", 8)
 	flow.add_theme_constant_override("v_separation", 8)
-	flow.add_child(_chip("TOUTES", UiTheme.GOLD, current == "", func() -> void: on_pick.call("")))
+	flow.add_child(_chip("Toutes", UiTheme.GOLD, current == "", func() -> void: on_pick.call("")))
 	for e in entries:
 		var d: Dictionary = e
 		var id: String = str(d["id"])

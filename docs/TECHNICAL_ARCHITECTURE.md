@@ -231,6 +231,14 @@ Transactions atomiques pour tout ce qui engage deux parties (vente de parcelle, 
 4. **Phase multi-monde** : orchestration, administration, observabilité.
 Le protocole de commandes est défini **dès la phase locale** pour que la bascule soit mécanique.
 
+### 8.7b Premier monde multijoueur persistant (réalisé)
+Détail et commandes : `docs/MULTIJOUEUR.md`. Écarts assumés par rapport au schéma 8.1 :
+- **Une passerelle Node.js** (Express, `ws`, `pg`) porte HTTPS/WSS, les sessions, la base et l'idempotence ; **aucune règle économique** n'y est écrite. Le serveur de monde reste **Godot headless** (`tools/server.gd`, `empire/server/world_host.gd`) et réutilise les règles du dépôt ; il n'écoute que la boucle locale (TCP, un JSON par ligne).
+- **Protocole de transaction** : Godot décide en mémoire (`process_command` / `advance_to`) et rend lignes + événements ; la passerelle les valide en **une transaction PostgreSQL** puis `confirm` (ou `revert` : Godot revient à l'état d'avant et se recharge depuis la base). Rien n'est diffusé avant la validation.
+- **Un `LocalAuthority` par société** dans un seul monde ; registre commun des parcelles ; vente entre joueurs par `TradeRules` (une seule règle) + `apply_player_sale / apply_player_purchase`.
+- **Client** : `RemoteAuthority` (même interface `GameAuthority`), commandes asynchrones `Authority.send(cmd, on_done)`, état = dernier état validé, curseur d'événements pour la reprise, horloge calée sur le serveur.
+- Migrations SQL versionnées (format Prisma), argent en centimes entiers, `world_id` explicite sur chaque ligne.
+
 ### 8.8 Enchères foncières
 - **Horloge réelle** : les enchères se terminent à une heure réelle précise, hors tick de jeu ; un planificateur dédié clôture chaque enchère à l'échéance (et à l'échéance prolongée).
 - **Commandes** : `ListParcelAuction`, `CancelAuction` (refusée après la première mise), `PlaceBid` (porte `expected_current_bid` pour la concurrence optimiste et une clé d'idempotence).

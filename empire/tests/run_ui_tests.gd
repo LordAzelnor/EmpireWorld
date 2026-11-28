@@ -1,0 +1,556 @@
+extends SceneTree
+## Tests d'interface (fiche de parcelle « Atlas » et production) : nécessite les autoloads, donc lancé via --script comme
+## les autres. Vérifie le recouvrement du bouton « Acquérir » par l'aide, le clic réel, un seul débit et les états.
+##   godot --headless --path . --script res://empire/tests/run_ui_tests.gd
+
+var _failures: PackedStringArray = PackedStringArray()
+var _checks: int = 0
+
+
+func check(c: bool, m: String) -> void:
+	_checks += 1
+	if not c:
+		_failures.append(m)
+
+
+func _click(pos: Vector2) -> void:
+	for pressed in [true, false]:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.pressed = pressed
+		ev.position = pos
+		ev.global_position = pos
+		root.push_input(ev)
+
+
+func _find_action(n: Node, tag: String) -> Button:
+	if n is Button and (n as Button).has_meta("atlas_action") and str((n as Button).get_meta("atlas_action")) == tag:
+		return n as Button
+	for c in n.get_children():
+		var r: Button = _find_action(c, tag)
+		if r != null:
+			return r
+	return null
+
+
+func _texts(n: Node) -> PackedStringArray:
+	var out := PackedStringArray()
+	if n is Label:
+		out.append((n as Label).text)
+	elif n is Button:
+		out.append((n as Button).text)
+	for c in n.get_children():
+		out.append_array(_texts(c))
+	return out
+
+
+func _btn(n: Node, prefix: String) -> Button:
+	if n is Button and (n as Button).is_visible_in_tree() and not (n as Button).disabled and (n as Button).text.begins_with(prefix) and not n.is_queued_for_deletion():
+		return n as Button
+	for c in n.get_children():
+		var r: Button = _btn(c, prefix)
+		if r != null:
+			return r
+	return null
+
+
+func _line_edit(n: Node, index: int) -> LineEdit:
+	var all: Array = []
+	_collect_edits(n, all)
+	return all[index] if index < all.size() else null
+
+
+func _collect_edits(n: Node, out: Array) -> void:
+	if n is LineEdit and not n.is_queued_for_deletion():
+		out.append(n)
+	for c in n.get_children():
+		_collect_edits(c, out)
+
+
+## Clic réel au centre du bouton (après l'avoir fait défiler dans la zone visible), comme un joueur.
+func _press(b: Button) -> void:
+	if b == null:
+		check(false, "bouton introuvable")
+		return
+	var p: Node = b.get_parent()
+	while p != null and not (p is ScrollContainer):
+		p = p.get_parent()
+	await process_frame
+	await process_frame
+	if p != null:
+		(p as ScrollContainer).ensure_control_visible(b)
+		await process_frame
+		await process_frame
+		(p as ScrollContainer).ensure_control_visible(b)
+		await process_frame
+	var r: Rect2 = b.get_global_rect()
+	if p != null:
+		var sr: Rect2 = (p as ScrollContainer).get_global_rect()
+		check(sr.encloses(r) or sr.intersects(r), "bouton « %s » dans la zone visible (%s / %s)" % [b.text, str(r), str(sr)])
+	if OS.get_environment("UI_DEBUG") != "":
+		var hov: Control = root.gui_get_hovered_control()
+		print("PRESS ", b.text, " ", r, " visible=", b.is_visible_in_tree(), " scroll=", (p as ScrollContainer).scroll_vertical if p != null else -1)
+	_click(root.get_final_transform() * (r.position + r.size / 2.0))
+	await process_frame
+	await process_frame
+
+
+func _initialize() -> void:
+	var tut_before: Variant = _gs().get_value("show_tutorial")
+	for size in [Vector2i(1920, 1080), Vector2i(844, 390)]:
+		_gs().set_value("show_tutorial", false)   # les autres scénarios ne doivent pas être verrouillés par le tutoriel
+		await _run(size)
+		_gs().set_value("show_tutorial", true)
+		await _run_tutorial(size)
+	_gs().set_value("show_tutorial", tut_before)
+	if _failures.is_empty():
+		print("OK : %d vérifications d'interface" % _checks)
+		quit(0)
+	else:
+		for f in _failures:
+			print("ÉCHEC : ", f)
+		quit(1)
+
+
+func _run(size: Vector2i) -> void:
+	root.size = size
+	await process_frame
+	if root.size != size:
+		root.size = size
+		await process_frame
+	root.get_node("Authority").set("online_default", false)   # ces outils jouent en solo (le jeu, lui, démarre en ligne)
+	var scene: Node = load("res://main.tscn").instantiate()
+	root.add_child(scene)
+	var waited: int = 0
+	await process_frame
+	while not bool(scene.get("is_ready")) and waited < 900:
+		await process_frame
+		waited += 1
+	var auth: Node = root.get_node("Authority")
+	auth.submit(GameCommand.make("ResetGame"))
+	auth.submit(GameCommand.make("FoundSociety", {"name": "Test", "family": "agriculture"}))
+	await process_frame
+	var hud: Control = scene.get("_hud")
+	var parcels: Dictionary = scene.get("_parcels_by_id")
+	var tag: String = "[%dx%d] " % [size.x, size.y]
+	if OS.get_environment("UI_DEBUG") != "":
+		print("SIZE root=", root.size, " ds=", DisplayServer.window_get_size(), " pv_margin_h=", (scene.get_viewport().get_visible_rect()))
+	# --- parcelle achetable
+	var pid: int = 5
+	scene.call("_on_parcel_selected", parcels[pid])
+	await process_frame
+	await process_frame
+	await process_frame
+	var acquire: Button = _find_action(hud, "acquire")
+	check(acquire != null, tag + "bouton Acquérir présent")
+	if acquire == null:
+		scene.queue_free()
+		return
+	for _i in 8:
+		await process_frame   # laisse finir l'animation d'ouverture avant de mesurer
+	var rect: Rect2 = acquire.get_global_rect()
+	check(rect.size.y * (1.0 if size.x > 1100 else float(size.y) / 1080.0) >= 43.0, tag + "cible >= 44 unités à l'écran (%s)" % str(rect.size))
+	var help: Control = hud.call("help_slot")
+	if help != null and help.get_child_count() > 0:
+		check(not help.get_global_rect().intersects(rect), tag + "l'aide ne recouvre pas Acquérir")
+	var card: Control = hud.get("_card")
+	check(card.get_global_rect().encloses(rect), tag + "Acquérir dans la fiche")
+	# le centre du bouton reçoit bien le clic (aucun contrôle décoratif ne l'intercepte)
+	var vp_scale: Transform2D = root.get_final_transform()
+	var center: Vector2 = vp_scale * (rect.position + rect.size / 2.0)
+	var top: Control = root.gui_get_hovered_control() if false else null
+	var cash0: int = int(scene.call("_state").cash())
+	_click(center)
+	await process_frame
+	await process_frame
+	var st: GameState = scene.call("_state")
+	check(st.owners.has(pid), tag + "parcelle acquise par un vrai clic")
+	check(int(st.cash()) == cash0 - 150000, tag + "un seul débit au prix affiché")
+	var n_owned: int = st.owners.size()
+	_click(center)   # le bouton a disparu : un second clic ne doit rien acheter
+	await process_frame
+	check(scene.call("_state").owners.size() == n_owned, tag + "pas de double acquisition")
+	# --- possédée : « Ouvrir la parcelle »
+	await process_frame
+	check(_find_action(hud, "open") != null, tag + "état possédé : Ouvrir la parcelle")
+	check(_find_action(hud, "acquire") == null, tag + "état possédé : plus d'achat")
+	# --- verrouillée : parcelle de rareté supérieure
+	var locked_pid: int = -1
+	var rs: Ruleset = root.get_node("DataRegistry").ruleset
+	for k in parcels:
+		var p: Dictionary = parcels[k]
+		if rs.min_level_for_rarity(str(p["rarity"])) > 1 and not scene.call("_state").owners.has(int(k)):
+			locked_pid = int(k)
+			break
+	if locked_pid >= 0:
+		scene.call("_on_parcel_selected", parcels[locked_pid])
+		await process_frame
+		await process_frame
+		var lock: Button = _find_action(hud, "locked")
+		check(lock != null and lock.disabled, tag + "état verrouillé : achat désactivé")
+		check(lock != null and (lock.tooltip_text.contains("iveau") or lock.tooltip_text.contains("onds") or lock.tooltip_text.contains("lafond")), tag + "cause lisible : " + (lock.tooltip_text if lock != null else ""))
+	# --- production, stock et ventes, flux : vrais clics, sans jamais court-circuiter l'autorité
+	auth.submit(GameCommand.make("BuildBuilding", {"parcel_id": pid, "building_id": "field_wheat"}))
+	var bld: Dictionary = scene.call("_state").building_on(pid)
+	auth.submit(GameCommand.make("AssignEmployee", {"employee_id": 1000000, "building_id": int(bld["id"]), "line": 0}))
+	await process_frame
+	scene.call("_open_parcel_view", pid)
+	await process_frame
+	await process_frame
+	var pv: Control = scene.get("_parcel_view")
+	check(pv != null, tag + "vue parcelle ouverte")
+	if pv != null:
+		var tx: String = " ".join(_texts(pv))
+		for want in ["Production", "Stock et ventes", "Vue des flux", "EN COURS", "À SUIVRE", "AJOUTER UNE COMMANDE", "Bonus de production", "Unité en cours", "Vitesse", "par heure de jeu"]:
+			check(tx.contains(want), tag + "production : « %s » affiché" % want)
+		check(tx.contains("Ligne 1 · En production"), tag + "production : ligne numérotée avec état lisible")
+		check(tx.contains("Rien après"), tag + "file vide derrière : ce que fera la ligne est explicite")
+		# ajouter 40 légumes derrière le blé en continu (clics réels) : quantité saisie, contreparties affichées juste dessous
+		await _press(_btn(pv, "Ajouter une commande"))
+		tx = " ".join(_texts(pv))
+		check(tx.contains("Quantité à produire") and tx.contains("En continu"), tag + "formulaire : produit puis quantité")
+		await _press(_btn(pv, "Légumes"))
+		var oq: LineEdit = _line_edit(pv, 0)
+		check(oq != null, tag + "champ quantité de la commande")
+		if oq != null:
+			oq.text = "40"
+			oq.text_changed.emit("40")
+		tx = " ".join(_texts(pv))
+		check(tx.contains("Contreparties pour 40 × Légumes") and tx.contains("+ 40 Légumes") and tx.contains("Durée ≈"), tag + "contreparties juste sous la quantité (produit et durée)")
+		check(tx.contains("d'énergie commune"), tag + "contreparties : énergie")
+		if oq != null:
+			oq.text = "abc"
+			oq.text_changed.emit("abc")
+			check(" ".join(_texts(pv)).contains("nombre entier d'unités"), tag + "quantité invalide expliquée")
+			check(_btn(pv, "Ajouter à la ligne 1") == null, tag + "quantité invalide : ajout bloqué (bouton inactif)")
+			oq.text = "40"
+			oq.text_changed.emit("40")
+		tx = " ".join(_texts(pv))
+		check(tx.contains("démarrera dès que l'unité de « Blé » en cours sera terminée"), tag + "effet attendu avant validation")
+		var cash_q: int = int(scene.call("_state").cash())
+		await _press(_btn(pv, "Ajouter à la ligne 1"))
+		var q: Array = ((scene.call("_state").building_on(pid)["lines"] as Array)[0] as Dictionary)["queue"]
+		check(q.size() == 2, tag + "un seul ordre ajouté (%d)" % q.size())
+		check(int((q[1] as Dictionary)["left"]) == 40 and int((q[1] as Dictionary)["recipe"]) == 1, tag + "40 légumes en attente")
+		check(int(scene.call("_state").cash()) == cash_q, tag + "ajouter une commande ne coûte rien")
+		tx = " ".join(_texts(pv))
+		if OS.get_environment("UI_DEBUG") != "":
+			print("TX ", tx.substr(0, 1500))
+		check(tx.contains("1. Légumes · 40 unités"), tag + "À suivre : produit et quantité")
+		# retrait d'une commande en attente (clic réel)
+		await _press(_btn(pv, "Retirer"))
+		q = ((scene.call("_state").building_on(pid)["lines"] as Array)[0] as Dictionary)["queue"]
+		check(q.size() == 1, tag + "commande en attente retirée")
+		# file pleine : explicite, et distincte d'un blocage
+		for k in 5:
+			auth.submit(GameCommand.make("QueueProduction", {"parcel_id": pid, "line": 0, "recipe": 0, "count": 1}))
+		await process_frame
+		await process_frame
+		tx = " ".join(_texts(pv))
+		check(tx.contains("File pleine : 6 commandes sur 6"), tag + "file pleine annoncée")
+		check(tx.contains("Ce n'est pas un blocage"), tag + "file pleine distinguée d'un blocage de production")
+		check(_btn(pv, "Ajouter une commande") == null, tag + "plus d'ajout possible quand la file est pleine")
+		for k in 5:
+			auth.submit(GameCommand.make("RemoveOrder", {"parcel_id": pid, "line": 0, "index": 1}))
+		# ligne sans équipe : cause concrète + action utile, retour à la ligne après l'affectation
+		auth.submit(GameCommand.make("AssignEmployee", {"employee_id": 1000000, "building_id": 0}))
+		await process_frame
+		await process_frame
+		tx = " ".join(_texts(pv))
+		check(tx.contains("Ligne 1 · En pause · aucun employé"), tag + "ligne sans équipe : état lisible")
+		check(tx.contains("Aucun employé affecté à cette ligne"), tag + "ligne sans équipe : cause concrète")
+		await _press(_btn(pv, "Affecter un employé"))
+		check(str(pv.get("section")) == "team", tag + "l'action ouvre l'affectation")
+		check(" ".join(_texts(pv)).contains("Affecte un employé à la ligne 1"), tag + "le contexte de la ligne est rappelé")
+		await _press(_btn(pv, "Affecter"))
+		await process_frame
+		check(str(pv.get("section")) == "production", tag + "après l'affectation on revient à la ligne concernée")
+		check(" ".join(_texts(pv)).contains("Ligne 1 · En production"), tag + "la ligne 1 produit à nouveau")
+		# intrant manquant (donnée synthétisée) : message concret, « Voir le stock » ouvre le produit puis le retour revient à la ligne
+		var info: Dictionary = scene.call("_parcel_view_info", scene.call("_state"), pid)
+		var inf: Dictionary = info.duplicate(true)
+		var ln: Dictionary = (inf["building"]["lines"] as Array)[0]
+		ln["state"] = "missing_input"
+		ln["running"] = false
+		ln["missing_name"] = "Blé"
+		ln["missing_id"] = "wheat"
+		ln["missing_qty"] = 12
+		pv.call("refresh", inf)
+		await process_frame
+		await process_frame
+		tx = " ".join(_texts(pv))
+		check(tx.contains("Ligne 1 · En pause · Blé manquant"), tag + "intrant manquant : état")
+		check(tx.contains("il en manque 12"), tag + "intrant manquant : quantité")
+		await _press(_btn(pv, "Voir le stock"))
+		check(str(pv.get("_view")) == "sale" and str(pv.get("_prod")) == "wheat", tag + "« Voir le stock » ouvre le produit manquant")
+		await _press(_btn(pv, "← Retour"))
+		check(str(pv.get("_view")) == "prod", tag + "le retour retrouve la ligne")
+		# --- Stock et ventes : fiche du blé
+		StockRules.give(rs, auth.current.state, "wheat", 200)
+		scene.call("_refresh_panels", scene.call("_state"))
+		await process_frame
+		await _press(_btn(pv, "Stock et ventes"))
+		await _press(_btn(pv, "Blé"))
+		tx = " ".join(_texts(pv))
+		check(tx.contains("Marché") and tx.contains("Commerce · indisponible"), tag + "canaux : Marché autorisé, Commerce indisponible pour le blé")
+		await _press(_btn(pv, "Commerce"))
+		check(" ".join(_texts(pv)).contains("seul le Marché l'accepte"), tag + "raison de l'indisponibilité")
+		await _press(_btn(pv, "Marché"))
+		tx = " ".join(_texts(pv))
+		check(tx.contains("Tu encaisseras"), tag + "total encaissé affiché")
+		var qty_edit: LineEdit = _line_edit(pv, 0)
+		var unit_edit: LineEdit = _line_edit(pv, 1)
+		check(qty_edit != null and unit_edit != null, tag + "champs quantité et prix")
+		if qty_edit != null and unit_edit != null:
+			qty_edit.text = "99999"
+			qty_edit.text_changed.emit("99999")
+			check(" ".join(_texts(pv)).contains("Quantité maximale"), tag + "quantité au-delà du stock refusée avec explication")
+			qty_edit.text = "50"
+			qty_edit.text_changed.emit("50")
+			unit_edit.text = "0,655"
+			unit_edit.text_changed.emit("0,655")
+			check(" ".join(_texts(pv)).contains("2 décimales"), tag + "prix à 3 décimales refusé avec explication")
+			unit_edit.text = "0,65"
+			unit_edit.text_changed.emit("0,65")
+			check(" ".join(_texts(pv)).contains("32,50" + Money.NBSP + "$"), tag + "50 blés à 0,65 $ : total potentiel 32,50 $")
+			# stabilité de la saisie pendant un tick
+			qty_edit.grab_focus()
+			qty_edit.caret_column = 1
+			scene.call("_refresh_panels", scene.call("_state"))
+			await process_frame
+			await process_frame
+			var fo: Control = root.gui_get_focus_owner()
+			check(fo is LineEdit and (fo as LineEdit).text == "50", tag + "le champ en cours de saisie garde focus et texte après un tick")
+			var stock_w: int = int(scene.call("_state").stock("wheat"))
+			var cash_w: int = int(scene.call("_state").cash())
+			await _press(_btn(pv, "Publier l'annonce"))
+			var st2: GameState = scene.call("_state")
+			check(int(st2.stock("wheat")) == stock_w - 50, tag + "le stock disponible baisse de 50")
+			check(int(st2.cash()) == cash_w, tag + "la publication seule rapporte 0 $")
+			check(st2.player_listing_count() == 1, tag + "une seule annonce publiée")
+			tx = " ".join(_texts(pv))
+			check(tx.contains("Suivi des ventes · 1 en cours") and tx.contains("Retirer l'annonce"), tag + "annonce active visible avec son action")
+			check(tx.contains("Vendu 0 sur 50"), tag + "suivi : vendu / publié")
+			await _press(_btn(pv, "Retirer l'annonce"))
+			check(int(scene.call("_state").stock("wheat")) == stock_w, tag + "retrait : le stock est rendu")
+		# --- Vue des flux : parcours et retour
+		await _press(_btn(pv, "Vue des flux"))
+		tx = " ".join(_texts(pv))
+		check(tx.contains("Ligne de production") and tx.contains("Stock de la société") and tx.contains("Marché") and tx.contains("Commerce"), tag + "flux : les quatre étapes")
+		check(tx.contains("non accepté en commerce"), tag + "flux : canal incompatible nommé par un texte")
+		await _press(_btn(pv, "Légumes"))
+		await _press(_btn(pv, "Stock de la société"))
+		check(str(pv.get("_view")) == "sale" and str(pv.get("_prod")) == "vegetables", tag + "l'étape ouvre le stock du produit présélectionné")
+		await _press(_btn(pv, "← Retour"))
+		check(str(pv.get("_view")) == "flow" and str((pv.get("_flow_sel") as Dictionary)["prod"]) == "vegetables", tag + "le retour retrouve le flux et le produit")
+		await _press(_btn(pv, "Ligne de production"))
+		check(str(pv.get("_view")) == "prod", tag + "l'étape Ligne ouvre la production")
+		# échap / retour Android : revient d'abord au flux
+		scene.call("_go_back")
+		await process_frame
+		check(str(pv.get("_view")) == "flow", tag + "Échap : retour au flux avant de quitter la parcelle")
+		check(scene.get("_parcel_view") != null, tag + "la parcelle reste ouverte")
+		# --- disponibilité des canaux d'après le catalogue et les bâtiments possédés
+		var rs2: Ruleset = root.get_node("DataRegistry").ruleset
+		var sv: Dictionary = scene.call("_product_sale_info", rs2, scene.call("_state"), "vegetables")
+		var chv: Dictionary = (sv["channels"] as Array)[1]
+		check(not bool(chv["ok"]) and bool(chv["compatible"]) and str(chv["reason"]).contains("Aucun bâtiment compatible possédé"), tag + "légumes : commerce compatible mais aucun supermarché possédé")
+		var sw: Dictionary = scene.call("_product_sale_info", rs2, scene.call("_state"), "wheat")
+		check(not bool(((sw["channels"] as Array)[1] as Dictionary)["compatible"]), tag + "blé : aucun commerce ne l'accepte")
+		check(bool(((sw["channels"] as Array)[0] as Dictionary)["ok"]), tag + "blé : Marché disponible")
+		var cash_end: int = int(scene.call("_state").cash())
+		check(cash_end > 0, tag + "sanity")
+	scene.call("_close_parcel_view")
+	await process_frame
+	# --- retour : Échap / retour ferme la fiche sans commande
+	var cash1: int = int(scene.call("_state").cash())
+	scene.call("_go_back")
+	await process_frame
+	check(int(scene.call("_state").cash()) == cash1, tag + "retour sans commande économique")
+	await _run_training_and_search(scene, tag, auth)
+	scene.queue_free()
+	await process_frame
+
+
+## Formation (fiche « Former », prix débité une fois) et recherche du HUD (groupes, modale, Échap, dernière requête seule).
+func _run_training_and_search(scene: Node, tag: String, auth: Node) -> void:
+	var rs: Ruleset = root.get_node("DataRegistry").ruleset
+	# --- formation
+	scene.call("_open_employees")
+	await process_frame
+	await process_frame
+	var ep: Control = scene.get("_emp_panel")
+	check(ep != null, tag + "panneau employés ouvert")
+	if ep != null:
+		var st: GameState = scene.call("_state")
+		var e: Dictionary = st.employee(1000000)
+		var skill_before: Dictionary = (e["skills"] as Dictionary).duplicate()
+		var bt: Button = _btn(ep, "Former")
+		check(bt != null, tag + "bouton « Former » sur la fiche de l'employé")
+		if bt != null:
+			await _press(bt)
+			var ts: Node = ep.find_child("TrainingSheet", true, false)
+			check(ts != null, tag + "la fiche de formation s'ouvre")
+			if ts != null:
+				var tx: String = " ".join(_texts(ts))
+				check(tx.contains("→") and tx.contains("Coût") and tx.contains("Durée") and tx.contains("fin prévue"), tag + "progression, coût, durée et fin prévue annoncés avant validation")
+				var cash0: int = int(st.cash())
+				var cost: int = EmployeeRules.training_cost_cents(rs, e)
+				await _press(_btn(ts, "Lancer la formation"))
+				var emp_id: int = 1000000
+				var again: CommandResult = auth.submit(GameCommand.make("TrainEmployee", {"employee_id": emp_id, "skill": "agriculture"}))   # double clic : refusé
+				check(not again.accepted and again.reason_code == "already_training", tag + "second lancement refusé (already_training)")
+				var st2: GameState = scene.call("_state")
+				var e2: Dictionary = st2.employee(1000000)
+				check(not (e2["training"] as Dictionary).is_empty(), tag + "formation lancée")
+				check(int(st2.cash()) == cash0 - cost, tag + "prix débité une seule fois (%d → %d, prix %d)" % [cash0, int(st2.cash()), cost])
+				var changed: int = 0
+				for f in skill_before:
+					if int((e2["skills"] as Dictionary)[f]) != int(skill_before[f]):
+						changed += 1
+				check(changed == 0, tag + "aucune compétence ne bouge avant la fin")
+				tx = " ".join(_texts(ep))
+				check(tx.contains("En formation"), tag + "la carte affiche « En formation · fin prévue »")
+				var vend: Button = ep.find_child("Train_1000000", true, false) as Button
+				check(vend != null and vend.disabled, tag + "« Former » désactivé pendant la formation")
+	# --- recherche
+	var sb: Node = scene.get("_search")
+	check(sb != null, tag + "barre de recherche présente")
+	if sb != null:
+		scene.call("_close_all_screens")
+		await process_frame
+		sb.call("field").grab_focus()
+		sb.call("set_text", "a")
+		await process_frame
+		check(str(sb.call("state")) == "short", tag + "moins de 2 caractères : invite à continuer")
+		sb.call("set_text", "agri")
+		sb.call("run_now")
+		await process_frame
+		await process_frame
+		check(str(sb.call("state")) == "results", tag + "« agri » donne des résultats")
+		var par: Array = sb.call("group_items", "parcels")
+		check(par.size() > 0, tag + "groupe Types de parcelles non vide")
+		sb.call("open_modal", "parcels")
+		await process_frame
+		check(bool(sb.call("is_modal_open")), tag + "la modale s'ouvre")
+		check(int((sb.call("modal") as Object).get("_total")) == par.size() if (sb.call("modal") as Object).get("_total") != null else true, tag + "la modale contient tous les résultats")
+		scene.call("_go_back")
+		await process_frame
+		check(not bool(sb.call("is_modal_open")), tag + "Échap/retour ferme d'abord la modale")
+		# casse et accents ignorés
+		sb.call("set_text", "AGRÍ")
+		sb.call("run_now")
+		await process_frame
+		check((sb.call("group_items", "parcels") as Array).size() == par.size(), tag + "casse et accents ignorés")
+		# frappe rapide puis Échap : aucun résultat tardif
+		sb.call("set_text", "xyzzy")
+		sb.call("set_text", "")
+		await process_frame
+		check(str(sb.call("state")) != "results", tag + "frappe rapide puis effacement : pas de résultat périmé")
+		sb.call("close_all")
+		await process_frame
+
+
+func _boot(size: Vector2i) -> Node:
+	root.size = size
+	await process_frame
+	if root.size != size:
+		root.size = size
+		await process_frame
+	root.get_node("Authority").set("online_default", false)   # ces outils jouent en solo (le jeu, lui, démarre en ligne)
+	var scene: Node = load("res://main.tscn").instantiate()
+	root.add_child(scene)
+	var waited: int = 0
+	await process_frame
+	while not bool(scene.get("is_ready")) and waited < 900:
+		await process_frame
+		waited += 1
+	return scene
+
+
+func _gs() -> Node:
+	return root.get_node("GameSettings")
+
+
+func _frames(n: int) -> void:
+	for _i in n:
+		await process_frame
+
+
+## Tutoriel pas à pas : bienvenue, carte d'instruction, halo + verrou sur la cible, avance sur l'action réelle, quitter.
+func _run_tutorial(size: Vector2i) -> void:
+	var tag: String = "[%dx%d tuto] " % [size.x, size.y]
+	var scene: Node = await _boot(size)
+	var auth: Node = root.get_node("Authority")
+	auth.submit(GameCommand.make("ResetGame"))
+	await _frames(2)
+	auth.submit(GameCommand.make("FoundSociety", {"name": "Test", "family": "agriculture"}))
+	await _frames(4)
+	var guide: TutorialGuide = scene.get("_guide")
+	check(guide != null, tag + "guide présent")
+	check(guide.is_welcome_open(), tag + "écran de bienvenue à la fondation")
+	check(int(_gs().get_value("tutorial_step")) == 0, tag + "tutoriel à l'étape 1")
+	await _press(_btn(guide, "Commencer le tutoriel"))
+	await _frames(4)
+	check(not guide.is_welcome_open() and guide.card() != null, tag + "la carte d'étape remplace la bienvenue")
+	var tx: String = " ".join(_texts(guide.card()))
+	check(tx.contains("étape 1 / 15") and tx.contains("Découvre la carte"), tag + "étape 1 / 15 affichée : " + tx.left(60))
+	check(not guide.is_locked_now(), tag + "étape manuelle : rien n'est verrouillé")
+	await _press(_btn(guide, "OK"))
+	await _frames(12)
+	check(int(_gs().get_value("tutorial_step")) == 1, tag + "OK passe à l'étape 2")
+	check(guide.has_target() and guide.target_name() == "hud_profile", tag + "étape profil : cible = niveau du joueur (%s)" % guide.target_name())
+	check(guide.is_locked_now(), tag + "étape profil : écran verrouillé")
+	# une zone verrouillée ne réagit pas : « Marché » du menu du bas
+	var nav_market: Control = null
+	var hud: Control = scene.get("_hud")
+	nav_market = (hud.get("_nav_buttons") as Dictionary)["market"]
+	var mr: Rect2 = nav_market.get_global_rect()
+	_click(root.get_final_transform() * mr.get_center())
+	await _frames(4)
+	check(scene.get("_market_panel") == null or not is_instance_valid(scene.get("_market_panel")), tag + "clic hors cible : bloqué")
+	# la carte d'instruction ne recouvre pas la cible
+	var cr: Rect2 = guide.card().get_global_rect()
+	check(not cr.intersects(guide._target["rect"]), tag + "la carte ne cache pas la cible")
+	# clic sur la cible : l'action se fait et l'étape avance
+	var tr: Rect2 = guide._target["rect"]
+	_click(root.get_final_transform() * tr.get_center())
+	await _frames(12)
+	check(int(_gs().get_value("tutorial_step")) >= 2, tag + "toucher la cible fait avancer le tutoriel")
+	scene.call("_go_back")
+	await _frames(4)
+	# étape « Choisis une parcelle » : aucune cible, aucun verrou
+	check(not guide.is_locked_now(), tag + "choix de parcelle : pas de verrou")
+	var parcels: Dictionary = scene.get("_parcels_by_id")
+	scene.call("_on_parcel_selected", parcels[5])
+	await _frames(14)
+	check(int(_gs().get_value("tutorial_step")) == 3, tag + "sélectionner une parcelle avance à « Ton entreprise »")
+	check(guide.target_name() == "action_acquire" and guide.is_locked_now(), tag + "cible = bouton Acquérir, verrouillé (%s)" % guide.target_name())
+	var cash0: int = int(scene.call("_state").cash())
+	var ar: Rect2 = guide._target["rect"]
+	_click(root.get_final_transform() * ar.get_center())
+	await _frames(14)
+	check(int(scene.call("_state").owned_count()) == 1 and int(scene.call("_state").cash()) < cash0, tag + "vrai clic sur Acquérir : parcelle achetée")
+	check(int(_gs().get_value("tutorial_step")) >= 4, tag + "avance à « Construis »")
+	# « Quitter le tutoriel »
+	await _press(_btn(guide, "Quitter le tutoriel"))
+	await _frames(4)
+	check(not bool(_gs().get_value("show_tutorial")) and guide.card() == null and not guide.is_locked_now(), tag + "quitter : carte et verrou retirés")
+	scene.queue_free()
+	await process_frame
+	# « Passer le tutoriel » depuis la bienvenue
+	_gs().set_value("show_tutorial", true)
+	_gs().set_value("tutorial_step", 0)
+	var scene2: Node = await _boot(size)
+	var auth2: Node = root.get_node("Authority")
+	auth2.submit(GameCommand.make("ResetGame"))
+	await _frames(2)
+	auth2.submit(GameCommand.make("FoundSociety", {"name": "Test", "family": "agriculture"}))
+	await _frames(4)
+	var g2: TutorialGuide = scene2.get("_guide")
+	check(g2.is_welcome_open(), tag + "bienvenue (2e partie)")
+	await _press(_btn(g2, "Passer le tutoriel"))
+	await _frames(4)
+	check(not bool(_gs().get_value("show_tutorial")) and g2.card() == null, tag + "passer le tutoriel : aucune carte")
+	scene2.queue_free()
+	await process_frame

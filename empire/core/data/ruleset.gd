@@ -487,7 +487,10 @@ func daily_days() -> int:
 
 
 func daily_refills_energy(day: int) -> bool:
-	return (retention.get("energy_refill_days", []) as Array).has(day)
+	for d in (retention.get("energy_refill_days", []) as Array):
+		if int(d) == day:   # le JSON donne des flottants : comparer en entiers
+			return true
+	return false
 
 
 func offline_cap_hours() -> float:
@@ -522,6 +525,21 @@ func sales_level_curve_permille(level: int) -> int:
 ## Vitesse de vente de base d'un produit (millièmes d'unité par heure et par emplacement, niveau 1).
 func product_sale_speed_milli(product_id: String) -> int:
 	return int(product(product_id).get("sale_speed_milli", 0))
+
+
+## Débit nominal d'écoulement d'une annonce de marché (millièmes d'unité par heure de jeu) : la vitesse de vente du produit si elle existe,
+## sinon son débit de fabrication (meilleure recette, quantité / cycle) — un produit se vend au rythme où on sait le produire.
+func market_flow_milli(product_id: String) -> int:
+	var sp: int = product_sale_speed_milli(product_id)
+	if sp > 0:
+		return sp
+	var best: int = 0
+	for b in buildings:
+		for rec in recipes_of(b as Dictionary):
+			for o in (rec as Dictionary)["outputs"]:
+				if str((o as Dictionary)["product"]) == product_id:
+					best = maxi(best, int((o as Dictionary)["qty"]) * 1000 / maxi(int((rec as Dictionary)["cycle_hours"]), 1))
+	return maxi(best, 1000)
 
 
 func product_sellable_pnj(product_id: String) -> bool:

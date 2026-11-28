@@ -32,7 +32,8 @@
 		"qty_per_level": 5,
 		"buyer_max_ratio_permille": 1250,
 		"seller_min_ratio_permille": 900,
-		"interval_hours": 24
+		"interval_hours": 24,
+		"weekly_hours": 168
 	},
 	"level_curve_permille": [
 		1000,
