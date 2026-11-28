@@ -1,0 +1,69 @@
+extends Node
+## Paramètres du jeu (autoload « GameSettings »), enregistrés dans user://settings.cfg.
+## Pour ajouter un paramètre : l'ajouter à DEFAULTS (et, si besoin, à SCHEMA pour l'afficher dans l'écran Paramètres).
+
+signal changed(key: String)
+
+const PATH: String = "user://settings.cfg"
+
+## Valeurs par défaut. ui_scale 0 = automatique (plus grand sur téléphone).
+const DEFAULTS: Dictionary = {
+	"ui_scale": 0.0,
+	"sound": true,
+	"music": true,
+	"notifications": true,
+	"game_speed": 1,
+	"language": "fr",
+	"show_tutorial": true,
+	"tutorial_step": 0,
+}
+
+## Description des paramètres affichés dans l'écran Paramètres : [clé, libellé, type, options/null, disponible en V1].
+const SCHEMA: Array = [
+	["ui_scale", "Taille de l'interface", "choice", [[0.0, "Auto"], [1.0, "Normale"], [0.85, "Réduite"]], true],
+	["show_tutorial", "Aide de jeu", "bool", null, true],
+	["sound", "Son", "bool", null, false],
+	["music", "Musique", "bool", null, false],
+	["notifications", "Notifications", "bool", null, false],
+	["language", "Langue", "choice", [["fr", "Français"]], false],
+]
+
+var values: Dictionary = {}
+
+
+func _ready() -> void:
+	load_settings()
+
+
+func load_settings() -> void:
+	values = DEFAULTS.duplicate()
+	var cfg := ConfigFile.new()
+	if cfg.load(PATH) == OK:
+		for k in DEFAULTS:
+			values[k] = cfg.get_value("settings", k, DEFAULTS[k])
+
+
+func get_value(key: String) -> Variant:
+	return values.get(key, DEFAULTS.get(key))
+
+
+func set_value(key: String, v: Variant) -> void:
+	values[key] = v
+	var cfg := ConfigFile.new()
+	for k in values:
+		cfg.set_value("settings", k, values[k])
+	cfg.save(PATH)
+	changed.emit(key)
+
+
+## Facteur d'échelle de l'interface : réglage manuel, sinon plus grand sur appareil tactile.
+func effective_ui_scale() -> float:
+	var s: float = float(get_value("ui_scale"))
+	if s > 0.0:
+		return s
+	# La scène est conçue en 1920×1080 et s'adapte déjà à l'écran (mode expand) : pas de zoom auto.
+	return 1.0
+
+
+func apply_ui_scale(window: Window) -> void:
+	window.content_scale_factor = effective_ui_scale()

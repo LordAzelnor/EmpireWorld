@@ -1,0 +1,3408 @@
+{
+	"products": [
+		{
+			"id": "wheat",
+			"name": "Blé",
+			"category": "Agriculture",
+			"type": "raw",
+			"base_price_cents": 60,
+			"market_depth": 3000,
+			"volatility_permille": 100,
+			"sellable_pnj": false,
+			"sold_by": []
+		},
+		{
+			"id": "corn",
+			"name": "Maïs",
+			"category": "Agriculture",
+			"type": "raw",
+			"base_price_cents": 55,
+			"market_depth": 3000,
+			"volatility_permille": 100,
+			"sellable_pnj": false,
+			"sold_by": []
+		},
+		{
+			"id": "potato",
+			"name": "Pommes de terre",
+			"category": "Agriculture",
+			"type": "raw",
+			"base_price_cents": 50,
+			"market_depth": 3000,
+			"volatility_permille": 100,
+			"sellable_pnj": false,
+			"sold_by": []
+		},
+		{
+			"id": "vegetables",
+			"name": "Légumes",
+			"category": "Agriculture",
+			"type": "raw",
+			"base_price_cents": 90,
+			"market_depth": 3000,
+			"volatility_permille": 100,
+			"sellable_pnj": true,
+			"sold_by": [
+				"supermarket"
+			],
+			"sale_speed_milli": 30000
+		},
+		{
+			"id": "fruit",
+			"name": "Fruits",
+			"category": "Agriculture",
+			"type": "raw",
+			"base_price_cents": 80,
+			"market_depth": 3000,
+			"volatility_permille": 100,
+			"sellable_pnj": true,
+			"sold_by": [
+				"supermarket"
+			],
+			"sale_speed_milli": 30000
+		},
+		{
+			"id": "milk",
+			"name": "Lait",
+			"category": "Agriculture",
+			"type": "raw",
+			"base_price_cents": 70,
+			"market_depth": 3000,
+			"volatility_permille": 100,
+			"sellable_pnj": false,
+			"sold_by": []
+		},
+		{
+			"id": "cotton",
+			"name": "Coton",
+			"category": "Agriculture",
+			"type": "raw",
+			"base_price_cents": 65,
+			"market_depth": 3000,
+			"volatility_permille": 100,
+			"sellable_pnj": false,
+			"sold_by": []
+		},
+		{
+			"id": "wood",
+			"name": "Bois",
+			"category": "Agriculture",
+			"type": "raw",
+			"base_price_cents": 50,
+			"market_depth": 3000,
+			"volatility_permille": 100,
+			"sellable_pnj": false,
+			"sold_by": []
+		},
+		{
+			"id": "meat",
+			"name": "Viande",
+			"category": "Élevage",
+			"type": "raw",
+			"base_price_cents": 200,
+			"market_depth": 3000,
+			"volatility_permille": 100,
+			"sellable_pnj": true,
+			"sold_by": [
+				"supermarket"
+			],
+			"sale_speed_milli": 30000
+		},
+		{
+			"id": "eggs",
+			"name": "Œufs",
+			"category": "Élevage",
+			"type": "raw",
+			"base_price_cents": 120,
+			"market_depth": 3000,
+			"volatility_permille": 100,
+			"sellable_pnj": false,
+			"sold_by": []
+		},
+		{
+			"id": "hide",
+			"name": "Cuir",
+			"category": "Élevage",
+			"type": "raw",
+			"base_price_cents": 150,
+			"market_depth": 3000,
+			"volatility_permille": 100,
+			"sellable_pnj": false,
+			"sold_by": []
+		},
+		{
+			"id": "stone",
+			"name": "Pierre",
+			"category": "Extraction",
+			"type": "raw",
+			"base_price_cents": 40,
+			"market_depth": 3000,
+			"volatility_permille": 100,
+			"sellable_pnj": false,
+			"sold_by": []
+		},
+		{
+			"id": "sand",
+			"name": "Sable",
+			"category": "Extraction",
+			"type": "raw",
+			"base_price_cents": 30,
+			"market_depth": 3000,
+			"volatility_permille": 100,
+			"sellable_pnj": false,
+			"sold_by": []
+		},
+		{
+			"id": "iron_ore",
+			"name": "Minerai de fer",
+			"category": "Extraction",
+			"type": "raw",
+			"base_price_cents": 120,
+			"market_depth": 3000,
+			"volatility_permille": 100,
+			"sellable_pnj": false,
+			"sold_by": []
+		},
+		{
+			"id": "copper_ore",
+			"name": "Minerai de cuivre",
+			"category": "Extraction",
+			"type": "raw",
+			"base_price_cents": 160,
+			"market_depth": 3000,
+			"volatility_permille": 100,
+			"sellable_pnj": false,
+			"sold_by": []
+		},
+		{
+			"id": "bauxite",
+			"name": "Bauxite (aluminium)",
+			"category": "Extraction",
+			"type": "raw",
+			"base_price_cents": 140,
+			"market_depth": 3000,
+			"volatility_permille": 100,
+			"sellable_pnj": false,
+			"sold_by": []
+		},
+		{
+			"id": "coal",
+			"name": "Charbon",
+			"category": "Extraction",
+			"type": "raw",
+			"base_price_cents": 90,
+			"market_depth": 3000,
+			"volatility_permille": 100,
+			"sellable_pnj": false,
+			"sold_by": []
+		},
+		{
+			"id": "oil",
+			"name": "Pétrole",
+			"category": "Extraction",
+			"type": "raw",
+			"base_price_cents": 150,
+			"market_depth": 3000,
+			"volatility_permille": 100,
+			"sellable_pnj": false,
+			"sold_by": []
+		},
+		{
+			"id": "water",
+			"name": "Eau",
+			"category": "Extraction",
+			"type": "raw",
+			"base_price_cents": 10,
+			"market_depth": 3000,
+			"volatility_permille": 100,
+			"sellable_pnj": false,
+			"sold_by": []
+		},
+		{
+			"id": "flour",
+			"name": "Farine",
+			"category": "Alimentaire",
+			"type": "intermediate",
+			"base_price_cents": 97,
+			"market_depth": 2500,
+			"volatility_permille": 80,
+			"sellable_pnj": false,
+			"sold_by": []
+		},
+		{
+			"id": "butter",
+			"name": "Beurre",
+			"category": "Alimentaire",
+			"type": "finished",
+			"base_price_cents": 273,
+			"market_depth": 2500,
+			"volatility_permille": 60,
+			"sellable_pnj": true,
+			"sold_by": [
+				"supermarket"
+			],
+			"sale_speed_milli": 40000
+		},
+		{
+			"id": "cheese",
+			"name": "Fromage",
+			"category": "Alimentaire",
+			"type": "finished",
+			"base_price_cents": 218,
+			"market_depth": 2500,
+			"volatility_permille": 60,
+			"sellable_pnj": true,
+			"sold_by": [
+				"supermarket"
+			],
+			"sale_speed_milli": 40000
+		},
+		{
+			"id": "yogurt",
+			"name": "Yaourts",
+			"category": "Alimentaire",
+			"type": "finished",
+			"base_price_cents": 78,
+			"market_depth": 2500,
+			"volatility_permille": 60,
+			"sellable_pnj": true,
+			"sold_by": [
+				"supermarket"
+			],
+			"sale_speed_milli": 40000
+		},
+		{
+			"id": "bread",
+			"name": "Pain",
+			"category": "Alimentaire",
+			"type": "finished",
+			"base_price_cents": 84,
+			"market_depth": 2500,
+			"volatility_permille": 60,
+			"sellable_pnj": true,
+			"sold_by": [
+				"supermarket"
+			],
+			"sale_speed_milli": 40000
+		},
+		{
+			"id": "pasta",
+			"name": "Pâtes",
+			"category": "Alimentaire",
+			"type": "finished",
+			"base_price_cents": 114,
+			"market_depth": 2500,
+			"volatility_permille": 60,
+			"sellable_pnj": true,
+			"sold_by": [
+				"supermarket"
+			],
+			"sale_speed_milli": 40000
+		},
+		{
+			"id": "biscuits",
+			"name": "Biscuits",
+			"category": "Alimentaire",
+			"type": "finished",
+			"base_price_cents": 147,
+			"market_depth": 2500,
+			"volatility_permille": 60,
+			"sellable_pnj": true,
+			"sold_by": [
+				"supermarket"
+			],
+			"sale_speed_milli": 40000
+		},
+		{
+			"id": "juice",
+			"name": "Jus de fruits",
+			"category": "Alimentaire",
+			"type": "finished",
+			"base_price_cents": 123,
+			"market_depth": 2500,
+			"volatility_permille": 60,
+			"sellable_pnj": true,
+			"sold_by": [
+				"supermarket"
+			],
+			"sale_speed_milli": 60000
+		},
+		{
+			"id": "drinks",
+			"name": "Boissons",
+			"category": "Alimentaire",
+			"type": "finished",
+			"base_price_cents": 100,
+			"market_depth": 2500,
+			"volatility_permille": 60,
+			"sellable_pnj": true,
+			"sold_by": [
+				"supermarket"
+			],
+			"sale_speed_milli": 60000
+		},
+		{
+			"id": "bottled_water",
+			"name": "Eau en bouteille",
+			"category": "Alimentaire",
+			"type": "finished",
+			"base_price_cents": 64,
+			"market_depth": 2500,
+			"volatility_permille": 60,
+			"sellable_pnj": true,
+			"sold_by": [
+				"supermarket"
+			],
+			"sale_speed_milli": 60000
+		},
+		{
+			"id": "canned",
+			"name": "Conserves",
+			"category": "Alimentaire",
+			"type": "finished",
+			"base_price_cents": 185,
+			"market_depth": 2500,
+			"volatility_permille": 60,
+			"sellable_pnj": true,
+			"sold_by": [
+				"supermarket"
+			],
+			"sale_speed_milli": 40000
+		},
+		{
+			"id": "charcuterie",
+			"name": "Viande transformée",
+			"category": "Alimentaire",
+			"type": "finished",
+			"base_price_cents": 322,
+			"market_depth": 2500,
+			"volatility_permille": 60,
+			"sellable_pnj": true,
+			"sold_by": [
+				"supermarket"
+			],
+			"sale_speed_milli": 40000
+		},
+		{
+			"id": "frozen",
+			"name": "Produits surgelés",
+			"category": "Alimentaire",
+			"type": "finished",
+			"base_price_cents": 131,
+			"market_depth": 2500,
+			"volatility_permille": 60,
+			"sellable_pnj": true,
+			"sold_by": [
+				"supermarket"
+			],
+			"sale_speed_milli": 40000
+		},
+		{
+			"id": "meals",
+			"name": "Plats préparés",
+			"category": "Alimentaire",
+			"type": "finished",
+			"base_price_cents": 240,
+			"market_depth": 2500,
+			"volatility_permille": 60,
+			"sellable_pnj": true,
+			"sold_by": [
+				"supermarket"
+			],
+			"sale_speed_milli": 40000
+		},
+		{
+			"id": "planks",
+			"name": "Planches (bois de construction)",
+			"category": "Bois et papier",
+			"type": "intermediate",
+			"base_price_cents": 87,
+			"market_depth": 2500,
+			"volatility_permille": 80,
+			"sellable_pnj": false,
+			"sold_by": []
+		},
+		{
+			"id": "paper",
+			"name": "Papier",
+			"category": "Bois et papier",
+			"type": "intermediate",
+			"base_price_cents": 87,
+			"market_depth": 2500,
+			"volatility_permille": 80,
+			"sellable_pnj": false,
+			"sold_by": []
+		},
+		{
+			"id": "cardboard",
+			"name": "Carton",
+			"category": "Bois et papier",
+			"type": "intermediate",
+			"base_price_cents": 136,
+			"market_depth": 2500,
+			"volatility_permille": 80,
+			"sellable_pnj": false,
+			"sold_by": []
+		},
+		{
+			"id": "packaging",
+			"name": "Emballages",
+			"category": "Bois et papier",
+			"type": "intermediate",
+			"base_price_cents": 192,
+			"market_depth": 2500,
+			"volatility_permille": 80,
+			"sellable_pnj": false,
+			"sold_by": []
+		},
+		{
+			"id": "steel",
+			"name": "Acier",
+			"category": "Métaux et chimie",
+			"type": "intermediate",
+			"base_price_cents": 257,
+			"market_depth": 2500,
+			"volatility_permille": 80,
+			"sellable_pnj": false,
+			"sold_by": []
+		},
+		{
+			"id": "metal_parts",
+			"name": "Pièces métalliques",
+			"category": "Métaux et chimie",
+			"type": "intermediate",
+			"base_price_cents": 334,
+			"market_depth": 2500,
+			"volatility_permille": 80,
+			"sellable_pnj": false,
+			"sold_by": []
+		},
+		{
+			"id": "copper",
+			"name": "Cuivre raffiné",
+			"category": "Métaux et chimie",
+			"type": "intermediate",
+			"base_price_cents": 296,
+			"market_depth": 2500,
+			"volatility_permille": 80,
+			"sellable_pnj": false,
+			"sold_by": []
+		},
+		{
+			"id": "aluminium",
+			"name": "Aluminium raffiné",
+			"category": "Métaux et chimie",
+			"type": "intermediate",
+			"base_price_cents": 331,
+			"market_depth": 2500,
+			"volatility_permille": 80,
+			"sellable_pnj": false,
+			"sold_by": []
+		},
+		{
+			"id": "plastic",
+			"name": "Plastique",
+			"category": "Métaux et chimie",
+			"type": "intermediate",
+			"base_price_cents": 195,
+			"market_depth": 2500,
+			"volatility_permille": 80,
+			"sellable_pnj": false,
+			"sold_by": []
+		},
+		{
+			"id": "rubber",
+			"name": "Caoutchouc",
+			"category": "Métaux et chimie",
+			"type": "intermediate",
+			"base_price_cents": 224,
+			"market_depth": 2500,
+			"volatility_permille": 80,
+			"sellable_pnj": false,
+			"sold_by": []
+		},
+		{
+			"id": "glass",
+			"name": "Verre",
+			"category": "Métaux et chimie",
+			"type": "intermediate",
+			"base_price_cents": 70,
+			"market_depth": 2500,
+			"volatility_permille": 80,
+			"sellable_pnj": false,
+			"sold_by": []
+		},
+		{
+			"id": "bricks",
+			"name": "Briques",
+			"category": "Construction",
+			"type": "intermediate",
+			"base_price_cents": 76,
+			"market_depth": 2500,
+			"volatility_permille": 80,
+			"sellable_pnj": false,
+			"sold_by": []
+		},
+		{
+			"id": "tiles",
+			"name": "Tuiles",
+			"category": "Construction",
+			"type": "intermediate",
+			"base_price_cents": 91,
+			"market_depth": 2500,
+			"volatility_permille": 80,
+			"sellable_pnj": false,
+			"sold_by": []
+		},
+		{
+			"id": "cement",
+			"name": "Ciment",
+			"category": "Construction",
+			"type": "intermediate",
+			"base_price_cents": 109,
+			"market_depth": 2500,
+			"volatility_permille": 80,
+			"sellable_pnj": false,
+			"sold_by": []
+		},
+		{
+			"id": "concrete",
+			"name": "Béton",
+			"category": "Construction",
+			"type": "intermediate",
+			"base_price_cents": 78,
+			"market_depth": 2500,
+			"volatility_permille": 80,
+			"sellable_pnj": false,
+			"sold_by": []
+		},
+		{
+			"id": "insulation",
+			"name": "Matériaux isolants",
+			"category": "Construction",
+			"type": "intermediate",
+			"base_price_cents": 174,
+			"market_depth": 2500,
+			"volatility_permille": 80,
+			"sellable_pnj": false,
+			"sold_by": []
+		},
+		{
+			"id": "plasterboard",
+			"name": "Plaques de plâtre",
+			"category": "Construction",
+			"type": "intermediate",
+			"base_price_cents": 137,
+			"market_depth": 2500,
+			"volatility_permille": 80,
+			"sellable_pnj": false,
+			"sold_by": []
+		},
+		{
+			"id": "windows",
+			"name": "Fenêtres",
+			"category": "Construction",
+			"type": "intermediate",
+			"base_price_cents": 645,
+			"market_depth": 1500,
+			"volatility_permille": 80,
+			"sellable_pnj": false,
+			"sold_by": []
+		},
+		{
+			"id": "doors",
+			"name": "Portes",
+			"category": "Construction",
+			"type": "intermediate",
+			"base_price_cents": 774,
+			"market_depth": 1500,
+			"volatility_permille": 80,
+			"sellable_pnj": false,
+			"sold_by": []
+		},
+		{
+			"id": "yarn",
+			"name": "Fil",
+			"category": "Textile",
+			"type": "intermediate",
+			"base_price_cents": 105,
+			"market_depth": 2500,
+			"volatility_permille": 80,
+			"sellable_pnj": false,
+			"sold_by": []
+		},
+		{
+			"id": "fabric",
+			"name": "Tissu",
+			"category": "Textile",
+			"type": "intermediate",
+			"base_price_cents": 177,
+			"market_depth": 2500,
+			"volatility_permille": 80,
+			"sellable_pnj": false,
+			"sold_by": []
+		},
+		{
+			"id": "clothes",
+			"name": "Vêtements",
+			"category": "Textile",
+			"type": "finished",
+			"base_price_cents": 478,
+			"market_depth": 2500,
+			"volatility_permille": 60,
+			"sellable_pnj": true,
+			"sold_by": [
+				"clothes_store"
+			],
+			"sale_speed_milli": 10000
+		},
+		{
+			"id": "shoes",
+			"name": "Chaussures",
+			"category": "Textile",
+			"type": "finished",
+			"base_price_cents": 744,
+			"market_depth": 1500,
+			"volatility_permille": 60,
+			"sellable_pnj": true,
+			"sold_by": [
+				"clothes_store"
+			],
+			"sale_speed_milli": 6000
+		},
+		{
+			"id": "tables",
+			"name": "Tables et chaises",
+			"category": "Mobilier",
+			"type": "finished",
+			"base_price_cents": 721,
+			"market_depth": 1500,
+			"volatility_permille": 60,
+			"sellable_pnj": true,
+			"sold_by": [
+				"furniture_store"
+			],
+			"sale_speed_milli": 3000
+		},
+		{
+			"id": "beds",
+			"name": "Lits",
+			"category": "Mobilier",
+			"type": "finished",
+			"base_price_cents": 2082,
+			"market_depth": 600,
+			"volatility_permille": 60,
+			"sellable_pnj": true,
+			"sold_by": [
+				"furniture_store"
+			],
+			"sale_speed_milli": 3000
+		},
+		{
+			"id": "sofas",
+			"name": "Canapés",
+			"category": "Mobilier",
+			"type": "finished",
+			"base_price_cents": 1655,
+			"market_depth": 1500,
+			"volatility_permille": 60,
+			"sellable_pnj": true,
+			"sold_by": [
+				"furniture_store"
+			],
+			"sale_speed_milli": 2000
+		},
+		{
+			"id": "wardrobes",
+			"name": "Armoires",
+			"category": "Mobilier",
+			"type": "finished",
+			"base_price_cents": 2387,
+			"market_depth": 600,
+			"volatility_permille": 60,
+			"sellable_pnj": true,
+			"sold_by": [
+				"furniture_store"
+			],
+			"sale_speed_milli": 2000
+		},
+		{
+			"id": "fridges",
+			"name": "Réfrigérateurs",
+			"category": "Électroménager",
+			"type": "finished",
+			"base_price_cents": 6575,
+			"market_depth": 600,
+			"volatility_permille": 60,
+			"sellable_pnj": true,
+			"sold_by": [
+				"furniture_store"
+			],
+			"sale_speed_milli": 2000
+		},
+		{
+			"id": "washers",
+			"name": "Machines à laver",
+			"category": "Électroménager",
+			"type": "finished",
+			"base_price_cents": 6575,
+			"market_depth": 600,
+			"volatility_permille": 60,
+			"sellable_pnj": true,
+			"sold_by": [
+				"furniture_store"
+			],
+			"sale_speed_milli": 2000
+		},
+		{
+			"id": "components",
+			"name": "Composants électroniques",
+			"category": "Électronique",
+			"type": "intermediate",
+			"base_price_cents": 443,
+			"market_depth": 2500,
+			"volatility_permille": 80,
+			"sellable_pnj": false,
+			"sold_by": []
+		},
+		{
+			"id": "batteries",
+			"name": "Batteries",
+			"category": "Électronique",
+			"type": "intermediate",
+			"base_price_cents": 978,
+			"market_depth": 1500,
+			"volatility_permille": 80,
+			"sellable_pnj": false,
+			"sold_by": []
+		},
+		{
+			"id": "screens",
+			"name": "Écrans",
+			"category": "Électronique",
+			"type": "intermediate",
+			"base_price_cents": 1517,
+			"market_depth": 1500,
+			"volatility_permille": 80,
+			"sellable_pnj": false,
+			"sold_by": []
+		},
+		{
+			"id": "phones",
+			"name": "Téléphones",
+			"category": "Électronique",
+			"type": "finished",
+			"base_price_cents": 6593,
+			"market_depth": 600,
+			"volatility_permille": 60,
+			"sellable_pnj": true,
+			"sold_by": [
+				"electronics_store"
+			],
+			"sale_speed_milli": 3000
+		},
+		{
+			"id": "computers",
+			"name": "Ordinateurs",
+			"category": "Électronique",
+			"type": "finished",
+			"base_price_cents": 15299,
+			"market_depth": 600,
+			"volatility_permille": 60,
+			"sellable_pnj": true,
+			"sold_by": [
+				"electronics_store"
+			],
+			"sale_speed_milli": 2000
+		},
+		{
+			"id": "tablets",
+			"name": "Tablettes",
+			"category": "Électronique",
+			"type": "finished",
+			"base_price_cents": 8352,
+			"market_depth": 600,
+			"volatility_permille": 60,
+			"sellable_pnj": true,
+			"sold_by": [
+				"electronics_store"
+			],
+			"sale_speed_milli": 3000
+		},
+		{
+			"id": "tvs",
+			"name": "Téléviseurs",
+			"category": "Électronique",
+			"type": "finished",
+			"base_price_cents": 7015,
+			"market_depth": 600,
+			"volatility_permille": 60,
+			"sellable_pnj": true,
+			"sold_by": [
+				"electronics_store"
+			],
+			"sale_speed_milli": 2000
+		},
+		{
+			"id": "consoles",
+			"name": "Consoles",
+			"category": "Électronique",
+			"type": "finished",
+			"base_price_cents": 4914,
+			"market_depth": 600,
+			"volatility_permille": 60,
+			"sellable_pnj": true,
+			"sold_by": [
+				"electronics_store"
+			],
+			"sale_speed_milli": 2000
+		},
+		{
+			"id": "servers",
+			"name": "Serveurs",
+			"category": "Électronique",
+			"type": "intermediate",
+			"base_price_cents": 16416,
+			"market_depth": 600,
+			"volatility_permille": 80,
+			"sellable_pnj": false,
+			"sold_by": []
+		},
+		{
+			"id": "network",
+			"name": "Équipements réseau",
+			"category": "Électronique",
+			"type": "intermediate",
+			"base_price_cents": 6240,
+			"market_depth": 600,
+			"volatility_permille": 80,
+			"sellable_pnj": false,
+			"sold_by": []
+		},
+		{
+			"id": "tires",
+			"name": "Pneus",
+			"category": "Automobile",
+			"type": "intermediate",
+			"base_price_cents": 1234,
+			"market_depth": 1500,
+			"volatility_permille": 80,
+			"sellable_pnj": false,
+			"sold_by": []
+		},
+		{
+			"id": "engines",
+			"name": "Moteurs",
+			"category": "Automobile",
+			"type": "intermediate",
+			"base_price_cents": 19446,
+			"market_depth": 600,
+			"volatility_permille": 80,
+			"sellable_pnj": false,
+			"sold_by": []
+		},
+		{
+			"id": "bodies",
+			"name": "Carrosseries",
+			"category": "Automobile",
+			"type": "intermediate",
+			"base_price_cents": 49900,
+			"market_depth": 150,
+			"volatility_permille": 80,
+			"sellable_pnj": false,
+			"sold_by": []
+		},
+		{
+			"id": "cars",
+			"name": "Voitures",
+			"category": "Automobile",
+			"type": "finished",
+			"base_price_cents": 119000,
+			"market_depth": 150,
+			"volatility_permille": 60,
+			"sellable_pnj": true,
+			"sold_by": [
+				"car_dealer"
+			],
+			"sale_speed_milli": 300
+		},
+		{
+			"id": "vans",
+			"name": "Utilitaires",
+			"category": "Automobile",
+			"type": "finished",
+			"base_price_cents": 129800,
+			"market_depth": 150,
+			"volatility_permille": 60,
+			"sellable_pnj": true,
+			"sold_by": [
+				"car_dealer"
+			],
+			"sale_speed_milli": 300
+		},
+		{
+			"id": "trucks",
+			"name": "Camions",
+			"category": "Automobile",
+			"type": "finished",
+			"base_price_cents": 242200,
+			"market_depth": 150,
+			"volatility_permille": 60,
+			"sellable_pnj": true,
+			"sold_by": [
+				"car_dealer"
+			],
+			"sale_speed_milli": 100
+		},
+		{
+			"id": "buses",
+			"name": "Bus",
+			"category": "Automobile",
+			"type": "finished",
+			"base_price_cents": 236500,
+			"market_depth": 150,
+			"volatility_permille": 60,
+			"sellable_pnj": true,
+			"sold_by": [
+				"car_dealer"
+			],
+			"sale_speed_milli": 100
+		},
+		{
+			"id": "consulting",
+			"name": "Conseil",
+			"category": "Services",
+			"type": "finished",
+			"base_price_cents": 200,
+			"market_depth": 1500,
+			"volatility_permille": 75,
+			"sellable_pnj": false,
+			"sold_by": []
+		},
+		{
+			"id": "software",
+			"name": "Logiciels",
+			"category": "Services",
+			"type": "finished",
+			"base_price_cents": 1200,
+			"market_depth": 500,
+			"volatility_permille": 75,
+			"sellable_pnj": false,
+			"sold_by": []
+		},
+		{
+			"id": "compute",
+			"name": "Puissance de calcul",
+			"category": "Services",
+			"type": "finished",
+			"base_price_cents": 150,
+			"market_depth": 3000,
+			"volatility_permille": 75,
+			"sellable_pnj": false,
+			"sold_by": []
+		}
+	],
+	"buildings": [
+		{
+			"id": "field_wheat",
+			"name": "Champ de blé",
+			"family": "agriculture",
+			"unlock_level": 1,
+			"cost_cents": 150000,
+			"recipes": [
+				{
+					"inputs": [],
+					"outputs": [
+						{
+							"product": "wheat",
+							"qty": 100
+						}
+					],
+					"cycle_hours": 4
+				},
+				{
+					"inputs": [],
+					"outputs": [
+						{
+							"product": "vegetables",
+							"qty": 60
+						}
+					],
+					"cycle_hours": 4
+				}
+			],
+			"recipe": {
+				"inputs": [],
+				"outputs": [
+					{
+						"product": "wheat",
+						"qty": 100
+					}
+				],
+				"cycle_hours": 4
+			}
+		},
+		{
+			"id": "orchard",
+			"name": "Verger",
+			"family": "agriculture",
+			"unlock_level": 2,
+			"cost_cents": 220000,
+			"recipes": [
+				{
+					"inputs": [],
+					"outputs": [
+						{
+							"product": "fruit",
+							"qty": 80
+						}
+					],
+					"cycle_hours": 4
+				},
+				{
+					"inputs": [],
+					"outputs": [
+						{
+							"product": "vegetables",
+							"qty": 50
+						}
+					],
+					"cycle_hours": 4
+				}
+			],
+			"recipe": {
+				"inputs": [],
+				"outputs": [
+					{
+						"product": "fruit",
+						"qty": 80
+					}
+				],
+				"cycle_hours": 4
+			}
+		},
+		{
+			"id": "corn_field",
+			"name": "Champ de maïs",
+			"family": "agriculture",
+			"unlock_level": 3,
+			"cost_cents": 200000,
+			"recipe": {
+				"inputs": [],
+				"outputs": [
+					{
+						"product": "corn",
+						"qty": 100
+					}
+				],
+				"cycle_hours": 4
+			}
+		},
+		{
+			"id": "forestry",
+			"name": "Exploitation forestière",
+			"family": "agriculture",
+			"unlock_level": 3,
+			"cost_cents": 300000,
+			"recipe": {
+				"inputs": [],
+				"outputs": [
+					{
+						"product": "wood",
+						"qty": 120
+					}
+				],
+				"cycle_hours": 5
+			}
+		},
+		{
+			"id": "livestock",
+			"name": "Élevage laitier",
+			"family": "agriculture",
+			"unlock_level": 4,
+			"cost_cents": 400000,
+			"recipe": {
+				"inputs": [],
+				"outputs": [
+					{
+						"product": "milk",
+						"qty": 120
+					}
+				],
+				"cycle_hours": 6
+			}
+		},
+		{
+			"id": "potato_field",
+			"name": "Champ de pommes de terre",
+			"family": "agriculture",
+			"unlock_level": 5,
+			"cost_cents": 250000,
+			"recipe": {
+				"inputs": [],
+				"outputs": [
+					{
+						"product": "potato",
+						"qty": 110
+					}
+				],
+				"cycle_hours": 4
+			}
+		},
+		{
+			"id": "cotton_farm",
+			"name": "Plantation de coton",
+			"family": "agriculture",
+			"unlock_level": 6,
+			"cost_cents": 300000,
+			"recipe": {
+				"inputs": [],
+				"outputs": [
+					{
+						"product": "cotton",
+						"qty": 90
+					}
+				],
+				"cycle_hours": 5
+			}
+		},
+		{
+			"id": "poultry",
+			"name": "Poulailler",
+			"family": "agriculture",
+			"unlock_level": 6,
+			"cost_cents": 350000,
+			"recipe": {
+				"inputs": [],
+				"outputs": [
+					{
+						"product": "eggs",
+						"qty": 80
+					}
+				],
+				"cycle_hours": 5
+			}
+		},
+		{
+			"id": "cattle",
+			"name": "Élevage de bétail",
+			"family": "agriculture",
+			"unlock_level": 7,
+			"cost_cents": 550000,
+			"recipes": [
+				{
+					"inputs": [],
+					"outputs": [
+						{
+							"product": "meat",
+							"qty": 50
+						}
+					],
+					"cycle_hours": 6
+				},
+				{
+					"inputs": [],
+					"outputs": [
+						{
+							"product": "hide",
+							"qty": 20
+						}
+					],
+					"cycle_hours": 6
+				}
+			],
+			"recipe": {
+				"inputs": [],
+				"outputs": [
+					{
+						"product": "meat",
+						"qty": 50
+					}
+				],
+				"cycle_hours": 6
+			}
+		},
+		{
+			"id": "greenhouse",
+			"name": "Serre",
+			"family": "agriculture",
+			"unlock_level": 8,
+			"cost_cents": 700000,
+			"recipes": [
+				{
+					"inputs": [],
+					"outputs": [
+						{
+							"product": "vegetables",
+							"qty": 100
+						}
+					],
+					"cycle_hours": 4
+				},
+				{
+					"inputs": [],
+					"outputs": [
+						{
+							"product": "fruit",
+							"qty": 70
+						}
+					],
+					"cycle_hours": 4
+				}
+			],
+			"recipe": {
+				"inputs": [],
+				"outputs": [
+					{
+						"product": "vegetables",
+						"qty": 100
+					}
+				],
+				"cycle_hours": 4
+			}
+		},
+		{
+			"id": "quarry",
+			"name": "Carrière",
+			"family": "extraction",
+			"unlock_level": 1,
+			"cost_cents": 200000,
+			"recipes": [
+				{
+					"inputs": [],
+					"outputs": [
+						{
+							"product": "stone",
+							"qty": 150
+						}
+					],
+					"cycle_hours": 4
+				},
+				{
+					"inputs": [],
+					"outputs": [
+						{
+							"product": "iron_ore",
+							"qty": 40
+						}
+					],
+					"cycle_hours": 5
+				}
+			],
+			"recipe": {
+				"inputs": [],
+				"outputs": [
+					{
+						"product": "stone",
+						"qty": 150
+					}
+				],
+				"cycle_hours": 4
+			}
+		},
+		{
+			"id": "iron_mine",
+			"name": "Mine de fer",
+			"family": "extraction",
+			"unlock_level": 3,
+			"cost_cents": 500000,
+			"recipes": [
+				{
+					"inputs": [],
+					"outputs": [
+						{
+							"product": "iron_ore",
+							"qty": 60
+						}
+					],
+					"cycle_hours": 5
+				},
+				{
+					"inputs": [],
+					"outputs": [
+						{
+							"product": "stone",
+							"qty": 200
+						}
+					],
+					"cycle_hours": 4
+				}
+			],
+			"recipe": {
+				"inputs": [],
+				"outputs": [
+					{
+						"product": "iron_ore",
+						"qty": 60
+					}
+				],
+				"cycle_hours": 5
+			}
+		},
+		{
+			"id": "sand_pit",
+			"name": "Sablière",
+			"family": "extraction",
+			"unlock_level": 5,
+			"cost_cents": 300000,
+			"recipe": {
+				"inputs": [],
+				"outputs": [
+					{
+						"product": "sand",
+						"qty": 150
+					}
+				],
+				"cycle_hours": 4
+			}
+		},
+		{
+			"id": "water_pump",
+			"name": "Station de pompage",
+			"family": "extraction",
+			"unlock_level": 5,
+			"cost_cents": 250000,
+			"recipe": {
+				"inputs": [],
+				"outputs": [
+					{
+						"product": "water",
+						"qty": 300
+					}
+				],
+				"cycle_hours": 3
+			}
+		},
+		{
+			"id": "coal_mine",
+			"name": "Mine de charbon",
+			"family": "extraction",
+			"unlock_level": 6,
+			"cost_cents": 600000,
+			"recipe": {
+				"inputs": [],
+				"outputs": [
+					{
+						"product": "coal",
+						"qty": 80
+					}
+				],
+				"cycle_hours": 5
+			}
+		},
+		{
+			"id": "copper_mine",
+			"name": "Mine de cuivre",
+			"family": "extraction",
+			"unlock_level": 7,
+			"cost_cents": 700000,
+			"recipe": {
+				"inputs": [],
+				"outputs": [
+					{
+						"product": "copper_ore",
+						"qty": 50
+					}
+				],
+				"cycle_hours": 5
+			}
+		},
+		{
+			"id": "bauxite_mine",
+			"name": "Mine de bauxite",
+			"family": "extraction",
+			"unlock_level": 9,
+			"cost_cents": 900000,
+			"recipe": {
+				"inputs": [],
+				"outputs": [
+					{
+						"product": "bauxite",
+						"qty": 50
+					}
+				],
+				"cycle_hours": 5
+			}
+		},
+		{
+			"id": "oil_well",
+			"name": "Puits de pétrole",
+			"family": "extraction",
+			"unlock_level": 10,
+			"cost_cents": 1500000,
+			"recipe": {
+				"inputs": [],
+				"outputs": [
+					{
+						"product": "oil",
+						"qty": 60
+					}
+				],
+				"cycle_hours": 6
+			}
+		},
+		{
+			"id": "bakery",
+			"name": "Boulangerie",
+			"family": "transformation",
+			"unlock_level": 1,
+			"cost_cents": 300000,
+			"recipe": {
+				"inputs": [
+					{
+						"product": "flour",
+						"qty": 80
+					}
+				],
+				"outputs": [
+					{
+						"product": "bread",
+						"qty": 120
+					}
+				],
+				"cycle_hours": 4
+			}
+		},
+		{
+			"id": "mill",
+			"name": "Moulin",
+			"family": "transformation",
+			"unlock_level": 1,
+			"cost_cents": 250000,
+			"recipe": {
+				"inputs": [
+					{
+						"product": "wheat",
+						"qty": 100
+					}
+				],
+				"outputs": [
+					{
+						"product": "flour",
+						"qty": 80
+					}
+				],
+				"cycle_hours": 4
+			}
+		},
+		{
+			"id": "sawmill",
+			"name": "Scierie",
+			"family": "transformation",
+			"unlock_level": 4,
+			"cost_cents": 450000,
+			"recipe": {
+				"inputs": [
+					{
+						"product": "wood",
+						"qty": 80
+					}
+				],
+				"outputs": [
+					{
+						"product": "planks",
+						"qty": 60
+					}
+				],
+				"cycle_hours": 4
+			}
+		},
+		{
+			"id": "dairy",
+			"name": "Laiterie",
+			"family": "transformation",
+			"unlock_level": 6,
+			"cost_cents": 600000,
+			"recipes": [
+				{
+					"inputs": [
+						{
+							"product": "milk",
+							"qty": 60
+						}
+					],
+					"outputs": [
+						{
+							"product": "butter",
+							"qty": 20
+						}
+					],
+					"cycle_hours": 5
+				},
+				{
+					"inputs": [
+						{
+							"product": "milk",
+							"qty": 60
+						}
+					],
+					"outputs": [
+						{
+							"product": "cheese",
+							"qty": 25
+						}
+					],
+					"cycle_hours": 6
+				},
+				{
+					"inputs": [
+						{
+							"product": "milk",
+							"qty": 60
+						}
+					],
+					"outputs": [
+						{
+							"product": "yogurt",
+							"qty": 70
+						}
+					],
+					"cycle_hours": 5
+				}
+			],
+			"recipe": {
+				"inputs": [
+					{
+						"product": "milk",
+						"qty": 60
+					}
+				],
+				"outputs": [
+					{
+						"product": "butter",
+						"qty": 20
+					}
+				],
+				"cycle_hours": 5
+			}
+		},
+		{
+			"id": "beverage_plant",
+			"name": "Usine de boissons",
+			"family": "transformation",
+			"unlock_level": 10,
+			"cost_cents": 1000000,
+			"recipes": [
+				{
+					"inputs": [
+						{
+							"product": "fruit",
+							"qty": 80
+						},
+						{
+							"product": "water",
+							"qty": 20
+						}
+					],
+					"outputs": [
+						{
+							"product": "juice",
+							"qty": 70
+						}
+					],
+					"cycle_hours": 4
+				},
+				{
+					"inputs": [
+						{
+							"product": "water",
+							"qty": 60
+						},
+						{
+							"product": "fruit",
+							"qty": 30
+						},
+						{
+							"product": "plastic",
+							"qty": 20
+						}
+					],
+					"outputs": [
+						{
+							"product": "drinks",
+							"qty": 90
+						}
+					],
+					"cycle_hours": 4
+				},
+				{
+					"inputs": [
+						{
+							"product": "water",
+							"qty": 100
+						},
+						{
+							"product": "plastic",
+							"qty": 20
+						}
+					],
+					"outputs": [
+						{
+							"product": "bottled_water",
+							"qty": 100
+						}
+					],
+					"cycle_hours": 3
+				}
+			],
+			"recipe": {
+				"inputs": [
+					{
+						"product": "fruit",
+						"qty": 80
+					},
+					{
+						"product": "water",
+						"qty": 20
+					}
+				],
+				"outputs": [
+					{
+						"product": "juice",
+						"qty": 70
+					}
+				],
+				"cycle_hours": 4
+			}
+		},
+		{
+			"id": "biscuit_plant",
+			"name": "Biscuiterie",
+			"family": "transformation",
+			"unlock_level": 10,
+			"cost_cents": 900000,
+			"recipe": {
+				"inputs": [
+					{
+						"product": "flour",
+						"qty": 50
+					},
+					{
+						"product": "butter",
+						"qty": 15
+					},
+					{
+						"product": "eggs",
+						"qty": 10
+					}
+				],
+				"outputs": [
+					{
+						"product": "biscuits",
+						"qty": 90
+					}
+				],
+				"cycle_hours": 5
+			}
+		},
+		{
+			"id": "paper_mill",
+			"name": "Papeterie",
+			"family": "transformation",
+			"unlock_level": 10,
+			"cost_cents": 800000,
+			"recipe": {
+				"inputs": [
+					{
+						"product": "wood",
+						"qty": 80
+					}
+				],
+				"outputs": [
+					{
+						"product": "paper",
+						"qty": 60
+					}
+				],
+				"cycle_hours": 5
+			}
+		},
+		{
+			"id": "pasta_plant",
+			"name": "Fabrique de pâtes",
+			"family": "transformation",
+			"unlock_level": 10,
+			"cost_cents": 800000,
+			"recipe": {
+				"inputs": [
+					{
+						"product": "flour",
+						"qty": 60
+					},
+					{
+						"product": "eggs",
+						"qty": 10
+					}
+				],
+				"outputs": [
+					{
+						"product": "pasta",
+						"qty": 80
+					}
+				],
+				"cycle_hours": 4
+			}
+		},
+		{
+			"id": "brickworks",
+			"name": "Briqueterie",
+			"family": "transformation",
+			"unlock_level": 11,
+			"cost_cents": 1000000,
+			"recipes": [
+				{
+					"inputs": [
+						{
+							"product": "stone",
+							"qty": 50
+						},
+						{
+							"product": "sand",
+							"qty": 20
+						},
+						{
+							"product": "coal",
+							"qty": 10
+						}
+					],
+					"outputs": [
+						{
+							"product": "bricks",
+							"qty": 60
+						}
+					],
+					"cycle_hours": 4
+				},
+				{
+					"inputs": [
+						{
+							"product": "stone",
+							"qty": 50
+						},
+						{
+							"product": "sand",
+							"qty": 20
+						},
+						{
+							"product": "coal",
+							"qty": 10
+						}
+					],
+					"outputs": [
+						{
+							"product": "tiles",
+							"qty": 50
+						}
+					],
+					"cycle_hours": 4
+				}
+			],
+			"recipe": {
+				"inputs": [
+					{
+						"product": "stone",
+						"qty": 50
+					},
+					{
+						"product": "sand",
+						"qty": 20
+					},
+					{
+						"product": "coal",
+						"qty": 10
+					}
+				],
+				"outputs": [
+					{
+						"product": "bricks",
+						"qty": 60
+					}
+				],
+				"cycle_hours": 4
+			}
+		},
+		{
+			"id": "cannery",
+			"name": "Conserverie",
+			"family": "transformation",
+			"unlock_level": 11,
+			"cost_cents": 900000,
+			"recipe": {
+				"inputs": [
+					{
+						"product": "vegetables",
+						"qty": 40
+					},
+					{
+						"product": "corn",
+						"qty": 20
+					},
+					{
+						"product": "packaging",
+						"qty": 20
+					}
+				],
+				"outputs": [
+					{
+						"product": "canned",
+						"qty": 60
+					}
+				],
+				"cycle_hours": 5
+			}
+		},
+		{
+			"id": "carton_plant",
+			"name": "Cartonnerie",
+			"family": "transformation",
+			"unlock_level": 11,
+			"cost_cents": 900000,
+			"recipe": {
+				"inputs": [
+					{
+						"product": "paper",
+						"qty": 60
+					}
+				],
+				"outputs": [
+					{
+						"product": "cardboard",
+						"qty": 50
+					}
+				],
+				"cycle_hours": 5
+			}
+		},
+		{
+			"id": "glassworks",
+			"name": "Verrerie",
+			"family": "transformation",
+			"unlock_level": 11,
+			"cost_cents": 1200000,
+			"recipe": {
+				"inputs": [
+					{
+						"product": "sand",
+						"qty": 60
+					},
+					{
+						"product": "coal",
+						"qty": 10
+					}
+				],
+				"outputs": [
+					{
+						"product": "glass",
+						"qty": 50
+					}
+				],
+				"cycle_hours": 5
+			}
+		},
+		{
+			"id": "meat_plant",
+			"name": "Atelier de charcuterie",
+			"family": "transformation",
+			"unlock_level": 11,
+			"cost_cents": 950000,
+			"recipe": {
+				"inputs": [
+					{
+						"product": "meat",
+						"qty": 40
+					},
+					{
+						"product": "packaging",
+						"qty": 10
+					}
+				],
+				"outputs": [
+					{
+						"product": "charcuterie",
+						"qty": 40
+					}
+				],
+				"cycle_hours": 5
+			}
+		},
+		{
+			"id": "cement_plant",
+			"name": "Cimenterie",
+			"family": "transformation",
+			"unlock_level": 12,
+			"cost_cents": 1400000,
+			"recipe": {
+				"inputs": [
+					{
+						"product": "stone",
+						"qty": 60
+					},
+					{
+						"product": "coal",
+						"qty": 20
+					}
+				],
+				"outputs": [
+					{
+						"product": "cement",
+						"qty": 50
+					}
+				],
+				"cycle_hours": 5
+			}
+		},
+		{
+			"id": "frozen_plant",
+			"name": "Usine de surgelés",
+			"family": "transformation",
+			"unlock_level": 12,
+			"cost_cents": 1100000,
+			"recipe": {
+				"inputs": [
+					{
+						"product": "potato",
+						"qty": 50
+					},
+					{
+						"product": "vegetables",
+						"qty": 30
+					},
+					{
+						"product": "packaging",
+						"qty": 15
+					}
+				],
+				"outputs": [
+					{
+						"product": "frozen",
+						"qty": 80
+					}
+				],
+				"cycle_hours": 5
+			}
+		},
+		{
+			"id": "packaging_plant",
+			"name": "Usine d'emballage",
+			"family": "transformation",
+			"unlock_level": 12,
+			"cost_cents": 1000000,
+			"recipe": {
+				"inputs": [
+					{
+						"product": "cardboard",
+						"qty": 40
+					},
+					{
+						"product": "plastic",
+						"qty": 10
+					}
+				],
+				"outputs": [
+					{
+						"product": "packaging",
+						"qty": 50
+					}
+				],
+				"cycle_hours": 4
+			}
+		},
+		{
+			"id": "plaster_plant",
+			"name": "Usine de plâtre",
+			"family": "transformation",
+			"unlock_level": 12,
+			"cost_cents": 1100000,
+			"recipe": {
+				"inputs": [
+					{
+						"product": "stone",
+						"qty": 40
+					},
+					{
+						"product": "paper",
+						"qty": 30
+					}
+				],
+				"outputs": [
+					{
+						"product": "plasterboard",
+						"qty": 40
+					}
+				],
+				"cycle_hours": 4
+			}
+		},
+		{
+			"id": "steel_mill",
+			"name": "Aciérie",
+			"family": "transformation",
+			"unlock_level": 12,
+			"cost_cents": 2000000,
+			"recipe": {
+				"inputs": [
+					{
+						"product": "iron_ore",
+						"qty": 60
+					},
+					{
+						"product": "coal",
+						"qty": 30
+					}
+				],
+				"outputs": [
+					{
+						"product": "steel",
+						"qty": 50
+					}
+				],
+				"cycle_hours": 6
+			}
+		},
+		{
+			"id": "concrete_plant",
+			"name": "Centrale à béton",
+			"family": "transformation",
+			"unlock_level": 13,
+			"cost_cents": 1200000,
+			"recipe": {
+				"inputs": [
+					{
+						"product": "cement",
+						"qty": 30
+					},
+					{
+						"product": "sand",
+						"qty": 40
+					},
+					{
+						"product": "water",
+						"qty": 30
+					}
+				],
+				"outputs": [
+					{
+						"product": "concrete",
+						"qty": 80
+					}
+				],
+				"cycle_hours": 4
+			}
+		},
+		{
+			"id": "meals_plant",
+			"name": "Cuisine industrielle",
+			"family": "transformation",
+			"unlock_level": 13,
+			"cost_cents": 1200000,
+			"recipe": {
+				"inputs": [
+					{
+						"product": "potato",
+						"qty": 30
+					},
+					{
+						"product": "meat",
+						"qty": 20
+					},
+					{
+						"product": "vegetables",
+						"qty": 20
+					},
+					{
+						"product": "packaging",
+						"qty": 10
+					}
+				],
+				"outputs": [
+					{
+						"product": "meals",
+						"qty": 50
+					}
+				],
+				"cycle_hours": 6
+			}
+		},
+		{
+			"id": "petrochem",
+			"name": "Usine pétrochimique",
+			"family": "transformation",
+			"unlock_level": 13,
+			"cost_cents": 2200000,
+			"recipes": [
+				{
+					"inputs": [
+						{
+							"product": "oil",
+							"qty": 60
+						}
+					],
+					"outputs": [
+						{
+							"product": "plastic",
+							"qty": 60
+						}
+					],
+					"cycle_hours": 5
+				},
+				{
+					"inputs": [
+						{
+							"product": "oil",
+							"qty": 40
+						},
+						{
+							"product": "coal",
+							"qty": 10
+						}
+					],
+					"outputs": [
+						{
+							"product": "rubber",
+							"qty": 40
+						}
+					],
+					"cycle_hours": 5
+				}
+			],
+			"recipe": {
+				"inputs": [
+					{
+						"product": "oil",
+						"qty": 60
+					}
+				],
+				"outputs": [
+					{
+						"product": "plastic",
+						"qty": 60
+					}
+				],
+				"cycle_hours": 5
+			}
+		},
+		{
+			"id": "refinery",
+			"name": "Affinerie",
+			"family": "transformation",
+			"unlock_level": 13,
+			"cost_cents": 1800000,
+			"recipes": [
+				{
+					"inputs": [
+						{
+							"product": "copper_ore",
+							"qty": 60
+						},
+						{
+							"product": "coal",
+							"qty": 20
+						}
+					],
+					"outputs": [
+						{
+							"product": "copper",
+							"qty": 50
+						}
+					],
+					"cycle_hours": 5
+				},
+				{
+					"inputs": [
+						{
+							"product": "bauxite",
+							"qty": 60
+						},
+						{
+							"product": "coal",
+							"qty": 20
+						}
+					],
+					"outputs": [
+						{
+							"product": "aluminium",
+							"qty": 40
+						}
+					],
+					"cycle_hours": 5
+				}
+			],
+			"recipe": {
+				"inputs": [
+					{
+						"product": "copper_ore",
+						"qty": 60
+					},
+					{
+						"product": "coal",
+						"qty": 20
+					}
+				],
+				"outputs": [
+					{
+						"product": "copper",
+						"qty": 50
+					}
+				],
+				"cycle_hours": 5
+			}
+		},
+		{
+			"id": "insulation_plant",
+			"name": "Usine d'isolants",
+			"family": "transformation",
+			"unlock_level": 14,
+			"cost_cents": 1300000,
+			"recipe": {
+				"inputs": [
+					{
+						"product": "glass",
+						"qty": 40
+					},
+					{
+						"product": "plastic",
+						"qty": 20
+					}
+				],
+				"outputs": [
+					{
+						"product": "insulation",
+						"qty": 50
+					}
+				],
+				"cycle_hours": 5
+			}
+		},
+		{
+			"id": "textile",
+			"name": "Usine textile",
+			"family": "manufacturing",
+			"unlock_level": 15,
+			"cost_cents": 1200000,
+			"recipe": {
+				"inputs": [
+					{
+						"product": "yarn",
+						"qty": 50
+					}
+				],
+				"outputs": [
+					{
+						"product": "fabric",
+						"qty": 40
+					}
+				],
+				"cycle_hours": 5
+			}
+		},
+		{
+			"id": "workshop",
+			"name": "Atelier de pièces métalliques",
+			"family": "manufacturing",
+			"unlock_level": 15,
+			"cost_cents": 1200000,
+			"recipe": {
+				"inputs": [
+					{
+						"product": "steel",
+						"qty": 40
+					}
+				],
+				"outputs": [
+					{
+						"product": "metal_parts",
+						"qty": 40
+					}
+				],
+				"cycle_hours": 5
+			}
+		},
+		{
+			"id": "yarn_mill",
+			"name": "Filature",
+			"family": "manufacturing",
+			"unlock_level": 15,
+			"cost_cents": 1000000,
+			"recipe": {
+				"inputs": [
+					{
+						"product": "cotton",
+						"qty": 60
+					}
+				],
+				"outputs": [
+					{
+						"product": "yarn",
+						"qty": 50
+					}
+				],
+				"cycle_hours": 5
+			}
+		},
+		{
+			"id": "clothing_plant",
+			"name": "Atelier de confection",
+			"family": "manufacturing",
+			"unlock_level": 16,
+			"cost_cents": 1400000,
+			"recipe": {
+				"inputs": [
+					{
+						"product": "fabric",
+						"qty": 40
+					}
+				],
+				"outputs": [
+					{
+						"product": "clothes",
+						"qty": 20
+					}
+				],
+				"cycle_hours": 5
+			}
+		},
+		{
+			"id": "joinery",
+			"name": "Menuiserie",
+			"family": "manufacturing",
+			"unlock_level": 16,
+			"cost_cents": 1600000,
+			"recipes": [
+				{
+					"inputs": [
+						{
+							"product": "glass",
+							"qty": 20
+						},
+						{
+							"product": "aluminium",
+							"qty": 10
+						},
+						{
+							"product": "wood",
+							"qty": 5
+						}
+					],
+					"outputs": [
+						{
+							"product": "windows",
+							"qty": 10
+						}
+					],
+					"cycle_hours": 5
+				},
+				{
+					"inputs": [
+						{
+							"product": "planks",
+							"qty": 30
+						},
+						{
+							"product": "metal_parts",
+							"qty": 10
+						}
+					],
+					"outputs": [
+						{
+							"product": "doors",
+							"qty": 10
+						}
+					],
+					"cycle_hours": 5
+				}
+			],
+			"recipe": {
+				"inputs": [
+					{
+						"product": "glass",
+						"qty": 20
+					},
+					{
+						"product": "aluminium",
+						"qty": 10
+					},
+					{
+						"product": "wood",
+						"qty": 5
+					}
+				],
+				"outputs": [
+					{
+						"product": "windows",
+						"qty": 10
+					}
+				],
+				"cycle_hours": 5
+			}
+		},
+		{
+			"id": "furniture_plant",
+			"name": "Atelier d'ameublement",
+			"family": "manufacturing",
+			"unlock_level": 17,
+			"cost_cents": 1800000,
+			"recipes": [
+				{
+					"inputs": [
+						{
+							"product": "planks",
+							"qty": 40
+						},
+						{
+							"product": "metal_parts",
+							"qty": 5
+						}
+					],
+					"outputs": [
+						{
+							"product": "tables",
+							"qty": 10
+						}
+					],
+					"cycle_hours": 6
+				},
+				{
+					"inputs": [
+						{
+							"product": "planks",
+							"qty": 30
+						},
+						{
+							"product": "fabric",
+							"qty": 20
+						},
+						{
+							"product": "steel",
+							"qty": 5
+						}
+					],
+					"outputs": [
+						{
+							"product": "beds",
+							"qty": 5
+						}
+					],
+					"cycle_hours": 6
+				},
+				{
+					"inputs": [
+						{
+							"product": "fabric",
+							"qty": 20
+						},
+						{
+							"product": "planks",
+							"qty": 10
+						},
+						{
+							"product": "hide",
+							"qty": 10
+						}
+					],
+					"outputs": [
+						{
+							"product": "sofas",
+							"qty": 5
+						}
+					],
+					"cycle_hours": 8
+				},
+				{
+					"inputs": [
+						{
+							"product": "planks",
+							"qty": 40
+						},
+						{
+							"product": "metal_parts",
+							"qty": 10
+						}
+					],
+					"outputs": [
+						{
+							"product": "wardrobes",
+							"qty": 4
+						}
+					],
+					"cycle_hours": 8
+				}
+			],
+			"recipe": {
+				"inputs": [
+					{
+						"product": "planks",
+						"qty": 40
+					},
+					{
+						"product": "metal_parts",
+						"qty": 5
+					}
+				],
+				"outputs": [
+					{
+						"product": "tables",
+						"qty": 10
+					}
+				],
+				"cycle_hours": 6
+			}
+		},
+		{
+			"id": "shoe_plant",
+			"name": "Fabrique de chaussures",
+			"family": "manufacturing",
+			"unlock_level": 17,
+			"cost_cents": 1500000,
+			"recipe": {
+				"inputs": [
+					{
+						"product": "hide",
+						"qty": 10
+					},
+					{
+						"product": "rubber",
+						"qty": 10
+					},
+					{
+						"product": "fabric",
+						"qty": 10
+					}
+				],
+				"outputs": [
+					{
+						"product": "shoes",
+						"qty": 10
+					}
+				],
+				"cycle_hours": 6
+			}
+		},
+		{
+			"id": "components_plant",
+			"name": "Usine de composants",
+			"family": "manufacturing",
+			"unlock_level": 18,
+			"cost_cents": 3000000,
+			"recipe": {
+				"inputs": [
+					{
+						"product": "copper",
+						"qty": 20
+					},
+					{
+						"product": "plastic",
+						"qty": 20
+					},
+					{
+						"product": "aluminium",
+						"qty": 10
+					}
+				],
+				"outputs": [
+					{
+						"product": "components",
+						"qty": 40
+					}
+				],
+				"cycle_hours": 5
+			}
+		},
+		{
+			"id": "appliance_plant",
+			"name": "Usine d'électroménager",
+			"family": "manufacturing",
+			"unlock_level": 19,
+			"cost_cents": 3000000,
+			"recipes": [
+				{
+					"inputs": [
+						{
+							"product": "steel",
+							"qty": 30
+						},
+						{
+							"product": "plastic",
+							"qty": 10
+						},
+						{
+							"product": "components",
+							"qty": 10
+						}
+					],
+					"outputs": [
+						{
+							"product": "fridges",
+							"qty": 3
+						}
+					],
+					"cycle_hours": 8
+				},
+				{
+					"inputs": [
+						{
+							"product": "steel",
+							"qty": 30
+						},
+						{
+							"product": "plastic",
+							"qty": 10
+						},
+						{
+							"product": "components",
+							"qty": 10
+						}
+					],
+					"outputs": [
+						{
+							"product": "washers",
+							"qty": 3
+						}
+					],
+					"cycle_hours": 8
+				}
+			],
+			"recipe": {
+				"inputs": [
+					{
+						"product": "steel",
+						"qty": 30
+					},
+					{
+						"product": "plastic",
+						"qty": 10
+					},
+					{
+						"product": "components",
+						"qty": 10
+					}
+				],
+				"outputs": [
+					{
+						"product": "fridges",
+						"qty": 3
+					}
+				],
+				"cycle_hours": 8
+			}
+		},
+		{
+			"id": "battery_plant",
+			"name": "Usine de batteries",
+			"family": "manufacturing",
+			"unlock_level": 19,
+			"cost_cents": 3500000,
+			"recipe": {
+				"inputs": [
+					{
+						"product": "aluminium",
+						"qty": 20
+					},
+					{
+						"product": "copper",
+						"qty": 20
+					},
+					{
+						"product": "plastic",
+						"qty": 10
+					}
+				],
+				"outputs": [
+					{
+						"product": "batteries",
+						"qty": 20
+					}
+				],
+				"cycle_hours": 6
+			}
+		},
+		{
+			"id": "screen_plant",
+			"name": "Usine d'écrans",
+			"family": "manufacturing",
+			"unlock_level": 20,
+			"cost_cents": 4000000,
+			"recipe": {
+				"inputs": [
+					{
+						"product": "glass",
+						"qty": 20
+					},
+					{
+						"product": "components",
+						"qty": 20
+					},
+					{
+						"product": "plastic",
+						"qty": 5
+					}
+				],
+				"outputs": [
+					{
+						"product": "screens",
+						"qty": 10
+					}
+				],
+				"cycle_hours": 6
+			}
+		},
+		{
+			"id": "tire_plant",
+			"name": "Usine de pneus",
+			"family": "manufacturing",
+			"unlock_level": 20,
+			"cost_cents": 3000000,
+			"recipe": {
+				"inputs": [
+					{
+						"product": "rubber",
+						"qty": 20
+					},
+					{
+						"product": "steel",
+						"qty": 10
+					}
+				],
+				"outputs": [
+					{
+						"product": "tires",
+						"qty": 8
+					}
+				],
+				"cycle_hours": 5
+			}
+		},
+		{
+			"id": "body_plant",
+			"name": "Usine de carrosseries",
+			"family": "manufacturing",
+			"unlock_level": 22,
+			"cost_cents": 5500000,
+			"recipe": {
+				"inputs": [
+					{
+						"product": "steel",
+						"qty": 100
+					},
+					{
+						"product": "aluminium",
+						"qty": 30
+					}
+				],
+				"outputs": [
+					{
+						"product": "bodies",
+						"qty": 1
+					}
+				],
+				"cycle_hours": 10
+			}
+		},
+		{
+			"id": "electronics_plant",
+			"name": "Usine électronique",
+			"family": "manufacturing",
+			"unlock_level": 22,
+			"cost_cents": 6000000,
+			"recipes": [
+				{
+					"inputs": [
+						{
+							"product": "components",
+							"qty": 20
+						},
+						{
+							"product": "batteries",
+							"qty": 10
+						},
+						{
+							"product": "screens",
+							"qty": 10
+						},
+						{
+							"product": "aluminium",
+							"qty": 10
+						},
+						{
+							"product": "plastic",
+							"qty": 10
+						}
+					],
+					"outputs": [
+						{
+							"product": "phones",
+							"qty": 8
+						}
+					],
+					"cycle_hours": 8
+				},
+				{
+					"inputs": [
+						{
+							"product": "components",
+							"qty": 30
+						},
+						{
+							"product": "batteries",
+							"qty": 10
+						},
+						{
+							"product": "screens",
+							"qty": 10
+						},
+						{
+							"product": "steel",
+							"qty": 20
+						},
+						{
+							"product": "plastic",
+							"qty": 10
+						}
+					],
+					"outputs": [
+						{
+							"product": "computers",
+							"qty": 4
+						}
+					],
+					"cycle_hours": 10
+				},
+				{
+					"inputs": [
+						{
+							"product": "components",
+							"qty": 20
+						},
+						{
+							"product": "batteries",
+							"qty": 10
+						},
+						{
+							"product": "screens",
+							"qty": 10
+						},
+						{
+							"product": "aluminium",
+							"qty": 10
+						}
+					],
+					"outputs": [
+						{
+							"product": "tablets",
+							"qty": 6
+						}
+					],
+					"cycle_hours": 8
+				},
+				{
+					"inputs": [
+						{
+							"product": "components",
+							"qty": 20
+						},
+						{
+							"product": "screens",
+							"qty": 10
+						},
+						{
+							"product": "plastic",
+							"qty": 10
+						}
+					],
+					"outputs": [
+						{
+							"product": "tvs",
+							"qty": 5
+						}
+					],
+					"cycle_hours": 8
+				},
+				{
+					"inputs": [
+						{
+							"product": "components",
+							"qty": 30
+						},
+						{
+							"product": "plastic",
+							"qty": 10
+						},
+						{
+							"product": "copper",
+							"qty": 10
+						}
+					],
+					"outputs": [
+						{
+							"product": "consoles",
+							"qty": 5
+						}
+					],
+					"cycle_hours": 8
+				}
+			],
+			"recipe": {
+				"inputs": [
+					{
+						"product": "components",
+						"qty": 20
+					},
+					{
+						"product": "batteries",
+						"qty": 10
+					},
+					{
+						"product": "screens",
+						"qty": 10
+					},
+					{
+						"product": "aluminium",
+						"qty": 10
+					},
+					{
+						"product": "plastic",
+						"qty": 10
+					}
+				],
+				"outputs": [
+					{
+						"product": "phones",
+						"qty": 8
+					}
+				],
+				"cycle_hours": 8
+			}
+		},
+		{
+			"id": "engine_plant",
+			"name": "Usine de moteurs",
+			"family": "manufacturing",
+			"unlock_level": 22,
+			"cost_cents": 6000000,
+			"recipe": {
+				"inputs": [
+					{
+						"product": "metal_parts",
+						"qty": 60
+					},
+					{
+						"product": "components",
+						"qty": 10
+					},
+					{
+						"product": "aluminium",
+						"qty": 10
+					}
+				],
+				"outputs": [
+					{
+						"product": "engines",
+						"qty": 2
+					}
+				],
+				"cycle_hours": 10
+			}
+		},
+		{
+			"id": "pro_equipment_plant",
+			"name": "Usine d'équipements pro",
+			"family": "manufacturing",
+			"unlock_level": 24,
+			"cost_cents": 7000000,
+			"recipes": [
+				{
+					"inputs": [
+						{
+							"product": "components",
+							"qty": 50
+						},
+						{
+							"product": "steel",
+							"qty": 30
+						},
+						{
+							"product": "aluminium",
+							"qty": 20
+						}
+					],
+					"outputs": [
+						{
+							"product": "servers",
+							"qty": 3
+						}
+					],
+					"cycle_hours": 10
+				},
+				{
+					"inputs": [
+						{
+							"product": "components",
+							"qty": 30
+						},
+						{
+							"product": "plastic",
+							"qty": 20
+						},
+						{
+							"product": "copper",
+							"qty": 20
+						}
+					],
+					"outputs": [
+						{
+							"product": "network",
+							"qty": 5
+						}
+					],
+					"cycle_hours": 8
+				}
+			],
+			"recipe": {
+				"inputs": [
+					{
+						"product": "components",
+						"qty": 50
+					},
+					{
+						"product": "steel",
+						"qty": 30
+					},
+					{
+						"product": "aluminium",
+						"qty": 20
+					}
+				],
+				"outputs": [
+					{
+						"product": "servers",
+						"qty": 3
+					}
+				],
+				"cycle_hours": 10
+			}
+		},
+		{
+			"id": "car_plant",
+			"name": "Usine automobile",
+			"family": "manufacturing",
+			"unlock_level": 25,
+			"cost_cents": 12000000,
+			"recipes": [
+				{
+					"inputs": [
+						{
+							"product": "bodies",
+							"qty": 1
+						},
+						{
+							"product": "engines",
+							"qty": 1
+						},
+						{
+							"product": "tires",
+							"qty": 4
+						},
+						{
+							"product": "glass",
+							"qty": 20
+						},
+						{
+							"product": "components",
+							"qty": 10
+						},
+						{
+							"product": "plastic",
+							"qty": 20
+						},
+						{
+							"product": "batteries",
+							"qty": 1
+						}
+					],
+					"outputs": [
+						{
+							"product": "cars",
+							"qty": 1
+						}
+					],
+					"cycle_hours": 16
+				},
+				{
+					"inputs": [
+						{
+							"product": "bodies",
+							"qty": 1
+						},
+						{
+							"product": "engines",
+							"qty": 1
+						},
+						{
+							"product": "tires",
+							"qty": 4
+						},
+						{
+							"product": "glass",
+							"qty": 20
+						},
+						{
+							"product": "components",
+							"qty": 10
+						},
+						{
+							"product": "plastic",
+							"qty": 20
+						},
+						{
+							"product": "batteries",
+							"qty": 1
+						},
+						{
+							"product": "steel",
+							"qty": 30
+						}
+					],
+					"outputs": [
+						{
+							"product": "vans",
+							"qty": 1
+						}
+					],
+					"cycle_hours": 18
+				},
+				{
+					"inputs": [
+						{
+							"product": "bodies",
+							"qty": 2
+						},
+						{
+							"product": "engines",
+							"qty": 2
+						},
+						{
+							"product": "tires",
+							"qty": 6
+						},
+						{
+							"product": "glass",
+							"qty": 10
+						},
+						{
+							"product": "components",
+							"qty": 20
+						},
+						{
+							"product": "steel",
+							"qty": 60
+						},
+						{
+							"product": "batteries",
+							"qty": 2
+						}
+					],
+					"outputs": [
+						{
+							"product": "trucks",
+							"qty": 1
+						}
+					],
+					"cycle_hours": 24
+				},
+				{
+					"inputs": [
+						{
+							"product": "bodies",
+							"qty": 2
+						},
+						{
+							"product": "engines",
+							"qty": 2
+						},
+						{
+							"product": "tires",
+							"qty": 6
+						},
+						{
+							"product": "glass",
+							"qty": 60
+						},
+						{
+							"product": "components",
+							"qty": 20
+						},
+						{
+							"product": "plastic",
+							"qty": 40
+						},
+						{
+							"product": "batteries",
+							"qty": 2
+						}
+					],
+					"outputs": [
+						{
+							"product": "buses",
+							"qty": 1
+						}
+					],
+					"cycle_hours": 24
+				}
+			],
+			"recipe": {
+				"inputs": [
+					{
+						"product": "bodies",
+						"qty": 1
+					},
+					{
+						"product": "engines",
+						"qty": 1
+					},
+					{
+						"product": "tires",
+						"qty": 4
+					},
+					{
+						"product": "glass",
+						"qty": 20
+					},
+					{
+						"product": "components",
+						"qty": 10
+					},
+					{
+						"product": "plastic",
+						"qty": 20
+					},
+					{
+						"product": "batteries",
+						"qty": 1
+					}
+				],
+				"outputs": [
+					{
+						"product": "cars",
+						"qty": 1
+					}
+				],
+				"cycle_hours": 16
+			}
+		},
+		{
+			"id": "supermarket",
+			"name": "Supermarché",
+			"family": "commerce",
+			"unlock_level": 20,
+			"cost_cents": 1500000,
+			"recipe": null,
+			"sales": {
+				"lines_every": 1,
+				"tolerance_permille": 1100,
+				"storage_per_level": 2000
+			}
+		},
+		{
+			"id": "clothes_store",
+			"name": "Magasin de vêtements",
+			"family": "commerce",
+			"unlock_level": 21,
+			"cost_cents": 1800000,
+			"recipe": null,
+			"sales": {
+				"lines_every": 2,
+				"tolerance_permille": 1350,
+				"storage_per_level": 800
+			}
+		},
+		{
+			"id": "furniture_store",
+			"name": "Magasin de meubles",
+			"family": "commerce",
+			"unlock_level": 23,
+			"cost_cents": 2400000,
+			"recipe": null,
+			"sales": {
+				"lines_every": 2,
+				"tolerance_permille": 1400,
+				"storage_per_level": 300
+			}
+		},
+		{
+			"id": "electronics_store",
+			"name": "Magasin électronique",
+			"family": "commerce",
+			"unlock_level": 25,
+			"cost_cents": 3500000,
+			"recipe": null,
+			"sales": {
+				"lines_every": 3,
+				"tolerance_permille": 1400,
+				"storage_per_level": 150
+			}
+		},
+		{
+			"id": "car_dealer",
+			"name": "Concession automobile",
+			"family": "commerce",
+			"unlock_level": 28,
+			"cost_cents": 6000000,
+			"recipe": null,
+			"sales": {
+				"lines_every": 4,
+				"tolerance_permille": 1500,
+				"storage_per_level": 20
+			}
+		},
+		{
+			"id": "office",
+			"name": "Bureau d'études",
+			"family": "services_tech",
+			"unlock_level": 1,
+			"cost_cents": 300000,
+			"recipe": {
+				"inputs": [],
+				"outputs": [
+					{
+						"product": "consulting",
+						"qty": 40
+					}
+				],
+				"cycle_hours": 6
+			}
+		},
+		{
+			"id": "studio",
+			"name": "Studio logiciel",
+			"family": "services_tech",
+			"unlock_level": 5,
+			"cost_cents": 900000,
+			"recipe": {
+				"inputs": [],
+				"outputs": [
+					{
+						"product": "software",
+						"qty": 10
+					}
+				],
+				"cycle_hours": 8
+			}
+		},
+		{
+			"id": "datacenter",
+			"name": "Centre de données",
+			"family": "services_tech",
+			"unlock_level": 14,
+			"cost_cents": 2500000,
+			"recipe": {
+				"inputs": [],
+				"outputs": [
+					{
+						"product": "compute",
+						"qty": 100
+					}
+				],
+				"cycle_hours": 6
+			}
+		}
+	]
+}

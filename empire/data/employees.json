@@ -1,0 +1,151 @@
+{
+	"base_value_cents": 50000,
+	"pool_markup_permille": 1150,
+	"pool_size": 8,
+	"pool_epoch_hours": 24,
+	"wage_permille_per_day": 4,
+	"gamma_permille": 800,
+	"spec_bonus_permille": 100,
+	"second_worker_weight_permille": 600,
+	"yield_min_permille": 300,
+	"yield_max_permille": 1600,
+	"rarities": [
+		{
+			"id": "B",
+			"avg_min": 65,
+			"avg_max": 85,
+			"value_mult_permille": 4000,
+			"weight": 7
+		},
+		{
+			"id": "C",
+			"avg_min": 55,
+			"avg_max": 75,
+			"value_mult_permille": 2000,
+			"weight": 15
+		},
+		{
+			"id": "D",
+			"avg_min": 47,
+			"avg_max": 65,
+			"value_mult_permille": 1200,
+			"weight": 22
+		},
+		{
+			"id": "E",
+			"avg_min": 38,
+			"avg_max": 58,
+			"value_mult_permille": 1000,
+			"weight": 22
+		},
+		{
+			"id": "F",
+			"avg_min": 30,
+			"avg_max": 50,
+			"value_mult_permille": 700,
+			"weight": 15
+		},
+		{
+			"id": "G",
+			"avg_min": 20,
+			"avg_max": 40,
+			"value_mult_permille": 500,
+			"weight": 10
+		},
+		{
+			"id": "H",
+			"avg_min": 10,
+			"avg_max": 30,
+			"value_mult_permille": 350,
+			"weight": 5
+		}
+	],
+	"first_names": [
+		"Léa",
+		"Hugo",
+		"Inès",
+		"Noah",
+		"Camille",
+		"Mateo",
+		"Sofia",
+		"Lucas",
+		"Amina",
+		"Yanis",
+		"Chloé",
+		"Omar",
+		"Emma",
+		"Liam",
+		"Zoé",
+		"Karim",
+		"Nina",
+		"Théo",
+		"Maya",
+		"Adam",
+		"Lina",
+		"Ibrahim",
+		"Jade",
+		"Enzo",
+		"Aïcha",
+		"Tom",
+		"Alice",
+		"Samir",
+		"Clara",
+		"Ravi"
+	],
+	"last_names": [
+		"Martin",
+		"Bernard",
+		"Dubois",
+		"Moreau",
+		"Laurent",
+		"Simon",
+		"Michel",
+		"Lefèvre",
+		"Garcia",
+		"Roux",
+		"Fontaine",
+		"Chevalier",
+		"Mercier",
+		"Blanc",
+		"Guerin",
+		"Boyer",
+		"Nguyen",
+		"Diallo",
+		"Haddad",
+		"Silva",
+		"Rossi",
+		"Müller",
+		"Kowalski",
+		"Tanaka",
+		"Okafor",
+		"Singh",
+		"Petit",
+		"Perrin",
+		"Faure",
+		"Marchand"
+	],
+	"starter": {
+		"rarity": "E",
+		"skill": 62,
+		"age": 30
+	},
+	"manager": {
+		"index_modulo": 4,
+		"value_mult_permille": 1800,
+		"level_by_rarity": {
+			"B": 5,
+			"C": 4,
+			"D": 3,
+			"E": 2,
+			"F": 2,
+			"G": 1,
+			"H": 1
+		},
+		"bonus_permille_per_level": {
+			"production": 40,
+			"sales": 30,
+			"upgrade_cost": 30,
+			"wages": 25
+		}
+	}
+}

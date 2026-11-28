@@ -1,0 +1,147 @@
+{
+	"max_level": 50,
+	"protection_end_level": 5,
+	"parcel_caps": [
+		{
+			"min_level": 1,
+			"max_parcels": 3
+		},
+		{
+			"min_level": 5,
+			"max_parcels": 6
+		},
+		{
+			"min_level": 15,
+			"max_parcels": 10
+		},
+		{
+			"min_level": 25,
+			"max_parcels": 15
+		},
+		{
+			"min_level": 35,
+			"max_parcels": 20
+		}
+	],
+	"xp": {
+		"base": 100,
+		"exponent_permille": 1500,
+		"gain_build": 40,
+		"gain_parcel": 20,
+		"gain_cycle": 10,
+		"cents_per_xp_sold": 1000,
+		"gain_upgrade": 30
+	},
+	"building": {
+		"max_level": 10,
+		"upgrade_cost_mult_permille": [
+			0,
+			0,
+			1200,
+			1800,
+			2500,
+			3400,
+			4500,
+			6000,
+			8000,
+			10500,
+			14000
+		],
+		"output_bonus_permille": [
+			1000,
+			1000,
+			1250,
+			1500,
+			1750,
+			2000,
+			2250,
+			2500,
+			2750,
+			3000,
+			3250
+		],
+		"min_player_level": [
+			1,
+			1,
+			1,
+			2,
+			3,
+			5,
+			7,
+			9,
+			12,
+			15,
+			18
+		],
+		"upgrade_hours": [
+			0,
+			0,
+			12,
+			18,
+			24,
+			36,
+			48,
+			72,
+			96,
+			120,
+			168
+		],
+		"lines": [
+			0,
+			1,
+			1,
+			1,
+			2,
+			2,
+			2,
+			3,
+			3,
+			3,
+			4
+		],
+		"staff_slots": [
+			0,
+			2,
+			2,
+			3,
+			3,
+			4,
+			5,
+			5,
+			6,
+			7,
+			8
+		]
+	},
+	"player": {
+		"sales_bonus_permille_per_level": 5,
+		"manager_min_level": 5
+	},
+	"energy": {
+		"per_cycle_hour": 5,
+		"cap_base": 100,
+		"cap_per_level": 40,
+		"base_coverage_permille": 700,
+		"longevity_permille_per_day": 10,
+		"longevity_max_permille": 200,
+		"retention_permille_per_day": 25,
+		"retention_max_permille": 200,
+		"sale_units_per_energy": 20,
+		"family_mult_permille": {
+			"agriculture": 1000,
+			"extraction": 1200,
+			"transformation": 1300,
+			"manufacturing": 1500,
+			"commerce": 1100,
+			"services_tech": 1400
+		}
+	},
+	"family_unlock_level": {
+		"agriculture": 1,
+		"extraction": 5,
+		"transformation": 10,
+		"manufacturing": 15,
+		"commerce": 20,
+		"services_tech": 25
+	}
+}

@@ -1,0 +1,67 @@
+{
+	"max_level": 10,
+	"cost_mult_permille": [
+		0,
+		1000,
+		1500,
+		2200,
+		3200,
+		4600,
+		6500,
+		9000,
+		12500,
+		17000,
+		23000
+	],
+	"hours": [
+		0,
+		2,
+		6,
+		12,
+		24,
+		36,
+		60,
+		84,
+		108,
+		144,
+		192
+	],
+	"min_player_level": [
+		1,
+		1,
+		2,
+		3,
+		5,
+		7,
+		9,
+		12,
+		15,
+		18,
+		21
+	],
+	"warehouse_base_capacity": 1000,
+	"kinds": [
+		{
+			"id": "management",
+			"name": "Bureau de gestion",
+			"base_cost_cents": 400000,
+			"production_permille_per_level": 30,
+			"desc": "+3 % de production par niveau, sur tous les bâtiments de l'entreprise"
+		},
+		{
+			"id": "warehouse",
+			"name": "Entrepôt",
+			"base_cost_cents": 300000,
+			"capacity_per_level": 750,
+			"desc": "+750 de capacité de stockage par niveau, pour les produits de l'entreprise"
+		},
+		{
+			"id": "logistics",
+			"name": "Pôle logistique",
+			"base_cost_cents": 350000,
+			"energy_regen_permille_per_level": 25,
+			"sale_energy_cut_permille_per_level": 30,
+			"desc": "+2,5 % de recharge d'énergie et −3 % d'énergie par vente, par niveau"
+		}
+	]
+}

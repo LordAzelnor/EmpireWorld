@@ -1,0 +1,239 @@
+extends SceneTree
+## Capture d'écran de la scène principale (nécessite un rendu, pas --headless).
+##   godot --path . --rendering-method gl_compatibility --script res://tools/screenshot.gd -- --out cap.png
+##        [--scale F] [--select PID] [--back] [--open N] [--focus N] [--zoom 3] [--click] [--reset] [--found Nom:famille] [--buy id,id] [--build id:bâtiment,…] [--advance heures] [--sell produit] [--panel]
+
+func _initialize() -> void:
+	var args: PackedStringArray = OS.get_cmdline_user_args()
+	var out: String = "capture.png"
+	var i: int = args.find("--out")
+	if i >= 0 and i + 1 < args.size():
+		out = args[i + 1]
+	root.size = Vector2i(1280, 720)
+	var sc: int = args.find("--scale")
+	if sc >= 0:
+		await process_frame
+		root.get_node("GameSettings").values["ui_scale"] = float(args[sc + 1])
+	var scene: Node = load("res://main.tscn").instantiate()
+	root.add_child(scene)
+	await process_frame
+	await process_frame
+	var waited: int = 0
+	while not bool(scene.get("is_ready")) and waited < 900:
+		await process_frame
+		waited += 1
+	var authority: Node = root.get_node("Authority")
+	if args.has("--reset") or args.has("--found"):
+		authority.submit(GameCommand.make("ResetGame"))
+	var fi: int = args.find("--found")
+	if fi >= 0:
+		var parts: PackedStringArray = args[fi + 1].split(":")
+		authority.submit(GameCommand.make("FoundSociety", {"name": parts[0], "family": parts[1]}))
+	var bi: int = args.find("--buy")
+	if bi >= 0:
+		for pid in args[bi + 1].split(","):
+			authority.submit(GameCommand.make("AcquireParcel", {"parcel_id": int(pid)}))
+	var ui: int = args.find("--build")
+	if ui >= 0:
+		for spec in args[ui + 1].split(","):
+			var bp: PackedStringArray = spec.split(":")
+			authority.submit(GameCommand.make("BuildBuilding", {"parcel_id": int(bp[0]), "building_id": bp[1]}))
+	var pl: int = args.find("--plevel")
+	if pl >= 0:
+		authority.current.state.society["level"] = int(args[pl + 1])
+		authority.current.state.society["cash"] = 900000000
+	var au: int = args.find("--auto")
+	if au >= 0:
+		var ap2: PackedStringArray = args[au + 1].split(":")
+		var wd: Dictionary = scene.get("_world")
+		for p in wd["parcels"]:
+			if ["E", "F", "G", "H"].has(str(p["rarity"])) and str(p["family"]) == ap2[0] and str(p["family2"]) == "":
+				authority.submit(GameCommand.make("AcquireParcel", {"parcel_id": int(p["id"])}))
+				authority.submit(GameCommand.make("BuildBuilding", {"parcel_id": int(p["id"]), "building_id": ap2[1]}))
+				var bid: int = int(authority.current.state.building_on(int(p["id"]))["id"])
+				authority.submit(GameCommand.make("AssignEmployee", {"employee_id": 1000000, "building_id": bid}))
+				print("AUTO parcel ", p["id"], " index ", int(p["id"]) - 1)
+				if args.has("--auto-view"):
+					authority.current.state.building_on(int(p["id"]))["level"] = int(args[args.find("--auto-view") + 1])
+					var wl: int = root.get_node("DataRegistry").ruleset.building_lines(int(args[args.find("--auto-view") + 1]))
+					var bl2: Dictionary = authority.current.state.building_on(int(p["id"]))
+					while (bl2["lines"] as Array).size() < wl:
+						(bl2["lines"] as Array).append({"queue": [], "progress": 0, "running": false})
+					scene.call("_open_parcel_view", int(p["id"]))
+					await process_frame
+					await process_frame
+				break
+	var hqi: int = args.find("--hq")
+	if hqi >= 0:
+		for spec2 in args[hqi + 1].split(","):
+			var hp: PackedStringArray = spec2.split(":")
+			var eid2: int = int(authority.current.state.owners.get(int(hp[1]), -1))
+			print("HQ ", spec2, " -> ", authority.submit(GameCommand.make("UpgradeHq", {"enterprise_id": eid2, "kind": hp[0], "parcel_id": int(hp[1]), "slot": int(hp[2])})).reason_code)
+	var ai: int = args.find("--advance")
+	if ai >= 0:
+		authority.current.advance(int(args[ai + 1]))
+	var lvl: int = args.find("--level")
+	if lvl >= 0:
+		authority.current.state.building_on(5)["level"] = int(args[lvl + 1])
+		var bl: Dictionary = authority.current.state.building_on(5)
+		var want: int = root.get_node("DataRegistry").ruleset.building_lines(int(args[lvl + 1]))
+		while (bl["lines"] as Array).size() < want:
+			(bl["lines"] as Array).append({"queue": [], "progress": 0, "running": false})
+		var ql: int = args.find("--queue")
+		if ql >= 0:
+			authority.submit(GameCommand.make("QueueProduction", {"parcel_id": 5, "line": 0, "recipe": 1, "count": 3}))
+	if args.has("--upgrade"):
+		authority.submit(GameCommand.make("UpgradeBuilding", {"parcel_id": 5}))
+	var lst: int = args.find("--list")
+	if lst >= 0:
+		var lp: PackedStringArray = args[lst + 1].split(":")
+		var ref: int = MarketRules.price_cents(root.get_node("DataRegistry").ruleset, authority.current.state, 2026, lp[0])
+		authority.submit(GameCommand.make("ListProduct", {"product": lp[0], "qty": int(lp[1]), "unit_cents": ref * int(lp[2]) / 100}))
+	var sell: int = args.find("--sell")
+	if sell >= 0:
+		authority.submit(GameCommand.make("SellProduct", {"product": args[sell + 1]}))
+	await process_frame
+	await process_frame
+	if args.has("--panel"):
+		scene.call("_open_panel")
+		await process_frame
+		await process_frame
+	var hi: int = args.find("--hire")
+	if hi >= 0:
+		var emp_n: int = int(args[hi + 1])
+		for l in authority.current.state.listings:
+			if str((l as Dictionary)["kind"]) == "employee" and emp_n <= 0:
+				authority.submit(GameCommand.make("BuyListing", {"listing_id": int((l as Dictionary)["id"])}))
+				break
+			elif str((l as Dictionary)["kind"]) == "employee":
+				emp_n -= 1
+	var asg: int = args.find("--assign")
+	if asg >= 0:
+		var ap: PackedStringArray = args[asg + 1].split(":")
+		authority.submit(GameCommand.make("AssignEmployee", {"employee_id": int(ap[0]), "building_id": int(ap[1])}))
+	if args.has("--ranking"):
+		scene.call("_open_ranking", "level")
+		await process_frame
+	if args.has("--legend"):
+		scene.get("_hud").call("toggle_legend")
+		await process_frame
+	var stk: int = args.find("--stock")
+	if stk >= 0:
+		for spec in args[stk + 1].split(","):
+			var sp: PackedStringArray = spec.split(":")
+			authority.current.state.add_stock(sp[0], int(sp[1]))
+	var sl: int = args.find("--sale")
+	if sl >= 0:
+		var sa: PackedStringArray = args[sl + 1].split(":")
+		for b in authority.current.state.buildings:
+			if root.get_node("DataRegistry").ruleset.is_sales(root.get_node("DataRegistry").ruleset.building(str(b["type"]))):
+				authority.submit(GameCommand.make("StartSale", {"parcel_id": int(b["parcel_id"]), "line": int(sa[3]) if sa.size() > 3 else 0, "product": sa[0], "qty": int(sa[1]), "unit_cents": int(sa[2])}))
+	if args.has("--sales-view"):
+		for b in authority.current.state.buildings:
+			if root.get_node("DataRegistry").ruleset.is_sales(root.get_node("DataRegistry").ruleset.building(str(b["type"]))):
+				scene.call("_open_parcel_view", int(b["parcel_id"]))
+				await process_frame
+				await process_frame
+	var dl: int = args.find("--deal")
+	if dl >= 0:
+		var dp: PackedStringArray = args[dl + 1].split(":")
+		print("DEAL ", authority.submit(GameCommand.make("ProposeDeal", {"role": dp[0], "product": dp[1], "qty": int(dp[2]), "unit_cents": int(dp[3]), "partner": "Maison Lambert"})).reason_code)
+	if args.has("--contracts"):
+		scene.call("_open_contracts")
+		await process_frame
+		await process_frame
+	if args.has("--missions"):
+		scene.call("_open_missions")
+		await process_frame
+		await process_frame
+	if args.has("--profile"):
+		scene.call("_open_profile")
+		await process_frame
+	if args.has("--settings"):
+		scene.call("_open_settings")
+		await process_frame
+	if args.has("--employees"):
+		scene.call("_open_employees")
+		await process_frame
+		await process_frame
+	var pv: int = args.find("--parcel-view")
+	if pv >= 0:
+		scene.call("_open_parcel_view", int(args[pv + 1]))
+		await process_frame
+		await process_frame
+		var sec: int = args.find("--section")
+		if sec >= 0:
+			scene.call("_on_nav_pressed", "p:" + args[sec + 1])
+			await process_frame
+			await process_frame
+	var hv: int = args.find("--hq-view")
+	if hv >= 0:
+		scene.get("_parcel_view").call("_on_spot", "hq:" + args[hv + 1])
+		await process_frame
+		await process_frame
+	var sel: int = args.find("--select")
+	if sel >= 0:
+		var pd: Dictionary = scene.get("_parcels_by_id")[int(args[sel + 1])]
+		scene.call("_on_parcel_selected", pd)
+		await process_frame
+	if args.has("--back"):
+		scene.call("_on_nav_pressed", "p:back")
+		await process_frame
+		await process_frame
+	if args.has("--market"):
+		scene.call("_open_market")
+		if args.has("--emp-tab"):
+			scene.get("_market_panel").call("set_tab", "employees")
+		var flt: int = args.find("--filter")
+		if flt >= 0:
+			scene.get("_market_panel").set("filter", args[flt + 1])
+			scene.get("_market_panel").call("_render")
+		await process_frame
+		await process_frame
+	if args.has("--price"):
+		scene.call("_ask_price_product", "wheat")
+		await process_frame
+		await process_frame
+	var view: WorldMapView = _find_view(scene)
+	var z: int = args.find("--zoom")
+	if view != null and z >= 0:
+		for k in int(args[z + 1]):
+			view.zoom_by(1.5, view.size / 2.0)
+	var o: int = args.find("--open")
+	if view != null and o >= 0:
+		view.open_region(int(args[o + 1]), false)
+	var f: int = args.find("--focus")
+	if view != null and f >= 0:
+		view.focus_parcel(int(args[f + 1]))
+	if view != null and args.has("--autozoom"):
+		view.zoom_by(3.0)
+		for k in 4:
+			await process_frame
+	if view != null and args.has("--click"):
+		view.get_viewport().push_input(_click(view.global_position + view.size / 2.0))
+		view.get_viewport().push_input(_click(view.global_position + view.size / 2.0, false))
+	for k in 5:
+		await process_frame
+	var img: Image = root.get_texture().get_image()
+	img.save_png(out)
+	print("Capture : ", out, " ", img.get_size())
+	quit(0)
+
+
+func _click(pos: Vector2, pressed: bool = true) -> InputEventMouseButton:
+	var e := InputEventMouseButton.new()
+	e.button_index = MOUSE_BUTTON_LEFT
+	e.pressed = pressed
+	e.position = pos
+	e.global_position = pos
+	return e
+
+
+func _find_view(n: Node) -> WorldMapView:
+	if n is WorldMapView:
+		return n
+	for c in n.get_children():
+		var r: WorldMapView = _find_view(c)
+		if r != null:
+			return r
+	return null

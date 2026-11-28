@@ -1,0 +1,212 @@
+class_name CompaniesPanel
+extends Control
+## Écran « Entreprises » : tes entreprises (bâtiments, état de production) et l'entrepôt de la
+## société avec la vente des produits. Aucun état de jeu ici : il affiche le dictionnaire donné
+## par main.gd (refresh) et émet des signaux.
+
+signal closed()
+signal sell_pressed(product_id: String)
+signal locate_pressed(parcel_id: int)
+
+var _box: VBoxContainer
+var _cash_label: Label
+
+
+func _init() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var dim := ColorRect.new()
+	dim.color = Color(0.03, 0.06, 0.12, 0.72)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(dim)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(center)
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", UiTheme.panel(UiTheme.NAVY, 30))
+	center.add_child(card)
+	var outer := VBoxContainer.new()
+	outer.custom_minimum_size = Vector2(1100, 0)
+	outer.add_theme_constant_override("separation", 14)
+	card.add_child(outer)
+
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 12)
+	outer.add_child(top)
+	top.add_child(UiIcon.make(UiIcon.Kind.FACTORY, 52))
+	var title: Label = UiTheme.label("ENTREPRISES ET PARCELLES", 38, UiTheme.GOLD, 8)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	top.add_child(title)
+	_cash_label = UiTheme.label("", 30, UiTheme.GOLD, 6)
+	_cash_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	top.add_child(_cash_label)
+	var close := Button.new()
+	close.custom_minimum_size = Vector2(64, 64)
+	UiTheme.style_button(close, UiTheme.RED, 20)
+	var x: UiIcon = UiIcon.make(UiIcon.Kind.CLOSE, 36)
+	x.position = Vector2(14, 12)
+	close.add_child(x)
+	close.pressed.connect(func() -> void: closed.emit())
+	top.add_child(close)
+
+	var scroll := ScrollContainer.new()
+	UiTheme.touch_scroll(scroll)
+	scroll.custom_minimum_size = Vector2(0, 560)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	outer.add_child(scroll)
+	_box = VBoxContainer.new()
+	_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_box.add_theme_constant_override("separation", 14)
+	scroll.add_child(_box)
+
+
+## info = { cash_text, enterprises: [{name, family, color, parcel_count, buildings: [{name, status,
+## ratio, parcel_id}]}], stock: [{id, name, qty, price_text, value_text}] }
+func refresh(info: Dictionary) -> void:
+	_cash_label.text = str(info.get("cash_text", ""))
+	for c in _box.get_children():
+		c.queue_free()
+	for e in info.get("enterprises", []):
+		_box.add_child(_enterprise_card(e))
+	_box.add_child(_stock_card(info.get("stock", [])))
+
+
+func _card(color: Color) -> PanelContainer:
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", UiTheme.box(color, 22, 5, color.darkened(0.5), false))
+	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return p
+
+
+func _enterprise_card(e: Dictionary) -> Control:
+	var color: Color = e["color"]
+	var card: PanelContainer = _card(color.darkened(0.35))
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	card.add_child(v)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 10)
+	v.add_child(head)
+	head.add_child(UiIcon.make(UiIcon.family_kind(str(e["family_id"])), 40))
+	var n: Label = UiTheme.label(str(e["name"]), 28, UiTheme.TEXT, 5)
+	n.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(n)
+	head.add_child(UiTheme.chip("%d parcelle(s)" % int(e["parcel_count"]), color))
+	var buildings: Array = e["buildings"]
+	if buildings.is_empty():
+		v.add_child(UiTheme.label("Aucun bâtiment : choisis une de tes parcelles sur la carte et construis.", 20, UiTheme.TEXT_SOFT, 3))
+	for b in buildings:
+		var bd: Dictionary = b
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
+		v.add_child(row)
+		row.add_child(UiIcon.make(UiIcon.Kind.HAMMER, 30))
+		var bn: Label = UiTheme.label("%s · niveau %d" % [str(bd["name"]), int(bd["level"])], 24, UiTheme.TEXT, 4)
+		bn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(bn)
+		row.add_child(UiTheme.label("Parcelle n° %d" % int(bd["parcel_id"]), 18, UiTheme.TEXT_SOFT, 3))
+		row.add_child(_see_button(int(bd["parcel_id"])))
+		for ln in bd["lines"]:
+			v.add_child(_line_row(ln))
+	for bp in e.get("bare", []):
+		var bpd: Dictionary = bp
+		var row2 := HBoxContainer.new()
+		row2.add_theme_constant_override("separation", 12)
+		v.add_child(row2)
+		row2.add_child(UiIcon.make(UiIcon.Kind.PIN, 30))
+		var bl: Label = UiTheme.label("%s · terrain nu" % str(bpd["name"]), 22, UiTheme.TEXT_SOFT, 4)
+		bl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row2.add_child(bl)
+		row2.add_child(_see_button(int(bpd["parcel_id"])))
+	return card
+
+
+## Une ligne de production du bâtiment : produit en cours, avancement, ou cadenas avec la condition de déblocage.
+func _line_row(ln: Dictionary) -> Control:
+	var panel := PanelContainer.new()
+	var locked: bool = bool(ln["locked"])
+	panel.add_theme_stylebox_override("panel", UiTheme.box(UiTheme.NAVY_DARK.darkened(0.25) if locked else UiTheme.NAVY_DARK, 14, 3, UiTheme.OUTLINE, false))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	panel.add_child(row)
+	row.add_child(UiIcon.make(UiIcon.Kind.LOCK if locked else UiIcon.Kind.GEAR, 28))
+	var nm: Label = UiTheme.label("Ligne %d" % (int(ln["index"]) + 1), 20, UiTheme.TEXT_SOFT if locked else UiTheme.GOLD, 4)
+	nm.custom_minimum_size = Vector2(90, 0)
+	row.add_child(nm)
+	if locked:
+		var lt: Label = UiTheme.label("Verrouillée · débloquée au niveau %d du bâtiment" % int(ln["unlock_level"]), 19, UiTheme.TEXT_SOFT, 3)
+		lt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(lt)
+		return panel
+	var pl: Label = UiTheme.label(str(ln["product"]), 21, UiTheme.TEXT, 4)
+	pl.custom_minimum_size = Vector2(250, 0)
+	row.add_child(pl)
+	var bar := ProgressBar.new()
+	bar.custom_minimum_size = Vector2(200, 16)
+	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bar.show_percentage = false
+	bar.max_value = 1.0
+	bar.value = float(ln["ratio"])
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = UiTheme.NAVY
+	sb.set_corner_radius_all(8)
+	var fb := StyleBoxFlat.new()
+	fb.bg_color = UiTheme.GREEN if bool(ln["running"]) else UiTheme.ORANGE
+	fb.set_corner_radius_all(8)
+	bar.add_theme_stylebox_override("background", sb)
+	bar.add_theme_stylebox_override("fill", fb)
+	row.add_child(bar)
+	var st: Label = UiTheme.label(str(ln["status"]), 18, UiTheme.GREEN if bool(ln["running"]) else UiTheme.TEXT_SOFT, 3)
+	st.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(st)
+	return panel
+
+
+func _see_button(parcel_id: int) -> Button:
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(140, 54)
+	UiTheme.style_button(b, UiTheme.BLUE, 16)
+	b.text = "VOIR"
+	b.add_theme_font_size_override("font_size", 20)
+	b.pressed.connect(func() -> void: locate_pressed.emit(parcel_id))
+	return b
+
+
+func _stock_card(stock: Array) -> Control:
+	var card: PanelContainer = _card(UiTheme.NAVY_DARK)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	card.add_child(v)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 10)
+	v.add_child(head)
+	head.add_child(UiIcon.make(UiIcon.Kind.COINS, 40))
+	head.add_child(UiTheme.label("ENTREPÔT DE LA SOCIÉTÉ", 28, UiTheme.GOLD, 5))
+	if stock.is_empty():
+		v.add_child(UiTheme.label("Vide pour l'instant : la production arrive après le premier cycle.", 20, UiTheme.TEXT_SOFT, 3))
+	for s in stock:
+		var sd: Dictionary = s
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 14)
+		v.add_child(row)
+		var name_l: Label = UiTheme.label(str(sd["name"]), 24, UiTheme.TEXT, 4)
+		name_l.custom_minimum_size = Vector2(200, 0)
+		row.add_child(name_l)
+		var qty: Label = UiTheme.label("× %d" % int(sd["qty"]), 24, UiTheme.GOLD, 4)
+		qty.custom_minimum_size = Vector2(130, 0)
+		row.add_child(qty)
+		var price: Label = UiTheme.label("%s l'unité" % str(sd["price_text"]), 20, UiTheme.TEXT_SOFT, 3)
+		price.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		price.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(price)
+		var btn := Button.new()
+		btn.custom_minimum_size = Vector2(260, 56)
+		UiTheme.style_button(btn, UiTheme.GREEN, 18)
+		btn.text = "VENDRE · %s" % str(sd["value_text"])
+		btn.add_theme_font_size_override("font_size", 22)
+		btn.disabled = int(sd["qty"]) <= 0
+		var pid: String = str(sd["id"])
+		btn.pressed.connect(func() -> void: sell_pressed.emit(pid))
+		row.add_child(btn)
+	return card

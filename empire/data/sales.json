@@ -1,0 +1,49 @@
+{
+	"price_speed_permille": [
+		[
+			700,
+			1600
+		],
+		[
+			900,
+			1300
+		],
+		[
+			1000,
+			1000
+		],
+		[
+			1100,
+			650
+		],
+		[
+			1250,
+			300
+		],
+		[
+			1500,
+			100
+		]
+	],
+	"deals": {
+		"max_active": 5,
+		"max_proposals": 2,
+		"qty_base": 100,
+		"qty_per_level": 5,
+		"buyer_max_ratio_permille": 1250,
+		"seller_min_ratio_permille": 900,
+		"interval_hours": 24
+	},
+	"level_curve_permille": [
+		1000,
+		1400,
+		2000,
+		2800,
+		4000,
+		5000,
+		6200,
+		7600,
+		8600,
+		10000
+	]
+}

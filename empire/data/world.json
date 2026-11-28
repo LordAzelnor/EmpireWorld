@@ -1,0 +1,14 @@
+{
+	"time_scale": 24,
+	"tick_game_hours": 1,
+	"currency_symbol": "$",
+	"min_parcels_per_player": 40,
+	"min_free_parcels_permille": 500,
+	"new_region_occupancy_permille": 500,
+	"mixed_parcel_min_rarity": "C",
+	"mixed_parcel_share_permille": 60,
+	"mvp_parcel_count": 4200,
+	"min_parcels_per_region": 40,
+	"starting_cash_cents": 1000000,
+	"parcel_base_price_cents": 200000
+}

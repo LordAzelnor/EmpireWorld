@@ -1,0 +1,40 @@
+{
+	"families": [
+		{
+			"id": "agriculture",
+			"name": "Agriculture",
+			"parcel_weight_permille": 250,
+			"enterprise_label": "Ferme"
+		},
+		{
+			"id": "extraction",
+			"name": "Extraction",
+			"parcel_weight_permille": 150,
+			"enterprise_label": "Mine"
+		},
+		{
+			"id": "transformation",
+			"name": "Transformation",
+			"parcel_weight_permille": 150,
+			"enterprise_label": "Atelier"
+		},
+		{
+			"id": "manufacturing",
+			"name": "Industrie manufacturière",
+			"parcel_weight_permille": 150,
+			"enterprise_label": "Usine"
+		},
+		{
+			"id": "commerce",
+			"name": "Commerce",
+			"parcel_weight_permille": 150,
+			"enterprise_label": "Boutique"
+		},
+		{
+			"id": "services_tech",
+			"name": "Services et technologie",
+			"parcel_weight_permille": 150,
+			"enterprise_label": "Bureau"
+		}
+	]
+}
