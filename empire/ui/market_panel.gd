@@ -1,0 +1,410 @@
+class_name MarketPanel
+extends Control
+## Écran « Marché » entre joueurs, en deux onglets : produits et employés (cartes).
+## À gauche, les offres des autres vendeurs ; à droite, ce que tu peux vendre et tes annonces.
+## Affichage pur : main.gd fournit les données (refresh) et traite les signaux.
+
+signal closed()
+signal buy_pressed(listing_id: int, qty: int)
+signal sell_product_pressed(product_id: String)
+signal sell_employee_pressed(employee_id: int)
+signal cancel_pressed(listing_id: int)
+signal relist_pressed(listing_id: int)
+
+
+class Sparkline extends Control:
+	var values: PackedFloat32Array = PackedFloat32Array()
+	var color: Color = UiTheme.GREEN
+
+	func _draw() -> void:
+		draw_rect(Rect2(Vector2.ZERO, size), Color(UiTheme.NAVY_DARK, 0.9))
+		if values.size() < 2:
+			return
+		var lo: float = values[0]
+		var hi: float = values[0]
+		for v in values:
+			lo = minf(lo, v)
+			hi = maxf(hi, v)
+		var span: float = maxf(hi - lo, 0.0001)
+		var pts := PackedVector2Array()
+		for i in values.size():
+			var x: float = 4.0 + (size.x - 8.0) * float(i) / float(values.size() - 1)
+			var y: float = size.y - 6.0 - (size.y - 12.0) * (values[i] - lo) / span
+			pts.append(Vector2(x, y))
+		var area := PackedVector2Array(pts)
+		area.append(Vector2(pts[pts.size() - 1].x, size.y))
+		area.append(Vector2(pts[0].x, size.y))
+		draw_colored_polygon(area, Color(color, 0.22))
+		draw_polyline(pts, color, 2.5, true)
+		draw_circle(pts[pts.size() - 1], 4.0, color)
+
+
+var tab: String = "products"
+var _info: Dictionary = {}
+var _tab_products: Button
+var _tab_employees: Button
+var _cash_label: Label
+var _left_title: Label
+var filter: String = ""
+var sort_mode: String = "cat"
+var search: String = ""
+var _search_edit: LineEdit
+var _bar_holder: VBoxContainer
+var _sort_btn: Button
+var _left: VBoxContainer
+var _right: VBoxContainer
+
+
+func _init() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var dim := ColorRect.new()
+	dim.color = Color(0.03, 0.06, 0.12, 0.72)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(dim)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(center)
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", UiTheme.panel(UiTheme.NAVY, 30))
+	center.add_child(card)
+	var outer := VBoxContainer.new()
+	outer.custom_minimum_size = Vector2(1240, 0)
+	outer.add_theme_constant_override("separation", 12)
+	card.add_child(outer)
+
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 12)
+	outer.add_child(top)
+	top.add_child(UiIcon.make(UiIcon.Kind.COINS, 52))
+	var title: Label = UiTheme.label("MARCHÉ", 38, UiTheme.GOLD, 8)
+	title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	top.add_child(title)
+	_tab_products = _tab_button("PRODUITS", "products")
+	top.add_child(_tab_products)
+	_tab_employees = _tab_button("EMPLOYÉS", "employees")
+	top.add_child(_tab_employees)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(spacer)
+	_cash_label = UiTheme.label("", 28, UiTheme.GOLD, 6)
+	_cash_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	top.add_child(_cash_label)
+	var close := Button.new()
+	close.custom_minimum_size = Vector2(64, 64)
+	UiTheme.style_button(close, UiTheme.RED, 20)
+	var x: UiIcon = UiIcon.make(UiIcon.Kind.CLOSE, 36)
+	x.position = Vector2(14, 12)
+	close.add_child(x)
+	close.pressed.connect(func() -> void: closed.emit())
+	top.add_child(close)
+
+	_bar_holder = VBoxContainer.new()
+	outer.add_child(_bar_holder)
+
+	var cols := HBoxContainer.new()
+	cols.add_theme_constant_override("separation", 18)
+	outer.add_child(cols)
+	var lv := VBoxContainer.new()
+	lv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lv.add_theme_constant_override("separation", 8)
+	cols.add_child(lv)
+	var head := HBoxContainer.new()
+	lv.add_child(head)
+	_left_title = UiTheme.label("", 24, UiTheme.TEXT, 5)
+	_left_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(_left_title)
+	_search_edit = LineEdit.new()
+	_search_edit.placeholder_text = "Rechercher…"
+	_search_edit.custom_minimum_size = Vector2(260, 44)
+	_search_edit.add_theme_font_size_override("font_size", 20)
+	_search_edit.clear_button_enabled = true
+	_search_edit.text_changed.connect(func(t: String) -> void:
+		search = t.strip_edges().to_lower()
+		_render_lists())
+	head.add_child(_search_edit)
+	_sort_btn = Button.new()
+	_sort_btn.custom_minimum_size = Vector2(250, 44)
+	UiTheme.style_button(_sort_btn, UiTheme.PURPLE, 14)
+	_sort_btn.add_theme_font_size_override("font_size", 18)
+	_sort_btn.pressed.connect(func() -> void:
+		sort_mode = {"cat": "price_asc", "price_asc": "price_desc", "price_desc": "name", "name": "best", "best": "cat"}[sort_mode]
+		_render())
+	head.add_child(_sort_btn)
+	var ls := ScrollContainer.new()
+	UiTheme.touch_scroll(ls)
+	ls.custom_minimum_size = Vector2(0, 500)
+	ls.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	lv.add_child(ls)
+	_left = VBoxContainer.new()
+	_left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_left.add_theme_constant_override("separation", 10)
+	ls.add_child(_left)
+
+	var rs := ScrollContainer.new()
+	UiTheme.touch_scroll(rs)
+	rs.custom_minimum_size = Vector2(500, 530)
+	rs.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	cols.add_child(rs)
+	_right = VBoxContainer.new()
+	_right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_right.add_theme_constant_override("separation", 10)
+	rs.add_child(_right)
+
+
+func _tab_button(text: String, id: String) -> Button:
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(0, 56)
+	b.text = text
+	b.add_theme_font_size_override("font_size", 20)
+	b.pressed.connect(func() -> void: set_tab(id))
+	return b
+
+
+func set_tab(t: String) -> void:
+	tab = t
+	_render()
+
+
+## info : {cash_text, offers_products, offers_employees, stock, team, my_listings}
+## (voir main.gd `_market_info` pour le détail des dictionnaires).
+func refresh(info: Dictionary) -> void:
+	_info = info
+	_render()
+
+
+func _in_filter(d: Dictionary) -> bool:
+	if filter == "manager":
+		return int(d.get("manager_level", 0)) > 0
+	if search != "":
+		var hay: String = "%s %s %s %s" % [str(d.get("name", d.get("title", ""))), str(d.get("seller", "")), str(d.get("spec_name", "")), str(d.get("skills_text", ""))]
+		if not hay.to_lower().contains(search):
+			return false
+	return filter == "" or str(d.get("family", "")) == filter
+
+
+## Tri : par catégorie (ordre des familles, puis nom) ou par prix.
+func _sorted(list: Array, price_key: String) -> Array:
+	var order: Array = []
+	for f in _info.get("filters", []):
+		order.append(str((f as Dictionary)["id"]))
+	var out: Array = list.filter(_in_filter)
+	match sort_mode:
+		"price_asc":
+			out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a[price_key]) < int(b[price_key]))
+		"price_desc":
+			out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a[price_key]) > int(b[price_key]))
+		"name":
+			out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return str(a.get("name", "")) < str(b.get("name", "")))
+		"best":
+			# produits : plus grosse quantité d'abord ; employés : plus forte valeur (rareté, compétences) d'abord
+			out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+				return int(b.get("qty", b.get("value_cents", 0))) < int(a.get("qty", a.get("value_cents", 0))))
+		_:
+			out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+				var fa: int = order.find(str(a.get("family", "")))
+				var fb: int = order.find(str(b.get("family", "")))
+				return fa < fb if fa != fb else str(a.get("name", "")) < str(b.get("name", "")))
+	return out
+
+
+func _render() -> void:
+	_cash_label.text = str(_info.get("cash_text", ""))
+	UiTheme.style_button(_tab_products, UiTheme.TEAL if tab == "products" else UiTheme.NAVY_LIGHT, 18)
+	UiTheme.style_button(_tab_employees, UiTheme.TEAL if tab == "employees" else UiTheme.NAVY_LIGHT, 18)
+	_sort_btn.text = {"cat": "TRI : CATÉGORIE", "price_asc": "TRI : PRIX ▲", "price_desc": "TRI : PRIX ▼", "name": "TRI : NOM A-Z", "best": "TRI : QUANTITÉ / NIVEAU"}[sort_mode]
+	for c in _bar_holder.get_children():
+		c.queue_free()
+	var bar_filters: Array = (_info.get("filters", []) as Array).duplicate()
+	if tab == "employees":
+		bar_filters.append({"id": "manager", "name": "Managers", "color": UiTheme.GOLD})
+	elif filter == "manager":
+		filter = ""
+	_bar_holder.add_child(FilterBar.build(bar_filters, filter, func(id: String) -> void:
+		filter = id
+		_render()))
+	_render_lists()
+
+
+func _render_lists() -> void:
+	for c in _left.get_children():
+		c.queue_free()
+	for c in _right.get_children():
+		c.queue_free()
+	var mine: Array = []
+	for l in _info.get("my_listings", []):
+		if str((l as Dictionary)["kind"]) == ("product" if tab == "products" else "employee") and _in_filter(l):
+			mine.append(l)
+	if tab == "products":
+		var offers: Array = _sorted(_info.get("offers_products", []), "price_cents")
+		_left_title.text = "Offres des autres joueurs (%d)" % offers.size()
+		if offers.is_empty():
+			_left.add_child(UiTheme.label("Aucune offre dans cette catégorie pour l'instant : le marché se renouvelle chaque jour.", 20, UiTheme.TEXT_SOFT, 3))
+		for o in offers:
+			_left.add_child(_product_offer(o))
+		_right.add_child(UiTheme.label("MON STOCK · à vendre", 24, UiTheme.GOLD, 5))
+		var stock: Array = _sorted(_info.get("stock", []), "price_cents")
+		if stock.is_empty():
+			_right.add_child(UiTheme.label("Rien à vendre dans cette catégorie.", 19, UiTheme.TEXT_SOFT, 3))
+		for s in stock:
+			_right.add_child(_stock_row(s))
+	else:
+		var offers_e: Array = _sorted(_info.get("offers_employees", []), "price_cents")
+		_left_title.text = "Employés à vendre (%d)" % offers_e.size()
+		if offers_e.is_empty():
+			_left.add_child(UiTheme.label("Personne dans cette catégorie : de nouvelles cartes arrivent chaque jour.", 20, UiTheme.TEXT_SOFT, 3))
+		for o in offers_e:
+			_left.add_child(_employee_offer(o))
+		_right.add_child(UiTheme.label("MON ÉQUIPE · %s" % str(_info.get("count_text", "")), 24, UiTheme.GOLD, 5))
+		for e in _sorted(_info.get("team", []), "value_cents"):
+			_right.add_child(_team_row(e))
+	_right.add_child(UiTheme.label("MES ANNONCES (%d)" % mine.size(), 24, UiTheme.GOLD, 5))
+	if mine.is_empty():
+		_right.add_child(UiTheme.label("Aucune annonce en cours.", 19, UiTheme.TEXT_SOFT, 3))
+	for l in mine:
+		_right.add_child(_my_listing_row(l))
+
+
+func _card(color: Color = UiTheme.NAVY_DARK) -> PanelContainer:
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", UiTheme.box(color, 20, 5, UiTheme.OUTLINE, false))
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return card
+
+
+func _btn(text: String, color: Color, w: float, h: float, cb: Callable, fs: int = 19) -> Button:
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(w, h)
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	UiTheme.style_button(b, color, 16)
+	b.text = text
+	b.add_theme_font_size_override("font_size", fs)
+	b.pressed.connect(cb)
+	return b
+
+
+func _delta_chip(pct: float, suffix: String) -> Control:
+	var good: bool = pct <= 0.0
+	var txt: String = "= cours" if absf(pct) < 0.5 else "%s %d %% %s" % ["−" if pct < 0 else "+", int(round(absf(pct))), suffix]
+	return UiTheme.chip(txt, UiTheme.GREEN if good else (UiTheme.ORANGE if pct < 15.0 else UiTheme.RED), 16)
+
+
+## o : {listing_id, name, seller, qty, unit_text, total_text, delta_pct, affordable, qty_buy_small, small_text}
+func _product_offer(o: Dictionary) -> Control:
+	var card: PanelContainer = _card()
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 14)
+	card.add_child(h)
+	var left := VBoxContainer.new()
+	left.custom_minimum_size = Vector2(250, 0)
+	h.add_child(left)
+	left.add_child(UiTheme.label(str(o["name"]), 28, UiTheme.TEXT, 5))
+	left.add_child(UiTheme.label("%s · %d en vente" % [str(o["seller"]), int(o["qty"])], 17, UiTheme.TEXT_SOFT, 3))
+	left.add_child(UiTheme.label(str(o.get("left_text", "")), 15, UiTheme.TEXT_SOFT, 2))
+	var mid := VBoxContainer.new()
+	mid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(mid)
+	mid.add_child(UiTheme.label(str(o["unit_text"]) + " / u.", 28, UiTheme.GOLD, 5))
+	mid.add_child(_delta_chip(float(o["delta_pct"]), "vs cours"))
+	var btns := VBoxContainer.new()
+	btns.add_theme_constant_override("separation", 6)
+	h.add_child(btns)
+	var lid: int = int(o["listing_id"])
+	var b_all: Button = _btn("TOUT · %s" % str(o["total_text"]), UiTheme.GREEN if bool(o["affordable"]) else UiTheme.GREY, 250, 50, func() -> void: buy_pressed.emit(lid, -1))
+	b_all.disabled = not bool(o["affordable"])
+	btns.add_child(b_all)
+	var small: int = mini(10, int(o["qty"]))
+	if int(o["qty"]) > 10:
+		var b10: Button = _btn("ACHETER 10 · %s" % str(o["small_text"]), UiTheme.BLUE, 250, 42, func() -> void: buy_pressed.emit(lid, small), 17)
+		b10.disabled = not bool(o["small_affordable"])
+		btns.add_child(b10)
+	return card
+
+
+## e : carte employé (voir main.gd `_employee_card`) + {listing_id, seller, price_text, delta_pct, affordable}
+func _employee_offer(e: Dictionary) -> Control:
+	var card: PanelContainer = _card()
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 14)
+	card.add_child(h)
+	h.add_child(UiIcon.badge(str(e["rarity"]), e["rarity_color"], 60))
+	var info := VBoxContainer.new()
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(info)
+	var line := HBoxContainer.new()
+	line.add_theme_constant_override("separation", 10)
+	info.add_child(line)
+	line.add_child(UiTheme.label(str(e["name"]), 26, UiTheme.TEXT, 5))
+	line.add_child(UiTheme.chip(str(e["spec_name"]), e["spec_color"], 16))
+	if int(e.get("manager_level", 0)) > 0:
+		line.add_child(UiTheme.chip("MANAGER niv. %d" % int(e["manager_level"]), UiTheme.GOLD, 16))
+	info.add_child(UiTheme.label("%d ans · %s" % [int(e["age"]), str(e["skills_text"])], 18, UiTheme.TEXT_SOFT, 3))
+	if int(e.get("manager_level", 0)) > 0:
+		info.add_child(UiTheme.label(str(e["bonus_text"]), 17, UiTheme.GOLD, 3))
+	info.add_child(UiTheme.label("Salaire %s · vendeur : %s · %s" % [str(e["wage_text"]), str(e["seller"]), str(e.get("left_text", ""))], 17, UiTheme.TEXT_SOFT, 3))
+	var pr := VBoxContainer.new()
+	pr.custom_minimum_size = Vector2(190, 0)
+	h.add_child(pr)
+	pr.add_child(UiTheme.label(str(e["price_text"]), 28, UiTheme.GOLD, 5))
+	pr.add_child(_delta_chip(float(e["delta_pct"]), "vs valeur"))
+	var lid: int = int(e["listing_id"])
+	var buy: Button = _btn("ACHETER", UiTheme.GREEN if bool(e["affordable"]) else UiTheme.GREY, 150, 56, func() -> void: buy_pressed.emit(lid, 1), 21)
+	buy.disabled = not bool(e["affordable"])
+	h.add_child(buy)
+	return card
+
+
+## s : {id, name, qty, price_text, change_pct, hist}
+func _stock_row(s: Dictionary) -> Control:
+	var card: PanelContainer = _card()
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 10)
+	card.add_child(h)
+	var left := VBoxContainer.new()
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(left)
+	left.add_child(UiTheme.label("%s  × %d" % [str(s["name"]), int(s["qty"])], 24, UiTheme.TEXT, 5))
+	var pct: float = float(s["change_pct"])
+	left.add_child(UiTheme.label("Cours %s %s %.1f %%" % [str(s["price_text"]), "▲" if pct >= 0.0 else "▼", absf(pct)], 17, UiTheme.GREEN if pct >= 0.0 else UiTheme.RED, 3))
+	var spark := Sparkline.new()
+	spark.custom_minimum_size = Vector2(110, 52)
+	spark.values = s["hist"]
+	spark.color = UiTheme.GREEN if pct >= 0.0 else UiTheme.RED
+	h.add_child(spark)
+	var pid: String = str(s["id"])
+	h.add_child(_btn("VENDRE", UiTheme.ORANGE, 118, 52, func() -> void: sell_product_pressed.emit(pid), 20))
+	return card
+
+
+func _team_row(e: Dictionary) -> Control:
+	var card: PanelContainer = _card()
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 10)
+	card.add_child(h)
+	h.add_child(UiIcon.badge(str(e["rarity"]), e["rarity_color"], 48))
+	var left := VBoxContainer.new()
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(left)
+	left.add_child(UiTheme.label(str(e["name"]), 22, UiTheme.TEXT, 4))
+	left.add_child(UiTheme.label("%s · valeur %s" % [str(e["spec_name"]), str(e["value_text"])], 16, UiTheme.TEXT_SOFT, 3))
+	var id: int = int(e["id"])
+	h.add_child(_btn("VENDRE", UiTheme.ORANGE, 118, 50, func() -> void: sell_employee_pressed.emit(id), 20))
+	return card
+
+
+## l : {listing_id, kind, title, detail, price_text, delta_pct}
+func _my_listing_row(l: Dictionary) -> Control:
+	var card: PanelContainer = _card(UiTheme.NAVY_LIGHT.darkened(0.45))
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 10)
+	card.add_child(h)
+	var left := VBoxContainer.new()
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(left)
+	left.add_child(UiTheme.label(str(l["title"]), 21, UiTheme.TEXT, 4))
+	left.add_child(UiTheme.label("%s · %s" % [str(l["price_text"]), str(l["detail"])], 16, UiTheme.GOLD, 3))
+	left.add_child(UiTheme.label(str(l.get("left_text", "")), 15, UiTheme.ORANGE if int(l.get("hours_left", 99)) <= 12 else UiTheme.TEXT_SOFT, 2))
+	var lid: int = int(l["listing_id"])
+	h.add_child(_btn("PRIX", UiTheme.BLUE, 90, 46, func() -> void: relist_pressed.emit(lid), 18))
+	h.add_child(_btn("RETIRER", UiTheme.GREY, 118, 46, func() -> void: cancel_pressed.emit(lid), 18))
+	return card

@@ -1,0 +1,184 @@
+{
+	"biomes": [
+		{
+			"id": 0,
+			"key": "ocean",
+			"name": "Océan",
+			"color": "#1b3a5c",
+			"family_mult_permille": {
+				"agriculture": 0,
+				"extraction": 0,
+				"transformation": 0,
+				"manufacturing": 0,
+				"commerce": 0,
+				"services_tech": 0
+			},
+			"parcel_density_permille": 0
+		},
+		{
+			"id": 1,
+			"key": "ice",
+			"name": "Glace",
+			"color": "#e8f0f5",
+			"family_mult_permille": {
+				"agriculture": 100,
+				"extraction": 2500,
+				"transformation": 500,
+				"manufacturing": 500,
+				"commerce": 600,
+				"services_tech": 600
+			},
+			"parcel_density_permille": 100
+		},
+		{
+			"id": 2,
+			"key": "tundra",
+			"name": "Toundra",
+			"color": "#9aa78a",
+			"family_mult_permille": {
+				"agriculture": 200,
+				"extraction": 2200,
+				"transformation": 700,
+				"manufacturing": 700,
+				"commerce": 700,
+				"services_tech": 700
+			},
+			"parcel_density_permille": 250
+		},
+		{
+			"id": 3,
+			"key": "taiga",
+			"name": "Taïga",
+			"color": "#3f6b4a",
+			"family_mult_permille": {
+				"agriculture": 400,
+				"extraction": 1800,
+				"transformation": 900,
+				"manufacturing": 800,
+				"commerce": 800,
+				"services_tech": 800
+			},
+			"parcel_density_permille": 500
+		},
+		{
+			"id": 4,
+			"key": "temperate",
+			"name": "Forêt tempérée",
+			"color": "#5f9a4f",
+			"family_mult_permille": {
+				"agriculture": 1500,
+				"extraction": 600,
+				"transformation": 1100,
+				"manufacturing": 1200,
+				"commerce": 1200,
+				"services_tech": 1200
+			},
+			"parcel_density_permille": 1000
+		},
+		{
+			"id": 5,
+			"key": "steppe",
+			"name": "Steppe",
+			"color": "#b8b765",
+			"family_mult_permille": {
+				"agriculture": 1300,
+				"extraction": 900,
+				"transformation": 1000,
+				"manufacturing": 1000,
+				"commerce": 1000,
+				"services_tech": 1000
+			},
+			"parcel_density_permille": 800
+		},
+		{
+			"id": 6,
+			"key": "mediterranean",
+			"name": "Méditerranéen",
+			"color": "#b3a45a",
+			"family_mult_permille": {
+				"agriculture": 1600,
+				"extraction": 500,
+				"transformation": 1000,
+				"manufacturing": 1000,
+				"commerce": 1200,
+				"services_tech": 1200
+			},
+			"parcel_density_permille": 1000
+		},
+		{
+			"id": 7,
+			"key": "desert",
+			"name": "Désert",
+			"color": "#d9b878",
+			"family_mult_permille": {
+				"agriculture": 100,
+				"extraction": 2500,
+				"transformation": 600,
+				"manufacturing": 700,
+				"commerce": 800,
+				"services_tech": 800
+			},
+			"parcel_density_permille": 300
+		},
+		{
+			"id": 8,
+			"key": "savanna",
+			"name": "Savane",
+			"color": "#bdb34f",
+			"family_mult_permille": {
+				"agriculture": 1100,
+				"extraction": 1200,
+				"transformation": 900,
+				"manufacturing": 900,
+				"commerce": 900,
+				"services_tech": 900
+			},
+			"parcel_density_permille": 700
+		},
+		{
+			"id": 9,
+			"key": "rainforest",
+			"name": "Forêt tropicale",
+			"color": "#1f7a3a",
+			"family_mult_permille": {
+				"agriculture": 1200,
+				"extraction": 1100,
+				"transformation": 900,
+				"manufacturing": 800,
+				"commerce": 800,
+				"services_tech": 800
+			},
+			"parcel_density_permille": 600
+		},
+		{
+			"id": 10,
+			"key": "mountain",
+			"name": "Montagne",
+			"color": "#8a8179",
+			"family_mult_permille": {
+				"agriculture": 200,
+				"extraction": 2800,
+				"transformation": 700,
+				"manufacturing": 700,
+				"commerce": 700,
+				"services_tech": 700
+			},
+			"parcel_density_permille": 400
+		},
+		{
+			"id": 11,
+			"key": "semiarid",
+			"name": "Semi-aride",
+			"color": "#c7b27d",
+			"family_mult_permille": {
+				"agriculture": 500,
+				"extraction": 1600,
+				"transformation": 900,
+				"manufacturing": 900,
+				"commerce": 900,
+				"services_tech": 900
+			},
+			"parcel_density_permille": 500
+		}
+	]
+}

@@ -1,0 +1,228 @@
+{
+	"regions": [
+		{
+			"id": "na_ouest",
+			"name": "Amérique du Nord – Ouest",
+			"lon": -120,
+			"lat": 43,
+			"radius": 13
+		},
+		{
+			"id": "na_centre",
+			"name": "Amérique du Nord – Centre",
+			"lon": -98,
+			"lat": 39,
+			"radius": 13
+		},
+		{
+			"id": "na_est",
+			"name": "Amérique du Nord – Est",
+			"lon": -78,
+			"lat": 41,
+			"radius": 10
+		},
+		{
+			"id": "alaska",
+			"name": "Alaska",
+			"lon": -152,
+			"lat": 64,
+			"radius": 9
+		},
+		{
+			"id": "amerique_centrale",
+			"name": "Mexique et Amérique centrale",
+			"lon": -98,
+			"lat": 18,
+			"radius": 11
+		},
+		{
+			"id": "amazonie",
+			"name": "Amazonie",
+			"lon": -62,
+			"lat": -5,
+			"radius": 15
+		},
+		{
+			"id": "bresil_est",
+			"name": "Brésil Est",
+			"lon": -45,
+			"lat": -14,
+			"radius": 12
+		},
+		{
+			"id": "cone_sud",
+			"name": "Cône Sud",
+			"lon": -66,
+			"lat": -36,
+			"radius": 12
+		},
+		{
+			"id": "andes",
+			"name": "Andes",
+			"lon": -73,
+			"lat": -14,
+			"radius": 9
+		},
+		{
+			"id": "europe_ouest",
+			"name": "Europe de l'Ouest",
+			"lon": 2,
+			"lat": 47,
+			"radius": 9
+		},
+		{
+			"id": "europe_nord",
+			"name": "Europe du Nord",
+			"lon": 16,
+			"lat": 62,
+			"radius": 10
+		},
+		{
+			"id": "europe_est",
+			"name": "Europe de l'Est",
+			"lon": 30,
+			"lat": 51,
+			"radius": 11
+		},
+		{
+			"id": "mediterranee",
+			"name": "Méditerranée",
+			"lon": 16,
+			"lat": 40,
+			"radius": 9
+		},
+		{
+			"id": "maghreb_sahara",
+			"name": "Maghreb et Sahara",
+			"lon": 8,
+			"lat": 27,
+			"radius": 17
+		},
+		{
+			"id": "afrique_ouest",
+			"name": "Afrique de l'Ouest",
+			"lon": -3,
+			"lat": 10,
+			"radius": 12
+		},
+		{
+			"id": "afrique_centrale",
+			"name": "Afrique centrale",
+			"lon": 22,
+			"lat": 0,
+			"radius": 13
+		},
+		{
+			"id": "afrique_est",
+			"name": "Afrique de l'Est",
+			"lon": 38,
+			"lat": 4,
+			"radius": 11
+		},
+		{
+			"id": "afrique_sud",
+			"name": "Afrique australe",
+			"lon": 24,
+			"lat": -25,
+			"radius": 13
+		},
+		{
+			"id": "moyen_orient",
+			"name": "Moyen-Orient",
+			"lon": 46,
+			"lat": 30,
+			"radius": 12
+		},
+		{
+			"id": "russie_ouest",
+			"name": "Russie occidentale",
+			"lon": 52,
+			"lat": 58,
+			"radius": 14
+		},
+		{
+			"id": "asie_centrale",
+			"name": "Asie centrale",
+			"lon": 68,
+			"lat": 43,
+			"radius": 14
+		},
+		{
+			"id": "chine",
+			"name": "Chine",
+			"lon": 110,
+			"lat": 33,
+			"radius": 15
+		},
+		{
+			"id": "asie_sud",
+			"name": "Asie du Sud",
+			"lon": 79,
+			"lat": 22,
+			"radius": 12
+		},
+		{
+			"id": "asie_sud_est",
+			"name": "Asie du Sud-Est",
+			"lon": 105,
+			"lat": 13,
+			"radius": 12
+		},
+		{
+			"id": "extreme_orient",
+			"name": "Corée, Japon et Extrême-Orient",
+			"lon": 134,
+			"lat": 42,
+			"radius": 10
+		},
+		{
+			"id": "indonesie",
+			"name": "Indonésie et Philippines",
+			"lon": 118,
+			"lat": -2,
+			"radius": 16
+		},
+		{
+			"id": "australie",
+			"name": "Australie",
+			"lon": 134,
+			"lat": -25,
+			"radius": 19
+		},
+		{
+			"id": "nouvelle_zelande",
+			"name": "Nouvelle-Zélande",
+			"lon": 172,
+			"lat": -42,
+			"radius": 6
+		},
+		{
+			"id": "siberie_ouest",
+			"name": "Sibérie occidentale",
+			"lon": 80,
+			"lat": 62,
+			"radius": 14
+		},
+		{
+			"id": "siberie_est",
+			"name": "Sibérie orientale",
+			"lon": 127,
+			"lat": 64,
+			"radius": 16
+		},
+		{
+			"id": "canada_ouest",
+			"name": "Canada – Ouest",
+			"lon": -117,
+			"lat": 58,
+			"radius": 11
+		},
+		{
+			"id": "canada_est",
+			"name": "Canada – Est",
+			"lon": -80,
+			"lat": 53,
+			"radius": 12
+		}
+	]
+}

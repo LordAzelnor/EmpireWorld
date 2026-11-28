@@ -1,0 +1,27 @@
+{
+	"daily_cash_cents": [
+		50000,
+		75000,
+		100000,
+		150000,
+		200000,
+		300000,
+		500000
+	],
+	"daily_xp": [
+		10,
+		15,
+		20,
+		30,
+		40,
+		60,
+		120
+	],
+	"energy_refill_days": [
+		4,
+		7
+	],
+	"cash_level_bonus_permille": 200,
+	"offline_cap_real_hours": 12,
+	"offline_min_game_hours": 2
+}

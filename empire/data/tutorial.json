@@ -1,0 +1,16 @@
+{
+	"steps": [
+		{"id": "map", "title": "Découvre la carte", "text": "Déplace-toi sur la carte du monde en glissant, zoome avec deux doigts. Chaque pastille regroupe des parcelles.", "check": "manual"},
+		{"id": "profile", "title": "Ton profil", "text": "Touche ton niveau en haut à gauche pour voir ta progression et tes performances.", "check": "flag:profile"},
+		{"id": "select", "title": "Choisis une parcelle", "text": "Zoome sur une région puis touche une parcelle : la fiche montre son prix et ce que tu peux y faire.", "check": "selected_parcel"},
+		{"id": "enterprise", "title": "Ton entreprise", "text": "Achète une parcelle : ta société crée une entreprise par activité. Les parcelles lui appartiennent.", "check": "has_parcel"},
+		{"id": "build", "title": "Construis", "text": "Ouvre ta parcelle (VOIR LA PARCELLE) et construis un bâtiment adapté à son activité.", "check": "has_building"},
+		{"id": "inputs", "title": "Matières premières", "text": "Certaines productions consomment des produits. Au Marché, onglet Produits, achète ce qu'il te manque.", "check": "flag:market"},
+		{"id": "recruit", "title": "Recrute", "text": "Au Marché, onglet Employés, recrute une carte. Les managers (niveau 5) boostent toute une entreprise.", "check": "employees_2"},
+		{"id": "assign", "title": "Affecte ton équipe", "text": "Dans la vue parcelle, section Employés : mets un employé sur une ligne de production.", "check": "assigned_2"},
+		{"id": "launch", "title": "Lance l'activité", "text": "Section Production : choisis une recette et ajoute-la à une ligne. Elle démarre dès que les intrants sont là.", "check": "running"},
+		{"id": "sell", "title": "Vends ta production", "text": "Mets ton stock en vente au Marché (VENDRE) : un prix, une quantité, et les autres joueurs achètent. Rien ne se vend sans stock.", "check": "sold"},
+		{"id": "grow", "title": "Développe", "text": "Améliore ton bâtiment (section Améliorer) : plus de lignes, plus de postes, plus de production.", "check": "level2"},
+		{"id": "more", "title": "Et ensuite", "text": "Explore le Classement, les enchères à venir et les réglages. L'aide peut être coupée dans les paramètres.", "check": "manual"}
+	]
+}
