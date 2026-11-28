@@ -1,0 +1,37 @@
+; Engine configuration file.
+; Empire World - Godot 4.3+ (GDScript), rendu Compatibility, paysage.
+
+config_version=5
+
+[application]
+
+config/name="Empire World"
+run/main_scene="res://empire/features/boot/boot.tscn"
+config/features=PackedStringArray("4.3", "GL Compatibility")
+
+[autoload]
+
+DataRegistry="*res://empire/services/data_registry.gd"
+EventBus="*res://empire/services/event_bus.gd"
+Session="*res://empire/services/session.gd"
+Store="*res://empire/services/store.gd"
+Authority="*res://empire/services/authority.gd"
+GameClock="*res://empire/services/game_clock.gd"
+
+[display]
+
+window/size/viewport_width=1920
+window/size/viewport_height=1080
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/handheld/orientation=0
+
+[input_devices]
+
+pointing/emulate_touch_from_mouse=true
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/vram_compression/import_etc2_astc=true

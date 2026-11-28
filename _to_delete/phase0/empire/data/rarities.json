@@ -1,0 +1,13 @@
+{
+	"rarities": [
+		{"id": "S", "proportion_permille": 10, "attr_min": 85, "attr_max": 100, "bonus_min": 3, "bonus_max": 3, "parcel_price_mult_permille": 12000, "employee_value_mult_permille": 20000, "min_level_to_acquire": 32, "acquisition": "system_auction"},
+		{"id": "A", "proportion_permille": 30, "attr_min": 75, "attr_max": 95, "bonus_min": 2, "bonus_max": 3, "parcel_price_mult_permille": 6000, "employee_value_mult_permille": 9000, "min_level_to_acquire": 24, "acquisition": "system_auction"},
+		{"id": "B", "proportion_permille": 70, "attr_min": 65, "attr_max": 85, "bonus_min": 2, "bonus_max": 2, "parcel_price_mult_permille": 3000, "employee_value_mult_permille": 4000, "min_level_to_acquire": 16, "acquisition": "purchase"},
+		{"id": "C", "proportion_permille": 150, "attr_min": 55, "attr_max": 75, "bonus_min": 1, "bonus_max": 2, "parcel_price_mult_permille": 1800, "employee_value_mult_permille": 2000, "min_level_to_acquire": 10, "acquisition": "purchase"},
+		{"id": "D", "proportion_permille": 220, "attr_min": 47, "attr_max": 65, "bonus_min": 1, "bonus_max": 1, "parcel_price_mult_permille": 1200, "employee_value_mult_permille": 1200, "min_level_to_acquire": 6, "acquisition": "purchase"},
+		{"id": "E", "proportion_permille": 220, "attr_min": 38, "attr_max": 58, "bonus_min": 0, "bonus_max": 1, "parcel_price_mult_permille": 1000, "employee_value_mult_permille": 1000, "min_level_to_acquire": 3, "acquisition": "purchase"},
+		{"id": "F", "proportion_permille": 150, "attr_min": 30, "attr_max": 50, "bonus_min": 0, "bonus_max": 1, "parcel_price_mult_permille": 750, "employee_value_mult_permille": 700, "min_level_to_acquire": 1, "acquisition": "purchase"},
+		{"id": "G", "proportion_permille": 100, "attr_min": 20, "attr_max": 40, "bonus_min": 0, "bonus_max": 0, "parcel_price_mult_permille": 500, "employee_value_mult_permille": 500, "min_level_to_acquire": 1, "acquisition": "purchase"},
+		{"id": "H", "proportion_permille": 50, "attr_min": 10, "attr_max": 30, "bonus_min": 0, "bonus_max": 0, "parcel_price_mult_permille": 350, "employee_value_mult_permille": 350, "min_level_to_acquire": 1, "acquisition": "purchase"}
+	]
+}

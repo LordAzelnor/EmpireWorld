@@ -1,0 +1,422 @@
+
+extends Control
+
+var context_title: Label
+var context_description: Label
+var _world: Dictionary = {}
+var _player_level: int = 1
+
+
+# Dessin provisoire de la carte du monde
+class MapBackdrop:
+	extends Control
+
+	func _draw() -> void:
+		draw_rect(Rect2(Vector2.ZERO, size), Color("#101b29"))
+
+		# Grille très discrète
+		for x in range(0, int(size.x) + 64, 64):
+			draw_line(
+				Vector2(x, 0),
+				Vector2(x, size.y),
+				Color(0.25, 0.36, 0.42, 0.16),
+				1.0
+			)
+
+		for y in range(0, int(size.y) + 64, 64):
+			draw_line(
+				Vector2(0, y),
+				Vector2(size.x, y),
+				Color(0.25, 0.36, 0.42, 0.16),
+				1.0
+			)
+
+		# Formes simplifiées des continents
+		var north := PackedVector2Array([
+			Vector2(size.x * 0.10, size.y * 0.28),
+			Vector2(size.x * 0.16, size.y * 0.19),
+			Vector2(size.x * 0.26, size.y * 0.21),
+			Vector2(size.x * 0.31, size.y * 0.30),
+			Vector2(size.x * 0.27, size.y * 0.40),
+			Vector2(size.x * 0.20, size.y * 0.43),
+			Vector2(size.x * 0.15, size.y * 0.37)
+		])
+
+		var south := PackedVector2Array([
+			Vector2(size.x * 0.27, size.y * 0.48),
+			Vector2(size.x * 0.31, size.y * 0.51),
+			Vector2(size.x * 0.32, size.y * 0.61),
+			Vector2(size.x * 0.29, size.y * 0.76),
+			Vector2(size.x * 0.25, size.y * 0.67),
+			Vector2(size.x * 0.24, size.y * 0.55)
+		])
+
+		var africa := PackedVector2Array([
+			Vector2(size.x * 0.46, size.y * 0.39),
+			Vector2(size.x * 0.53, size.y * 0.37),
+			Vector2(size.x * 0.55, size.y * 0.47),
+			Vector2(size.x * 0.51, size.y * 0.68),
+			Vector2(size.x * 0.47, size.y * 0.63),
+			Vector2(size.x * 0.44, size.y * 0.49)
+		])
+
+		var asia := PackedVector2Array([
+			Vector2(size.x * 0.54, size.y * 0.26),
+			Vector2(size.x * 0.65, size.y * 0.20),
+			Vector2(size.x * 0.82, size.y * 0.25),
+			Vector2(size.x * 0.88, size.y * 0.34),
+			Vector2(size.x * 0.80, size.y * 0.42),
+			Vector2(size.x * 0.67, size.y * 0.40),
+			Vector2(size.x * 0.59, size.y * 0.35)
+		])
+
+		draw_colored_polygon(north, Color("#29424b"))
+		draw_colored_polygon(south, Color("#29424b"))
+		draw_colored_polygon(africa, Color("#29424b"))
+		draw_colored_polygon(asia, Color("#29424b"))
+
+		# Emplacements illustratifs
+		draw_circle(
+			Vector2(size.x * 0.50, size.y * 0.35),
+			9.0,
+			Color("#e4b96d")
+		)
+		draw_circle(
+			Vector2(size.x * 0.50, size.y * 0.35),
+			4.0,
+			Color("#fff0c9")
+		)
+
+		draw_circle(
+			Vector2(size.x * 0.24, size.y * 0.34),
+			7.0,
+			Color("#63b99b")
+		)
+
+		draw_circle(
+			Vector2(size.x * 0.72, size.y * 0.34),
+			7.0,
+			Color("#63b99b")
+		)
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_RESIZED:
+			queue_redraw()
+
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var rs: Ruleset = DataRegistry.ruleset
+	_world = WorldGenerator.generate(rs, 2026, int(rs.world.get("mvp_parcel_count", 4200)))
+	_build_interface()
+	EventBus.subscribe("Pong", _on_pong)
+	Authority.submit(GameCommand.make("Ping", {"echo": "ok"}))
+
+
+func _on_pong(_event: GameEvent) -> void:
+	var rs: Ruleset = DataRegistry.ruleset
+	context_title.text = "SYSTÈME PRÊT"
+	context_description.text = "Données : %s — Autorité locale : OK — Temps x%s (tick = %s s)" % [
+		"OK" if rs.errors.is_empty() else "%d erreur(s)" % rs.errors.size(),
+		str(rs.time_scale()), str(GameClock.tick_real_seconds())]
+
+
+func _build_interface() -> void:
+
+	# Fond général
+	var background := ColorRect.new()
+	background.color = Color("#09121e")
+	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(background)
+
+	# Marges
+	var outer := MarginContainer.new()
+	outer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	outer.add_theme_constant_override("margin_left", 12)
+	outer.add_theme_constant_override("margin_right", 12)
+	outer.add_theme_constant_override("margin_top", 12)
+	outer.add_theme_constant_override("margin_bottom", 12)
+	add_child(outer)
+
+	var layout := VBoxContainer.new()
+	layout.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	layout.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	layout.add_theme_constant_override("separation", 10)
+	outer.add_child(layout)
+
+	# BARRE DU HAUT
+	var header := PanelContainer.new()
+	header.custom_minimum_size = Vector2(0, 66)
+	header.add_theme_stylebox_override(
+		"panel",
+		_make_style("#142235", "#263950")
+	)
+	layout.add_child(header)
+
+	var header_margin := MarginContainer.new()
+	header_margin.add_theme_constant_override("margin_left", 18)
+	header_margin.add_theme_constant_override("margin_right", 18)
+	header_margin.add_theme_constant_override("margin_top", 8)
+	header_margin.add_theme_constant_override("margin_bottom", 8)
+	header.add_child(header_margin)
+
+	var header_row := HBoxContainer.new()
+	header_row.add_theme_constant_override("separation", 18)
+	header_margin.add_child(header_row)
+
+	header_row.add_child(
+		_make_label("EMPIRE WORLD", 21, "#e8edf5")
+	)
+
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header_row.add_child(spacer)
+
+	header_row.add_child(
+		_make_label("NIVEAU 1   |   PORTEFEUILLE : —", 14, "#a9bfd2")
+	)
+
+	# CORPS PRINCIPAL
+	var body := HBoxContainer.new()
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation", 10)
+	layout.add_child(body)
+
+	# MENU GAUCHE
+	var left_panel := PanelContainer.new()
+	left_panel.custom_minimum_size = Vector2(215, 0)
+	left_panel.add_theme_stylebox_override(
+		"panel",
+		_make_style("#142235", "#263950")
+	)
+	body.add_child(left_panel)
+
+	var left_margin := MarginContainer.new()
+	left_margin.add_theme_constant_override("margin_left", 12)
+	left_margin.add_theme_constant_override("margin_right", 12)
+	left_margin.add_theme_constant_override("margin_top", 16)
+	left_margin.add_theme_constant_override("margin_bottom", 12)
+	left_panel.add_child(left_margin)
+
+	var navigation := VBoxContainer.new()
+	navigation.add_theme_constant_override("separation", 7)
+	left_margin.add_child(navigation)
+
+	navigation.add_child(
+		_make_label("NAVIGATION", 12, "#8197ae")
+	)
+	navigation.add_child(
+		_make_label("MONDE", 11, "#68869e")
+	)
+
+	_add_nav_button(navigation, "Carte du monde")
+	_add_nav_button(navigation, "Mes entreprises")
+	_add_nav_button(navigation, "Parcelles")
+
+	navigation.add_child(
+		_make_label("ÉCONOMIE", 11, "#68869e")
+	)
+
+	_add_nav_button(navigation, "Marché")
+	_add_nav_button(navigation, "Employés")
+	_add_nav_button(navigation, "Investissements")
+
+	navigation.add_child(
+		_make_label("COMMUNAUTÉ", 11, "#68869e")
+	)
+
+	_add_nav_button(navigation, "Classements")
+	_add_nav_button(navigation, "Messages")
+
+	# CARTE CENTRALE
+	var map_panel := PanelContainer.new()
+	map_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	map_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	map_panel.custom_minimum_size = Vector2(400, 0)
+	map_panel.add_theme_stylebox_override(
+		"panel",
+		_make_style("#101b29", "#263950")
+	)
+	body.add_child(map_panel)
+
+	var map_view := WorldMapView.new()
+	map_view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	map_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	map_panel.add_child(map_view)
+	map_view.parcel_selected.connect(_on_parcel_selected)
+	map_view.region_opened.connect(_on_region_opened)
+	map_view.region_closed.connect(_on_region_closed)
+	map_view.set_world(_world, DataRegistry.ruleset)
+
+	var map_title := _make_label(
+		"CARTE DU MONDE",
+		15,
+        "#e8edf5"
+	)
+	map_title.position = Vector2(20, 18)
+	map_view.add_child(map_title)
+
+	var map_legend := _make_label(
+		"Clic sur une bulle : ouvrir la région   Molette : zoom   Glisser : déplacer   Clic droit : retour",
+		12,
+        "#b7c7d8"
+	)
+	map_legend.position = Vector2(20, 43)
+	map_view.add_child(map_legend)
+
+	# PANNEAU DROIT
+	var right_panel := PanelContainer.new()
+	right_panel.custom_minimum_size = Vector2(270, 0)
+	right_panel.add_theme_stylebox_override(
+		"panel",
+		_make_style("#142235", "#263950")
+	)
+	body.add_child(right_panel)
+
+	var right_margin := MarginContainer.new()
+	right_margin.add_theme_constant_override("margin_left", 15)
+	right_margin.add_theme_constant_override("margin_right", 15)
+	right_margin.add_theme_constant_override("margin_top", 18)
+	right_margin.add_theme_constant_override("margin_bottom", 15)
+	right_panel.add_child(right_margin)
+
+	var details := VBoxContainer.new()
+	details.add_theme_constant_override("separation", 12)
+	right_margin.add_child(details)
+
+	details.add_child(
+		_make_label("APERÇU", 12, "#8197ae")
+	)
+
+	context_title = _make_label(
+		"Bienvenue",
+		20,
+        "#e8edf5"
+	)
+	details.add_child(context_title)
+
+	context_description = _make_label(
+		"Sélectionnez une parcelle sur la carte pour découvrir ses caractéristiques et ses possibilités.",
+		14,
+        "#a9bfd2"
+	)
+	context_description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	details.add_child(context_description)
+
+	var separator := HSeparator.new()
+	details.add_child(separator)
+
+	details.add_child(
+		_make_label("INFORMATIONS", 12, "#8197ae")
+	)
+	details.add_child(
+		_make_label("Entreprises : —", 14, "#b7c7d8")
+	)
+	details.add_child(
+		_make_label("Parcelles : —", 14, "#b7c7d8")
+	)
+	details.add_child(
+		_make_label("Marché : —", 14, "#b7c7d8")
+	)
+
+
+func _make_label(
+	value: String,
+	font_size: int,
+	color: String
+) -> Label:
+	var label := Label.new()
+	label.text = value
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", Color(color))
+	return label
+
+
+func _make_style(
+	background_color: String,
+	border_color: String
+) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(background_color)
+	style.border_color = Color(border_color)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(8)
+	return style
+
+
+func _add_nav_button(
+	parent: VBoxContainer,
+	title: String
+) -> void:
+	var button := Button.new()
+	button.text = title
+	button.custom_minimum_size = Vector2(0, 39)
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+	button.add_theme_color_override(
+		"font_color",
+		Color("#dce6f1")
+	)
+
+	button.add_theme_stylebox_override(
+		"normal",
+		_make_style("#1b2b40", "#263d55")
+	)
+
+	button.add_theme_stylebox_override(
+		"hover",
+		_make_style("#29415d", "#45627e")
+	)
+
+	button.pressed.connect(
+		_on_navigation_pressed.bind(title)
+	)
+
+	parent.add_child(button)
+
+
+func _on_navigation_pressed(section: String) -> void:
+	context_title.text = section.to_upper()
+	context_description.text = (
+        "La section « %s » sera développée dans les prochaines étapes."
+		% section
+	)
+
+
+func _on_parcel_selected(parcel: Dictionary) -> void:
+	var rs: Ruleset = DataRegistry.ruleset
+	var regions: Array = _world["regions"]
+	var region: Dictionary = regions[int(parcel["region"])]
+	var rarity: String = str(parcel["rarity"])
+	var type_text: String = rs.family_name(str(parcel["family"]))
+	if str(parcel["family2"]) != "":
+		type_text += " + " + rs.family_name(str(parcel["family2"])) + " (mixte)"
+	var required: int = rs.min_level_for_rarity(rarity)
+	var mode: String = "Enchère système" if rs.acquisition_mode(rarity) == "system_auction" else "Prix d'achat"
+	var access: String = "oui" if rs.can_acquire_rarity(_player_level, rarity) else "non (niveau %d requis)" % required
+	context_title.text = "PARCELLE n° %d" % int(parcel["id"])
+	context_description.text = "Région : %s\nBiome : %s\nType : %s\nRareté : %s\nAcquisition : %s\nStatut : libre\nAccessible à ton niveau (%d) : %s" % [
+		str(region["name"]), rs.biome_name(int(parcel["biome"])), type_text, rarity, mode, _player_level, access]
+
+
+func _on_region_opened(region: Dictionary) -> void:
+	var rs: Ruleset = DataRegistry.ruleset
+	var counts: Dictionary = {}
+	for p in _world["parcels"]:
+		var d: Dictionary = p
+		if int(d["region"]) == int(region["index"]):
+			counts[int(d["biome"])] = int(counts.get(int(d["biome"]), 0)) + 1
+	var keys: Array = counts.keys()
+	keys.sort_custom(func(a: int, b: int) -> bool: return int(counts[a]) > int(counts[b]))
+	var top: PackedStringArray = PackedStringArray()
+	for k in keys.slice(0, 3):
+		top.append(rs.biome_name(int(k)))
+	context_title.text = str(region["name"]).to_upper()
+	context_description.text = "%d parcelles disponibles\nBiomes dominants : %s\n\nClique sur un rond pour voir la parcelle." % [
+		int(region["available_count"]), ", ".join(top)]
+
+
+func _on_region_closed() -> void:
+	context_title.text = "MONDE"
+	context_description.text = "Clique sur une bulle pour ouvrir une région et voir ses parcelles."

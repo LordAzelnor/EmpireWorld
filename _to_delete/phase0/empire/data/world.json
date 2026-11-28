@@ -1,0 +1,10 @@
+{
+	"time_scale": 24,
+	"tick_game_hours": 1,
+	"currency_symbol": "É",
+	"min_parcels_per_player": 40,
+	"min_free_parcels_permille": 500,
+	"new_region_occupancy_permille": 500,
+	"mixed_parcel_min_rarity": "C",
+	"mixed_parcel_share_permille": 60
+}

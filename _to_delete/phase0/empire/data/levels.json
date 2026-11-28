@@ -1,0 +1,11 @@
+{
+	"max_level": 50,
+	"protection_end_level": 5,
+	"parcel_caps": [
+		{"min_level": 1, "max_parcels": 3},
+		{"min_level": 5, "max_parcels": 6},
+		{"min_level": 15, "max_parcels": 10},
+		{"min_level": 25, "max_parcels": 15},
+		{"min_level": 35, "max_parcels": 20}
+	]
+}

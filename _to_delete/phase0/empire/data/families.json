@@ -1,0 +1,10 @@
+{
+	"families": [
+		{"id": "agriculture", "name": "Agriculture"},
+		{"id": "extraction", "name": "Extraction"},
+		{"id": "transformation", "name": "Transformation"},
+		{"id": "manufacturing", "name": "Industrie manufacturière"},
+		{"id": "commerce", "name": "Commerce"},
+		{"id": "services_tech", "name": "Services et technologie"}
+	]
+}
