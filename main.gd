@@ -11,6 +11,7 @@ var is_ready: bool = false
 var _world: Dictionary = {}
 var _parcels_by_id: Dictionary = {}
 var _map: WorldMapView
+var _chat: ChatDock
 var _hud: Hud
 var _loading: Label
 var _selected_parcel: int = -1
@@ -120,26 +121,31 @@ func _enter_online(url: String) -> void:
 
 
 func _show_login(remote: RemoteAuthority, prefill: String = "", notice: String = "") -> void:
+	var login_layer := CanvasLayer.new()
+	login_layer.layer = 100
+	add_child(login_layer)
 	var login := LoginScreen.new()
-	add_child(login)
+	login_layer.add_child(login)
 	login.setup(remote, _cmd_arg("--user") if _cmd_arg("--user") != "" else prefill)
 	if notice != "":
 		login.set_notice(notice)
 	if _cmd_arg("--user") != "" and _cmd_arg("--password") != "":
 		login.auto_submit(_cmd_arg("--user"), _cmd_arg("--password"), OS.get_cmdline_user_args().has("--register"))
 	await login.entered
-	login.queue_free()
+	login_layer.queue_free()
 
 
 func _on_session_lost() -> void:
 	if not Authority.is_remote or _relogin_open:
 		return
 	_relogin_open = true
+	_chat.reset_session()
 	_clear_session()
 	_hud.toast("Session expirée : reconnecte-toi.")
-	await _show_login(Authority.current as RemoteAuthority)
+	await _show_login(Authority.current as RemoteAuthority, (Authority.current as RemoteAuthority).username)
 	_save_session((Authority.current as RemoteAuthority).base_url, Authority.current as RemoteAuthority)
 	_relogin_open = false
+	_chat.show()
 	(Authority.current as RemoteAuthority).resume_live()
 	_refresh_all()
 
@@ -147,6 +153,10 @@ func _on_session_lost() -> void:
 ## Retour arrière universel (bouton Retour Android, touche Échap) : ferme la couche la plus haute.
 ## Retourne false si on est déjà au niveau le plus haut (carte du monde).
 func _go_back() -> bool:
+	if _relogin_open:
+		return true
+	if _chat and _chat.visible and _chat.close_top():
+		return true
 	if _search != null and is_instance_valid(_search) and _search.close_top():
 		return true
 	if _sale_overlay != null and is_instance_valid(_sale_overlay):
@@ -240,6 +250,13 @@ func _start() -> void:
 	_search.go_pressed.connect(_on_search_go)
 	_search.field().focus_entered.connect(func() -> void: _tut_flag("search"))
 	_search.bar_control().set_meta("tut", "hud_search")
+	var chat_layer := CanvasLayer.new()
+	chat_layer.layer = 32
+	add_child(chat_layer)
+	_chat = ChatDock.new()
+	chat_layer.add_child(_chat)
+	_chat.unread_changed.connect(_hud.set_unread)
+	_chat.setup(Authority.current as RemoteAuthority)
 	_setup_guide()
 	_missions_dock = MissionsDock.new()
 	add_child(_missions_dock)
@@ -820,6 +837,8 @@ func _on_nav_pressed(id: String) -> void:
 			_open_settings()
 		"profile":
 			_open_profile()
+		"messages":
+			_chat.open_inbox()
 		"ranking":
 			_open_ranking("level")
 		_:
@@ -931,6 +950,11 @@ func _open_ranking(metric: String) -> void:
 			_show_ranking(id.substr(7))
 		elif id.begins_with("player:"):
 			_show_player_sheet(int(id.substr(7)), metric)
+		elif id.begins_with("message:"):
+			for entry: Dictionary in _state().world_players:
+				if int(entry.id) == int(id.substr(8)):
+					_chat.open_thread(int(entry.id), str(entry.name))
+					break
 		elif id == "contracts":
 			_open_contracts()
 		elif id.begins_with("propose:"):
@@ -958,11 +982,17 @@ func _show_player_sheet(pid: int, back_metric: String) -> void:
 	for e in _all_rank_entries(_state()):
 		var ed: Dictionary = e
 		if int(ed["id"]) == pid:
+			var actions: Array = []
+			if not bool(ed.is_player):
+				if bool(ed.simulated):
+					actions.append(["propose:" + str(ed.name), "Proposer un contrat", UiTheme.BLUE])
+				elif Authority.is_remote:
+					actions.append(["message:" + str(pid), "Message", UiTheme.GREEN])
 			_info_panel.show_sections([{"title": str(ed["name"]) + (" · société simulée" if bool(ed["simulated"]) else ""),
 				"rows": [["Niveau", str(ed["level"])], ["Entreprises", str(ed["enterprises"])], ["Parcelles", str(ed["parcels"])],
 					["Valeur des entreprises", Money.format_short(int(ed["enterprise_value"]))], ["Chiffre d'affaires", Money.format_short(int(ed["sales_total"]))],
 					["Fortune", Money.format_short(int(ed["wealth"]))]],
-				"buttons": [] if bool(ed["is_player"]) or not bool(ed["simulated"]) else [["propose:" + str(ed["name"]), "Proposer un contrat", UiTheme.BLUE]]}])
+				"buttons": actions}])
 			return
 
 

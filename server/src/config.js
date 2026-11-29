@@ -22,6 +22,7 @@ export function loadConfig(overrides = {}) {
     directUrl: env.DIRECT_URL || env.DATABASE_URL,
     autoMigrate: env.AUTO_MIGRATE !== '0',
     poolMax: int(env.PG_POOL_MAX, 10),
+    worldId: int(env.WORLD_ID, 1),
     worldCode: env.WORLD_CODE || 'main',
     worldSeed: int(env.WORLD_SEED, 2026),
     tickMs: int(env.TICK_MS, 150000),

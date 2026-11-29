@@ -11,6 +11,10 @@ var _pass: LineEdit
 var _login_btn: Button
 var _create_btn: Button
 var _status: Label
+var _center := CenterContainer.new()
+var _fields := GridContainer.new()
+var _heading := VBoxContainer.new()
+var _bounds := Rect2()
 var _busy: bool = false
 
 
@@ -34,32 +38,36 @@ func setup(remote: RemoteAuthority, prefill_user: String = "") -> void:
 	back.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	back.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(back)
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(center)
+	_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_center)
 	var card := PanelContainer.new()
 	card.add_theme_stylebox_override("panel", UiTheme.a_panel())
-	center.add_child(card)
+	_center.add_child(card)
 	var box := VBoxContainer.new()
-	box.custom_minimum_size = Vector2(560, 0)
+	box.custom_minimum_size = Vector2(maxf(560, UiTheme.sp(280)), 0)
 	box.add_theme_constant_override("separation", 12)
 	card.add_child(box)
 
-	box.add_child(UiTheme.a_label("EMPIRE WORLD", 40, UiTheme.A_ACTION, true))
-	box.add_child(UiTheme.a_label("Monde en ligne · %s" % _host_of(remote.base_url), 20, UiTheme.A_SOFT))
+	box.add_child(_heading)
+	_heading.add_child(UiTheme.a_label("EMPIRE WORLD", 40, UiTheme.A_ACTION, true))
+	_heading.add_child(UiTheme.a_label("Monde en ligne · %s" % _host_of(remote.base_url), 20, UiTheme.A_SOFT))
 
-	box.add_child(UiTheme.a_label("Pseudo", 18, UiTheme.A_SOFT))
+	box.add_child(_fields)
 	_user = _field(false)
-	_user.text = prefill_user
-	box.add_child(_user)
-	box.add_child(UiTheme.a_label("Mot de passe", 18, UiTheme.A_SOFT))
 	_pass = _field(true)
-	box.add_child(_pass)
+	_user.text = prefill_user
+	for field: LineEdit in [_user, _pass]:
+		var col := VBoxContainer.new()
+		col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_fields.add_child(col)
+		var caption := "Mot de passe" if field.secret else "Pseudo"
+		field.accessibility_name = caption
+		col.add_child(UiTheme.a_label(caption, UiTheme.fs(18, 12), UiTheme.A_SOFT))
+		col.add_child(field)
 
 	_status = UiTheme.a_label("", 20, UiTheme.A_WARN)
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_status.custom_minimum_size = Vector2(0, 52)
+	_status.hide()
 	box.add_child(_status)
 
 	var row := HBoxContainer.new()
@@ -79,12 +87,28 @@ func setup(remote: RemoteAuthority, prefill_user: String = "") -> void:
 	row.add_child(_create_btn)
 	_user.text_submitted.connect(func(_t: String) -> void: _pass.grab_focus())
 	_pass.text_submitted.connect(func(_t: String) -> void: _submit(false))
-	(_user if prefill_user == "" else _pass).grab_focus.call_deferred()
+	# Sur écran tactile, seul le toucher du joueur commence la session de saisie.
+	if not DisplayServer.is_touchscreen_available():
+		(_user if prefill_user == "" else _pass).grab_focus()
+	_process(0)
+
+
+func _process(_delta: float) -> void:
+	var rect := UiTheme.available_rect(size)
+	if rect == _bounds:
+		return
+	_bounds = rect
+	var shallow := rect.size.y < 540 or rect.size.y < size.y * 0.8
+	_heading.visible = not shallow
+	_fields.columns = 2 if shallow else 1
+	_center.position = rect.position
+	_center.size = rect.size
 
 
 ## Message affiché d'emblée (ex. serveur injoignable au lancement) ; la connexion se retente avec le bouton.
 func set_notice(text: String) -> void:
 	_status.add_theme_color_override("font_color", UiTheme.A_WARN)
+	_status.show()
 	_status.text = text
 
 
@@ -98,9 +122,10 @@ func auto_submit(username: String, password: String, create: bool) -> void:
 func _field(secret: bool) -> LineEdit:
 	var e := LineEdit.new()
 	e.secret = secret
+	e.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_PASSWORD if secret else LineEdit.KEYBOARD_TYPE_DEFAULT
 	e.max_length = 200 if secret else 24
-	e.custom_minimum_size = Vector2(0, 56)
-	e.add_theme_font_size_override("font_size", 24)
+	e.custom_minimum_size = Vector2(0, maxf(56, UiTheme.tap()))
+	e.add_theme_font_size_override("font_size", UiTheme.fs(24, 16))
 	e.add_theme_color_override("font_color", UiTheme.A_TEXT)
 	var normal: StyleBoxFlat = UiTheme.a_box(UiTheme.NAVY_DARK, UiTheme.A_BORDER, 0)
 	var focus: StyleBoxFlat = UiTheme.a_box(UiTheme.NAVY_DARK, UiTheme.A_FOCUS, 0)
@@ -117,6 +142,7 @@ func _host_of(url: String) -> String:
 func _submit(create: bool) -> void:
 	if _busy:
 		return
+	_status.show()
 	var name_text: String = _user.text.strip_edges()
 	if name_text.length() < 3 or _pass.text.length() < 8:
 		_status.text = "Pseudo : 3 caractères minimum · mot de passe : 8 caractères minimum."

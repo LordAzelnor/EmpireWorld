@@ -77,12 +77,17 @@ export class Auth {
   async authenticate(token) {
     if (typeof token !== 'string' || token.length < 20 || token.length > 100) return null;
     const r = await this.pool.query(
-      `SELECT s.id AS session_id, a.id AS account_id, a.username, h.id AS holding_id
+      `SELECT s.id AS session_id, s.expires_at, a.id AS account_id, a.username, h.id AS holding_id
          FROM sessions s JOIN accounts a ON a.id = s.account_id JOIN holdings h ON h.account_id = a.id AND h.world_id = $2
         WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now()`, [sha256(token), this.world.worldId]);
     const row = r.rows[0];
-    return row ? { sessionId: row.session_id, accountId: row.account_id, username: row.username, holdingId: row.holding_id } : null;
+    return row ? { sessionId: row.session_id, expiresAt: row.expires_at.getTime(), accountId: row.account_id, username: row.username, holdingId: row.holding_id } : null;
   }
 
-  async logout(sessionId) { await this.pool.query('UPDATE sessions SET revoked_at = now() WHERE id=$1', [sessionId]); }
+  async logout(sessionId) {
+    await this.pool.query('UPDATE sessions SET revoked_at = now() WHERE id=$1', [sessionId]);
+    for (const client of this.world.clients) {
+      if (client.sessionId === sessionId) { this.world.clients.delete(client); client.invalidate(); }
+    }
+  }
 }

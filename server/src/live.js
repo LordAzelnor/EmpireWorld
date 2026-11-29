@@ -12,18 +12,28 @@ export function attachLive({ server, world, auth, log }) {
   wss.on('connection', (ws) => {
     const client = {
       holdingId: 0, accountId: 0, alive: true,
-      send(obj) { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(obj)); },
+      send(obj) {
+        if (ws.readyState !== ws.OPEN) return;
+        if (Date.now() >= client.expiresAt) { client.invalidate(); return; }
+        ws.send(JSON.stringify(obj));
+      },
+      invalidate() { ws.close(4401, 'session expirée'); },
       close() { try { ws.close(1001, 'arrêt du service'); } catch { /* ignoré */ } },
     };
     const authTimer = setTimeout(() => ws.close(4001, 'auth requise'), 5000);
+    let authenticating = false;
     ws.on('pong', () => { client.alive = true; });
     ws.on('message', async (data) => {
       let msg;
       try { msg = JSON.parse(data.toString()); } catch { return; }
       try {
         if (msg.type === 'auth') {
+          if (authenticating) { ws.close(4401, 'session déjà attribuée'); return; }
+          authenticating = true;
           const account = await auth.authenticate(msg.token);
           if (!account) { ws.close(4401, 'session invalide'); return; }
+          if (ws.readyState !== ws.OPEN) return;
+          client.sessionId = account.sessionId; client.expiresAt = account.expiresAt;
           clearTimeout(authTimer);
           client.holdingId = account.holdingId; client.accountId = account.accountId;
           world.clients.add(client);

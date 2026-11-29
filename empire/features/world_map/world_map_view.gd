@@ -192,6 +192,27 @@ func _closed(rings: Array[PackedVector2Array]) -> Array[PackedVector2Array]:
 	return result
 
 
+# Les vitesses de glissé sont en pixels écran et de signe opposé au mouvement de la caméra.
+func _bounded_x(x: float, zoom: float) -> float:
+	if _map_rect.size.x <= 0.0 or zoom <= 0.0:
+		return x
+	var half_width := size.x / (2.0 * zoom)
+	if 2.0 * half_width >= _map_rect.size.x:
+		return _map_rect.get_center().x
+	return clampf(x, _map_rect.position.x + half_width, _map_rect.end.x - half_width)
+
+
+func _pan(pixels: Vector2) -> void:
+	var next := _camera - pixels / _zoom
+	next.x = _bounded_x(next.x, _zoom)
+	if pixels.x != 0.0 and is_equal_approx(next.x, _bounded_x(next.x - signf(pixels.x), _zoom)):
+		_fling.x = 0.0
+		_last_velocity.x = 0.0
+	if next != _camera:
+		_camera = next
+		queue_redraw()
+
+
 func fit_to_world(animated: bool = false) -> void:
 	if size.x < 10.0 or size.y < 10.0:
 		return
@@ -203,7 +224,7 @@ func fit_to_world(animated: bool = false) -> void:
 	if animated:
 		_animate_to(center, z)
 	else:
-		_camera = center
+		_camera = Vector2(_bounded_x(center.x, z), center.y)
 		_zoom = z
 		_anim = false
 	queue_redraw()
@@ -234,7 +255,7 @@ func open_region(index: int, animated: bool = true) -> void:
 	if animated:
 		_animate_to(center, z)
 	else:
-		_camera = center
+		_camera = Vector2(_bounded_x(center.x, z), center.y)
 		_zoom = z
 		_anim = false
 	_show_region(index)
@@ -262,15 +283,22 @@ func _region_at_focus(screen_pos: Vector2, world_pos: Vector2) -> int:
 	return index if _index.by_region.has(index) else -1
 
 
-func zoom_by(factor: float, around: Vector2 = Vector2(-1, -1)) -> void:
+func zoom_by(factor: float, around: Vector2 = Vector2(-1, -1), previous: Vector2 = Vector2(-1, -1)) -> void:
 	if around.x < 0.0:
 		around = size / 2.0
-	var before: Vector2 = _screen_to_world(around)
+	if previous == Vector2(-1, -1):
+		previous = around
+	var before: Vector2 = _screen_to_world(previous)
 	var target: int = -1
 	if factor > 1.0 and _open_region < 0:
-		target = _region_at_focus(around, before)
+		target = _region_at_focus(previous, before)
+	var previous_zoom := _zoom
 	_zoom = clampf(_zoom * factor, _min_zoom, MAX_ZOOM)
+	if _zoom == previous_zoom:
+		_pan(around - previous)
+		return
 	_camera = before - (around - size / 2.0) / _zoom
+	_camera.x = _bounded_x(_camera.x, _zoom)
 	_anim = false
 	if target >= 0 and _zoom >= _region_fit_zoom(target) * REGION_ENTER_RATIO:
 		_show_region(target)
@@ -298,8 +326,9 @@ func focus_parcel(index: int, zoom: float = 90.0) -> void:
 	var d: Dictionary = _index.parcels[index]
 	if _open_region != int(d["region"]):
 		open_region(int(d["region"]), false)
-	_camera = Vector2(float(d["x"]), float(d["y"]))
 	_zoom = clampf(zoom, _fit_zoom, MAX_ZOOM)
+	_camera = Vector2(_bounded_x(float(d["x"]), _zoom), float(d["y"]))
+	_fling = Vector2.ZERO
 	_anim = false
 	_selected = index
 	queue_redraw()
@@ -307,7 +336,8 @@ func focus_parcel(index: int, zoom: float = 90.0) -> void:
 
 
 func _animate_to(cam: Vector2, zoom: float) -> void:
-	_target_camera = cam
+	_fling = Vector2.ZERO
+	_target_camera = Vector2(_bounded_x(cam.x, zoom), cam.y)
 	_target_zoom = zoom
 	_anim = true
 	set_process(true)
@@ -315,9 +345,8 @@ func _animate_to(cam: Vector2, zoom: float) -> void:
 
 func _process(delta: float) -> void:
 	if _fling.length() > 25.0 and not _pressed and not _pinching:
-		_camera -= _fling * delta / _zoom
+		_pan(_fling * delta)
 		_fling *= exp(-4.5 * delta)
-		queue_redraw()
 	else:
 		_fling = Vector2.ZERO
 	if not _anim:
@@ -327,6 +356,7 @@ func _process(delta: float) -> void:
 	var w: float = 1.0 - exp(-9.0 * delta)
 	_camera = _camera.lerp(_target_camera, w)
 	_zoom = exp(lerpf(log(_zoom), log(_target_zoom), w))
+	_camera.x = _bounded_x(_camera.x, _zoom)
 	if _camera.distance_to(_target_camera) * _zoom < 0.5 and absf(_zoom / _target_zoom - 1.0) < 0.003:
 		_camera = _target_camera
 		_zoom = _target_zoom
@@ -343,6 +373,8 @@ func _try_fit() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_RESIZED:
 		_try_fit()
+		_camera.x = _bounded_x(_camera.x, _zoom)
+		_target_camera.x = _bounded_x(_target_camera.x, _target_zoom)
 		queue_redraw()
 
 
@@ -442,13 +474,13 @@ func _touch_input(event: InputEvent) -> void:
 			var b: Vector2 = pts2[1]
 			var d: float = a.distance_to(b)
 			var mid: Vector2 = (a + b) / 2.0
-			_camera -= (mid - _pinch_mid) / _zoom   # deux doigts : on déplace aussi
 			if _pinch_dist > 1.0:
-				zoom_by(d / _pinch_dist, mid)
+				zoom_by(d / _pinch_dist, mid, _pinch_mid)
+			else:
+				_pan(mid - _pinch_mid)
 			_pinch_dist = d
 			_pinch_mid = mid
 			_anim = false
-			queue_redraw()
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -466,6 +498,8 @@ func _gui_input(event: InputEvent) -> void:
 		elif mb.button_index == MOUSE_BUTTON_LEFT:
 			if mb.pressed:
 				_pressed = true
+				_last_velocity = Vector2.ZERO
+				_fling = Vector2.ZERO
 				_dragging = false
 				_press_pos = mb.position
 			else:
@@ -485,9 +519,8 @@ func _gui_input(event: InputEvent) -> void:
 				_dragging = true
 			if _dragging:
 				_last_velocity = mm.velocity
-				_camera -= mm.relative / _zoom
+				_pan(mm.relative)
 				_anim = false
-				queue_redraw()
 		else:
 			_update_hover(mm.position)
 	elif event is InputEventMagnifyGesture:

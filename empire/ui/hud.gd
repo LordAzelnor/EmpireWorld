@@ -21,9 +21,9 @@ const NAV: Array = [
 	["employees", "Employés", UiIcon.Kind.PERSON, "#1dd1a1"],
 	["finance", "Finance", UiIcon.Kind.CHART, "#a55eea"],
 	["ranking", "Social", UiIcon.Kind.TROPHY, "#ffd32a"],
-	["messages", "Messages", UiIcon.Kind.MAIL, "#ff6b9d"],
 ]
 
+var _unread_badge: Label
 var _level_icon: UiIcon
 var _xp_bar: ProgressBar
 var _money_label: Label
@@ -560,9 +560,29 @@ func _build_top_bar() -> void:
 	bar.add_child(_pill(UiIcon.Kind.COINS, _money_label))
 	_time_label = UiTheme.label("", 22)
 	bar.add_child(_pill(UiIcon.Kind.CLOCK, _time_label))
+	var mail_size := maxf(70, UiTheme.tap())
+	var mail := _icon_button(UiIcon.Kind.MAIL, UiTheme.BLUE, mail_size, 42)
+	mail.name = "MailButton"
+	mail.tooltip_text = "Messagerie"
+	mail.accessibility_name = "Messagerie"
+	mail.pressed.connect(func() -> void: nav_pressed.emit("messages"))
+	bar.add_child(mail)
+	_unread_badge = UiTheme.a_label("", UiTheme.fs(19, 12), Color.WHITE, true)
+	_unread_badge.add_theme_stylebox_override("normal", UiTheme.a_box(UiTheme.RED, UiTheme.RED, 0, 32, 4))
+	_unread_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mail.add_child(_unread_badge)
+	_unread_badge.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	_unread_badge.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_unread_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_unread_badge.hide()
 	var gear: Button = _icon_button(UiIcon.Kind.GEAR, UiTheme.BLUE, 70, 44)
 	gear.pressed.connect(func() -> void: nav_pressed.emit("settings"))
 	bar.add_child(gear)
+
+
+func set_unread(count: int) -> void:
+	_unread_badge.text = str(count)
+	_unread_badge.visible = count > 0
 
 
 ## Pastille dont l'icône est un glyphe texte (énergie).

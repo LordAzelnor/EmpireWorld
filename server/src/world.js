@@ -36,7 +36,7 @@ const COMMAND_ID = /^[A-Za-z0-9_-]{8,64}$/;
 export class World {
   constructor({ pool, link, config, log = () => {}, faults }) {
     this.pool = pool; this.link = link; this.config = config; this.log = log; this.faults = faults;
-    this.worldId = 1;
+    this.worldId = config.worldId;
     this.mutex = new Mutex();
     this.versions = new Map();
     this.clients = new Set();
@@ -62,6 +62,7 @@ export class World {
   /** (Re)charge TOUT le monde depuis la base dans le serveur de jeu : c'est la reprise après redémarrage de l'un ou de l'autre. */
   async reloadAll() {
     const w = (await this.pool.query('SELECT code, seed, epoch_ms, tick_ms, last_tick, event_seq FROM worlds WHERE id=$1', [this.worldId])).rows[0];
+    if (w.code !== this.config.worldCode) throw new Error('WORLD_ID déjà attribué à un autre WORLD_CODE');
     this.epochMs = w.epoch_ms; this.tickMs = w.tick_ms; this.tick = w.last_tick; this.cursor = w.event_seq;
     const hello = await this.link.request('hello');
     if (!hello.ok || Number(hello.seed) !== Number(w.seed)) throw new Error(`graine du monde incohérente : base ${w.seed}, serveur de jeu ${hello.seed}`);

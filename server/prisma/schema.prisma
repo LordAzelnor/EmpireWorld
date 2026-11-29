@@ -168,3 +168,22 @@ model Deadline {
   @@index([worldId, dueTick])
   @@map("deadlines")
 }
+
+model ChatMessage {
+  id          BigInt    @id @default(autoincrement())
+  worldId     Int       @map("world_id")
+  authorId    BigInt    @map("author_id")
+  recipientId BigInt?   @map("recipient_id")
+  pairLow     BigInt?   @default(dbgenerated()) @map("pair_low")
+  pairHigh    BigInt?   @default(dbgenerated()) @map("pair_high")
+  sendId      String    @map("send_id")
+  body        String
+  createdAt   DateTime  @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+  readAt      DateTime? @map("read_at") @db.Timestamptz(6)
+
+  @@unique([worldId, authorId, sendId])
+  @@index([worldId, pairLow, pairHigh, id(sort: Desc)], map: "chat_thread_idx")
+  @@index([worldId, recipientId, id(sort: Desc)], map: "chat_inbox_idx")
+  @@index([worldId, authorId, createdAt(sort: Desc)], map: "chat_author_idx")
+  @@map("chat_messages")
+}
