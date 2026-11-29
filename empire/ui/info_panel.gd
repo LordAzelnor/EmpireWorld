@@ -7,6 +7,8 @@ signal closed()
 signal setting_changed(key: String, value: Variant)
 signal action_pressed(id: String)
 
+const RankBanner = preload("res://empire/ui/rank_banners/bandeau_classement.gd")
+
 var _box: VBoxContainer
 var _title: Label
 var _scroll: ScrollContainer
@@ -27,6 +29,9 @@ func _init(title: String = "") -> void:
 	center.add_child(card)
 	var outer := VBoxContainer.new()
 	outer.custom_minimum_size = Vector2(900, 0)
+	if title == "Classement":
+		resized.connect(_size_ranking.bind(outer))
+		_size_ranking(outer)
 	outer.add_theme_constant_override("separation", 14)
 	card.add_child(outer)
 	var top := HBoxContainer.new()
@@ -54,6 +59,13 @@ func _init(title: String = "") -> void:
 	_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_box.add_theme_constant_override("separation", 12)
 	scroll.add_child(_box)
+
+
+func _size_ranking(outer: Control) -> void:
+	if UiTheme.compact_mode():
+		outer.custom_minimum_size.x = UiTheme.sp(minf(660.0, UiTheme.window_size().x * 0.84))
+	else:
+		outer.custom_minimum_size.x = 900.0
 
 
 func title_text() -> String:
@@ -260,8 +272,18 @@ func show_ranking(metrics: Array, current: String, rows: Array) -> void:
 	contracts_btn.pressed.connect(func() -> void: action_pressed.emit("contracts"))
 	flow.add_child(contracts_btn)
 	_box.add_child(flow)
+	var reduced_motion := OS.has_feature("web") and bool(JavaScriptBridge.eval("window.matchMedia('(prefers-reduced-motion: reduce)').matches"))
 	for r in rows:
 		var rd: Dictionary = r
+		var place := int(rd["rank"])
+		if RankBanner.tier_for(place) >= 0:
+			var banner := RankBanner.new()
+			banner.setup(place, rd["name"], str(rd["level"]), rd["points_text"], rd.get("avatar_texture"), reduced_motion)
+			banner.accessibility_description = "%s · %s\n%s" % [rd["metric_label"], rd["value_text"], rd["sub_text"]]
+			banner.tooltip_text += "\n" + banner.accessibility_description
+			banner.pressed.connect(action_pressed.emit.bind("player:%d" % int(rd["id"])))
+			_box.add_child(banner)
+			continue
 		var card := PanelContainer.new()
 		var col: Color = UiTheme.NAVY_LIGHT.darkened(0.2) if bool(rd["is_player"]) else UiTheme.NAVY_DARK
 		card.add_theme_stylebox_override("panel", UiTheme.box(col, 20, 5, UiTheme.GOLD if bool(rd["is_player"]) else UiTheme.OUTLINE, false))
