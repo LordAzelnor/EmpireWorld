@@ -100,7 +100,7 @@ func login(p_username: String, password: String, create: bool = false) -> Dictio
 		last_error = str(rj.get("error", "http_%d" % int(r["status"])))
 		return {"ok": false, "error": last_error}
 	token = str(rj.get("token", ""))
-	username = p_username
+	username = str(rj.get("username", p_username))
 	holding_id = int(rj.get("holding_id", 0))
 	cursor = 0
 	_tick = 0
@@ -132,7 +132,6 @@ func resume(p_username: String, p_token: String) -> Dictionary:
 	server_build = str(wj.get("build", ""))
 	_read_clock(wj)
 	token = p_token
-	username = p_username
 	cursor = 0
 	_tick = 0
 	_emitted_seq = 0
@@ -144,7 +143,9 @@ func resume(p_username: String, p_token: String) -> Dictionary:
 		token = ""
 		last_error = "unauthorized" if int(r["status"]) == 401 else "http_%d" % int(r["status"])
 		return {"ok": false, "error": last_error}
-	_apply_update(r["json"], false)
+	var update: Dictionary = r["json"]
+	username = str(update.get("username", p_username))
+	_apply_update(update, false)
 	return {"ok": true, "error": ""}
 
 

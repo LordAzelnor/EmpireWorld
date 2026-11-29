@@ -34,6 +34,10 @@ test('MP, non-lus, confidentialité, reprise et deux mondes sur la même base', 
   }
   const A = await join(svc, 'Alpha'), B = await join(svc, 'Bravo'), C = await join(svc, 'Charlie');
   const D = await join(other, 'Delta');
+  for (const p of [A, B]) {
+    assert.equal((await p.cmd('FoundSociety', { name: 'Ma société', family: 'agriculture' })).accepted, true);
+    assert.equal((await p.sync(-1)).username, p.name);
+  }
   const url = peer => '/v1/chat/' + (peer?.holdingId ?? 'global');
   const post = (p, peer, body, key = newId()) => p.http('POST', url(peer), { body, send_id: key });
   const history = (p, peer, query = '') => p.http('GET', url(peer) + query);
@@ -45,6 +49,7 @@ test('MP, non-lus, confidentialité, reprise et deux mondes sur la même base', 
   await assert.rejects(post(A, B, privateText, key));
   const retry = await post(A, B, privateText, key);
   assert.equal(retry.replayed, true);
+  assert.equal(retry.message.is_own, true);
   await waitFor(() => seen(B, privateText));
   assert.equal((await history(B, A)).messages.length, 1);
   assert.equal((await post(A, C, privateText, key)).status, 409);
@@ -60,10 +65,26 @@ test('MP, non-lus, confidentialité, reprise et deux mondes sur la même base', 
   assert.equal(JSON.stringify(await C.sync(0)).includes(privateText), false);
   await post(B, A, 'Réponse');
   await waitFor(() => seen(A, 'Réponse'));
-  assert.deepEqual((await history(B, A)).messages, (await history(A, B)).messages);
+  const privateA = (await history(A, B)).messages;
+  assert.deepEqual((await history(B, A)).messages, privateA.map(m => ({ ...m, is_own: !m.is_own })));
+  assert.deepEqual(privateA.map(m => m.is_own), [true, true, false]);
   assert.equal((await inbox(A)).threads.length, 1);
-  await post(A, null, 'Bonjour au monde');
-  await waitFor(() => seen(C, 'Bonjour au monde'));
+  for (const [author, body] of [[A, 'Bonjour au monde'], [B, 'Bonjour de Bravo']]) {
+    const sent = await post(author, null, body);
+    assert.equal(sent.message.is_own, true);
+    assert.equal(sent.message.author_name, 'Ma société');
+    assert.equal(sent.message.author_username, author.name);
+    for (const viewer of [A, B, C]) {
+      await waitFor(() => seen(viewer, body));
+      const live = viewer.frames.find(f => f.message?.id === sent.message.id).message;
+      const saved = (await history(viewer, null)).messages.find(m => m.id === sent.message.id);
+      for (const message of [live, saved]) {
+        assert.equal(message.author_id, author.holdingId);
+        assert.equal(message.author_username, author.name);
+        assert.equal(message.is_own, viewer === author);
+      }
+    }
+  }
   assert.equal((await inbox(B)).total, 0);
   assert.equal(seen(C, privateText), false);
   assert.equal(seen(D, 'Bonjour au monde'), false);

@@ -5,9 +5,14 @@ import { HttpError } from './world.js';
 const PAGE = 30;
 const fields = `m.id, m.author_id, m.recipient_id, m.body, m.read_at,
   (extract(epoch from m.created_at) * 1000)::bigint AS time_ms,
-  coalesce(nullif(h.name,''), a.username) AS author_name`;
+  coalesce(nullif(h.name,''), a.username) AS author_name, a.username AS author_username`;
 const sources = `chat_messages m JOIN holdings h ON (h.world_id,h.id)=(m.world_id,m.author_id)
   JOIN accounts a ON a.id=h.account_id`;
+
+function forViewer(message, holdingId) {
+  return { ...message, is_own: message.author_id === holdingId };
+}
+
 function number(value) {
   if (!/^\d+$/.test(String(value)) || !Number.isSafeInteger(Number(value)) || Number(value) <= 0)
     throw new HttpError(400, 'invalid_id', 'Identifiant incorrect');
@@ -43,8 +48,10 @@ async function emit(world, participants, event, mentions = []) {
   for (const client of recipients) {
     if (active.get(client.sessionId) !== client.holdingId) client.invalidate();
     else if (world.clients.has(client)) {
-      if (mentions.includes(client.holdingId)) client.send({ ...event, message: { ...event.message, mention_unread: true } });
-      else client.send(event);
+      if (!event.message) { client.send(event); continue; }
+      const message = forViewer(event.message, client.holdingId);
+      if (mentions.includes(client.holdingId)) message.mention_unread = true;
+      client.send({ ...event, message });
     }
   }
 }
@@ -115,7 +122,7 @@ export function attachChat(app, world, needAuth) {
     }
     const { rows } = await world.pool.query(`SELECT ${selection} FROM ${sources} WHERE m.world_id=$1 AND ${filter}
       ORDER BY m.id ${after ? 'ASC' : 'DESC'} LIMIT ${PAGE + 1}`, params);
-    const page = rows.slice(0, PAGE);
+    const page = rows.slice(0, PAGE).map(message => forViewer(message, me));
     res.json({ messages: after ? page : page.reverse(), more: rows.length > PAGE });
   });
 
@@ -146,7 +153,7 @@ export function attachChat(app, world, needAuth) {
     });
     if (!result.replayed) await emit(world, peer ? [me, peer] : null, { type: 'chat_message', message: result.message }, result.mentions);
     if (world.faults.fire('drop_response', 'ChatSend')) { req.socket.destroy(); return; }
-    res.json({ message: result.message, replayed: result.replayed });
+    res.json({ message: forViewer(result.message, me), replayed: result.replayed });
   });
 
   app.post('/v1/chat/:channel/read', async (req, res) => {
