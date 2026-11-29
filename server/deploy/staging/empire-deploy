@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# /usr/local/sbin/empire-deploy (root:root, 755) — mise à jour du staging, appelée à distance par l'utilisateur « deploy » via sudo.
+# Ce fichier est HORS du dépôt git sur la machine : un git pull ne peut pas le modifier (pas d'élévation de privilèges par le dépôt).
+set -euo pipefail
+APP=/opt/empire-world
+sudo -u empire git -C "$APP" pull --ff-only
+(cd "$APP/server" && sudo -u empire npm ci --omit=dev)
+systemctl restart empire-godot
+sleep 2
+systemctl restart empire-gateway
+sleep 4
+curl -fsS --max-time 10 http://127.0.0.1:8080/healthz && echo
+systemctl is-active empire-godot empire-gateway cloudflared
+echo "DEPLOIEMENT OK : $(git -C "$APP" log -1 --format='%h %s')"

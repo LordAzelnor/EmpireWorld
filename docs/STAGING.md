@@ -29,6 +29,13 @@ Environnement persistant servant de « production de test » : mêmes composants
 ## Variante : machine non exposée (Tailscale, box) — Cloudflare Tunnel
 Sans port public, `provision.sh` accepte `TUNNEL_TOKEN='…'` : il installe `cloudflared` (connexion sortante vers Cloudflare) au lieu de Caddy ; le pare-feu ne garde que SSH. Dans Cloudflare : Zero Trust › Networks › Tunnels › créer un tunnel « empire-staging » (type Cloudflared), copier le jeton, puis ajouter un *Public hostname* `staging.empworld.fun` → service `HTTP` `localhost:8080` (le CNAME DNS est créé tout seul). WSS passe par le tunnel (ping du jeu toutes les 25 s < délai d'inactivité de 100 s).
 
+## Déployer depuis PC SELM (sans se connecter à la main à PC IDF)
+Principe : SSH par clé via Tailscale vers un utilisateur `deploy` qui n'a le droit de lancer **qu'une seule commande** en root (`/usr/local/sbin/empire-deploy` : pull, `npm ci`, redémarrage des services, contrôle). Ce script est hors du dépôt : un `git pull` ne peut pas le modifier.
+1. **PC SELM** (PowerShell, une fois) : `ssh-keygen -t ed25519 -C "PC-SELM"` puis afficher la clé publique : `type $env:USERPROFILE\.ssh\id_ed25519.pub`.
+2. **PC IDF** (une fois, en root, par SSH ou Codex) : `sudo bash /opt/empire-world/server/deploy/staging/setup-remote-deploy.sh 'ssh-ed25519 AAAA… PC-SELM'` (la clé **publique** seulement).
+3. **Chaque déploiement**, depuis PC SELM : commit + `git push origin main`, puis `.\tools\deploy-staging.ps1` (`-Hote` = nom Tailscale de PC IDF si différent de `pc-idf`). Le script refuse de partir s'il reste des changements non commités ou non poussés.
+Sécurité : jamais de mot de passe SSH, pas de commande libre à distance, la clé privée reste sur PC SELM.
+
 ## Mises à jour
 `bash /opt/empire-world/server/deploy/staging/update.sh` (pull, dépendances, redémarrage, contrôle). Les migrations s'appliquent au démarrage (`AUTO_MIGRATE=1`).
 
