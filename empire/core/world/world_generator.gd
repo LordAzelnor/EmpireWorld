@@ -20,6 +20,23 @@ const BLOCK_DEG: int = 1
 static var _prep: Dictionary = {}
 
 
+## Région du bloc terrestre de 1° contenant ce point. Les rayons relatifs départagent les régions voisines.
+static func region_for_block(rs: Ruleset, lon: float, lat: float) -> int:
+	var cx: float = floorf(lon) + 0.5
+	var cy: float = floorf(lat) + 0.5
+	var best: int = -1
+	var best_ratio: float = 1.0
+	for i in rs.regions.size():
+		var r: Dictionary = rs.regions[i]
+		var dx: float = (cx - float(r["lon"])) * cos(deg_to_rad((cy + float(r["lat"])) / 2.0))
+		var dy: float = cy - float(r["lat"])
+		var ratio: float = sqrt(dx * dx + dy * dy) / float(r["radius"])
+		if ratio <= best_ratio:
+			best_ratio = ratio
+			best = i
+	return best
+
+
 ## Blocs de 1° terrestres, rattachés à la région la plus proche (en rayon relatif).
 static func _prepare(rs: Ruleset, bm: BiomeMap) -> Dictionary:
 	if not _prep.is_empty():
@@ -49,21 +66,10 @@ static func _prepare(rs: Ruleset, bm: BiomeMap) -> Dictionary:
 						dens += rs.biome_density(b)
 			if land == 0:
 				continue
-			var cx: float = float(lon) + 0.5
-			var cy: float = float(lat) + 0.5
-			var best: int = -1
-			var best_ratio: float = 1.0
-			for i in n:
-				var r: Dictionary = rs.regions[i]
-				var dx: float = (cx - float(r["lon"])) * cos(deg_to_rad((cy + float(r["lat"])) / 2.0))
-				var dy: float = cy - float(r["lat"])
-				var ratio: float = sqrt(dx * dx + dy * dy) / float(r["radius"])
-				if ratio <= best_ratio:
-					best_ratio = ratio
-					best = i
+			var best: int = region_for_block(rs, lon, lat)
 			if best < 0:
 				continue
-			var coslat: float = cos(deg_to_rad(cy))
+			var coslat: float = cos(deg_to_rad(float(lat) + 0.5))
 			var w: float = float(dens) / 1000.0 * coslat
 			if w <= 0.0:
 				continue

@@ -1,8 +1,7 @@
 class_name WorldMapView
 extends Control
 ## Carte du monde réel (continents colorés par biome). Dézoomé : une bulle par région avec le
-## nombre de parcelles disponibles. Un clic sur une bulle zoome sur la région et fait apparaître
-## ses parcelles (des ronds) ; un clic sur un rond sélectionne la parcelle.
+## nombre de parcelles disponibles. Zoomer sur une région ou toucher sa bulle révèle ses parcelles.
 ## Le HUD (barres, boutons, fiches) est dans empire/ui/hud.gd.
 ## La vue ne modifie aucun état de jeu : elle émet seulement des signaux.
 
@@ -39,10 +38,14 @@ const RIVER_WIDTH: Dictionary = {1: 3.4, 2: 2.8, 3: 2.3, 4: 1.9, 5: 1.5, 6: 1.2}
 const SEA_COLOR: Color = Color("#1b3a5c")
 const MAX_ZOOM: float = 260.0
 const ENTER_ZOOM: float = 210.0          # au-delà, la parcelle sous le centre s'ouvre en vue détaillée
+const REGION_ENTER_RATIO: float = 0.8   # fraction du zoom qui cadre toute la région
+const REGION_EXIT_RATIO: float = 0.6    # évite les bascules répétées lors d'un petit mouvement inverse
 const DRAG_THRESHOLD: float = 10.0
 const DOUBLE_TAP_MS: int = 350
 
 var _index: WorldIndex = WorldIndex.new()
+var _rules: Ruleset
+var _region_bounds: Array[Rect2] = []
 var _map_tex: ImageTexture = null
 var _white_tex: ImageTexture = null
 var _land_mesh: ArrayMesh = null
@@ -73,7 +76,6 @@ var _last_velocity: Vector2 = Vector2.ZERO
 var _last_tap_ms: int = 0
 var _last_tap_pos: Vector2 = Vector2(-999, -999)
 var _open_region: int = -1
-var _open_fit_zoom: float = 40.0
 var _selected: int = -1
 var _auto_latched: bool = false
 var _hover_parcel: int = -1
@@ -106,6 +108,10 @@ func _make_layer(painter: Callable) -> Layer:
 
 func set_world(world: Dictionary, rs: Ruleset) -> void:
 	_index = WorldIndex.from_world(world)
+	_rules = rs
+	_region_bounds.clear()
+	for i in _index.regions.size():
+		_region_bounds.append(_index.region_bounds(i))
 	var bm: BiomeMap = BiomeMap.load_default()
 	_bm = bm
 	_decor.clear()
@@ -203,47 +209,73 @@ func fit_to_world(animated: bool = false) -> void:
 	queue_redraw()
 
 
-func open_region(index: int, animated: bool = true) -> void:
-	if index < 0 or index >= _index.regions.size():
-		return
+func _region_fit_zoom(index: int) -> float:
+	var extent: Vector2 = _region_bounds[index].grow(3.0).size
+	return clampf(minf(size.x / extent.x, size.y / extent.y), _fit_zoom, MAX_ZOOM)
+
+
+func _show_region(index: int) -> void:
 	_open_region = index
 	_selected = -1
-	var b: Rect2 = _index.region_bounds(index)
+	_hover_parcel = -1
+	_hover_bubble = -1
+	_auto_latched = false
 	if not _decor.has(index) and _bm != null:
-		_decor[index] = MapDecor.build(_bm, b.grow(4.0), index * 7 + 3)
-	var pad: float = 3.0
-	var z: float = minf(size.x / (b.size.x + pad * 2.0), size.y / (b.size.y + pad * 2.0))
-	z = clampf(z, _fit_zoom, MAX_ZOOM)
-	_open_fit_zoom = z
-	if animated:
-		_animate_to(b.get_center(), z)
-	else:
-		_camera = b.get_center()
-		_zoom = z
+		_decor[index] = MapDecor.build(_bm, _region_bounds[index].grow(4.0), index * 7 + 3)
 	queue_redraw()
 	region_opened.emit(_index.regions[index])
 
 
-func close_region() -> void:
+func open_region(index: int, animated: bool = true) -> void:
+	if index < 0 or index >= _index.regions.size():
+		return
+	var center: Vector2 = _region_bounds[index].get_center()
+	var z: float = _region_fit_zoom(index)
+	if animated:
+		_animate_to(center, z)
+	else:
+		_camera = center
+		_zoom = z
+		_anim = false
+	_show_region(index)
+
+
+func close_region(recenter: bool = true) -> void:
 	if _open_region < 0:
 		return
 	_open_region = -1
 	_selected = -1
 	_hover_parcel = -1
-	fit_to_world(true)
+	if recenter:
+		fit_to_world(true)
 	region_closed.emit()
 	queue_redraw()
+
+
+func _region_at_focus(screen_pos: Vector2, world_pos: Vector2) -> int:
+	var bubble: int = _bubble_at(screen_pos)
+	if bubble >= 0:
+		return bubble
+	if _bm == null or not _bm.is_land(world_pos.x, -world_pos.y):
+		return -1
+	var index: int = WorldGenerator.region_for_block(_rules, world_pos.x, -world_pos.y)
+	return index if _index.by_region.has(index) else -1
 
 
 func zoom_by(factor: float, around: Vector2 = Vector2(-1, -1)) -> void:
 	if around.x < 0.0:
 		around = size / 2.0
 	var before: Vector2 = _screen_to_world(around)
+	var target: int = -1
+	if factor > 1.0 and _open_region < 0:
+		target = _region_at_focus(around, before)
 	_zoom = clampf(_zoom * factor, _min_zoom, MAX_ZOOM)
 	_camera = before - (around - size / 2.0) / _zoom
 	_anim = false
-	if _open_region >= 0 and _zoom < _open_fit_zoom * 0.6:
-		close_region()
+	if target >= 0 and _zoom >= _region_fit_zoom(target) * REGION_ENTER_RATIO:
+		_show_region(target)
+	elif factor < 1.0 and _open_region >= 0 and _zoom <= maxf(_min_zoom, _region_fit_zoom(_open_region) * REGION_EXIT_RATIO):
+		close_region(false)
 	queue_redraw()
 
 

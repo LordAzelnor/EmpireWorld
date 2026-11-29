@@ -13,14 +13,70 @@ func check(c: bool, m: String) -> void:
 		_failures.append(m)
 
 
-func _click(pos: Vector2) -> void:
+func _click(pos: Vector2, button: MouseButton = MOUSE_BUTTON_LEFT) -> void:
 	for pressed in [true, false]:
 		var ev := InputEventMouseButton.new()
-		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.button_index = button
 		ev.pressed = pressed
 		ev.position = pos
 		ev.global_position = pos
 		root.push_input(ev)
+
+
+func _pinch(map: WorldMapView, center: Vector2, start: float, finish: float) -> void:
+	for stage in 3:
+		for finger in 2:
+			var direction: Vector2 = Vector2.LEFT if finger == 0 else Vector2.RIGHT
+			if stage == 1:
+				var drag := InputEventScreenDrag.new()
+				drag.index = finger
+				drag.position = center + direction * finish
+				map._gui_input(drag)
+			else:
+				var touch := InputEventScreenTouch.new()
+				touch.index = finger
+				touch.pressed = stage == 0
+				touch.position = center + direction * (start if touch.pressed else finish)
+				map._gui_input(touch)
+
+
+func _map_zoom(scene: Node, tag: String) -> void:
+	var map: WorldMapView = scene.get("_map")
+	var region: Dictionary
+	for r: Dictionary in map._index.regions:
+		if r["id"] == "russie_ouest":
+			region = r
+			break
+	var world := Vector2(region["cx"], region["cy"])
+	var anchor: Vector2 = map._world_to_screen(world)
+	var window_pos: Vector2 = root.get_final_transform() * (map.get_global_transform_with_canvas() * anchor)
+	for step in 32:
+		_click(window_pos, MOUSE_BUTTON_WHEEL_UP)
+		if map._open_region >= 0:
+			break
+	check(scene.get("_open_region_index") == region["index"], tag + "molette : les parcelles de Russie occidentale apparaissent")
+	_click(window_pos, MOUSE_BUTTON_WHEEL_DOWN)
+	check(map._open_region == region["index"], tag + "un cran inverse garde les parcelles")
+	for step in 32:
+		_click(window_pos, MOUSE_BUTTON_WHEEL_DOWN)
+		if map._open_region < 0:
+			break
+	check(scene.get("_open_region_index") == -1 and not map._anim, tag + "dézoom : retour aux bulles sans recentrage")
+	check(map._screen_to_world(anchor).distance_to(world) < 0.01, tag + "la molette conserve le point géographique visé")
+	map.fit_to_world()
+	world = Vector2(39.375, -58.375)
+	anchor = map._world_to_screen(world)
+	check(map._bubble_at(anchor) < 0, tag + "le pincement vise du terrain hors des bulles")
+	_pinch(map, anchor, 8.0, 96.0)
+	check(map._open_region == region["index"], tag + "le pincement ouvre la région du terrain visé")
+	_pinch(map, anchor, 96.0, 8.0)
+	check(map._open_region == -1 and not map._anim, tag + "le pincement inverse revient au monde")
+	check(map._screen_to_world(anchor).distance_to(world) < 0.01, tag + "le milieu des doigts reste ancré")
+	map.fit_to_world()
+	anchor = map._world_to_screen(Vector2(-35, -34))
+	map.zoom_by(15.0, anchor)
+	check(map._open_region == -1, tag + "zoomer en plein Atlantique garde la vue monde")
+	map.fit_to_world()
 
 
 func _find_action(n: Node, tag: String) -> Button:
@@ -133,6 +189,7 @@ func _run(size: Vector2i) -> void:
 	var hud: Control = scene.get("_hud")
 	var parcels: Dictionary = scene.get("_parcels_by_id")
 	var tag: String = "[%dx%d] " % [size.x, size.y]
+	_map_zoom(scene, tag)
 	if OS.get_environment("UI_DEBUG") != "":
 		print("SIZE root=", root.size, " ds=", DisplayServer.window_get_size(), " pv_margin_h=", (scene.get_viewport().get_visible_rect()))
 	# --- parcelle achetable

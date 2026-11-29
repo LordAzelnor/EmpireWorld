@@ -37,6 +37,14 @@ Principe : SSH par clé via Tailscale vers un utilisateur `deploy` qui n'a le dr
 Sécurité : jamais de mot de passe SSH, pas de commande libre à distance, la clé privée reste sur PC SELM.
 
 ## Mises à jour
+
+Sur PC IDF, le minuteur `empire-staging-update.timer` vérifie `origin/main` toutes les deux minutes.
+Une fusion déclenche l’export Firefox et la mise à jour du serveur. L’export est préparé dans un répertoire temporaire, puis publié sous `/jeu/<commit>/` après vérification du serveur. Les joueurs reçoivent la nouvelle version en rouvrant le lien du jeu. Une branche de travail peut ainsi être testée avant sa fusion.
+
+Pour installer ou actualiser le minuteur, lancer en root `bash server/deploy/staging/setup-auto-update.sh /chemin/web_nothreads_release.zip` depuis une copie relue du dépôt. Utiliser le template Web de la version de Godot installée. L’argument est facultatif si le compte `empire` possède déjà le template. La publication Firefox utilise le service `empire-web` et son Caddyfile sur PC IDF.
+
+Consulter le prochain passage avec `systemctl list-timers empire-staging-update.timer` et le résultat avec `journalctl -u empire-staging-update.service -n 50`. Une mise à jour en échec est retentée au passage suivant. Pour suspendre les passages automatiques, utiliser `systemctl disable --now empire-staging-update.timer`.
+
 `bash /opt/empire-world/server/deploy/staging/update.sh` (pull, dépendances, redémarrage, contrôle). Les migrations s'appliquent au démarrage (`AUTO_MIGRATE=1`).
 
 ## Repartir d'un monde neuf
