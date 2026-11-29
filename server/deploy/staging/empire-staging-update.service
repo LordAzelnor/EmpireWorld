@@ -1,0 +1,12 @@
+[Unit]
+Description=Mise à jour du serveur Empire World et du client Firefox depuis main
+Wants=network-online.target
+After=network-online.target empire-gateway.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/empire-staging-update
+TimeoutStartSec=15min
+PrivateTmp=yes
+ProtectHome=yes
+Nice=10
