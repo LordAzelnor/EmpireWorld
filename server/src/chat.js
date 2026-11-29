@@ -13,7 +13,25 @@ function number(value) {
     throw new HttpError(400, 'invalid_id', 'Identifiant incorrect');
   return Number(value);
 }
-async function emit(world, participants, event) {
+// Les pseudos de connexion sont uniques et peuvent contenir des lettres Unicode, chiffres, points, tirets et soulignés.
+async function saveMentions(c, worldId, author, messageId, body) {
+  const names = [...body.matchAll(/(?<![\p{L}\p{N}_.@-])@([\p{L}\p{N}_.-]+)/gu)].map(match => match[1].toLowerCase());
+  if (!names.length) return [];
+  // Une phrase peut se terminer par « @Pseudo. ». Un pseudo qui inclut réellement le point est prioritaire.
+  const keys = names.flatMap(name => [name, name.replace(/\.+$/, '')]);
+  const { rows } = await c.query(`SELECT a.username_key, h.id FROM accounts a
+    JOIN holdings h ON h.account_id=a.id WHERE h.world_id=$1 AND a.username_key=ANY($2::text[])`, [worldId, keys]);
+  const holdings = new Map(rows.map(r => [r.username_key, r.id]));
+  const mentions = new Set(names.map(name => holdings.get(name) ?? holdings.get(name.replace(/\.+$/, ''))));
+  mentions.delete(undefined);
+  mentions.delete(author);
+  const ids = [...mentions];
+  if (ids.length) await c.query(`INSERT INTO unread_chat_mentions(world_id, holding_id, message_id)
+    SELECT $1, unnest($2::bigint[]), $3`, [worldId, ids, messageId]);
+  return ids;
+}
+
+async function emit(world, participants, event, mentions = []) {
   const recipients = [...world.clients].filter(client => !participants || participants.includes(client.holdingId));
   if (!recipients.length) return;
   // Une autre passerelle du même cluster peut avoir révoqué la session depuis l'abonnement WSS.
@@ -24,13 +42,31 @@ async function emit(world, participants, event) {
   const active = new Map(rows.map(row => [row.id, row.holding]));
   for (const client of recipients) {
     if (active.get(client.sessionId) !== client.holdingId) client.invalidate();
-    else if (world.clients.has(client)) client.send(event);
+    else if (world.clients.has(client)) {
+      if (mentions.includes(client.holdingId)) client.send({ ...event, message: { ...event.message, mention_unread: true } });
+      else client.send(event);
+    }
   }
 }
 
 export function attachChat(app, world, needAuth) {
   const wid = world.worldId;
   app.use('/v1/chat', needAuth);
+  app.get('/v1/chat/online', async (req, res) => {
+    const sessions = [...world.clients].map(client => client.sessionId);
+    const { rows } = await world.pool.query(`SELECT DISTINCT a.username FROM sessions s
+      JOIN accounts a ON a.id=s.account_id JOIN holdings h ON h.account_id=a.id
+      WHERE h.world_id=$1 AND h.id<>$2 AND s.id=ANY($3::bigint[]) AND s.revoked_at IS NULL AND s.expires_at>now()
+      ORDER BY a.username`, [wid, req.account.holdingId, sessions]);
+    res.json({ players: rows.map(row => row.username) });
+  });
+
+  app.get('/v1/chat/mentions', async (req, res) => {
+    const { rowCount } = await world.pool.query(
+      'SELECT 1 FROM unread_chat_mentions WHERE world_id=$1 AND holding_id=$2 LIMIT 1', [wid, req.account.holdingId]);
+    res.json({ unread: rowCount > 0 });
+  });
+
   app.get('/v1/chat/inbox', async (req, res) => {
     const me = req.account.holdingId;
     const threads = await world.pool.query(`
@@ -62,17 +98,22 @@ export function attachChat(app, world, needAuth) {
     const after = req.query.after !== undefined;
     if (after && req.query.before !== undefined) throw new HttpError(400, 'invalid_cursor', 'Choisis une seule direction de lecture');
     const params = [wid];
+    let selection = fields;
     let filter = 'm.pair_low IS NULL';
     if (peer) {
       params.push(Math.min(peer, me), Math.max(peer, me));
       filter = 'm.pair_low=$2 AND m.pair_high=$3';
+    } else {
+      params.push(me);
+      selection += `, EXISTS(SELECT 1 FROM unread_chat_mentions u
+        WHERE (u.world_id,u.holding_id,u.message_id)=(m.world_id,$2,m.id)) AS mention_unread`;
     }
     const cursor = after ? req.query.after : req.query.before;
     if (cursor !== undefined) {
       params.push(after && cursor === '0' ? 0 : number(cursor));
       filter += ` AND m.id ${after ? '>' : '<'} $${params.length}`;
     }
-    const { rows } = await world.pool.query(`SELECT ${fields} FROM ${sources} WHERE m.world_id=$1 AND ${filter}
+    const { rows } = await world.pool.query(`SELECT ${selection} FROM ${sources} WHERE m.world_id=$1 AND ${filter}
       ORDER BY m.id ${after ? 'ASC' : 'DESC'} LIMIT ${PAGE + 1}`, params);
     const page = rows.slice(0, PAGE);
     res.json({ messages: after ? page : page.reverse(), more: rows.length > PAGE });
@@ -100,18 +141,25 @@ export function attachChat(app, world, needAuth) {
       if (recent.rows[0].n >= 8) throw new HttpError(429, 'rate_limited', 'Patiente quelques secondes avant de réessayer');
       const inserted = await c.query('INSERT INTO chat_messages(world_id,author_id,recipient_id,body,send_id) VALUES($1,$2,$3,$4,$5) RETURNING id', [wid, me, peer, body, key]);
       const row = await c.query(`SELECT ${fields} FROM ${sources} WHERE m.id=$1`, [inserted.rows[0].id]);
-      return { message: row.rows[0], replayed: false };
+      const mentions = peer ? [] : await saveMentions(c, wid, me, inserted.rows[0].id, body);
+      return { message: row.rows[0], replayed: false, mentions };
     });
-    if (!result.replayed) await emit(world, peer ? [me, peer] : null, { type: 'chat_message', message: result.message });
+    if (!result.replayed) await emit(world, peer ? [me, peer] : null, { type: 'chat_message', message: result.message }, result.mentions);
     if (world.faults.fire('drop_response', 'ChatSend')) { req.socket.destroy(); return; }
-    res.json(result);
+    res.json({ message: result.message, replayed: result.replayed });
   });
 
   app.post('/v1/chat/:channel/read', async (req, res) => {
     const ids = req.body?.ids;
-    if (!req.peer || !Array.isArray(ids) || !ids.length || ids.length > 100)
+    if (!Array.isArray(ids) || !ids.length || ids.length > 100)
       throw new HttpError(400, 'invalid_read', 'Messages à marquer comme lus incorrects');
     const me = req.account.holdingId;
+    if (!req.peer) {
+      const { rows } = await world.pool.query(`DELETE FROM unread_chat_mentions WHERE world_id=$1 AND holding_id=$2
+        AND message_id=ANY($3::bigint[]) RETURNING message_id`, [wid, me, ids.map(number)]);
+      if (rows.length) await emit(world, [me], { type: 'chat_mentions_read', ids: rows.map(r => r.message_id) });
+      return res.json({ ok: true });
+    }
     const updated = await world.pool.query(`UPDATE chat_messages SET read_at=now() WHERE world_id=$1 AND author_id=$2
       AND recipient_id=$3 AND read_at IS NULL AND id=ANY($4::bigint[]) RETURNING id`, [wid, req.peer, me, ids.map(number)]);
     if (updated.rowCount) await emit(world, [me], { type: 'chat_read', peer: req.peer, ids: updated.rows.map(r => r.id) });

@@ -389,7 +389,7 @@ func _on_ws_text(text: String) -> void:
 				_ping_timer.start()
 				_set_status("online")
 				chat_connected.emit()
-		"chat_message", "chat_read":
+		"chat_message", "chat_read", "chat_mentions_read":
 			chat_event.emit(msg)
 		"pong":
 			_read_clock(msg)

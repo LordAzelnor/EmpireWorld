@@ -99,6 +99,12 @@ func setup(authority: RemoteAuthority, destination: String, display_name: String
 		_edit.editable = false
 		_send.disabled = true
 		return
+	if channel == "global":
+		var picker := ChatMentionPicker.new()
+		add_child(picker)
+		move_child(picker, _scroll.get_index() + 1)
+		picker.setup(remote, _edit)
+		picker.visibility_changed.connect(func() -> void: _scroll.visible = not picker.visible)
 	remote.chat_connected.connect(_reconnect)
 	_load("")
 
@@ -181,8 +187,8 @@ func _submit() -> void:
 		_notice.hide()
 
 func receive(event: Dictionary) -> void:
-	if event.type == "chat_read":
-		if str(int(event.peer)) == channel:
+	if event.type in ["chat_read", "chat_mentions_read"]:
+		if event.type == "chat_mentions_read" or str(int(event.peer)) == channel:
 			for id in event.ids:
 				_unread.erase(int(id))
 		return
@@ -236,7 +242,7 @@ func _merge(batch: Array, prepend: bool) -> void:
 		row.add_child(body)
 		_rows.add_child(row)
 		_messages[id] = row
-		if channel != "global" and not own and msg.read_at == null:
+		if bool(msg.get("mention_unread", false)) or (channel != "global" and not own and msg.read_at == null):
 			_unread[id] = row
 		added = true
 	if not added:
@@ -262,7 +268,7 @@ func _merge(batch: Array, prepend: bool) -> void:
 	_positioning -= 1
 
 func _process(dt: float) -> void:
-	if remote == null or not is_visible_in_tree() or not _initial or _positioning > 0:
+	if remote == null or not _scroll.is_visible_in_tree() or not _initial or _positioning > 0:
 		return
 	if _at_bottom():
 		_latest.hide()

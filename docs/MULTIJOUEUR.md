@@ -151,7 +151,9 @@ Injection de pannes (jamais en production) : `EMPIRE_FAULT=drop_response:BuyList
 
 La fiche Social et la recherche ouvrent un MP par l’identifiant stable de la société dans `world_players`. L’enveloppe en haut à droite retrouve les discussions, y compris celles commencées pendant une absence. La languette à gauche ouvre le tchat du monde. Chaque envoi accepte jusqu’à 500 caractères et un auteur peut envoyer huit messages en dix secondes, privé et global confondus.
 
-Depuis la racine du dépôt, dans l’environnement PostgreSQL de la passerelle, appliquer la migration versionnée `0005_messagerie` avec la connexion directe habituelle.
+Dans le tchat du monde, saisir `@` propose les pseudos des autres joueurs connectés. La sélection complète le pseudo au curseur. Une mention affiche une pastille `@` sur la languette de son destinataire jusqu’à la lecture du message. Cette lecture est synchronisée entre ses appareils.
+
+Depuis la racine du dépôt, dans l’environnement PostgreSQL de la passerelle, appliquer les migrations `0005_messagerie` et `0006_mentions_globales` avec la connexion directe habituelle.
 
 ```sh
 cd server && npm run migrate
