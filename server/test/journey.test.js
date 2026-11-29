@@ -28,6 +28,7 @@ test('deux joueurs : A produit 10 blés, les met en vente, B les achète', async
   await A.sync();
   const bid = A.state.buildings[0].id;
   assert.equal((await A.cmd('AssignEmployee', { employee_id: 1000000, building_id: bid })).accepted, true);
+  assert.equal((await A.cmd('StartProduction', { parcel_id: parcels[0], line: 0, recipe: 0, count: 100 })).accepted, true);
 
   await waitFor(async () => { await A.sync(); return A.stock('wheat') >= 10; }, { what: 'A a produit 10 blés', timeout: 40000 });
   const unit = 120;

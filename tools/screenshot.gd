@@ -89,7 +89,7 @@ func _initialize() -> void:
 			(bl["lines"] as Array).append({"queue": [], "acc": 0, "running": false})
 		var ql: int = args.find("--queue")
 		if ql >= 0:
-			authority.submit(GameCommand.make("QueueProduction", {"parcel_id": 5, "line": 0, "recipe": 1, "count": 3}))
+			authority.submit(GameCommand.make("StartProduction", {"parcel_id": 5, "line": 0, "recipe": 1, "count": 3}))
 	if args.has("--upgrade"):
 		authority.submit(GameCommand.make("UpgradeBuilding", {"parcel_id": 5}))
 	var ord: int = args.find("--order")   # --order pid:ligne:recette:quantité[:remplace] : commande en quantité (remplace = retire d'abord l'ordre en cours)
@@ -97,7 +97,7 @@ func _initialize() -> void:
 		var op: PackedStringArray = args[ord + 1].split(":")
 		if op.size() > 4:
 			authority.submit(GameCommand.make("RemoveOrder", {"parcel_id": int(op[0]), "line": int(op[1]), "index": 0}))
-		authority.submit(GameCommand.make("QueueProduction", {"parcel_id": int(op[0]), "line": int(op[1]), "recipe": int(op[2]), "count": int(op[3])}))
+		authority.submit(GameCommand.make("StartProduction", {"parcel_id": int(op[0]), "line": int(op[1]), "recipe": int(op[2]), "count": int(op[3])}))
 	var adv2: int = args.find("--advance-after")   # heures de jeu écoulées APRÈS --order (barres d'avancement visibles)
 	if adv2 >= 0:
 		authority.current.advance(int(args[adv2 + 1]))
@@ -230,6 +230,21 @@ func _initialize() -> void:
 		var pd: Dictionary = scene.get("_parcels_by_id")[int(args[sel + 1])]
 		scene.call("_on_parcel_selected", pd)
 		await process_frame
+	var dlg_i: int = args.find("--dialog")   # --dialog [quantité] : appuie sur « Démarrer » (production ou vente) de la vue parcelle
+	if dlg_i >= 0:
+		var starter: Button = _find_tut(scene, "add_order")
+		if starter != null:
+			starter.pressed.emit()
+			await process_frame
+			await process_frame
+			var od: Node = _find_dialog(root)
+			if od != null and dlg_i + 1 < args.size() and args[dlg_i + 1].is_valid_int():
+				var qe: LineEdit = _find_tut(od, "order_qty") as LineEdit
+				if qe != null:
+					qe.text = args[dlg_i + 1]
+					qe.text_changed.emit(qe.text)
+					await process_frame
+					await process_frame
 	if args.has("--back"):
 		scene.call("_on_nav_pressed", "p:back")
 		await process_frame
@@ -331,6 +346,26 @@ func _find_view(n: Node) -> WorldMapView:
 		return n
 	for c in n.get_children():
 		var r: WorldMapView = _find_view(c)
+		if r != null:
+			return r
+	return null
+
+
+func _find_tut(n: Node, tag: String) -> Control:
+	if n is Control and n.has_meta("tut") and str(n.get_meta("tut")) == tag and (n as Control).is_visible_in_tree():
+		return n as Control
+	for c in n.get_children():
+		var r: Control = _find_tut(c, tag)
+		if r != null:
+			return r
+	return null
+
+
+func _find_dialog(n: Node) -> Node:
+	if n is OrderDialog:
+		return n
+	for c in n.get_children():
+		var r: Node = _find_dialog(c)
 		if r != null:
 			return r
 	return null

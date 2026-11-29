@@ -110,6 +110,16 @@ func _btn(n: Node, prefix: String) -> Button:
 	return null
 
 
+func _find_dialog(n: Node) -> Node:
+	if n is OrderDialog and not n.is_queued_for_deletion():
+		return n
+	for c in n.get_children():
+		var r: Node = _find_dialog(c)
+		if r != null:
+			return r
+	return null
+
+
 func _line_edit(n: Node, index: int) -> LineEdit:
 	var all: Array = []
 	_collect_edits(n, all)
@@ -297,64 +307,55 @@ func _run(size: Vector2i) -> void:
 	check(pv != null, tag + "vue parcelle ouverte")
 	if pv != null:
 		var tx: String = " ".join(_texts(pv))
-		for want in ["Production", "Stock et ventes", "Vue des flux", "EN COURS", "À SUIVRE", "AJOUTER UNE COMMANDE", "Bonus de production", "Unité en cours", "Vitesse", "par heure de jeu"]:
+		for want in ["Production", "Stock et ventes", "Vue des flux", "Ligne 1 · Libre", "Démarrer une production"]:
 			check(tx.contains(want), tag + "production : « %s » affiché" % want)
-		check(tx.contains("Ligne 1 · En production"), tag + "production : ligne numérotée avec état lisible")
-		check(tx.contains("Rien après"), tag + "file vide derrière : ce que fera la ligne est explicite")
-		# ajouter 40 légumes derrière le blé en continu (clics réels) : quantité saisie, contreparties affichées juste dessous
-		await _press(_btn(pv, "Ajouter une commande"))
+		check(not tx.contains("En production"), tag + "l'affectation d'un employé ne démarre aucune production")
+		check((((scene.call("_state").building_on(pid)["lines"] as Array)[0] as Dictionary)["queue"] as Array).is_empty(), tag + "file vide après l'affectation")
+		# démarrer une production : modale (produit, quantité, durée en direct), clics réels
+		await _press(_btn(pv, "Démarrer une production"))
+		var dlg: Node = _find_dialog(root)
+		check(dlg != null, tag + "la modale de production s'ouvre")
+		if dlg != null:
+			await _press(_btn(dlg, "Légumes"))
+			var oq: LineEdit = _line_edit(dlg, 0)
+			check(oq != null, tag + "champ quantité de la modale")
+			if oq != null:
+				oq.text = "40"
+				oq.text_changed.emit("40")
+				tx = " ".join(_texts(dlg))
+				check(tx.contains("Durée :") and tx.contains("+ 40 Légumes"), tag + "durée et produit affichés en direct")
+				oq.text = "abc"
+				oq.text_changed.emit("abc")
+				check(_btn(dlg, "Lancer la production") == null, tag + "quantité invalide : lancement bloqué")
+				oq = _line_edit(dlg, 0)
+				var over: String = str(int(dlg.call("_cap")) + 1)
+				oq.text = over
+				oq.text_changed.emit(over)
+				check(_btn(dlg, "Lancer la production") == null, tag + "plus de 24 h : lancement bloqué")
+				check(" ".join(_texts(dlg)).contains("Trop long"), tag + "plus de 24 h : explication")
+				await _press(_btn(dlg, "Blé"))
+				oq = _line_edit(dlg, 0)
+				oq.text = "40"
+				oq.text_changed.emit("40")
+			var cash_q: int = int(scene.call("_state").cash())
+			await _press(_btn(dlg, "Lancer la production"))
+			var q: Array = ((scene.call("_state").building_on(pid)["lines"] as Array)[0] as Dictionary)["queue"]
+			check(q.size() == 1, tag + "un seul ordre lancé (%d)" % q.size())
+			check(q.size() == 1 and int((q[0] as Dictionary)["left"]) <= 40 and int((q[0] as Dictionary)["recipe"]) == 0, tag + "40 blés en production")
+			check(int(scene.call("_state").cash()) == cash_q, tag + "lancer une production ne coûte rien")
+			await process_frame
+			await process_frame
+			check(_find_dialog(root) == null, tag + "la modale se ferme au lancement")
 		tx = " ".join(_texts(pv))
-		check(tx.contains("Quantité à produire") and tx.contains("En continu"), tag + "formulaire : produit puis quantité")
-		await _press(_btn(pv, "Légumes"))
-		var oq: LineEdit = _line_edit(pv, 0)
-		check(oq != null, tag + "champ quantité de la commande")
-		if oq != null:
-			oq.text = "40"
-			oq.text_changed.emit("40")
-		tx = " ".join(_texts(pv))
-		check(tx.contains("Contreparties pour 40 × Légumes") and tx.contains("+ 40 Légumes") and tx.contains("Durée ≈"), tag + "contreparties juste sous la quantité (produit et durée)")
-		check(tx.contains("d'énergie commune"), tag + "contreparties : énergie")
-		if oq != null:
-			oq.text = "abc"
-			oq.text_changed.emit("abc")
-			check(" ".join(_texts(pv)).contains("nombre entier d'unités"), tag + "quantité invalide expliquée")
-			check(_btn(pv, "Ajouter à la ligne 1") == null, tag + "quantité invalide : ajout bloqué (bouton inactif)")
-			oq.text = "40"
-			oq.text_changed.emit("40")
-		tx = " ".join(_texts(pv))
-		check(tx.contains("démarrera dès que l'unité de « Blé » en cours sera terminée"), tag + "effet attendu avant validation")
-		var cash_q: int = int(scene.call("_state").cash())
-		await _press(_btn(pv, "Ajouter à la ligne 1"))
-		var q: Array = ((scene.call("_state").building_on(pid)["lines"] as Array)[0] as Dictionary)["queue"]
-		check(q.size() == 2, tag + "un seul ordre ajouté (%d)" % q.size())
-		check(int((q[1] as Dictionary)["left"]) == 40 and int((q[1] as Dictionary)["recipe"]) == 1, tag + "40 légumes en attente")
-		check(int(scene.call("_state").cash()) == cash_q, tag + "ajouter une commande ne coûte rien")
-		tx = " ".join(_texts(pv))
-		if OS.get_environment("UI_DEBUG") != "":
-			print("TX ", tx.substr(0, 1500))
-		check(tx.contains("1. Légumes · 40 unités"), tag + "À suivre : produit et quantité")
-		# retrait d'une commande en attente (clic réel)
-		await _press(_btn(pv, "Retirer"))
-		q = ((scene.call("_state").building_on(pid)["lines"] as Array)[0] as Dictionary)["queue"]
-		check(q.size() == 1, tag + "commande en attente retirée")
-		# file pleine : explicite, et distincte d'un blocage
-		for k in 5:
-			auth.submit(GameCommand.make("QueueProduction", {"parcel_id": pid, "line": 0, "recipe": 0, "count": 1}))
-		await process_frame
-		await process_frame
-		tx = " ".join(_texts(pv))
-		check(tx.contains("File pleine : 6 commandes sur 6"), tag + "file pleine annoncée")
-		check(tx.contains("Ce n'est pas un blocage"), tag + "file pleine distinguée d'un blocage de production")
-		check(_btn(pv, "Ajouter une commande") == null, tag + "plus d'ajout possible quand la file est pleine")
-		for k in 5:
-			auth.submit(GameCommand.make("RemoveOrder", {"parcel_id": pid, "line": 0, "index": 1}))
+		check(tx.contains("Ligne 1 · En production") and tx.contains("Arrêter"), tag + "ligne en production avec « Arrêter »")
+		check(_btn(pv, "Démarrer une production") == null, tag + "ligne occupée : pas de second démarrage")
 		# ligne sans équipe : cause concrète + action utile, retour à la ligne après l'affectation
 		auth.submit(GameCommand.make("AssignEmployee", {"employee_id": 1000000, "building_id": 0}))
 		await process_frame
 		await process_frame
 		tx = " ".join(_texts(pv))
 		check(tx.contains("Ligne 1 · En pause · aucun employé"), tag + "ligne sans équipe : état lisible")
-		check(tx.contains("Aucun employé affecté à cette ligne"), tag + "ligne sans équipe : cause concrète")
+		check(_btn(pv, "Affecter un employé") != null, tag + "ligne sans équipe : action utile proposée")
 		await _press(_btn(pv, "Affecter un employé"))
 		check(str(pv.get("section")) == "team", tag + "l'action ouvre l'affectation")
 		check(" ".join(_texts(pv)).contains("Affecte un employé à la ligne 1"), tag + "le contexte de la ligne est rappelé")
@@ -376,7 +377,7 @@ func _run(size: Vector2i) -> void:
 		await process_frame
 		tx = " ".join(_texts(pv))
 		check(tx.contains("Ligne 1 · En pause · Blé manquant"), tag + "intrant manquant : état")
-		check(tx.contains("il en manque 12"), tag + "intrant manquant : quantité")
+		check(tx.contains("Blé manquant : 12"), tag + "intrant manquant : quantité")
 		await _press(_btn(pv, "Voir le stock"))
 		check(str(pv.get("_view")) == "sale" and str(pv.get("_prod")) == "wheat", tag + "« Voir le stock » ouvre le produit manquant")
 		await _press(_btn(pv, "← Retour"))

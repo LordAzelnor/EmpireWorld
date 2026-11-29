@@ -126,6 +126,7 @@ func _run() -> void:
 	_check((await _cmd(A, "BuildBuilding", {"parcel_id": p1, "building_id": "field_wheat"})).accepted, "A construit un champ de blé")
 	var bid: int = int((_st(A).buildings[0] as Dictionary)["id"])
 	_check((await _cmd(A, "AssignEmployee", {"employee_id": 1000000, "building_id": bid})).accepted, "A affecte son employé")
+	_check((await _cmd(A, "StartProduction", {"parcel_id": p1, "line": 0, "recipe": 0, "count": 100})).accepted, "A lance 100 blés à la main")
 	_check(await _wait(func() -> bool: return _st(A).stock("wheat") >= 10, 90.0), "A produit au moins 10 blés (le serveur fait avancer le temps seul)")
 	var list: CommandResult = await _cmd(A, "ListProduct", {"product": "wheat", "qty": 10, "unit_cents": 120})
 	_check(list.accepted, "A publie 10 blés à 1,20 €")

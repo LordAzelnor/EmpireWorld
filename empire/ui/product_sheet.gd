@@ -315,6 +315,12 @@ func validate() -> Dictionary:
 		return {"ok": false, "msg": "Prix : saisis des dollars avec 2 décimales au plus (ex. 0,65)."}
 	if unit > int(_info["max_unit"]):
 		return {"ok": false, "msg": "Prix trop élevé : %s au maximum." % Money.format_short(int(_info["max_unit"]))}
+	if is_shelf:
+		var pmv: int = unit * 1000 / maxi(int(tgt["tol_ref_cents"]), 1)
+		var rt: int = int(tgt["base_rate_milli"]) * _speed_pm(pmv) / 1000
+		var cap_mh: int = int(_info.get("max_hours", 24)) * 1000
+		if rt > 0 and int(ceil(float(qty) * 1000000.0 / float(rt))) > cap_mh:
+			return {"ok": false, "msg": "Trop long (max %s) : %d au maximum." % [ProductionRules.real_text(ProductionRules.real_seconds(cap_mh, float(_info.get("tick_s", 150.0)))).replace(".", ","), cap_mh * rt / 1000000]}
 	return {"ok": true, "msg": "", "qty": qty, "unit": unit, "target": tgt}
 
 
@@ -339,7 +345,8 @@ func _update() -> void:
 		_total.text = Money.format_short(int(r["qty"]) * int(r["unit"]) * rev_pm / 1000)
 		if rate > 0:
 			var mh: int = int(ceil(float(int(r["qty"])) * 1000.0 * 1000.0 / float(rate)))   # millièmes d'heure de jeu pour tout écouler
-			_flow.text = "≈ %s u. / h de jeu · tout écoulé en ≈ %s (≈ %s réel) · tu es payé au fil des ventes" % [str(snappedf(float(rate) / 1000.0, 0.1)).replace(".", ","), ProductionRules.duration_text(mh), ProductionRules.real_text(ProductionRules.real_seconds(mh, float(_info.get("tick_s", 150.0))))]
+			var real_t: String = ProductionRules.real_text(ProductionRules.real_seconds(mh, float(_info.get("tick_s", 150.0)))).replace(".", ",")
+			_flow.text = ("Durée : %s" % real_t) if is_shelf else ("≈ %s u. / h · écoulé en ≈ %s" % [str(snappedf(float(rate) / 1000.0, 0.1)).replace(".", ","), real_t])
 			_flow.add_theme_color_override("font_color", UiTheme.A_SOFT)
 		else:
 			_flow.text = "À ce prix plus personne n'achète : baisse-le pour écouler la quantité."

@@ -29,13 +29,6 @@ var section: String = "production"
 var hq_slot: int = -1               # emplacement d'entreprise sélectionné (sections hq / hqbuild)
 var _info: Dictionary = {}
 var _filter: String = ""
-var _qty_text: String = "100"      # quantité saisie pour la commande ajoutée (unités du produit)
-var _add_cont: bool = false        # commande « en continu »
-var _qty_edit: LineEdit = null
-var _prev_box: VBoxContainer = null  # contreparties affichées sous la quantité (reconstruites à chaque frappe)
-var _add_btn: Button = null
-var _add_focus: bool = false
-var _add_caret: int = 0
 var _left: VBoxContainer
 var _right: VBoxContainer
 var _section_title: Label
@@ -52,8 +45,7 @@ var _flow_sel: Dictionary = {"prod": "", "line": -1, "target": ""}
 var _hist: Array = []               # contextes précédents pour « Retour »
 var _can_return: bool = false       # ouvert depuis le flux d'une autre parcelle
 var _return_line: int = -1          # ligne à retrouver après l'affectation d'un employé
-var _add_open: bool = false
-var _add_recipe: int = 0
+var _add_recipe: int = 0              # recette proposée en premier dans la modale de démarrage
 var _focus_rack: int = -1
 var _scroll_top: bool = false
 var _sel_head: Control = null       # en-tête de la ligne dépliée (pour l'amener à l'écran)
@@ -224,10 +216,6 @@ func _render() -> void:
 	if _sheet != null and is_instance_valid(_sheet):
 		_sheet.capture_focus()
 	_sheet = null
-	_add_focus = _qty_edit != null and is_instance_valid(_qty_edit) and _qty_edit.has_focus()
-	_add_caret = _qty_edit.caret_column if _add_focus else 0
-	_qty_edit = null
-	_prev_box = null
 	_clear(_head)
 	_clear(_status_box)
 	_clear(_right)
@@ -397,7 +385,6 @@ func _apply_ctx(c: Dictionary) -> void:
 	_flow_sel = (c["flow"] as Dictionary).duplicate()
 	_lock = (c["lock"] as Dictionary).duplicate()
 	_focus_rack = int(c.get("rack", -1))
-	_add_open = false
 	_scroll_top = true
 
 
@@ -436,7 +423,6 @@ func focus_line(line: int) -> void:
 	_hist.clear()
 	_lock = {}
 	_sel_line = line
-	_add_open = false
 	_scroll_top = true
 	_render()
 	section_changed.emit()
@@ -523,17 +509,7 @@ func _state_text(d: Dictionary) -> String:
 			return "En pause · entrepôt plein"
 		"energy":
 			return "En attente d'énergie"
-	return "File vide"
-
-
-## « En continu », « 100 unités », ou « 42 / 100 unités » pour la commande en cours.
-func _order_text(od: Dictionary, with_progress: bool = false) -> String:
-	if int(od["left"]) < 0:
-		return "En continu" + (" · %d produites" % int(od["made"]) if with_progress and int(od["made"]) > 0 else "")
-	var total: int = int(od["total"])
-	if with_progress:
-		return "%d / %d unité%s" % [int(od["made"]), total, "s" if total > 1 else ""]
-	return "%d unité%s" % [total, "s" if total > 1 else ""]
+	return "Libre"
 
 
 func _view_prod(b: Dictionary) -> void:
@@ -541,17 +517,17 @@ func _view_prod(b: Dictionary) -> void:
 	if lines.is_empty():
 		return
 	_sel_line = clampi(_sel_line, 0, lines.size() - 1)
-	_right.add_child(_lbl("%s · %d ligne%s débloquée%s" % [str(b["name"]), lines.size(), "s" if lines.size() > 1 else "", "s" if lines.size() > 1 else ""], 20, 11, UiTheme.A_SOFT))
 	for ln in lines:
 		_line_card(b, ln)
 
 
+## Une ligne : libre (bouton « Démarrer une production »), ou en cours (produit, avancement, reste, « Arrêter »).
+## Rien ne démarre tout seul : ni la construction, ni l'affectation d'un employé.
 func _line_card(b: Dictionary, d: Dictionary) -> void:
 	var li: int = int(d["index"])
 	var sel: bool = li == _sel_line
 	var head: Button = _abtn("Ligne %d · %s" % [li + 1, _state_text(d)], "primary" if sel else "secondary", func() -> void:
 		_sel_line = li
-		_add_open = false
 		_render())
 	head.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	head.clip_text = true
@@ -564,72 +540,29 @@ func _line_card(b: Dictionary, d: Dictionary) -> void:
 	_right.add_child(card)
 	var v: VBoxContainer = _vbox(card)
 	var queue: Array = d["queue"]
-	var state: String = str(d["state"])
-	var staff_names: PackedStringArray = PackedStringArray()
-	for st in d["staff"]:
-		staff_names.append(str((st as Dictionary)["name"]))
-	# 1. En cours
-	_section_head(v, "En cours")
 	if queue.is_empty():
-		v.add_child(_lbl("Aucune production : la file est vide, la ligne reste à l'arrêt tant que tu n'ajoutes pas de commande.", 21, 12, UiTheme.A_WARN))
-	else:
-		var cur: Dictionary = queue[0]
-		v.add_child(_lbl("%s · %s" % [str(cur["product"]), _order_text(cur, true)], 26, 14, UiTheme.A_TEXT, true))
-		if int(d["rate_milli"]) > 0:
-			_kv2(v, "Vitesse", "1 %s toutes les %s" % [str(d["amount_name"]), ProductionRules.real_text(float(d["unit_secs"]))])
-			v.add_child(_lbl(str(d["output_text"]), 19, 11, UiTheme.A_SOFT))
-			_kv2(v, "Bonus de production", "×%s" % str(snappedf(float(int(d["mult"])) / 1000.0, 0.01)).replace(".", ","))
-			v.add_child(_lbl("Équipe, manager, siège et niveau du bâtiment : ils accélèrent la production.", 18, 10, UiTheme.A_SOFT))
+		if (d["staff"] as Array).is_empty():
+			var go_team: Button = _abtn("Affecter un employé", "primary", func() -> void:
+				_push()
+				_return_line = li
+				_goto_section("team"))
+			go_team.set_meta("tut", "goto_team")
+			v.add_child(go_team)
 		else:
-			_kv2(v, "Vitesse", "aucune équipe : production en pause")
-		var bar_col: Color = UiTheme.A_ACTION if state == "running" else UiTheme.A_LOCKED
-		var bh: float = float(UiTheme.sp(6) if _compact else 12)
-		_kv2(v, "Unité en cours", "%d %%" % int(d["unit_pct"]))
-		v.add_child(_bar(float(int(d["unit_pct"])) / 100.0, bar_col, bh))
-		if int(cur["left"]) > 0:
-			_kv2(v, "Commande", "%d / %d unités (%d %%)" % [int(cur["made"]), int(cur["total"]), int(float(d["order_ratio"]) * 100.0)])
-			v.add_child(_bar(float(d["order_ratio"]), bar_col, bh))
-			if float(d["unit_secs"]) > 0.0:
-				var rest_u: float = float(int(cur["left"])) - float(int(d["unit_pct"])) / 100.0
-				_kv2(v, "Temps restant", "≈ %s" % ProductionRules.real_text(rest_u * float(d["unit_secs"])))
-		_kv2(v, "Équipe", ", ".join(staff_names) if not staff_names.is_empty() else "Aucun employé")
-		_pause_banner(v, d, li)
-		v.add_child(_abtn("Arrêter l'ordre en cours", "secondary", func() -> void: remove_order_pressed.emit(li, 0)))
-		v.add_child(_lbl("Les unités déjà produites restent en stock ; seuls les intrants de l'unité en cours sont rendus.", 18, 10, UiTheme.A_SOFT))
-	# 2. À suivre
-	_section_head(v, "À suivre")
-	if queue.size() <= 1:
-		if queue.is_empty():
-			v.add_child(_lbl("Rien : la ligne ne fera rien tant que la file est vide.", 20, 11, UiTheme.A_SOFT))
-		elif int((queue[0] as Dictionary)["left"]) < 0:
-			v.add_child(_lbl("Rien après : « %s » continue en boucle jusqu'à ce que tu ajoutes une commande." % str((queue[0] as Dictionary)["product"]), 20, 11, UiTheme.A_SOFT))
-		else:
-			v.add_child(_lbl("Rien après : la ligne s'arrêtera quand les %d unités seront produites (file vide)." % int((queue[0] as Dictionary)["total"]), 20, 11, UiTheme.A_SOFT))
-	else:
-		for k in range(1, queue.size()):
-			var od: Dictionary = queue[k]
-			var row := HBoxContainer.new()
-			row.add_theme_constant_override("separation", UiTheme.sp(6) if _compact else 10)
-			v.add_child(row)
-			var tl: Label = _lbl("%d. %s · %s" % [k, str(od["product"]), _order_text(od)], 21, 12, UiTheme.A_TEXT, true)
-			row.add_child(tl)
-			var oi: int = int(od["index"])
-			var rm: Button = _abtn("Retirer", "secondary", func() -> void: remove_order_pressed.emit(li, oi))
-			row.add_child(rm)
-		if int((queue[0] as Dictionary)["left"]) < 0:
-			v.add_child(_lbl("« %s » en continu cède la place à la commande suivante dès que son unité en cours est terminée." % str((queue[0] as Dictionary)["product"]), 18, 10, UiTheme.A_SOFT))
-	# 3. Ajouter une commande
-	_section_head(v, "Ajouter une commande")
-	if not bool(d["can_add"]):
-		v.add_child(_lbl("File pleine : %d commandes sur %d. Retire une commande en attente pour en ajouter. Ce n'est pas un blocage de la production." % [queue.size(), int(d["max_queue"])], 20, 11, UiTheme.A_WARN))
-	elif not _add_open:
-		var add_btn: Button = _abtn("Ajouter une commande (%d/%d)" % [queue.size(), int(d["max_queue"])], "primary", func() -> void:
-			_add_open = true
-			_render())
-		add_btn.set_meta("tut", "add_order")
-		v.add_child(add_btn)
-	else:
-		_add_form(v, b, d)
+			var start_btn: Button = _abtn("Démarrer une production", "primary", func() -> void: _open_production_dialog(b, d))
+			start_btn.set_meta("tut", "add_order")
+			v.add_child(start_btn)
+		return
+	var cur: Dictionary = queue[0]
+	var total: int = int(cur["total"])
+	v.add_child(_lbl("%s · %d / %d" % [str(cur["product"]), int(cur["made"]), total], 26, 14, UiTheme.A_TEXT, true))
+	var bar_col: Color = UiTheme.A_ACTION if str(d["state"]) == "running" else UiTheme.A_LOCKED
+	v.add_child(_bar(clampf(float(d["order_ratio"]), 0.0, 1.0), bar_col, float(UiTheme.sp(6) if _compact else 12)))
+	if float(d["unit_secs"]) > 0.0 and int(cur["left"]) > 0:
+		var rest_u: float = float(int(cur["left"])) - float(int(d["unit_pct"])) / 100.0
+		v.add_child(_lbl("Reste : %s" % ProductionRules.real_text(rest_u * float(d["unit_secs"])).replace(".", ","), 22, 12, UiTheme.A_SOFT))
+	_pause_banner(v, d, li)
+	v.add_child(_abtn("Arrêter", "secondary", func() -> void: remove_order_pressed.emit(li, 0)))
 
 
 func _pause_banner(parent: Control, d: Dictionary, li: int) -> void:
@@ -641,14 +574,14 @@ func _pause_banner(parent: Control, d: Dictionary, li: int) -> void:
 	var cb: Callable
 	match state:
 		"no_staff":
-			cause = "Aucun employé affecté à cette ligne."
+			cause = "Aucun employé"
 			act = "Affecter un employé"
 			cb = func() -> void:
 				_push()
 				_return_line = li
 				_goto_section("team")
 		"missing_input":
-			cause = "%s manquant : il en manque %d pour la recette en cours." % [str(d["missing_name"]), int(d["missing_qty"])]
+			cause = "%s manquant : %d" % [str(d["missing_name"]), int(d["missing_qty"])]
 			act = "Voir le stock"
 			var mid: String = str(d["missing_id"])
 			cb = func() -> void:
@@ -659,7 +592,7 @@ func _pause_banner(parent: Control, d: Dictionary, li: int) -> void:
 				_scroll_top = true
 				_render()
 		"storage_full":
-			cause = "Entrepôt plein : aucune place pour le prochain lot."
+			cause = "Entrepôt plein"
 			act = "Voir le stock"
 			cb = func() -> void:
 				_push()
@@ -669,18 +602,15 @@ func _pause_banner(parent: Control, d: Dictionary, li: int) -> void:
 				_scroll_top = true
 				_render()
 		"energy":
-			cause = str(d["status"])
+			cause = "Énergie insuffisante"
 	if cause == "":
 		return
-	var card: PanelContainer = _acard(UiTheme.A_WARN)
-	parent.add_child(card)
-	var v: VBoxContainer = _vbox(card)
-	v.add_child(_lbl("En pause · " + cause, 21, 12, UiTheme.A_WARN, true))
+	parent.add_child(_lbl(cause, 21, 12, UiTheme.A_WARN, true))
 	if act != "":
 		var act_btn: Button = _abtn(act, "primary", cb)
 		if state == "no_staff":
 			act_btn.set_meta("tut", "goto_team")
-		v.add_child(act_btn)
+		parent.add_child(act_btn)
 
 
 func _goto_section(id: String) -> void:
@@ -690,192 +620,77 @@ func _goto_section(id: String) -> void:
 	section_changed.emit()
 
 
-func _effect_text(d: Dictionary, recipe_name: String, count: int) -> String:
-	var queue: Array = d["queue"]
-	var cond: String = " (sous réserve des intrants, de l'énergie et de la place en entrepôt)"
-	if queue.is_empty():
-		if (d["staff"] as Array).is_empty():
-			return "« %s » attendra qu'un employé soit affecté à cette ligne." % recipe_name
-		return "« %s » démarre tout de suite sur cette ligne%s." % [recipe_name, cond]
-	var head: Dictionary = queue[0]
-	if int(head["left"]) < 0 and queue.size() == 1:
-		return "« %s » démarrera dès que l'unité de « %s » en cours sera terminée%s. La production continue de « %s » s'arrête alors." % [recipe_name, str(head["product"]), cond, str(head["product"])]
-	var last: Dictionary = queue[queue.size() - 1]
-	var tail: String = ""
-	if count == 0:
-		tail = " Une fois en tête, elle tournera en continu."
-	return "« %s » sera en position %d de la file, après « %s ».%s" % [recipe_name, queue.size(), str(last["product"]), tail]
+# --- Modales de démarrage ---------------------------------------------------------------------------------------
+
+## Ouvre la modale sur la racine de l'arbre : elle reste affichée pendant que la vue parcelle se reconstruit à chaque tick.
+func _show_dialog(dlg: OrderDialog) -> void:
+	get_tree().root.add_child(dlg)
 
 
-## Quantité saisie : entier de 1 à MAX_ORDER_UNITS, sinon -1.
-func _parsed_qty() -> int:
-	var t: String = _qty_text.strip_edges()
-	if not t.is_valid_int():
-		return -1
-	var n: int = int(t)
-	return n if n >= 1 and n <= ProductionRules.MAX_ORDER_UNITS else -1
-
-
-func _qedit(text: String) -> LineEdit:
-	var e := LineEdit.new()
-	e.text = text
-	e.custom_minimum_size = Vector2(0, UiTheme.tap())
-	e.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	e.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
-	e.select_all_on_focus = false
-	e.add_theme_font_size_override("font_size", UiTheme.fs(24, 13))
-	e.add_theme_color_override("font_color", UiTheme.A_TEXT)
-	e.add_theme_color_override("caret_color", UiTheme.A_ACTION)
-	e.add_theme_stylebox_override("normal", UiTheme.a_box(UiTheme.A_PANEL, UiTheme.A_BORDER, 0, 4, 10))
-	var f: StyleBoxFlat = UiTheme.a_box(UiTheme.A_PANEL, UiTheme.A_FOCUS, 0, 4, 10)
-	f.set_border_width_all(2)
-	e.add_theme_stylebox_override("focus", f)
-	return e
-
-
-func _energy_txt(milli: int) -> String:
-	return str(snappedf(float(milli) / 1000.0, 0.1)).replace(".", ",")
-
-
-## Contreparties de la quantité saisie, juste sous le champ : intrants, énergie, produits obtenus, durée.
-func _fill_preview(d: Dictionary, rec: Dictionary) -> void:
-	if _prev_box == null or not is_instance_valid(_prev_box):
-		return
-	for c in _prev_box.get_children():
-		c.queue_free()
-	var raw: Dictionary = rec["raw"]
-	var q_u: int = int(rec["batch"])
-	var mult: int = int(d["mult"])
-	var tick_s: float = float(_info.get("tick_s", 150.0))
-	var n: int = _parsed_qty()
-	if not _add_cont and n < 0:
-		_prev_box.add_child(_lbl("Saisis un nombre entier d'unités, de 1 à %d." % ProductionRules.MAX_ORDER_UNITS, 20, 11, UiTheme.A_WARN))
-		return
-	var eff_mult: int = mult if mult > 0 else 1000
-	var outs: Array = rec["outputs"]
-	var out_name: String = str((outs[0] as Dictionary)["name"]) if not outs.is_empty() else str(rec["short"])
-	if _add_cont:
-		var per_h: int = ProductionRules.units_per_hour_milli(raw, eff_mult)   # unités / heure de jeu, en millièmes
-		_prev_box.add_child(_lbl("Contreparties par heure de jeu", 20, 11, UiTheme.A_ACTION, true))
-		for i in raw.get("inputs", []):
-			var need_h: float = float(int((i as Dictionary)["qty"])) * float(per_h) / 1000.0 / float(q_u)
-			_prev_box.add_child(_lbl("− %s %s" % [str(snappedf(need_h, 0.1)).replace(".", ","), _pname(rec, str((i as Dictionary)["product"]))], 20, 11, UiTheme.A_TEXT))
-		_prev_box.add_child(_lbl("+ %s %s" % [str(snappedf(float(per_h) / 1000.0, 0.1)).replace(".", ","), out_name], 20, 11, UiTheme.A_TEXT, true))
-		var e_h: float = float(int(rec["energy_cycle"])) * float(per_h) / 1000.0 / float(q_u)
-		_prev_box.add_child(_lbl("⚡ %s d'énergie commune" % str(snappedf(e_h, 0.1)).replace(".", ","), 20, 11, UiTheme.A_SOFT))
-		_prev_box.add_child(_lbl("1 %s toutes les %s" % [out_name, ProductionRules.real_text(float(ProductionRules.unit_milli_hours(raw, eff_mult)) / 1000.0 * tick_s)], 20, 11, UiTheme.A_SOFT))
-	else:
-		_prev_box.add_child(_lbl("Contreparties pour %d × %s" % [n, out_name], 20, 11, UiTheme.A_ACTION, true))
-		for i in ProductionRules.inputs_for(raw, n, 0):
-			var pid: String = str((i as Dictionary)["product"])
-			var have: int = 0
-			for ri in rec["inputs"]:
-				if str((ri as Dictionary)["id"]) == pid:
-					have = int((ri as Dictionary)["have"])
-			var ok: bool = have >= int((i as Dictionary)["qty"])
-			_prev_box.add_child(_lbl("− %d %s · stock %d%s" % [int((i as Dictionary)["qty"]), _pname(rec, pid), have, "" if ok else " (la production attendra le reste)"], 20, 11, UiTheme.A_TEXT if ok else UiTheme.A_WARN))
-		var e_tot: int = (n * int(rec["energy_cycle"]) * 1000 + q_u - 1) / q_u
-		_prev_box.add_child(_lbl("⚡ %s d'énergie commune (prélevée unité par unité)" % _energy_txt(e_tot), 20, 11, UiTheme.A_SOFT))
-		for o in raw["outputs"]:
-			var got: int = n * int((o as Dictionary)["qty"]) / q_u
-			if got > 0:
-				_prev_box.add_child(_lbl("+ %d %s" % [got, _pname(rec, str((o as Dictionary)["product"]))], 21, 12, UiTheme.A_TEXT, true))
-		var mh: int = ProductionRules.unit_milli_hours(raw, eff_mult) * n
-		_prev_box.add_child(_lbl("Durée ≈ %s de jeu · ≈ %s réel" % [ProductionRules.duration_text(mh), ProductionRules.real_text(ProductionRules.real_seconds(mh, tick_s))], 20, 11, UiTheme.A_TEXT))
-		_prev_box.add_child(_lbl("1 %s toutes les %s" % [out_name, ProductionRules.real_text(float(ProductionRules.unit_milli_hours(raw, eff_mult)) / 1000.0 * tick_s)], 19, 10, UiTheme.A_SOFT))
-	if mult > 0:
-		_prev_box.add_child(_lbl("Bonus d'équipe, de manager, de siège et de niveau : ×%s (déjà compté, il accélère la production)." % str(snappedf(float(mult) / 1000.0, 0.01)).replace(".", ","), 18, 10, UiTheme.A_SOFT))
-	else:
-		_prev_box.add_child(_lbl("Aucun employé sur la ligne : durée calculée sans bonus, la production démarrera avec l'équipe.", 18, 10, UiTheme.A_WARN))
-
-
-## Nom d'un produit d'après la fiche de recette (intrants et sorties).
-func _pname(rec: Dictionary, pid: String) -> String:
-	for i in rec["inputs"]:
-		if str((i as Dictionary)["id"]) == pid:
-			return str((i as Dictionary)["name"])
-	for o in rec["outputs"]:
-		if str((o as Dictionary)["id"]) == pid:
-			return str((o as Dictionary)["name"])
-	return pid
-
-
-func _add_form(parent: Control, b: Dictionary, d: Dictionary) -> void:
+## Production : un produit par recette du bâtiment ; la durée d'une unité tient compte de l'équipe de la ligne.
+func _open_production_dialog(b: Dictionary, d: Dictionary) -> void:
 	var li: int = int(d["index"])
-	var recipes: Array = b["recipes"]
-	_add_recipe = clampi(_add_recipe, 0, recipes.size() - 1)
-	parent.add_child(_lbl("Produit", 20, 11, UiTheme.A_SOFT, true))
-	var chips := HFlowContainer.new()
-	chips.add_theme_constant_override("h_separation", UiTheme.sp(6) if _compact else 10)
-	chips.add_theme_constant_override("v_separation", UiTheme.sp(6) if _compact else 10)
-	parent.add_child(chips)
-	for r in recipes:
-		var ri: int = int((r as Dictionary)["idx"])
-		chips.add_child(_abtn(str(((r as Dictionary)["outputs"] as Array)[0]["name"]), "primary" if ri == _add_recipe else "secondary", func() -> void:
-			_add_recipe = ri
-			_render()))
-	var rec: Dictionary = recipes[_add_recipe]
-	var outs: Array = rec["outputs"]
-	var out_name: String = str((outs[0] as Dictionary)["name"]) if not outs.is_empty() else str(rec["short"])
-	parent.add_child(_lbl("Quantité à produire", 20, 11, UiTheme.A_SOFT, true))
-	_qty_edit = _qedit("" if _add_cont else _qty_text)
-	_qty_edit.placeholder_text = "En continu" if _add_cont else "ex. 100"
-	_qty_edit.editable = true
-	_qty_edit.set_meta("tut", "order_qty")
-	_qty_edit.text_changed.connect(func(t: String) -> void:
-		_qty_text = t
-		_add_cont = false
-		_fill_preview(d, rec)
-		_update_add_button())
-	parent.add_child(_qty_edit)
-	var cc := HFlowContainer.new()
-	cc.add_theme_constant_override("h_separation", UiTheme.sp(6) if _compact else 10)
-	parent.add_child(cc)
-	for opt in [10, 50, 100, 0]:
-		var o: int = opt
-		var sel: bool = _add_cont if o == 0 else (not _add_cont and _qty_text == str(o))
-		cc.add_child(_abtn("En continu" if o == 0 else str(o), "primary" if sel else "secondary", func() -> void:
-			_add_cont = o == 0
-			if o > 0:
-				_qty_text = str(o)
-			_add_focus = false
-			_render()))
-	# contreparties : directement sous la quantité
-	var prev_card: PanelContainer = _acard(UiTheme.A_ACTION)
-	parent.add_child(prev_card)
-	_prev_box = _vbox(prev_card)
-	_fill_preview(d, rec)
-	var fx: PanelContainer = _acard()
-	parent.add_child(fx)
-	fx.add_child(_lbl(_effect_text(d, out_name, 0 if _add_cont else 1), 20, 11, UiTheme.A_SOFT))
-	var add_line_btn: Button = _abtn("Ajouter à la ligne %d" % (li + 1), "primary", func() -> void:
-		var n: int = _parsed_qty()
-		if not _add_cont and n < 0:
-			return
-		_add_open = false
-		queue_pressed.emit(li, _add_recipe, 0 if _add_cont else n))
-	add_line_btn.set_meta("tut", "add_line")
-	add_line_btn.disabled = not _add_cont and _parsed_qty() < 0
-	_add_btn = add_line_btn
-	parent.add_child(add_line_btn)
-	parent.add_child(_abtn("Annuler", "secondary", func() -> void:
-		_add_open = false
-		_render()))
-	if _add_focus:
-		_qty_edit.grab_focus.call_deferred()
-		_qty_edit.set_caret_column.call_deferred(_add_caret)
+	var mult: int = int(d["mult"])
+	if mult <= 0:
+		return
+	var items: Array = []
+	var select: int = 0
+	for r in b["recipes"]:
+		var rec: Dictionary = r
+		var names: Dictionary = {}
+		var have: Dictionary = {}
+		for i in rec["inputs"]:
+			names[str((i as Dictionary)["id"])] = str((i as Dictionary)["name"])
+			have[str((i as Dictionary)["id"])] = int((i as Dictionary)["have"])
+		for o in rec["outputs"]:
+			names[str((o as Dictionary)["id"])] = str((o as Dictionary)["name"])
+		var outs: Array = rec["outputs"]
+		if int(rec["idx"]) == _add_recipe:
+			select = items.size()
+		items.append({"id": int(rec["idx"]), "name": str((outs[0] as Dictionary)["name"]) if not outs.is_empty() else str(rec["short"]),
+			"unit_mh": ProductionRules.unit_milli_hours(rec["raw"], mult), "raw": rec["raw"], "have": have, "names": names})
+	var dlg := OrderDialog.new()
+	_show_dialog(dlg)
+	dlg.confirmed.connect(func(id: Variant, qty: int, _unit: int) -> void:
+		_add_recipe = int(id)
+		queue_pressed.emit(li, int(id), qty))
+	dlg.open({"kind": "production", "title": "Démarrer une production", "go_text": "Lancer la production", "tick_s": float(_info.get("tick_s", 150.0)),
+		"max_hours": int(_info.get("max_hours", 24)), "items": items, "select": select})
 
 
-func _update_add_button() -> void:
-	if _add_btn != null and is_instance_valid(_add_btn):
-		_add_btn.disabled = not _add_cont and _parsed_qty() < 0
+## Vente : les produits en stock que ce commerce accepte, avec le prix et la vitesse propres à l'emplacement.
+func _open_sale_dialog(li: int) -> void:
+	var sheets: Dictionary = (_info["sale"] as Dictionary)["sheets"]
+	var items: Array = []
+	var steps: Array = []
+	for sv in _info.get("sellable", []):
+		var sh: Dictionary = sheets.get(str((sv as Dictionary)["id"]), {})
+		if sh.is_empty():
+			continue
+		steps = sh.get("speed_steps", steps)
+		for ch in sh["channels"]:
+			if str((ch as Dictionary)["id"]) != "shelf":
+				continue
+			for t in (ch as Dictionary).get("targets", []):
+				var td: Dictionary = t
+				if int(td["parcel_id"]) == int(_info["id"]) and int(td["line"]) == li and bool(td["free"]):
+					var mq: int = mini(int(sh["stock"]), int(td["capacity_free"]))
+					if mq > 0:
+						items.append({"id": str(sh["id"]), "name": str(sh["name"]), "stock": int(sh["stock"]), "max_qty": mq, "ref_cents": int(sh["ref_cents"]), "max_unit": int(sh["max_unit"]),
+							"base_rate_milli": int(td["base_rate_milli"]), "tol_ref_cents": int(td["tol_ref_cents"]), "revenue_permille": int(td["revenue_permille"])})
+	var dlg := OrderDialog.new()
+	_show_dialog(dlg)
+	var pid: int = int(_info["id"])
+	dlg.confirmed.connect(func(id: Variant, qty: int, unit: int) -> void: shelve_pressed.emit(str(id), pid, li, qty, unit))
+	dlg.open({"kind": "sale", "title": "Démarrer une vente", "go_text": "Lancer la vente", "tick_s": float(_info.get("tick_s", 150.0)), "max_hours": int(_info.get("max_hours", 24)),
+		"speed_steps": steps, "items": items, "empty_text": "Aucun produit en stock pour cet emplacement."})
 
 
 # --- Rayons (bâtiment de vente) ---------------------------------------------------------------------
 
 func _view_racks(b: Dictionary) -> void:
-	_right.add_child(_lbl(str(b["yield_text"]), 19, 11, UiTheme.A_SOFT))
 	var sellable: Array = _info.get("sellable", [])
+	var tick_s: float = float(_info.get("tick_s", 150.0))
 	for e in _info["sales_lines"]:
 		var ed: Dictionary = e
 		var li: int = int(ed["index"])
@@ -885,31 +700,23 @@ func _view_racks(b: Dictionary) -> void:
 		if bool(ed["busy"]):
 			v.add_child(_lbl("Emplacement %d · %s" % [li + 1, str(ed["product"])], 24, 13, UiTheme.A_TEXT, true))
 			v.add_child(_bar(float(ed["ratio"]), UiTheme.A_ACTION, float(UiTheme.sp(6) if _compact else 12)))
-			_kv2(v, "Vendu", "%d sur %d · reste %d" % [int(ed["sold"]), int(ed["qty"]), int(ed["left"])])
+			_kv2(v, "Vendu", "%d / %d" % [int(ed["sold"]), int(ed["qty"])])
 			_kv2(v, "Prix", str(ed["price_text"]))
-			_kv2(v, "Encaissé (bonus compris)", str(ed["earned_text"]), UiTheme.A_ACTION)
-			v.add_child(_lbl(str(ed["speed_text"]), 20, 11, UiTheme.A_SOFT if bool(ed["speed_ok"]) else UiTheme.A_WARN))
-			var pid: String = str(ed["product_id"])
-			v.add_child(_abtn("Retirer du rayon", "secondary", func() -> void: cancel_sale_pressed.emit(int(_info["id"]), li)))
-			v.add_child(_abtn("Voir le produit", "secondary", func() -> void:
-				_push()
-				_view = "sale"
-				_prod = pid
-				_lock = {}
-				_scroll_top = true
-				_render()))
+			_kv2(v, "Encaissé", str(ed["earned_text"]), UiTheme.A_ACTION)
+			var rate: int = int(ed.get("rate_milli", 0))
+			if rate > 0:
+				v.add_child(_lbl("Reste : %s" % OrderDialog.real_text((int(ed["left"]) * 1000000 + rate - 1) / rate, tick_s), 22, 12, UiTheme.A_SOFT))
+			else:
+				v.add_child(_lbl("Plus personne n'achète à ce prix", 21, 12, UiTheme.A_WARN, true))
+			v.add_child(_abtn("Arrêter", "secondary", func() -> void: cancel_sale_pressed.emit(int(_info["id"]), li)))
 		else:
 			v.add_child(_lbl("Emplacement %d · libre" % (li + 1), 24, 13, UiTheme.A_TEXT, true))
 			if sellable.is_empty():
-				v.add_child(_lbl("Aucun produit compatible en stock : fabrique-en ou achète-en au Marché.", 20, 11, UiTheme.A_WARN))
+				v.add_child(_lbl("Aucun produit en stock", 20, 11, UiTheme.A_WARN))
 			else:
-				v.add_child(_abtn("Mettre en rayon", "primary", func() -> void:
-					_push()
-					_view = "sale"
-					_prod = ""
-					_lock = {"parcel_id": int(_info["id"]), "line": li}
-					_scroll_top = true
-					_render()))
+				var go: Button = _abtn("Démarrer une vente", "primary", func() -> void: _open_sale_dialog(li))
+				go.set_meta("tut", "add_order")
+				v.add_child(go)
 
 
 # --- Stock et ventes -------------------------------------------------------------------------------
@@ -1016,7 +823,6 @@ func _on_flow_step(kind: String, data: Dictionary) -> void:
 			var fvw: Dictionary = (flow["views"] as Dictionary).get(str(data["id"]), {})
 			if int(fvw.get("recipe", -1)) >= 0:
 				_add_recipe = int(fvw["recipe"])
-			_add_open = false
 			_scroll_top = true
 			_render()
 		"stock":

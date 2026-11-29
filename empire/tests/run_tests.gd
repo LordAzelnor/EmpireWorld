@@ -24,6 +24,7 @@ func _initialize() -> void:
 	test_local_authority()
 	test_biome_map()
 	test_employee_sources()
+	test_manual_orders(rs)
 	test_coast(rs)
 	test_world(rs)
 	test_world_index(rs)
@@ -452,6 +453,15 @@ func _assign(a: LocalAuthority, employee_id: int, building_id: int) -> CommandRe
 	return a.submit(GameCommand.make("AssignEmployee", {"employee_id": employee_id, "building_id": building_id}))
 
 
+## Démarre à la main la plus grosse production qui tient dans `hours` heures de jeu (l'affectation d'un employé ne lance plus rien).
+func _produce(rs: Ruleset, a: LocalAuthority, parcel_id: int, recipe: int = 0, line: int = 0, hours: int = 24) -> CommandResult:
+	var b: Dictionary = a.state.building_on(parcel_id)
+	var mult: int = maxi(a.production_mult(b, line), 1)
+	var rec: Dictionary = rs.recipe_at(rs.building(str(b["type"])), recipe)
+	var count: int = maxi(hours * 1000 / ProductionRules.unit_milli_hours(rec, mult), 1)
+	return a.submit(GameCommand.make("StartProduction", {"parcel_id": parcel_id, "line": line, "recipe": recipe, "count": count}))
+
+
 func test_production(rs: Ruleset) -> void:
 	check(rs.buildings.size() >= 20, "bâtiments chargés")
 	check_eq(rs.product_price_cents("wheat"), 60, "prix du blé")
@@ -473,13 +483,17 @@ func test_production(rs: Ruleset) -> void:
 	var field_id: int = int(a.state.building_on(int(farm["id"]))["id"])
 	a.advance(8)
 	check_eq(a.state.stock("wheat"), 0, "sans employé, pas de production")
+	check_eq(a.submit(GameCommand.make("StartProduction", {"parcel_id": int(farm["id"]), "line": 0, "recipe": 0, "count": 10})).reason_code, "no_staff", "pas de production sans employé")
 	check(_assign(a, STARTER, field_id).accepted, "employé de départ affecté")
+	a.advance(1)
+	check_eq(a.state.stock("wheat"), 0, "affecter un employé ne lance aucune production")
 	var y: int = EmployeeRules.team_yield_permille(rs, [a.state.employee(STARTER)], "agriculture")
 	check(y > 600 and y < 900, "rendement de l'employé de départ ≈ 0,75")
 	check_eq(a.production_mult(a.state.building_on(int(farm["id"])), 0), y, "niveau 1 : multiplicateur de production = rendement de l'équipe")
 	# production unité par unité : 100 blés / 4 h = 1 blé toutes les 2,4 min de jeu à rendement 1 ; le rendement accélère le travail
 	var wheat_w: int = ProductionRules.unit_work(rs.recipe_at(rs.building("field_wheat"), 0))
 	check_eq(wheat_w, 40000, "un blé = 0,04 h de jeu de travail nominal")
+	check(_produce(rs, a, int(farm["id"])).accepted, "production démarrée à la main")
 	a.advance(1)
 	var w1: int = y * 1000 / wheat_w   # unités finies après 1 h
 	check_eq(a.state.stock("wheat"), w1, "le blé arrive unité par unité dès la première heure, sans attendre la fin d'un lot")
@@ -488,7 +502,7 @@ func test_production(rs: Ruleset) -> void:
 	check_eq(a.state.stock("wheat"), 4 * y * 1000 / wheat_w, "production proportionnelle au temps (4 h)")
 	a.advance(8)
 	check_eq(a.state.stock("wheat"), 12 * y * 1000 / wheat_w, "production continue (12 h)")
-	check_eq(a.state.tick, 20, "temps autoritaire")
+	check_eq(a.state.tick, 21, "temps autoritaire")
 	check(not a.submit(GameCommand.make("SellProduct", {"product": "wheat", "qty": 100})).accepted, "plus de vente instantanée aux PNJ")
 	MarketRules.register_sale(a.state, "wheat", 100)
 	check(int(a.state.market["wheat"]["sat"]) == 100, "une vente sature le marché")
@@ -518,6 +532,8 @@ func test_production(rs: Ruleset) -> void:
 	check_eq(a.submit(GameCommand.make("BuyListing", {"listing_id": int(hire_listing["id"])})).reason_code, "unknown_listing", "on n'achète pas deux fois")
 	var wheat_before: int = a.state.stock("wheat")
 	check(_assign(a, hire_id, mill_id).accepted, "employé affecté au moulin")
+	check_eq(a.state.stock("wheat"), wheat_before, "l'affectation ne prélève rien : le moulin attend le démarrage")
+	check(_produce(rs, a, int(mill_parcel["id"])).accepted, "production de farine démarrée")
 	var mill_first: int = int((ProductionRules.inputs_for(rs.recipe_at(rs.building("mill"), 0), 1)[0] as Dictionary)["qty"])
 	check_eq(mill_first, 2, "100 blés pour 80 farines : la 1re farine coûte 2 blés (arrondi cumulé)")
 	check_eq(a.state.stock("wheat"), wheat_before - mill_first, "le moulin ne prélève que les intrants de la 1re unité au démarrage")
@@ -533,6 +549,7 @@ func test_production(rs: Ruleset) -> void:
 	_buy(b, int(p2["id"]))
 	_build(b, int(p2["id"]), "field_wheat")
 	_assign(b, STARTER, int(b.state.building_on(int(p2["id"]))["id"]))
+	_produce(rs, b, int(p2["id"]))
 	b.advance(5)
 	var c: LocalAuthority = _new_authority(rs, world, path)
 	check_eq(c.state.buildings.size(), 1, "sauvegarde : bâtiment restauré")
@@ -556,6 +573,7 @@ func test_xp(rs: Ruleset) -> void:
 	check_eq(int(a.state.society["xp"]), 20, "XP : achat de parcelle")
 	_build(a, int(farm["id"]), "field_wheat")
 	_assign(a, STARTER, int(a.state.building_on(int(farm["id"]))["id"]))
+	_produce(rs, a, int(farm["id"]))
 	check_eq(int(a.state.society["xp"]), 60, "XP : construction")
 	a.advance(8)
 	var cyc0: int = int(a.state.building_on(int(farm["id"])).get("cycles", 0))
@@ -762,6 +780,7 @@ func test_upgrade(rs: Ruleset) -> void:
 	var b: Dictionary = a.state.building_on(int(field["id"]))
 	check_eq(int(b["level"]), 1, "bâtiment neuf : niveau 1")
 	_assign(a, STARTER, int(b["id"]))
+	_produce(rs, a, int(field["id"]))
 	var cash0: int = a.state.cash()
 	var def: Dictionary = rs.building("field_wheat")
 	check(a.submit(GameCommand.make("UpgradeBuilding", {"parcel_id": int(field["id"])})).accepted, "amélioration niveau 2")
@@ -794,8 +813,10 @@ func test_upgrade(rs: Ruleset) -> void:
 	var back: GameState = GameState.from_dict(JSON.parse_string(JSON.stringify(a.state.to_dict())))
 	check_eq(int(back.building_on(int(field["id"]))["level"]), rs.building_max_level(), "niveau sauvegardé")
 	# choix de production
-	check_eq(a.submit(GameCommand.make("SetProduction", {"parcel_id": int(field["id"]), "recipe": 9})).reason_code, "unknown_recipe", "recette inconnue")
-	check(a.submit(GameCommand.make("SetProduction", {"parcel_id": int(field["id"]), "recipe": 1})).accepted, "changement de production")
+	check_eq(a.submit(GameCommand.make("StartProduction", {"parcel_id": int(field["id"]), "line": 0, "recipe": 9, "count": 1})).reason_code, "unknown_recipe", "recette inconnue")
+	check_eq(a.submit(GameCommand.make("StartProduction", {"parcel_id": int(field["id"]), "line": 0, "recipe": 1, "count": 1})).reason_code, "line_busy", "une seule production à la fois par ligne")
+	check(a.submit(GameCommand.make("RemoveOrder", {"parcel_id": int(field["id"]), "line": 0, "index": 0})).accepted, "production arrêtée")
+	check(_produce(rs, a, int(field["id"]), 1).accepted, "autre production démarrée")
 	var veg: int = a.state.stock("vegetables")
 	a.advance(4)
 	check(a.state.stock("vegetables") > veg, "le bâtiment produit maintenant des légumes")
@@ -810,16 +831,17 @@ func test_upgrade(rs: Ruleset) -> void:
 	check(a.submit(GameCommand.make("AssignEmployee", {"employee_id": 9001, "building_id": int(fb["id"]), "line": 2})).accepted, "employé sur la ligne 3")
 	check_eq(a.state.team_of_line(int(fb["id"]), 2).size(), 1, "un employé sur la ligne 3")
 	check_eq(a.state.team_of_line(int(fb["id"]), 0).size(), 1, "un employé sur la ligne 1")
-	check_eq(a.submit(GameCommand.make("QueueProduction", {"parcel_id": int(field["id"]), "line": 1, "recipe": 7, "count": 1})).reason_code, "unknown_recipe", "recette inconnue (file)")
-	check(a.submit(GameCommand.make("QueueProduction", {"parcel_id": int(field["id"]), "line": 2, "recipe": 0, "count": 2})).accepted, "commande de 2 unités")
-	check(a.submit(GameCommand.make("QueueProduction", {"parcel_id": int(field["id"]), "line": 2, "recipe": 1, "count": 0})).accepted, "puis production continue")
+	check_eq(a.submit(GameCommand.make("StartProduction", {"parcel_id": int(field["id"]), "line": 1, "recipe": 7, "count": 1})).reason_code, "unknown_recipe", "recette inconnue (file)")
+	check(a.submit(GameCommand.make("StartProduction", {"parcel_id": int(field["id"]), "line": 2, "recipe": 0, "count": 2})).accepted, "commande de 2 unités")
+	check_eq(a.submit(GameCommand.make("StartProduction", {"parcel_id": int(field["id"]), "line": 2, "recipe": 1, "count": 0})).reason_code, "line_busy", "ligne occupée")
+	check_eq(a.submit(GameCommand.make("StartProduction", {"parcel_id": int(field["id"]), "line": 1, "recipe": 1, "count": 1})).reason_code, "no_staff", "ligne 2 sans employé")
 	var w0: int = a.state.stock("wheat")
 	a.advance(8)
 	check(a.state.stock("wheat") > w0, "la ligne 3 a produit du blé")
 	var q2: Array = ((a.state.building_on(int(field["id"]))["lines"] as Array)[2] as Dictionary)["queue"]
-	check_eq(q2.size(), 1, "les 2 unités terminées, il reste la production continue")
-	check_eq(int((q2[0] as Dictionary)["recipe"]), 1, "la file passe à la commande suivante")
-	check(a.submit(GameCommand.make("RemoveOrder", {"parcel_id": int(field["id"]), "line": 2, "index": 0})).accepted, "commande retirée")
+	check_eq(q2.size(), 0, "les 2 unités terminées : la ligne s'arrête d'elle-même")
+	check_eq(a.submit(GameCommand.make("RemoveOrder", {"parcel_id": int(field["id"]), "line": 2, "index": 0})).reason_code, "unknown_order", "rien à retirer")
+	check_eq(a.submit(GameCommand.make("StartProduction", {"parcel_id": int(field["id"]), "line": 2, "recipe": 1, "count": 0})).reason_code, "invalid_count", "plus de production sans quantité")
 	var back2: GameState = GameState.from_dict(JSON.parse_string(JSON.stringify(a.state.to_dict())))
 	check_eq(((back2.building_on(int(field["id"]))["lines"] as Array)[2] as Dictionary)["queue"].size(), 0, "files sauvegardées")
 
@@ -836,6 +858,7 @@ func test_stock_gating(rs: Ruleset) -> void:
 	# on transforme le bâtiment en moulin (intrants : 100 blé) pour tester le blocage
 	b["type"] = "mill"
 	_assign(a, STARTER, int(b["id"]))
+	_produce(rs, a, int(field["id"]))
 	StockRules.set_total(rs, a.state, "wheat", 1)   # la 1re farine demande 2 blés
 	StockRules.set_total(rs, a.state, "flour", 0)
 	a.advance(12)
@@ -866,6 +889,7 @@ func test_managers(rs: Ruleset) -> void:
 	_build(a, int(field["id"]), "field_wheat")
 	var b: Dictionary = a.state.building_on(int(field["id"]))
 	_assign(a, STARTER, int(b["id"]))
+	_produce(rs, a, int(field["id"]))
 	var m: Dictionary = EmployeeRules.starter(rs, "agriculture", 9100, "Chef Test")
 	m["role"] = "manager"
 	m["rarity"] = "B"
@@ -981,6 +1005,8 @@ func test_tutorial(rs: Ruleset) -> void:
 	_build(a, int(field["id"]), "field_wheat")
 	check(TutorialRules.is_done("has_building", a.state, {}, -1), "bâtiment construit")
 	_assign(a, STARTER, int(a.state.building_on(int(field["id"]))["id"]))
+	check(not TutorialRules.is_done("running", a.state, {}, -1), "affecté mais pas encore démarré")
+	_produce(rs, a, int(field["id"]))
 	a.advance(8)
 	check(TutorialRules.is_done("running", a.state, {}, -1), "activité lancée")
 	check(not TutorialRules.is_done("sold", a.state, {}, -1), "rien vendu encore")
@@ -997,6 +1023,7 @@ func _farm_setup(rs: Ruleset) -> Array:
 	_build(a, int(field["id"]), "field_wheat")
 	var b: Dictionary = a.state.building_on(int(field["id"]))
 	_assign(a, STARTER, int(b["id"]))
+	_produce(rs, a, int(field["id"]))
 	return [a, int(field["id"]), b]
 
 
@@ -1287,7 +1314,7 @@ func test_production_sales(rs: Ruleset) -> void:
 	check_eq(ProductSheet.parse_cents(""), -1, "prix vide refusé")
 	check_eq(ProductSheet.cents_text(3250), "32,50", "affichage du prix saisi")
 	check_eq(50 * ProductSheet.parse_cents("0,65"), 3250, "50 blés à 0,65 $ = 32,50 $ potentiel")
-	# --- 1. une file par ligne : blé en continu, légumes derrière, la ligne 2 garde sa file
+	# --- 1. une production par ligne, démarrée à la main, durée plafonnée
 	var setup: Array = _farm_setup(rs)
 	var a: LocalAuthority = setup[0]
 	var pid: int = setup[1]
@@ -1297,35 +1324,34 @@ func test_production_sales(rs: Ruleset) -> void:
 		(b["lines"] as Array).append({"queue": [], "acc": 0, "running": false})
 	check((b["lines"] as Array).size() >= 2, "deux lignes débloquées")
 	var q0: Array = ((b["lines"] as Array)[0] as Dictionary)["queue"]
-	check_eq(q0.size(), 1, "ligne 1 : blé en continu au départ")
-	check(a.submit(GameCommand.make("QueueProduction", {"parcel_id": pid, "line": 0, "recipe": 1, "count": 400})).accepted, "400 légumes ajoutés")
-	check_eq(q0.size(), 2, "un seul ordre ajouté")
-	check_eq(int((q0[0] as Dictionary)["left"]), -1, "le blé reste en continu en tête")
-	check_eq(int((q0[1] as Dictionary)["recipe"]), 1, "les légumes attendent derrière le blé")
-	check_eq(((b["lines"] as Array)[1] as Dictionary)["queue"].size(), 0, "la ligne 2 garde sa propre file (vide)")
+	check_eq(q0.size(), 1, "ligne 1 : la production démarrée à la main")
+	check(int((q0[0] as Dictionary)["left"]) > 0, "une quantité finie, jamais « en continu »")
+	check_eq(a.submit(GameCommand.make("StartProduction", {"parcel_id": pid, "line": 0, "recipe": 1, "count": 400})).reason_code, "line_busy", "ligne occupée : une seule production à la fois")
+	check_eq(((b["lines"] as Array)[1] as Dictionary)["queue"].size(), 0, "la ligne 2 reste à l'arrêt tant qu'on ne la démarre pas")
+	check_eq(a.submit(GameCommand.make("StartProduction", {"parcel_id": pid, "line": 1, "recipe": 1, "count": 10})).reason_code, "no_staff", "ligne 2 sans employé")
 	var wheat0: int = a.state.stock("wheat")
-	for k in 12:
-		a.advance(1)
-		if int((q0[0] as Dictionary)["recipe"]) == 1:
-			break
-	check_eq(int((q0[0] as Dictionary)["recipe"]), 1, "le blé en continu cède la place à la commande suivante dès son unité terminée")
-	check(a.state.stock("wheat") > wheat0, "le blé a produit avant de céder la place")
-	check_eq(q0.size(), 1, "la commande continue qui a cédé sa place est retirée")
-	# --- 2. pauses et file
+	a.advance(3)
+	check(a.state.stock("wheat") > wheat0, "la production démarrée avance")
+	# --- 2. pauses, arrêt, affectation qui ne relance rien
 	var emp_id: int = int(a.state.employees[0]["id"])
 	check(a.submit(GameCommand.make("AssignEmployee", {"employee_id": emp_id, "building_id": 0})).accepted, "employé libéré")
 	var prog: int = int(((b["lines"] as Array)[0] as Dictionary)["acc"])
 	a.advance(3)
 	check_eq(int(((b["lines"] as Array)[0] as Dictionary)["acc"]), prog, "sans équipe la ligne est en pause")
-	check(a.submit(GameCommand.make("QueueProduction", {"parcel_id": pid, "line": 0, "recipe": 0, "count": 1})).accepted, "une commande en attente")
-	check(a.submit(GameCommand.make("RemoveOrder", {"parcel_id": pid, "line": 0, "index": 1})).accepted, "retrait d'une commande en attente")
-	check_eq(q0.size(), 1, "la file est revenue à une commande")
-	for k in 5:
-		a.submit(GameCommand.make("QueueProduction", {"parcel_id": pid, "line": 0, "recipe": 0, "count": 1}))
-	check_eq(q0.size(), LocalAuthority.MAX_QUEUE, "file pleine : limite respectée")
-	check_eq(a.submit(GameCommand.make("QueueProduction", {"parcel_id": pid, "line": 0, "recipe": 0, "count": 1})).reason_code, "queue_full", "file pleine refusée")
 	check(a.submit(GameCommand.make("AssignEmployee", {"employee_id": emp_id, "building_id": int(b["id"]), "line": 0})).accepted, "affectation à la ligne 1")
-	check(a.submit(GameCommand.make("RemoveOrder", {"parcel_id": pid, "line": 0, "index": 0})).accepted, "arrêt de l'ordre en cours")
+	check(a.submit(GameCommand.make("RemoveOrder", {"parcel_id": pid, "line": 0, "index": 0})).accepted, "arrêt de la production")
+	check_eq(q0.size(), 0, "ligne libre après l'arrêt")
+	var w_stop: int = a.state.stock("wheat")
+	check(a.submit(GameCommand.make("AssignEmployee", {"employee_id": emp_id, "building_id": int(b["id"]), "line": 0})).accepted, "ré-affectation")
+	a.advance(2)
+	check_eq(a.state.stock("wheat"), w_stop, "affecter un employé ne relance aucune production")
+	# durée maximale : la quantité tient dans max_order_hours avec l'équipe actuelle
+	var rec0: Dictionary = rs.recipe_at(rs.building("field_wheat"), 0)
+	var umh: int = ProductionRules.unit_milli_hours(rec0, a.production_mult(b, 0))
+	var n_max: int = rs.max_order_hours() * 1000 / umh
+	check_eq(a.submit(GameCommand.make("StartProduction", {"parcel_id": pid, "line": 0, "recipe": 0, "count": n_max + 1})).reason_code, "too_long", "plus de 24 h de production refusé")
+	check_eq(a.submit(GameCommand.make("StartProduction", {"parcel_id": pid, "line": 0, "recipe": 0, "count": 0})).reason_code, "invalid_count", "quantité obligatoire")
+	check(a.submit(GameCommand.make("StartProduction", {"parcel_id": pid, "line": 0, "recipe": 0, "count": n_max})).accepted, "la quantité maximale est acceptée")
 	# --- 3. Marché : la publication réserve, ne rapporte rien ; l'achat encaisse une seule fois
 	var w: Array = _farm_setup(rs)
 	var m: LocalAuthority = w[0]
@@ -1399,6 +1425,7 @@ func _two_company_setup(rs: Ruleset) -> Array:
 	var worker: Dictionary = EmployeeRules.starter(rs, "transformation", 2000001, "Bob Moulin")
 	a.state.employees.append(worker)
 	check(_assign(a, 2000001, int(mill["id"])).accepted, "employé affecté au moulin")
+	_produce(rs, a, int(mill_parcel["id"]))
 	return [a, int(setup[1]), setup[2], int(mill_parcel["id"]), mill]
 
 
@@ -1750,8 +1777,8 @@ func test_unit_production(rs: Ruleset) -> void:
 	check(a.submit(GameCommand.make("RemoveOrder", {"parcel_id": int(t[3]), "line": 0, "index": 0})).accepted, "ordre continu du moulin retiré")
 	StockRules.set_total(rs, a.state, "wheat", 1000)
 	StockRules.set_total(rs, a.state, "flour", 0)
-	check_eq(a.submit(GameCommand.make("QueueProduction", {"parcel_id": int(t[3]), "line": 0, "recipe": 0, "count": ProductionRules.MAX_ORDER_UNITS + 1})).reason_code, "invalid_count", "quantité maximale d'une commande")
-	check(a.submit(GameCommand.make("QueueProduction", {"parcel_id": int(t[3]), "line": 0, "recipe": 0, "count": 40})).accepted, "commande de 40 farines")
+	check_eq(a.submit(GameCommand.make("StartProduction", {"parcel_id": int(t[3]), "line": 0, "recipe": 0, "count": ProductionRules.MAX_ORDER_UNITS + 1})).reason_code, "invalid_count", "quantité maximale d'une commande")
+	check(a.submit(GameCommand.make("StartProduction", {"parcel_id": int(t[3]), "line": 0, "recipe": 0, "count": 40})).accepted, "commande de 40 farines")
 	var line: Dictionary = (mill["lines"] as Array)[0]
 	var order: Dictionary = (line["queue"] as Array)[0]
 	check_eq(int(order["left"]), 40, "commande en unités")
@@ -1773,7 +1800,7 @@ func test_unit_production(rs: Ruleset) -> void:
 	# commande menée au bout : exactement la quantité demandée, intrants exacts
 	StockRules.set_total(rs, a.state, "wheat", 1000)
 	StockRules.set_total(rs, a.state, "flour", 0)
-	a.submit(GameCommand.make("QueueProduction", {"parcel_id": int(t[3]), "line": 0, "recipe": 0, "count": 40}))
+	a.submit(GameCommand.make("StartProduction", {"parcel_id": int(t[3]), "line": 0, "recipe": 0, "count": 40}))
 	a.advance(6)
 	check_eq(a.state.stock("flour"), 40, "commande de 40 farines terminée : 40 exactement")
 	check_eq(a.state.stock("wheat"), 1000 - int((ProductionRules.inputs_for(mill_rec, 40)[0] as Dictionary)["qty"]), "40 farines = 50 blés")
@@ -1839,7 +1866,8 @@ func test_migration_v3(rs: Ruleset) -> void:
 	check_eq(int(fo["qty0"]), 300, "migration : 300 unités au total")
 	check_eq(b.state.stock("wheat"), 500 + 50 + 75, "migration : 50 blés crédités + 75 blés rendus au prorata du moulin")
 	check_eq(b.state.stock("flour"), 20, "migration : 20 farines (1 h sur 4) créditées")
-	check_eq(int(((mb["lines"] as Array)[0] as Dictionary)["queue"][0]["left"]), -1, "migration : le continu reste continu")
+	check_eq(((mb["lines"] as Array)[0] as Dictionary)["queue"].size(), 0, "migration : la production en continu est arrêtée (plus de continu)")
+	check(not bool(((mb["lines"] as Array)[0] as Dictionary)["running"]), "migration : la ligne arrêtée ne tourne plus")
 	check(not bool(((fb["lines"] as Array)[0] as Dictionary)["running"]) and not (((fb["lines"] as Array)[0] as Dictionary) as Dictionary).has("taken"), "migration : plus de cycle entier en cours")
 	check(not ((fb["lines"] as Array)[0] as Dictionary).has("legacy_progress"), "migration : champ temporaire retiré")
 	b.advance(2)
@@ -1888,6 +1916,62 @@ func test_market_flow(rs: Ruleset) -> void:
 
 
 ## Sources d'employés : solo = pool PNJ conservé ; employé gagné déterministe, de rareté basse, identifiant libre ; échange en ligne ailleurs (run_multi_tests).
+## Production et vente lancées à la main : rien ne démarre seul, quantité obligatoire, durée plafonnée (max_order_hours).
+func test_manual_orders(rs: Ruleset) -> void:
+	check_eq(rs.max_order_hours(), 24, "durée maximale d'une production ou d'une vente : 24 h de jeu")
+	# construire et affecter ne lance rien
+	var world: Dictionary = WorldGenerator.generate(rs, 2026, 4200)
+	var a: LocalAuthority = _new_authority(rs, world)
+	a.submit(GameCommand.make("FoundSociety", {"name": "Dupont", "family": "agriculture"}))
+	var field: Dictionary = _pick_parcel(world, ["E", "F", "G", "H"], "agriculture")
+	_buy(a, int(field["id"]))
+	_build(a, int(field["id"]), "field_wheat")
+	var b: Dictionary = a.state.building_on(int(field["id"]))
+	check_eq(((b["lines"] as Array)[0] as Dictionary)["queue"].size(), 0, "un bâtiment neuf n'a aucune production")
+	_assign(a, STARTER, int(b["id"]))
+	a.advance(6)
+	check_eq(a.state.stock("wheat"), 0, "bâtiment construit et employé affecté : rien ne se produit")
+	check(not bool(b["running"]), "la ligne est à l'arrêt")
+	# la durée se calcule avec l'équipe actuelle
+	var rec: Dictionary = rs.recipe_at(rs.building("field_wheat"), 0)
+	var umh: int = ProductionRules.unit_milli_hours(rec, a.production_mult(b, 0))
+	var n_max: int = 24 * 1000 / umh
+	check_eq(a.submit(GameCommand.make("StartProduction", {"parcel_id": int(field["id"]), "line": 0, "recipe": 0, "count": n_max + 1})).reason_code, "too_long", "au-delà de 24 h : refusé")
+	check(a.submit(GameCommand.make("StartProduction", {"parcel_id": int(field["id"]), "line": 0, "recipe": 0, "count": n_max})).accepted, "tout juste 24 h : accepté")
+	a.advance(26)   # 24 h de jeu + l'arrondi d'une unité
+	check_eq(a.state.stock("wheat"), n_max, "la quantité demandée est exactement produite, puis la ligne s'arrête")
+	a.advance(3)
+	check_eq(a.state.stock("wheat"), n_max, "plus aucune production sans nouveau démarrage")
+	# vente : même plafond, et un prix où personne n'achète est refusé
+	var c: Array = _commerce_setup(rs)
+	var s: LocalAuthority = c[0]
+	var spid: int = c[1]
+	var sb: Dictionary = s.state.building_on(spid)
+	StockRules.give(rs, s.state, "vegetables", 100000)
+	var vref: int = s._ref_price("vegetables")
+	var cap: int = rs.sales_storage(rs.building(str(sb["type"])), int(sb["level"]))
+	var rate: int = s.sale_rate_milli(sb, {"product": "vegetables", "unit_cents": vref})
+	check(rate > 0, "au cours, des clients achètent")
+	var q_max: int = rate * 24 / 1000
+	check_eq(s.submit(GameCommand.make("StartSale", {"parcel_id": spid, "line": 0, "product": "vegetables", "qty": mini(cap, 100000), "unit_cents": vref * ListingRules.MAX_PRICE_FACTOR})).reason_code, "no_buyers", "trop cher : personne n'achète")
+	if q_max + 1 <= cap:
+		check_eq(s.submit(GameCommand.make("StartSale", {"parcel_id": spid, "line": 0, "product": "vegetables", "qty": q_max + 1, "unit_cents": vref})).reason_code, "too_long", "vente de plus de 24 h refusée")
+	check(s.submit(GameCommand.make("StartSale", {"parcel_id": spid, "line": 0, "product": "vegetables", "qty": maxi(mini(q_max, cap), 1), "unit_cents": vref})).accepted, "vente tout juste dans les 24 h")
+	# anciennes sauvegardes : la production en continu est arrêtée, ce qui est déjà produit reste
+	var d: Dictionary = a.state.to_dict()
+	for bv in (d["buildings"] as Array):
+		var lines: Array = (bv as Dictionary)["lines"]
+		(lines[0] as Dictionary)["queue"] = [{"recipe": 0, "left": -1, "made": 7, "qty0": 0}]
+	var path: String = "user://test_continuous_save.json"
+	var f: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	f.store_string(JSON.stringify({"version": 3, "world_seed": 2026, "state": d}))
+	f.close()
+	var legacy: LocalAuthority = _new_authority(rs, a.world(), path)
+	check_eq((((legacy.state.buildings[0] as Dictionary)["lines"] as Array)[0] as Dictionary)["queue"].size(), 0, "ancienne production continue arrêtée au chargement")
+	check_eq(legacy.state.stock("wheat"), a.state.stock("wheat"), "le stock déjà produit est conservé")
+	legacy.submit(GameCommand.make("ResetGame"))
+
+
 func test_employee_sources() -> void:
 	var rs: Ruleset = Ruleset.load_from_dir()
 	var low: Array = ["E", "F", "G", "H"]

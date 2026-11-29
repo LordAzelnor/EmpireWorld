@@ -48,6 +48,10 @@ test('joueurs déconnectés pendant la production : livrée une seule fois dans 
 
 test('arrêt complet du serveur au-delà de l\'échéance : le retard est réglé une seule fois au redémarrage', async () => {
   let svc = await startNode(db.url, godot.port);
+  // la production est lancée à la main et plafonnée à 24 h de jeu : on relance un ordre avant l'arrêt (l'ancien est arrêté d'abord)
+  const A = new Player(svc.base, 'absente'); await A.login(); await A.sync();
+  await A.cmd('RemoveOrder', { parcel_id: parcels[0], line: 0, index: 0 });
+  assert.equal((await A.cmd('StartProduction', { parcel_id: parcels[0], line: 0, recipe: 0, count: 300 })).accepted, true, 'nouvel ordre de production');
   const t0 = await lastTick();
   const w0 = await wheatOf('Absente');
   await svc.stop(); await godot.stop();
@@ -62,14 +66,18 @@ test('arrêt complet du serveur au-delà de l\'échéance : le retard est régl�
     const p = await producedBetween('Absente', t0, t1);
     assert.ok(w1 > w0, 'production arrivée à terme pendant l\'arrêt');
     assert.equal(w1 - w0, p.units, 'livrée une seule fois : stock = somme journalisée sur les ticks rattrapés');
-    const expected = Array.from({ length: t1 - t0 }, (_, i) => t0 + 1 + i);
+    // un ordre manuel (24 h de jeu max) peut se terminer pendant le rattrapage : aucun tick ne doit manquer jusqu'à sa dernière livraison
+    const lastDone = Math.max(...p.ticks);
+    const expected = Array.from({ length: t1 - t0 }, (_, i) => t0 + 1 + i).filter((t) => t <= lastDone);
     const doneTicks = new Set(p.ticks);
-    for (const t of expected) assert.ok(doneTicks.has(t), `tick ${t} réglé`);
+    for (const t of expected) assert.ok(doneTicks.has(t), `tick ${t} réglé (t0=${t0} t1=${t1} faits=${p.ticks.join(",")} w0=${w0} w1=${w1})`);
     const overdue = await rawQuery(db.url, 'SELECT count(*)::int AS n FROM deadlines WHERE due_tick <= (SELECT last_tick FROM worlds) - 1');
     assert.equal(overdue[0].n, 0, 'aucune échéance dépassée n\'est restée en attente');
     // Le décompte vient de l'heure serveur
-    const A = new Player(svc.base, 'absente'); await A.login();
-    const s = await A.sync();
+    const A2 = new Player(svc.base, 'absente'); await A2.login(); await A2.sync();
+    await A2.cmd('RemoveOrder', { parcel_id: parcels[0], line: 0, index: 0 });
+    assert.equal((await A2.cmd('StartProduction', { parcel_id: parcels[0], line: 0, recipe: 0, count: 300 })).accepted, true, 'nouvel ordre après le rattrapage');
+    const s = await A2.sync();
     const d = s.deadlines.find((x) => x.kind === 'production_unit');
     assert.ok(d, 'échéance de production exposée');
     assert.equal(d.due_at_ms, s.epoch_ms + d.due_tick * s.tick_ms, 'due_at = époque serveur + tick × durée');

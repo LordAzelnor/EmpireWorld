@@ -40,6 +40,7 @@ func _initialize() -> void:
 	check(a.submit(GameCommand.make("BuildBuilding", {"parcel_id": pid, "building_id": "field_wheat"})).accepted, "solo : champ de blé")
 	var bid: int = int(a.state.building_on(pid)["id"])
 	check(a.submit(GameCommand.make("AssignEmployee", {"employee_id": LocalAuthority.STARTER_ID, "building_id": bid})).accepted, "solo : employé affecté")
+	check(a.submit(GameCommand.make("StartProduction", {"parcel_id": pid, "line": 0, "recipe": 0, "count": 100})).accepted, "solo : production lancée à la main")
 	a.advance(40)
 	var wheat: int = a.state.stock("wheat")
 	check(wheat >= 10, "solo : le champ a produit (%d blés)" % wheat)

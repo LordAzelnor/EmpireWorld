@@ -123,6 +123,7 @@ export async function setupProducer(P, name, parcel) {
   assertOk(await P.cmd('BuildBuilding', { parcel_id: parcel, building_id: 'field_wheat' }), 'construction');
   await P.sync();
   assertOk(await P.cmd('AssignEmployee', { employee_id: 1000000, building_id: P.state.buildings[0].id }), 'affectation');
+  assertOk(await P.cmd('StartProduction', { parcel_id: parcel, line: 0, recipe: 0, count: 300 }), 'production lancée à la main');
 }
 
 export function assertOk(r, what) {

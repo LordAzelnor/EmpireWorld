@@ -510,6 +510,11 @@ func is_sales(def: Dictionary) -> bool:
 	return def.get("sales") is Dictionary
 
 
+## Durée maximale (heures de jeu) d'une production ou d'une vente lancée par le joueur (`sales.json`, `max_order_hours`).
+func max_order_hours() -> int:
+	return maxi(int(sales.get("max_order_hours", 24)), 1)
+
+
 ## Vitesse d'écoulement (‰) selon l'écart du prix au cours (ratio en ‰) ; 0 = plus personne n'achète.
 func sales_speed_permille(ratio_permille: int) -> int:
 	for step in sales.get("price_speed_permille", []):

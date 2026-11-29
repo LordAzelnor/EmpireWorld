@@ -1,4 +1,5 @@
 {
+	"max_order_hours": 24,
 	"price_speed_permille": [
 		[
 			700,

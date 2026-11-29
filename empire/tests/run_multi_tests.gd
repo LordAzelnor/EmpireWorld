@@ -115,6 +115,7 @@ func test_shared_world() -> void:
 	check(_ok(_do(1, "BuildBuilding", {"parcel_id": pa, "building_id": "field_wheat"})), "A construit un champ de blé")
 	var bid: int = int((_host.engines[1] as LocalAuthority).state.building_on(pa)["id"])
 	check(_ok(_do(1, "AssignEmployee", {"employee_id": 1000000, "building_id": bid})), "A affecte son employé")
+	check(_ok(_do(1, "StartProduction", {"parcel_id": pa, "line": 0, "recipe": 0, "count": 100})), "A lance 100 blés à la main")
 	var dl: Array = _host.deadlines_of(1)
 	check(dl.is_empty() or str((dl[0] as Dictionary)["kind"]) != "", "échéances calculables")
 	var adv: Dictionary = _host.advance_to(_host.tick + 1)

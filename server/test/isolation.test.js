@@ -35,7 +35,7 @@ test('B consulte l\'annonce de A ; seul A modifie son entrepôt ; l\'identité v
     ['CancelListing', { listing_id: 1 }],
     ['RelistListing', { listing_id: l.id, price_cents: 1 }],
     ['AssignEmployee', { employee_id: 1000000, building_id: aBuilding }],
-    ['QueueProduction', { parcel_id: parcels[0], line: 0, recipe: 0, count: 5 }],
+    ['StartProduction', { parcel_id: parcels[0], line: 0, recipe: 0, count: 5 }],
     ['ListProduct', { product: 'wheat', qty: 5, unit_cents: 100, holding_id: A.holdingId }],
   ]) {
     const r = await B.cmd(type, payload);

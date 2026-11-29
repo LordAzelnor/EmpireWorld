@@ -464,7 +464,7 @@ func _reason_text(code: String) -> String:
 		"too_many_deals": return "Tu as déjà trop de contrats actifs."
 		"unknown_deal": return "Contrat introuvable."
 		"not_sales_building": return "Il faut un bâtiment de vente."
-		"line_busy": return "Cet emplacement vend déjà quelque chose."
+		"line_busy": return "Cette ligne est déjà occupée."
 		"not_sellable_here": return "Ce bâtiment ne vend pas ce produit aux PNJ."
 		"storage_full": return "Stockage plein : monte le bâtiment ou l'entrepôt de niveau."
 		"resigned": return "résilié"
@@ -502,6 +502,11 @@ func _reason_text(code: String) -> String:
 		"team_full": return "Tous les postes de ce bâtiment sont occupés (améliore-le pour en avoir plus)."
 		"unknown_line": return "Cette ligne de production n'existe pas."
 		"queue_full": return "La file de production est pleine."
+		"no_staff": return "Affecte d'abord un employé à cette ligne."
+		"too_long": return "Durée trop longue : réduis la quantité."
+		"no_buyers": return "À ce prix, personne n'achète : baisse-le."
+		"invalid_count": return "Quantité invalide."
+		"upgrading": return "Travaux en cours : le bâtiment ne produit pas."
 		"unknown_order": return "Commande introuvable."
 		"parcel_not_owned": return "Cette parcelle n'est pas à toi."
 		"parcel_built": return "Cette parcelle a déjà un bâtiment."
@@ -1395,7 +1400,7 @@ func _building_info(rs: Ruleset, st: GameState, b: Dictionary) -> Dictionary:
 	elif team.is_empty():
 		status = "En pause · aucun employé"
 	elif n_queued == 0:
-		status = "Aucune production en file"
+		status = "Aucune production"
 	elif n_run > 0:
 		status = "En production · %d/%d ligne%s" % [n_run, lines_n, "s" if lines_n > 1 else ""]
 	else:
@@ -1761,7 +1766,7 @@ func _ask_price_employee(employee_id: int) -> void:
 	var e: Dictionary = _state().employee(employee_id)
 	if e.is_empty():
 		return
-	_show_price_dialog({"title": "Vendre · %s" % str(e["name"]), "subtitle": "Carte %s · valeur estimée %s. Fixe ton prix." % [str(e["rarity"]), Money.format_short(EmployeeRules.value_cents(rs, e))],
+	_show_price_dialog({"title": "Vendre · %s" % str(e["name"]), "subtitle": "Carte %s · estimée %s" % [str(e["rarity"]), Money.format_short(EmployeeRules.value_cents(rs, e))],
 		"ref_cents": EmployeeRules.value_cents(rs, e), "qty_max": 0, "ref_label": "À la valeur estimée"}, func(unit: int, _q: int) -> void:
 			_send("ListEmployee", {"employee_id": employee_id, "price_cents": unit}, "Carte mise en vente !"))
 
@@ -1806,7 +1811,7 @@ func _parcel_view_info(st: GameState, pid: int) -> Dictionary:
 	var eid: int = int(st.owners.get(pid, -1))
 	var owner_family: String = str(st.enterprise(eid).get("family", ""))
 	var info: Dictionary = {
-		"tick_s": GameClock.tick_real_seconds(),
+		"tick_s": GameClock.tick_real_seconds(), "max_hours": rs.max_order_hours(),
 		"id": pid, "title": "Parcelle n° %d" % pid, "region": str((regions[int(parcel["region"])] as Dictionary)["name"]),
 		"biome": rs.biome_name(int(parcel["biome"])), "biome_color": _biome_color(int(parcel["biome"])),
 		"family": rs.family_name(str(parcel["family"])), "family_color": _family_color(str(parcel["family"])),
@@ -2181,7 +2186,7 @@ func _product_sale_info(rs: Ruleset, st: GameState, pid: String) -> Dictionary:
 	var s_ch: Dictionary = {"id": "shelf", "name": "Commerce", "ok": compatible and s_reason == "", "compatible": compatible, "reason": s_reason, "targets": targets,
 		"help": "« Mettre en rayon » réserve la quantité dans un emplacement libre. Les clients achètent au fil des heures ; l'argent rentre à chaque vente."}
 	var eid_m: int = StockRules.default_enterprise(rs, st, pid)
-	return {"id": pid, "name": pname, "stock": st.stock(pid), "ref_cents": cours, "tick_s": GameClock.tick_real_seconds(), "speed_steps": rs.sales.get("price_speed_permille", []), "market_flow_milli": rs.market_flow_milli(pid), "market_quality": ProductionRules.sales_quality(rs, st, eid_m),
+	return {"id": pid, "name": pname, "stock": st.stock(pid), "ref_cents": cours, "tick_s": GameClock.tick_real_seconds(), "max_hours": rs.max_order_hours(), "speed_steps": rs.sales.get("price_speed_permille", []), "market_flow_milli": rs.market_flow_milli(pid), "market_quality": ProductionRules.sales_quality(rs, st, eid_m),
 		"market_revenue": ProductionRules.sales_revenue_permille(rs, st, eid_m), "ref_text": Money.format_short(cours) + " / u.", "max_unit": cours * ListingRules.MAX_PRICE_FACTOR,
 		"holders_text": _holders_text(st, pid), "channels": [m_ch, s_ch], "listings": listings, "sales": sales, "reserved_market": m_reserved, "reserved_shelf": s_reserved,
 		"channels_text": "Marché" + (" · Commerce" if compatible else "")}
@@ -2267,6 +2272,8 @@ func _sale_refusal_text(code: String, pid: String) -> String:
 			return "Trop d'annonces en cours (%d max) : retires-en une." % ListingRules.MAX_PLAYER_LISTINGS
 		"line_busy":
 			return "Cet emplacement vient d'être occupé : choisis-en un autre."
+		"too_long":
+			return "Durée trop longue (24 h de jeu au plus) : réduis la quantité."
 		"storage_full":
 			return "Le stockage de ce commerce est plein : réduis la quantité ou monte-le de niveau."
 		"not_sellable_here":
@@ -2296,7 +2303,7 @@ func _wire_sale(obj: Object) -> void:
 	obj.connect("shelve_pressed", func(pid: String, parcel_id: int, line: int, qty: int, unit: int) -> void:
 		Authority.send(GameCommand.make("StartSale", {"parcel_id": parcel_id, "line": line, "product": pid, "qty": qty, "unit_cents": unit}), func(res2: CommandResult) -> void:
 			if res2.accepted:
-				_hud.toast("Mis en rayon : %d × %s" % [qty, DataRegistry.ruleset.product_name(pid)])
+				_hud.toast("Vente lancée : %d × %s" % [qty, DataRegistry.ruleset.product_name(pid)])
 				if is_instance_valid(obj):
 					obj.call("reset_qty", pid)
 			else:
@@ -2393,6 +2400,7 @@ func _sales_info(info: Dictionary, rs: Ruleset, st: GameState, built: Dictionary
 			total_left += int(sale["left"])
 			total_qty += int(sale["qty"])
 			e["product"] = rs.product_name(pid)
+			e["rate_milli"] = rate
 			e["product_id"] = pid
 			e["sold"] = int(sale["qty"]) - int(sale["left"])
 			e["qty"] = int(sale["qty"])
@@ -2548,7 +2556,7 @@ func _open_parcel_view(pid: int) -> void:
 	_wire_sale(_parcel_view)
 	_parcel_view.return_pressed.connect(_return_from_shelf)
 	_parcel_view.queue_pressed.connect(func(line: int, recipe: int, count: int) -> void:
-		_send("QueueProduction", {"parcel_id": _parcel_view_id, "line": line, "recipe": recipe, "count": count}, "Ajouté à la file"))
+		_send("StartProduction", {"parcel_id": _parcel_view_id, "line": line, "recipe": recipe, "count": count}, "Production lancée !"))
 	_parcel_view.remove_order_pressed.connect(func(line: int, index: int) -> void:
 		_send("RemoveOrder", {"parcel_id": _parcel_view_id, "line": line, "index": index}, "Commande retirée"))
 	_parcel_view.parcel_picked.connect(func(pid2: int) -> void: _open_parcel_view(pid2))

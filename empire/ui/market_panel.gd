@@ -343,7 +343,7 @@ func _employee_offer(e: Dictionary) -> Control:
 	info.add_child(UiTheme.label("%d ans · %s" % [int(e["age"]), str(e["skills_text"])], 18, UiTheme.TEXT_SOFT, 3))
 	if int(e.get("manager_level", 0)) > 0:
 		info.add_child(UiTheme.label(str(e["bonus_text"]), 17, UiTheme.GOLD, 3))
-	info.add_child(UiTheme.label("Salaire %s · vendeur : %s · %s" % [str(e["wage_text"]), str(e["seller"]), str(e.get("left_text", ""))], 17, UiTheme.TEXT_SOFT, 3))
+	info.add_child(UiTheme.label("%s · %s · %s" % [str(e["wage_text"]), str(e["seller"]), str(e.get("left_text", ""))], 17, UiTheme.TEXT_SOFT, 3))
 	var pr := VBoxContainer.new()
 	pr.custom_minimum_size = Vector2(190, 0)
 	h.add_child(pr)
@@ -404,7 +404,7 @@ func _team_row(e: Dictionary) -> Control:
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(left)
 	left.add_child(UiTheme.label(str(e["name"]), 22, UiTheme.TEXT, 4))
-	left.add_child(UiTheme.label("%s · valeur %s" % [str(e["spec_name"]), str(e["value_text"])], 16, UiTheme.TEXT_SOFT, 3))
+	left.add_child(UiTheme.label("%s · %s" % [str(e["spec_name"]), str(e["value_text"])], 16, UiTheme.TEXT_SOFT, 3))
 	var id: int = int(e["id"])
 	h.add_child(_btn("Vendre", UiTheme.ORANGE, 118, 50, func() -> void: sell_employee_pressed.emit(id), 20))
 	return card

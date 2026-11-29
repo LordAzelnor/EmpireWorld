@@ -133,7 +133,7 @@ func _row(e: Dictionary, team: bool) -> Control:
 	line.add_child(UiTheme.chip(str(e["spec_name"]), e["spec_color"], 16))
 	if int(e.get("manager_level", 0)) > 0:
 		line.add_child(UiTheme.chip("Manager niv. %d" % int(e["manager_level"]), UiTheme.GOLD, 16))
-	info.add_child(UiTheme.label("%d ans · %s · niveau de formation %d" % [int(e["age"]), str(e["skills_text"]), int(e.get("train_level", 1))], 18, UiTheme.TEXT_SOFT, 3))
+	info.add_child(UiTheme.label("%d ans · %s · niv. %d" % [int(e["age"]), str(e["skills_text"]), int(e.get("train_level", 1))], 18, UiTheme.TEXT_SOFT, 3))
 	if int(e.get("manager_level", 0)) > 0:
 		info.add_child(UiTheme.label(str(e["bonus_text"]), 18, UiTheme.GOLD, 3))
 	if team:

@@ -1,7 +1,7 @@
 class_name LocalAuthority
 extends GameAuthority
 ## Autorité locale (prototype solo) : valide les commandes, modifie l'état, émet des
-## événements et sauvegarde. Commandes : Ping, FoundSociety, AcquireParcel, BuildBuilding, UpgradeBuilding, StartSale, CancelSale, ProposeDeal, AnswerDeal, CancelDeal, ListProduct, ListEmployee, CancelListing, BuyListing, AssignEmployee, DismissEmployee, ResetGame.
+## événements et sauvegarde. Commandes : Ping, FoundSociety, AcquireParcel, BuildBuilding, UpgradeBuilding, StartProduction, StartSale, CancelSale, ProposeDeal, AnswerDeal, CancelDeal, ListProduct, ListEmployee, CancelListing, BuyListing, AssignEmployee, DismissEmployee, ResetGame.
 
 const SAVE_VERSION: int = 3   # 2 : stocks par entreprise, énergie commune, formation ; 3 : production unité par unité (voir _migrate_state)
 const STARTER_ID: int = 1000000
@@ -65,10 +65,8 @@ func submit(command: GameCommand) -> CommandResult:
 			result = _acquire_parcel(command.payload)
 		"BuildBuilding":
 			result = _build_building(command.payload)
-		"SetProduction":
-			result = _set_production(command.payload)
-		"QueueProduction":
-			result = _queue_production(command.payload)
+		"StartProduction":
+			result = _start_production(command.payload)
 		"RemoveOrder":
 			result = _remove_order(command.payload)
 		"UpgradeBuilding":
@@ -197,7 +195,7 @@ func _build_building(payload: Dictionary) -> CommandResult:
 	if state.cash() < cost:
 		return CommandResult.rejected("insufficient_funds")
 	state.society["cash"] = state.cash() - cost
-	var b: Dictionary = {"id": state.next_building_id, "parcel_id": pid, "enterprise_id": eid, "type": str(def["id"]), "level": 1, "progress": 0, "running": false, "lines": [{"queue": [] if _rs.is_sales(def) else [_new_order(0, 0)], "acc": 0, "running": false}], "upgrade_to": 0, "upgrade_left": 0, "cycles": 0}
+	var b: Dictionary = {"id": state.next_building_id, "parcel_id": pid, "enterprise_id": eid, "type": str(def["id"]), "level": 1, "progress": 0, "running": false, "lines": [{"queue": [], "acc": 0, "running": false}], "upgrade_to": 0, "upgrade_left": 0, "cycles": 0}
 	state.next_building_id += 1
 	state.buildings.append(b)
 	_init_energy()
@@ -258,8 +256,9 @@ func _check_recipe(b: Dictionary, idx: int) -> bool:
 	return idx >= 0 and idx < _rs.recipes_of(_rs.building(str(b["type"]))).size()
 
 
-## Remplace la file d'une ligne par une production continue.
-func _set_production(payload: Dictionary) -> CommandResult:
+## Démarre une production sur une ligne libre : `count` unités (1 à MAX_ORDER_UNITS) d'une recette, pour une durée de jeu d'au plus
+## `max_order_hours` heures avec l'équipe actuelle. Rien ne démarre tout seul : ni la construction, ni l'affectation d'un employé.
+func _start_production(payload: Dictionary) -> CommandResult:
 	var ref: Dictionary = _line_ref(payload)
 	if ref.has("error"):
 		return CommandResult.rejected(str(ref["error"]))
@@ -268,29 +267,20 @@ func _set_production(payload: Dictionary) -> CommandResult:
 	var idx: int = int(payload.get("recipe", -1))
 	if not _check_recipe(b, idx):
 		return CommandResult.rejected("unknown_recipe")
-	_refund_line(b, li)
-	((b["lines"] as Array)[li] as Dictionary)["queue"] = [_new_order(idx, 0)]
-	_start_all(b)
-	_save()
-	return CommandResult.ok([GameEvent.make("ProductionChanged", {"building_id": int(b["id"]), "line": li, "recipe": idx}, state.tick)])
-
-
-## Ajoute une commande à la file d'une ligne : `count` unités du produit (0 ou moins = en continu, jusqu'à la commande suivante).
-func _queue_production(payload: Dictionary) -> CommandResult:
-	var ref: Dictionary = _line_ref(payload)
-	if ref.has("error"):
-		return CommandResult.rejected(str(ref["error"]))
-	var b: Dictionary = ref["b"]
-	var li: int = int(ref["li"])
-	var idx: int = int(payload.get("recipe", -1))
-	if not _check_recipe(b, idx):
-		return CommandResult.rejected("unknown_recipe")
+	if int(b.get("upgrade_to", 0)) > 0:
+		return CommandResult.rejected("upgrading")
 	var q: Array = ((b["lines"] as Array)[li] as Dictionary)["queue"]
-	if q.size() >= MAX_QUEUE:
-		return CommandResult.rejected("queue_full")
+	if not q.is_empty():
+		return CommandResult.rejected("line_busy")
 	var count: int = int(payload.get("count", 0))
-	if count > ProductionRules.MAX_ORDER_UNITS:
+	if count < 1 or count > ProductionRules.MAX_ORDER_UNITS:
 		return CommandResult.rejected("invalid_count")
+	var mult: int = production_mult(b, li)
+	if mult <= 0:
+		return CommandResult.rejected("no_staff")
+	var recipe: Dictionary = _rs.recipe_at(_rs.building(str(b["type"])), idx)
+	if ProductionRules.unit_milli_hours(recipe, mult) * count > _rs.max_order_hours() * 1000:
+		return CommandResult.rejected("too_long")
 	q.append(_new_order(idx, count))
 	_start_all(b)
 	_save()
@@ -809,6 +799,11 @@ func _start_sale(payload: Dictionary) -> CommandResult:
 	var unit: int = int(payload.get("unit_cents", 0))
 	if unit < 1 or unit > _ref_price(pid) * ListingRules.MAX_PRICE_FACTOR:
 		return CommandResult.rejected("bad_price")
+	var rate: int = sale_rate_milli(b, {"product": pid, "unit_cents": unit})
+	if rate <= 0:
+		return CommandResult.rejected("no_buyers")   # à ce prix, plus personne n'achète
+	if (qty * 1000000 + rate - 1) / rate > _rs.max_order_hours() * 1000:
+		return CommandResult.rejected("too_long")
 	var src: Array = StockRules.take(state, pid, qty, int(b["enterprise_id"]))   # l'entrepôt de l'entreprise du magasin passe en premier
 	line["sale"] = {"product": pid, "qty": qty, "left": qty, "unit_cents": unit, "acc": 0, "earned": 0, "src": src}
 	_save()
@@ -1568,6 +1563,7 @@ func _load() -> void:
 	_migrate_state()
 	if version < 3:
 		_migrate_production()
+	_drop_continuous_orders()
 	_migrate_hq()
 	if state.has_society():
 		var has_npc: bool = false
@@ -1575,6 +1571,27 @@ func _load() -> void:
 			has_npc = has_npc or str((l as Dictionary)["seller"]) == "npc"
 		if not has_npc:
 			_refresh_npc_listings()
+
+
+## La production « en continu » n'existe plus (le joueur démarre une quantité) : les anciennes sont arrêtées, les unités déjà
+## produites restent en stock et l'unité en cours rend ses intrants. Idempotent.
+func _drop_continuous_orders() -> void:
+	for bv in state.buildings:
+		var b: Dictionary = bv
+		for li in (b["lines"] as Array).size():
+			var q: Array = ((b["lines"] as Array)[li] as Dictionary)["queue"]
+			if q.is_empty():
+				continue
+			if int((q[0] as Dictionary)["left"]) < 0:
+				_refund_line(b, li)
+			var kept: Array = []
+			for o in q:
+				if int((o as Dictionary)["left"]) >= 0:
+					kept.append(o)
+			if kept.size() != q.size():
+				q.clear()
+				q.append_array(kept)
+		_sync_building(b)
 
 
 ## Migration des anciennes sauvegardes (idempotente : charger deux fois donne le même état).
