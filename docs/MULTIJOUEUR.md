@@ -71,6 +71,9 @@ Comportement :
 - Le client rejoue les événements manqués depuis son curseur (les 30 plus récents sont notifiés) ou reçoit un état neuf si le trou est trop grand.
 - Les annonces publiques d'autres joueurs arrivent dans `foreign_listings` (vendeur « autre joueur ») ; les parcelles des autres sociétés dans `world_owners` (carte, fiche parcelle). Soldes, stocks, résultats : seulement pour le compte concerné.
 
+### Numéro de version (bas à droite du jeu)
+Le coin bas-droite affiche `v0.1.0 (abc1234)` en solo et `v0.1.0 (abc1234) · serveur v0.1.0 (def5678)` en ligne : le numéro vient de `empire/data/version.json` (à incrémenter à la main), l'identifiant de build du commit git. **Avant chaque export** (Android, Web…), lancer `tools/stamp-build.ps1` (Windows) ou `tools/stamp-build.sh` : il écrit `empire/data/build.json` (ignoré par git ; « + » = changements non commités). Sans ce fichier (éditeur) : `(dev)`. Le serveur annonce sa version et son build dans `/healthz` et `/v1/world` (build = variable `BUILD_ID` ou commit git du dépôt). Si le téléphone n'affiche pas le même build que l'éditeur, c'est une ancienne exportation.
+
 ### Voir les autres joueurs
 L'état renvoyé à chaque joueur contient `world_players` : le **profil public** des autres sociétés fondées (`WorldHost.public_players`, mêmes champs que le Classement : nom, niveau, fortune, valeur des entreprises, chiffre d'affaires, entreprises, parcelles ; rien de privé). En ligne, le Classement, la recherche et les fiches Social (`_all_rank_entries`) affichent ces vrais joueurs à la place des sociétés simulées (solo inchangé). `Proposer un contrat` n'est proposé que pour une société simulée : les contrats entre joueurs ne sont pas encore branchés en ligne. Pas de présence « connecté » pour l'instant.
 

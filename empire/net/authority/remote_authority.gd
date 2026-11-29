@@ -25,6 +25,8 @@ var username: String = ""
 var holding_id: int = 0
 var status: String = "offline"
 var world_seed: int = 2026
+var server_version: String = ""   # lus dans /v1/world : affichés en bas à droite du jeu
+var server_build: String = ""
 var cursor: int = 0
 var deadlines: Array = []                 # [{kind, ref, due_tick, due_at_ms}] reçues du serveur
 var last_error: String = ""
@@ -84,6 +86,8 @@ func login(p_username: String, password: String, create: bool = false) -> Dictio
 		return {"ok": false, "error": last_error}
 	var wj: Dictionary = w["json"]
 	world_seed = int(wj.get("seed", 2026))
+	server_version = str(wj.get("version", ""))
+	server_build = str(wj.get("build", ""))
 	_read_clock(wj)
 	var r: Dictionary = await net.request(HTTPClient.METHOD_POST, "/v1/auth/register" if create else "/v1/auth/login", {"username": p_username, "password": password})
 	if bool(r["net_error"]):
@@ -122,6 +126,8 @@ func resume(p_username: String, p_token: String) -> Dictionary:
 		return {"ok": false, "error": last_error}
 	var wj: Dictionary = w["json"]
 	world_seed = int(wj.get("seed", 2026))
+	server_version = str(wj.get("version", ""))
+	server_build = str(wj.get("build", ""))
 	_read_clock(wj)
 	token = p_token
 	username = p_username

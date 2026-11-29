@@ -86,6 +86,8 @@ func _run() -> void:
 	_check(str(dup["error"]) == "username_taken", "pseudo déjà pris : motif username_taken")
 	var relog: RemoteAuthority = RemoteAuthority.new(root, url)
 	_check(bool((await relog.login("ca" + rid, pw, false))["ok"]), "reconnexion du même compte par login")
+	_check(A.server_version != "" and A.server_build != "", "le serveur annonce sa version et son build (%s %s)" % [A.server_version, A.server_build])
+	_check(AppVersion.label(A.server_version, A.server_build).contains("serveur v" + A.server_version) and AppVersion.label().begins_with("v"), "texte de version du jeu : client + serveur")
 	A.start(rs, 2026)
 	B.start(rs, 2026)
 	var a_events: Array = []

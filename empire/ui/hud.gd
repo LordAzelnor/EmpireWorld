@@ -40,6 +40,7 @@ var _toast_label: Label
 var _toast_tween: Tween
 var _conn: PanelContainer = null     # bandeau de connexion (monde en ligne) : « Reconnexion… », actions en attente
 var _conn_label: Label = null
+var _version_label: Label = null     # numéro de version (client et serveur), bas à droite
 var _card_tween: Tween
 var _nav_row: HBoxContainer
 var _nav_buttons: Dictionary = {}
@@ -60,6 +61,7 @@ func _ready() -> void:
 	_build_card()
 	_build_toast()
 	_build_connection_banner()
+	_build_version_label()
 
 
 # --- API ---------------------------------------------------------------------
@@ -813,6 +815,27 @@ func _build_connection_banner() -> void:
 	_conn.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_conn.visible = false
 	add_child(_conn)
+
+
+func _build_version_label() -> void:
+	_version_label = UiTheme.a_label("", 16, UiTheme.A_SOFT, true)
+	_version_label.modulate = Color(1, 1, 1, 0.75)
+	_version_label.anchor_left = 1.0
+	_version_label.anchor_right = 1.0
+	_version_label.anchor_top = 1.0
+	_version_label.anchor_bottom = 1.0
+	_version_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_version_label.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_version_label.offset_right = -12.0
+	_version_label.offset_bottom = -8.0
+	_version_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_version_label.text = AppVersion.label()
+	add_child(_version_label)
+
+
+func set_version_text(text: String) -> void:
+	if _version_label != null:
+		_version_label.text = text
 
 
 # --- Fiche -------------------------------------------------------------------

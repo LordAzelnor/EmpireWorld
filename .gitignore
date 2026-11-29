@@ -11,3 +11,4 @@
 
 # secrets du staging
 /server/deploy/staging/.secrets.env
+/empire/data/build.json

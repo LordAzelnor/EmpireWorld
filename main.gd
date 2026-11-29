@@ -227,6 +227,7 @@ func _start() -> void:
 	if Authority.is_remote:
 		var remote: RemoteAuthority = Authority.current as RemoteAuthority
 		remote.session_lost.connect(_on_session_lost)
+		_hud.set_version_text(AppVersion.label(remote.server_version, remote.server_build))
 		Authority.status_changed.connect(func(st_text: String) -> void: _hud.set_connection(st_text, remote.pending_count()))
 		Authority.pending_changed.connect(func(n: int) -> void: _hud.set_connection(remote.status, n))
 	_search_layer = CanvasLayer.new()   # au-dessus des panneaux : la recherche reste accessible sur tous les écrans de jeu

@@ -1,5 +1,6 @@
 // API HTTPS (derrière Caddy) : sessions, commandes idempotentes, synchronisation d'état, marché public.
 import express from 'express';
+import { VERSION } from './version.js';
 import { HttpError, CrashSimulated } from './world.js';
 
 export const PROTOCOL = 1;
@@ -38,9 +39,9 @@ export function createApp({ world, auth, config, log }) {
     next();
   };
 
-  app.get('/healthz', (_req, res) => res.json({ ok: true, tick: world.tick, godot: world.link.up }));
+  app.get('/healthz', (_req, res) => res.json({ ok: true, tick: world.tick, godot: world.link.up, ...VERSION }));
 
-  app.get('/v1/world', (_req, res) => res.json({ protocol: PROTOCOL, code: config.worldCode, seed: config.worldSeed, tick: world.tick, ...world.clock() }));
+  app.get('/v1/world', (_req, res) => res.json({ protocol: PROTOCOL, code: config.worldCode, seed: config.worldSeed, tick: world.tick, ...VERSION, ...world.clock() }));
 
   app.post('/v1/auth/register', async (req, res) => { limitAuth(req); res.status(201).json(await auth.register(req.body?.username, req.body?.password)); });
   app.post('/v1/auth/login', async (req, res) => { limitAuth(req); res.json(await auth.login(req.body?.username, req.body?.password)); });
