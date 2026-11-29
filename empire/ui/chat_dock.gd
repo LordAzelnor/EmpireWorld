@@ -5,6 +5,8 @@ signal unread_changed(count: int)
 
 var remote: RemoteAuthority
 var _tab := Button.new()
+var _mention_badge: Label
+var _mention_revision := 0
 var _drawer := PanelContainer.new()
 var _shade := ColorRect.new()
 var _modal := PanelContainer.new()
@@ -37,20 +39,34 @@ func setup(authority: RemoteAuthority) -> void:
 	_drawer.mouse_filter = MOUSE_FILTER_STOP
 	_drawer.add_theme_stylebox_override("panel", UiTheme.panel())
 	_drawer.hide()
-	var glyph_size := UiTheme.fs(32, 20)
+	var glyph_size := UiTheme.fs(40, 25)
 	var glyph := UiIcon.make(UiIcon.Kind.CHAT, glyph_size)
 	_tab.add_child(glyph)
 	glyph.set_anchors_and_offsets_preset(PRESET_CENTER_LEFT)
 	glyph.position.x = UiTheme.sp(3)
 	glyph.offset_top = -glyph_size * 0.5
 	glyph.offset_bottom = glyph_size * 0.5
-	_tab.custom_minimum_size.x = maxf(70, UiTheme.sp(50))
-	_tab.alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_tab.custom_minimum_size.x = maxf(70, UiTheme.sp(50)) * 1.25
 	_tab.tooltip_text = "Tchat global"
 	_tab.accessibility_name = "Tchat global"
+	_tab.text = "▸"
 	UiTheme.atlas_button(_tab, "secondary", UiTheme.tap(), UiTheme.fs(22, 15))
+	_tab.alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_mention_badge = UiTheme.a_label("@", UiTheme.fs(20, 13), UiTheme.A_BG, true)
+	_mention_badge.name = "MentionBadge"
+	_mention_badge.mouse_filter = MOUSE_FILTER_IGNORE
+	var badge_style := UiTheme.a_box(UiTheme.A_ACTION, UiTheme.A_ACTION, 0, 12, 3)
+	badge_style.content_margin_top = 0
+	badge_style.content_margin_bottom = 0
+	_mention_badge.add_theme_stylebox_override("normal", badge_style)
+	_tab.add_child(_mention_badge)
+	_mention_badge.set_anchors_and_offsets_preset(PRESET_TOP_RIGHT)
+	_mention_badge.grow_horizontal = GROW_DIRECTION_BEGIN
+	_mention_badge.hide()
 	_tab.pressed.connect(func() -> void: _toggle(not _open))
 	add_child(_tab)
+	_tab.custom_minimum_size.y = maxf(_tab.get_minimum_size().y, UiTheme.tap()) * 1.25
+	_tab.add_theme_font_size_override("font_size", UiTheme.fs(25, 17))
 	_update_tab()
 	add_child(_shade)
 	_shade.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
@@ -64,7 +80,19 @@ func setup(authority: RemoteAuthority) -> void:
 		remote.chat_connected.connect(_connected)
 		_connected()
 
+func _refresh_mentions() -> void:
+	_mention_revision += 1
+	var revision := _mention_revision
+	var result := await remote.chat_request("mentions")
+	if revision == _mention_revision and not result.has("error"):
+		_set_mentioned(bool(result.unread))
+
+func _set_mentioned(unread: bool) -> void:
+	_mention_badge.visible = unread
+	_tab.accessibility_name = "Tchat global · mention non lue" if unread else "Tchat global"
+
 func _connected() -> void:
+	_refresh_mentions()
 	refresh_inbox()
 	var gen := _generation
 	var r := await remote.chat_request("global")
@@ -75,7 +103,15 @@ func _connected() -> void:
 func _event(event: Dictionary) -> void:
 	if not visible:
 		return
+	if event.type == "chat_mentions_read":
+		if is_instance_valid(_global):
+			_global.receive(event)
+		_refresh_mentions()
+		return
 	if event.type == "chat_message" and event.message.recipient_id == null:
+		if bool(event.message.get("mention_unread", false)):
+			_set_mentioned(true)
+			_refresh_mentions()
 		_global_last = maxi(_global_last, int(event.message.id))
 		if _open:
 			_global_seen = _global_last
@@ -131,12 +167,16 @@ func _toggle(open: bool) -> void:
 			_global.closed.connect(func() -> void: _toggle(false))
 	else:
 		_release_edit(_drawer)
+	if is_instance_valid(_global):
+		_global.set_process(false)
 	_update_tab()
 	if _tween:
 		_tween.kill()
 	_tween = create_tween()
 	_tween.tween_method(_set_slide, _slide, 1.0 if open else 0.0, 0.18).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	if not open:
+	if open:
+		_tween.tween_callback(_global.set_process.bind(true))
+	else:
 		_tween.tween_callback(_drawer.hide)
 
 func _release_edit(parent: Control) -> void:
@@ -282,6 +322,8 @@ func close_top() -> bool:
 
 func reset_session() -> void:
 	_generation += 1
+	_mention_revision += 1
+	_set_mentioned(false)
 	_refreshing = false
 	_clear_modal()
 	_shade.hide()

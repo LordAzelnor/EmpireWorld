@@ -187,3 +187,12 @@ model ChatMessage {
   @@index([worldId, authorId, createdAt(sort: Desc)], map: "chat_author_idx")
   @@map("chat_messages")
 }
+
+model UnreadChatMention {
+  worldId   Int    @map("world_id")
+  holdingId BigInt @map("holding_id")
+  messageId BigInt @map("message_id")
+
+  @@id([worldId, holdingId, messageId])
+  @@map("unread_chat_mentions")
+}

@@ -168,6 +168,25 @@ func _initialize() -> void:
 		quit(1)
 
 
+func _mention_completion(scene: Node, tag: String) -> void:
+	var edit := LineEdit.new()
+	edit.max_length = 500
+	scene.add_child(edit)
+	var picker := ChatMentionPicker.new()
+	scene.add_child(picker)
+	picker.setup(null, edit)
+	picker.set_process(false)
+	edit.text = "adresse@exemple.com"
+	edit.caret_column = edit.text.length()
+	check(picker._active_token() == null, tag + "adresse courriel exclue des suggestions")
+	edit.text = "Salut @Él, bienvenue."
+	edit.caret_column = "Salut @É".length()
+	picker._insert("Éloïse")
+	check(edit.text == "Salut @Éloïse, bienvenue." and edit.caret_column == "Salut @Éloïse".length(), tag + "mention insérée au curseur avant la ponctuation")
+	picker.queue_free()
+	edit.queue_free()
+
+
 func _run(size: Vector2i) -> void:
 	root.size = size
 	await process_frame
@@ -191,6 +210,7 @@ func _run(size: Vector2i) -> void:
 	var tag: String = "[%dx%d] " % [size.x, size.y]
 	var mail: Button = hud.find_child("MailButton", true, false)
 	var chat: ChatDock = scene.get("_chat")
+	check(chat._tab.size.x >= 1.25 * maxf(70, UiTheme.sp(50)) and chat._tab.size.y >= 1.25 * UiTheme.tap(), tag + "languette agrandie sur toute sa cible tactile")
 	check(mail != null and mail.tooltip_text == "Messagerie" and mail.accessibility_name == "Messagerie", tag + "enveloppe du HUD")
 	check(mail.size.y >= UiTheme.tap() and mail.size.x >= UiTheme.tap(), tag + "cible tactile de la messagerie")
 	check(not (hud.get("_nav_buttons") as Dictionary).has("messages"), tag + "messagerie déplacée en haut")
@@ -207,6 +227,7 @@ func _run(size: Vector2i) -> void:
 	check(world_map._zoom == zoom_before, tag + "la molette sur le tchat laisse la carte immobile")
 	scene.call("_go_back")
 	check(not chat._open, tag + "retour referme le tiroir")
+	_mention_completion(scene, tag)
 	_map_zoom(scene, tag)
 	if OS.get_environment("UI_DEBUG") != "":
 		print("SIZE root=", root.size, " ds=", DisplayServer.window_get_size(), " pv_margin_h=", (scene.get_viewport().get_visible_rect()))
