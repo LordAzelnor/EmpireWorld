@@ -57,7 +57,8 @@ var _right: VBoxContainer
 
 func _init() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var dim := ColorRect.new()
+	var dim := ModalBackdrop.new()
+	dim.dismissed.connect(closed.emit)
 	dim.color = Color(0.03, 0.06, 0.12, 0.72)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(dim)
@@ -66,6 +67,7 @@ func _init() -> void:
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(center)
 	var card := PanelContainer.new()
+	dim.panel = card
 	card.add_theme_stylebox_override("panel", UiTheme.panel(UiTheme.NAVY, 30))
 	center.add_child(card)
 	var outer := VBoxContainer.new()

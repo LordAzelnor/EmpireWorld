@@ -62,7 +62,8 @@ func _map_zoom(scene: Node, tag: String) -> void:
 		if map._open_region < 0:
 			break
 	check(scene.get("_open_region_index") == -1 and not map._anim, tag + "dézoom : retour aux bulles sans recentrage")
-	check(map._screen_to_world(anchor).distance_to(world) < 0.01, tag + "la molette conserve le point géographique visé")
+	var anchored := world - (anchor - map.size / 2.0) / map._zoom
+	check(map._camera.distance_to(map._bounded_camera(anchored, map._zoom)) < 0.01, tag + "la molette conserve le point visé dans les limites de la carte")
 	map.fit_to_world()
 	world = Vector2(39.375, -58.375)
 	anchor = map._world_to_screen(world)
@@ -197,6 +198,24 @@ func _mention_completion(scene: Node, tag: String) -> void:
 	edit.queue_free()
 
 
+func _outside_modal(scene: Node, chat: ChatDock, tag: String) -> void:
+	scene._open_employees()
+	var employees: EmployeesPanel = scene._emp_panel
+	employees.show_picker("Affecter un employé", [])
+	await process_frame
+	await process_frame
+	await create_timer(0.22).timeout  # La languette est de retour au bord après fermeture du tiroir.
+	var outside := root.get_final_transform() * chat._tab.get_global_rect().get_center()
+	_click(outside, MOUSE_BUTTON_WHEEL_DOWN)
+	check(is_instance_valid(employees._picker), tag + "la molette ne ferme pas le sélecteur")
+	_click(outside)
+	check(employees._picker == null and scene._emp_panel == employees, tag + "seule la fenêtre supérieure se ferme")
+	await process_frame
+	_click(outside)
+	check(scene._emp_panel == null and not chat._open, tag + "le clic extérieur ne traverse pas vers le tchat")
+	await process_frame
+
+
 func _run(size: Vector2i) -> void:
 	root.size = size
 	await process_frame
@@ -238,6 +257,7 @@ func _run(size: Vector2i) -> void:
 	scene.call("_go_back")
 	check(not chat._open, tag + "retour referme le tiroir")
 	_mention_completion(scene, tag)
+	await _outside_modal(scene, chat, tag)
 	_map_zoom(scene, tag)
 	if OS.get_environment("UI_DEBUG") != "":
 		print("SIZE root=", root.size, " ds=", DisplayServer.window_get_size(), " pv_margin_h=", (scene.get_viewport().get_visible_rect()))

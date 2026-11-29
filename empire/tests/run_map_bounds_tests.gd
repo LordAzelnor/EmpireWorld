@@ -38,42 +38,79 @@ func _run() -> void:
 		if OS.get_cmdline_user_args().has("--bench"):
 			continue
 		check(draws == 0, "glisser en butée ne doit rien redessiner")
+		map._zoom = 15.0
+		for side: int in [-1, 1]:
+			var half_height := map.size.y / (2 * map._zoom)
+			map._camera.y = rect.position.y + half_height if side < 0 else rect.end.y - half_height
+			motion.relative = Vector2(0, -24 * side)
+			map._pressed = true
+			map._dragging = true
+			map._gui_input(motion)
+			await process_frame
+			await process_frame
+			draws = 0
+			for i in 120:
+				map._gui_input(motion)
+				await process_frame
+			check(draws == 0, "aucun redessin en butée verticale")
+			print("Bord ", "nord" if side < 0 else "sud", " · ", viewport_size, " · 120 déplacements · ", draws, " redessins")
 		for z: float in [10.0, 42.0, 130.0]:
 			map._zoom = z
-			var half := map.size.x / (2*z)
-			for side: int in [-1, 1]:
-				var edge := rect.position.x + half if side < 0 else rect.end.x - half
-				map._camera.x = edge
-				var y := map._camera.y
-				map._pressed = false
-				map._fling = Vector2(-450 * side, 350)
-				map._process(0.02)
-				check(is_equal_approx(map._camera.x, edge) and is_zero_approx(map._fling.x), "butée horizontale")
-				check(map._camera.y < y and map._fling.y > 0, "lancer diagonal")
-				map._pressed = true
-				map._dragging = true
-				motion.relative = Vector2(24 * side, 0)
-				map._gui_input(motion)
-				check((map._camera.x - edge)*side < 0.0, "repartir de la butée")
+			for axis in [Vector2.AXIS_X, Vector2.AXIS_Y]:
+				var other: int = 1 - axis
+				var half: float = map.size[axis] / (2*z)
+				for side: int in [-1, 1]:
+					var edge: float = rect.position[axis] + half if side < 0 else rect.end[axis] - half
+					map._camera = rect.get_center()
+					map._camera[axis] = edge
+					map._pressed = false
+					map._fling[axis] = -450 * side
+					map._fling[other] = 350
+					map._process(0.02)
+					check(is_equal_approx(map._camera[axis], edge) and is_zero_approx(map._fling[axis]), "butée par axe")
+					check(map._camera[other] < rect.get_center()[other] and map._fling[other] > 0, "lancer diagonal")
+					map._pressed = true
+					map._dragging = true
+					motion.relative = Vector2.ZERO
+					motion.relative[axis] = 24 * side
+					map._gui_input(motion)
+					check((map._camera[axis] - edge)*side < 0.0, "repartir de la butée")
 		map.fit_to_world()
-		motion.relative = Vector2(-1500, -8)
+		motion.relative = Vector2(-1500, -1500)
 		map._gui_input(motion)
-		check(is_equal_approx(map._camera.x, rect.get_center().x), "marges symétriques")
+		check(map._camera.is_equal_approx(rect.get_center()), "marges symétriques sur les deux axes")
+		var parcels := map._index.parcels
 		var east := 0
-		for i in map._index.parcels.size():
-			if float(map._index.parcels[i].x) > float(map._index.parcels[east].x):
+		var north := 0
+		var south := 0
+		for i in parcels.size():
+			if parcels[i].x > parcels[east].x:
 				east = i
-		map.focus_parcel(east)
-		var p: Dictionary = map._index.parcels[east]
-		var point := map._world_to_screen(Vector2(p.x, p.y))
-		check(Rect2(Vector2.ZERO, map.size).has_point(point) and map._parcel_at_screen(point) == east, "parcelle de bord sélectionnable")
-		map.size.x *= 1.5
-		check(map._screen_to_world(Vector2(map.size.x,0)).x <= rect.end.x + 0.001, "redimensionnement")
-		map.open_region(int(p.region))
+			if parcels[i].y < parcels[north].y:
+				north = i
+			if parcels[i].y > parcels[south].y:
+				south = i
+		for id: int in [east, north, south]:
+			map.focus_parcel(id)
+			var point := map._world_to_screen(Vector2(parcels[id].x, parcels[id].y))
+			check(Rect2(Vector2.ZERO, map.size).has_point(point) and map._parcel_at_screen(point) == id, "parcelle de bord sélectionnable")
+		map.size *= 1.5
+		check(_inside_vertical_bounds(map), "redimensionnement")
+		map.open_region(int(parcels[north].region))
 		for i in 180:
 			map._process(1.0/60.0)
-		check(not map._anim and map._screen_to_world(map.size).x <= rect.end.x + 0.001, "animation région")
+			check(_inside_vertical_bounds(map), "animation région")
+		check(not map._anim, "animation région terminée")
 	map.queue_free()
 	await process_frame
 	print("MAP_BOUNDS : ", failures, " échec(s)")
 	quit(1 if failures else 0)
+
+
+func _inside_vertical_bounds(map: WorldMapView) -> bool:
+	var rect := map._map_rect
+	if map.size.y / map._zoom >= rect.size.y:
+		return is_equal_approx(map._camera.y, rect.get_center().y)
+	var top := map._screen_to_world(Vector2.ZERO).y
+	var bottom := map._screen_to_world(map.size).y
+	return top >= rect.position.y - 0.001 and bottom <= rect.end.y + 0.001

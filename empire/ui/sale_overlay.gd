@@ -20,7 +20,8 @@ var _scroll: ScrollContainer
 
 func _init() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var dim := ColorRect.new()
+	var dim := ModalBackdrop.new()
+	dim.dismissed.connect(close_overlay)
 	dim.color = Color(0.03, 0.06, 0.08, 0.8)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(dim)
@@ -35,6 +36,7 @@ func _init() -> void:
 	m.add_theme_constant_override("margin_bottom", UiTheme.sp(14) if comp else 50)
 	add_child(m)
 	var panel := PanelContainer.new()
+	dim.panel = panel
 	panel.add_theme_stylebox_override("panel", UiTheme.a_box(UiTheme.A_PANEL, UiTheme.A_BORDER, 0, 4, UiTheme.sp(12) if comp else 22))
 	m.add_child(panel)
 	var v := VBoxContainer.new()

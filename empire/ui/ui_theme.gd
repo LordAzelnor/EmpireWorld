@@ -60,6 +60,23 @@ const TOUCH_MIN_H: float = 58.0
 static func touch_scroll(sc: ScrollContainer) -> void:
 	sc.scroll_deadzone = 14
 	sc.get_v_scroll_bar().custom_minimum_size.x = 14.0
+	sc.child_entered_tree.connect(_allow_scroll_gesture)
+	for child in sc.get_children():
+		_allow_scroll_gesture(child)
+
+
+## Les cartes et boutons reçoivent toujours le toucher. Le conteneur parent peut ensuite
+## reconnaître le glissé et annuler l'appui sur le bouton, y compris sur une ligne reconstruite.
+static func _allow_scroll_gesture(node: Node) -> void:
+	if node is LineEdit or node is TextEdit or node is Slider or node is ScrollBar or node is SpinBox:
+		return
+	if node is Control and node.mouse_filter == Control.MOUSE_FILTER_STOP:
+		node.mouse_filter = Control.MOUSE_FILTER_PASS
+	if node is ScrollContainer or node.child_entered_tree.is_connected(_allow_scroll_gesture):
+		return
+	node.child_entered_tree.connect(_allow_scroll_gesture)
+	for child in node.get_children():
+		_allow_scroll_gesture(child)
 
 
 static func style_button(b: Button, color: Color, radius: int = 18, lip_color: Color = Color(-1, 0, 0)) -> void:

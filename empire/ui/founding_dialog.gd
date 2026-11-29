@@ -12,10 +12,10 @@ var _start_button: Button
 func setup(rs: Ruleset) -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var dim := ColorRect.new()
+	var dim := ModalBackdrop.new()
+	dim.dismissed.connect(hide)
 	dim.color = Color(0.03, 0.06, 0.12, 0.72)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(dim)
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -23,6 +23,7 @@ func setup(rs: Ruleset) -> void:
 	add_child(center)
 
 	var card := PanelContainer.new()
+	dim.panel = card
 	card.add_theme_stylebox_override("panel", UiTheme.panel(UiTheme.NAVY, 34))
 	center.add_child(card)
 	var box := VBoxContainer.new()

@@ -8,6 +8,7 @@ extends Control
 signal region_opened(region: Dictionary)
 signal region_closed()
 signal parcel_selected(parcel: Dictionary)
+signal empty_tapped()
 signal parcel_zoomed(parcel: Dictionary)   # zoom assez proche : on entre dans la vue parcelle
 
 const FAMILY_COLORS: Dictionary = {
@@ -71,6 +72,11 @@ var _touches: Dictionary = {}        # index du doigt -> position
 var _pinching: bool = false
 var _pinch_dist: float = 0.0
 var _pinch_mid: Vector2 = Vector2.ZERO
+# Un bord peut décaler le terrain sous le pointeur entre deux crans du même geste.
+var _zoom_pointer := Vector2.INF
+var _zoom_world := Vector2.ZERO
+var _zoom_region := -1
+var _zoom_time := 0
 var _fling: Vector2 = Vector2.ZERO   # inertie du déplacement (px/s)
 var _last_velocity: Vector2 = Vector2.ZERO
 var _last_tap_ms: int = 0
@@ -193,27 +199,29 @@ func _closed(rings: Array[PackedVector2Array]) -> Array[PackedVector2Array]:
 
 
 # Les vitesses de glissé sont en pixels écran et de signe opposé au mouvement de la caméra.
-func _bounded_x(x: float, zoom: float) -> float:
-	if _map_rect.size.x <= 0.0 or zoom <= 0.0:
-		return x
-	var half_width := size.x / (2.0 * zoom)
-	if 2.0 * half_width >= _map_rect.size.x:
-		return _map_rect.get_center().x
-	return clampf(x, _map_rect.position.x + half_width, _map_rect.end.x - half_width)
+func _bounded_camera(point: Vector2, zoom: float) -> Vector2:
+	if zoom <= 0.0 or not _map_rect.has_area():
+		return point
+	var center := _map_rect.get_center()
+	var travel := ((_map_rect.size - size / zoom) * 0.5).max(Vector2.ZERO)
+	return point.clamp(center - travel, center + travel)
 
 
 func _pan(pixels: Vector2) -> void:
-	var next := _camera - pixels / _zoom
-	next.x = _bounded_x(next.x, _zoom)
-	if pixels.x != 0.0 and is_equal_approx(next.x, _bounded_x(next.x - signf(pixels.x), _zoom)):
-		_fling.x = 0.0
-		_last_velocity.x = 0.0
+	_zoom_pointer = Vector2.INF
+	var next := _bounded_camera(_camera - pixels / _zoom, _zoom)
+	var beyond := _bounded_camera(next - pixels.sign(), _zoom)
+	for axis in [Vector2.AXIS_X, Vector2.AXIS_Y]:
+		if pixels[axis] != 0.0 and next[axis] == beyond[axis]:
+			_fling[axis] = 0.0
+			_last_velocity[axis] = 0.0
 	if next != _camera:
 		_camera = next
 		queue_redraw()
 
 
 func fit_to_world(animated: bool = false) -> void:
+	_zoom_pointer = Vector2.INF
 	if size.x < 10.0 or size.y < 10.0:
 		return
 	var z: float = minf(size.x / _map_rect.size.x, size.y / _map_rect.size.y) * 0.98
@@ -224,7 +232,7 @@ func fit_to_world(animated: bool = false) -> void:
 	if animated:
 		_animate_to(center, z)
 	else:
-		_camera = Vector2(_bounded_x(center.x, z), center.y)
+		_camera = _bounded_camera(center, z)
 		_zoom = z
 		_anim = false
 	queue_redraw()
@@ -248,6 +256,7 @@ func _show_region(index: int) -> void:
 
 
 func open_region(index: int, animated: bool = true) -> void:
+	_zoom_pointer = Vector2.INF
 	if index < 0 or index >= _index.regions.size():
 		return
 	var center: Vector2 = _region_bounds[index].get_center()
@@ -255,7 +264,7 @@ func open_region(index: int, animated: bool = true) -> void:
 	if animated:
 		_animate_to(center, z)
 	else:
-		_camera = Vector2(_bounded_x(center.x, z), center.y)
+		_camera = _bounded_camera(center, z)
 		_zoom = z
 		_anim = false
 	_show_region(index)
@@ -274,6 +283,8 @@ func close_region(recenter: bool = true) -> void:
 
 
 func _region_at_focus(screen_pos: Vector2, world_pos: Vector2) -> int:
+	if _index == null:
+		return -1
 	var bubble: int = _bubble_at(screen_pos)
 	if bubble >= 0:
 		return bubble
@@ -288,20 +299,21 @@ func zoom_by(factor: float, around: Vector2 = Vector2(-1, -1), previous: Vector2
 		around = size / 2.0
 	if previous == Vector2(-1, -1):
 		previous = around
-	var before: Vector2 = _screen_to_world(previous)
-	var target: int = -1
-	if factor > 1.0 and _open_region < 0:
-		target = _region_at_focus(previous, before)
+	var now := Time.get_ticks_msec()
+	if previous.distance_squared_to(_zoom_pointer) > 1.0 or now - _zoom_time > 600:
+		_zoom_world = _screen_to_world(previous)
+		_zoom_region = _region_at_focus(previous, _zoom_world)
+	_zoom_pointer = around
+	_zoom_time = now
 	var previous_zoom := _zoom
 	_zoom = clampf(_zoom * factor, _min_zoom, MAX_ZOOM)
 	if _zoom == previous_zoom:
 		_pan(around - previous)
 		return
-	_camera = before - (around - size / 2.0) / _zoom
-	_camera.x = _bounded_x(_camera.x, _zoom)
+	_camera = _bounded_camera(_zoom_world - (around - size / 2.0) / _zoom, _zoom)
 	_anim = false
-	if target >= 0 and _zoom >= _region_fit_zoom(target) * REGION_ENTER_RATIO:
-		_show_region(target)
+	if _open_region < 0 and factor > 1.0 and _zoom_region >= 0 and _zoom >= _region_fit_zoom(_zoom_region) * REGION_ENTER_RATIO:
+		_show_region(_zoom_region)
 	elif factor < 1.0 and _open_region >= 0 and _zoom <= maxf(_min_zoom, _region_fit_zoom(_open_region) * REGION_EXIT_RATIO):
 		close_region(false)
 	queue_redraw()
@@ -321,13 +333,14 @@ func set_status(status: Dictionary) -> void:
 
 ## Centre la carte sur une parcelle (indice), ouvre sa région, la sélectionne et émet le signal.
 func focus_parcel(index: int, zoom: float = 90.0) -> void:
+	_zoom_pointer = Vector2.INF
 	if index < 0 or index >= _index.parcels.size():
 		return
 	var d: Dictionary = _index.parcels[index]
 	if _open_region != int(d["region"]):
 		open_region(int(d["region"]), false)
 	_zoom = clampf(zoom, _fit_zoom, MAX_ZOOM)
-	_camera = Vector2(_bounded_x(float(d["x"]), _zoom), float(d["y"]))
+	_camera = _bounded_camera(Vector2(d["x"], d["y"]), _zoom)
 	_fling = Vector2.ZERO
 	_anim = false
 	_selected = index
@@ -336,8 +349,9 @@ func focus_parcel(index: int, zoom: float = 90.0) -> void:
 
 
 func _animate_to(cam: Vector2, zoom: float) -> void:
+	_zoom_pointer = Vector2.INF
 	_fling = Vector2.ZERO
-	_target_camera = Vector2(_bounded_x(cam.x, zoom), cam.y)
+	_target_camera = _bounded_camera(cam, zoom)
 	_target_zoom = zoom
 	_anim = true
 	set_process(true)
@@ -356,7 +370,7 @@ func _process(delta: float) -> void:
 	var w: float = 1.0 - exp(-9.0 * delta)
 	_camera = _camera.lerp(_target_camera, w)
 	_zoom = exp(lerpf(log(_zoom), log(_target_zoom), w))
-	_camera.x = _bounded_x(_camera.x, _zoom)
+	_camera = _bounded_camera(_camera, _zoom)
 	if _camera.distance_to(_target_camera) * _zoom < 0.5 and absf(_zoom / _target_zoom - 1.0) < 0.003:
 		_camera = _target_camera
 		_zoom = _target_zoom
@@ -372,9 +386,10 @@ func _try_fit() -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_RESIZED:
+		_zoom_pointer = Vector2.INF
 		_try_fit()
-		_camera.x = _bounded_x(_camera.x, _zoom)
-		_target_camera.x = _bounded_x(_target_camera.x, _target_zoom)
+		_camera = _bounded_camera(_camera, _zoom)
+		_target_camera = _bounded_camera(_target_camera, _target_zoom)
 		queue_redraw()
 
 
@@ -452,6 +467,7 @@ func _touch_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		var st := event as InputEventScreenTouch
 		if st.pressed:
+			_zoom_pointer = Vector2.INF
 			_touches[st.index] = st.position
 			_fling = Vector2.ZERO
 		else:
@@ -465,10 +481,12 @@ func _touch_input(event: InputEvent) -> void:
 			_pinch_mid = ((pts[0] as Vector2) + (pts[1] as Vector2)) / 2.0
 		elif _touches.is_empty():
 			_pinching = false
-	elif event is InputEventScreenDrag and _pinching:
+	elif event is InputEventScreenDrag:
 		var sd := event as InputEventScreenDrag
+		if not _touches.has(sd.index):
+			return
 		_touches[sd.index] = sd.position
-		if _touches.size() >= 2:
+		if _pinching and _touches.size() >= 2:
 			var pts2: Array = _touches.values()
 			var a: Vector2 = pts2[0]
 			var b: Vector2 = pts2[1]
@@ -563,6 +581,7 @@ func _click_at(pos: Vector2) -> void:
 	else:
 		_selected = -1
 		queue_redraw()
+		empty_tapped.emit()
 
 
 ## Retour au monde (ferme la région ouverte, ou recentre la carte).

@@ -28,7 +28,8 @@ func setup(cfg: Dictionary) -> void:
 	_max_qty = int(cfg.get("qty_max", 0))
 	_kind_employee = _max_qty <= 0
 	_qty = _max_qty
-	var dim := ColorRect.new()
+	var dim := ModalBackdrop.new()
+	dim.dismissed.connect(cancelled.emit)
 	dim.color = Color(0.03, 0.06, 0.12, 0.78)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(dim)
@@ -37,6 +38,7 @@ func setup(cfg: Dictionary) -> void:
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(center)
 	var card := PanelContainer.new()
+	dim.panel = card
 	card.add_theme_stylebox_override("panel", UiTheme.panel(UiTheme.NAVY, 30))
 	center.add_child(card)
 	var v := VBoxContainer.new()

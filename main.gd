@@ -276,6 +276,10 @@ func _start() -> void:
 	_map.region_opened.connect(_on_region_opened)
 	_map.region_closed.connect(_on_region_closed)
 	_map.parcel_selected.connect(_on_parcel_selected)
+	_map.empty_tapped.connect(func() -> void:
+		_selected_parcel = -1
+		if _hud.is_card_open():
+			_hud.hide_card())
 	_map.parcel_zoomed.connect(func(parcel: Dictionary) -> void:
 		if _parcel_view == null or not is_instance_valid(_parcel_view):
 			_open_parcel_view(int(parcel["id"])))
@@ -314,7 +318,8 @@ func _state() -> GameState:
 
 
 func _show_founding() -> void:
-	if _founding != null and is_instance_valid(_founding):
+	if is_instance_valid(_founding):
+		_founding.show()
 		return
 	var dialog := FoundingDialog.new()
 	_founding = dialog
@@ -875,7 +880,7 @@ func _close_info() -> void:
 ## Tutoriel pas à pas (TutorialGuide) : halo + flèche sur l'élément à toucher, écran verrouillé pendant l'étape, carte
 ## d'instruction avec « Passer l'étape » et « Quitter le tutoriel ». Les étapes sont dans empire/data/tutorial.json.
 var _guide: TutorialGuide = null
-var _tut_welcome: bool = false     # l'écran de bienvenue attend le choix du joueur
+var _tut_welcome: bool = false     # Le tutoriel attend un choix explicite, même si la bienvenue est refermée.
 var _tut_block_toast: float = -10.0
 
 
@@ -960,7 +965,7 @@ func _all_rank_entries(st: GameState) -> Array:
 func _open_ranking(metric: String) -> void:
 	var st: GameState = _state()
 	if not st.has_society():
-		_hud.toast("Fonde d'abord ta société.")
+		_show_founding()
 		return
 	_close_info()
 	_info_panel = InfoPanel.new("Classement")
@@ -1024,6 +1029,8 @@ func _open_settings() -> void:
 	_info_panel.closed.connect(_close_info)
 	_info_panel.setting_changed.connect(func(key: String, value: Variant) -> void:
 		GameSettings.set_value(key, value)
+		if key == "show_tutorial":
+			_tut_welcome = false
 		_refresh_tutorial(_state())
 		GameSettings.apply_ui_scale(get_window())
 		_info_panel.show_settings(GameSettings.SCHEMA, GameSettings.values, _settings_buttons()))
@@ -1063,7 +1070,7 @@ func _open_profile() -> void:
 	_tut_flag("profile")
 	var st: GameState = _state()
 	if not st.has_society():
-		_hud.toast("Fonde d'abord ta société.")
+		_show_founding()
 		return
 	var rs: Ruleset = DataRegistry.ruleset
 	var cycles: int = 0
@@ -1592,7 +1599,7 @@ func _open_panel() -> void:
 	_tut_flag("stock")
 	var st: GameState = _state()
 	if not st.has_society():
-		_hud.toast("Fonde d'abord ta société.")
+		_show_founding()
 		return
 	_close_panel()
 	_panel = CompaniesPanel.new()
@@ -1710,7 +1717,7 @@ func _open_market() -> void:
 	_tut_flag("market")
 	var st: GameState = _state()
 	if not st.has_society():
-		_hud.toast("Fonde d'abord ta société.")
+		_show_founding()
 		return
 	_close_market()
 	_market_panel = MarketPanel.new()
@@ -2686,7 +2693,7 @@ func _employees_info(st: GameState) -> Dictionary:
 func _open_employees() -> void:
 	var st: GameState = _state()
 	if not st.has_society():
-		_hud.toast("Fonde d'abord ta société.")
+		_show_founding()
 		return
 	_close_employees()
 	_emp_panel = EmployeesPanel.new()
