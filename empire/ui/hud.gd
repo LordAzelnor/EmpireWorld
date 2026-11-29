@@ -576,6 +576,8 @@ func _build_top_bar() -> void:
 	_unread_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_unread_badge.hide()
 	var gear: Button = _icon_button(UiIcon.Kind.GEAR, UiTheme.BLUE, 70, 44)
+	gear.tooltip_text = "Paramètres"
+	gear.accessibility_name = "Paramètres"
 	gear.pressed.connect(func() -> void: nav_pressed.emit("settings"))
 	bar.add_child(gear)
 

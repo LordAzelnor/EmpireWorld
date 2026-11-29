@@ -32,7 +32,8 @@ export function createApp({ world, auth, config, log }) {
     arr.push(now); authRate.set(req.ip, arr);
   };
 
-  const needAuth = async (req, _res, next) => {
+  const needAuth = async (req, res, next) => {
+    res.set('Cache-Control', 'private, no-store');
     const m = /^Bearer (.+)$/.exec(req.headers.authorization || '');
     const account = m ? await auth.authenticate(m[1]) : null;
     if (!account) throw new HttpError(401, 'unauthorized', 'session absente ou expirée');
@@ -52,7 +53,8 @@ export function createApp({ world, auth, config, log }) {
 
   app.get('/v1/sync', needAuth, async (req, res) => {
     const after = Number.parseInt(req.query.after ?? '0', 10);
-    res.json(await world.sync(req.account, Number.isFinite(after) ? after : 0));
+    const update = await world.sync(req.account, Number.isFinite(after) ? after : 0);
+    res.json({ ...update, username: req.account.username });
   });
 
   app.post('/v1/commands', needAuth, async (req, res) => {

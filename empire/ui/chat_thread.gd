@@ -73,7 +73,12 @@ func setup(authority: RemoteAuthority, destination: String, display_name: String
 	_notice = UiTheme.a_label("", UiTheme.fs(20, 12), UiTheme.A_WARN)
 	add_child(_notice)
 	_notice.hide()
-	add_child(UiTheme.a_label("Tchat global" if channel == "global" else "À " + correspondent, UiTheme.fs(20, 13), UiTheme.A_ACTION, true))
+	var destination_label := "Tchat global" if channel == "global" else "À " + correspondent
+	if channel == "global" and remote != null:
+		destination_label += " · @" + remote.username
+	var caption := UiTheme.a_label(destination_label, UiTheme.fs(20, 13), UiTheme.A_ACTION, true)
+	caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	add_child(caption)
 	var composer := HBoxContainer.new()
 	add_child(composer)
 	_edit.placeholder_text = "Ton message…"
@@ -186,6 +191,12 @@ func _submit() -> void:
 		_send.text = "Envoyer"
 		_notice.hide()
 
+func _is_own(msg: Dictionary) -> bool:
+	if msg.has("is_own"):
+		return bool(msg.is_own)
+	# Compatibilité avec une passerelle antérieure pendant le déploiement.
+	return remote.holding_id > 0 and remote.holding_id == int(msg.author_id)
+
 func receive(event: Dictionary) -> void:
 	if event.type in ["chat_read", "chat_mentions_read"]:
 		if event.type == "chat_mentions_read" or str(int(event.peer)) == channel:
@@ -195,7 +206,7 @@ func receive(event: Dictionary) -> void:
 	var msg: Dictionary = event.message
 	var target := "global"
 	if msg.recipient_id != null:
-		target = str(int(msg.author_id) if int(msg.author_id) != remote.holding_id else int(msg.recipient_id))
+		target = str(int(msg.recipient_id) if _is_own(msg) else int(msg.author_id))
 	if target == channel:
 		_merge([msg], false)
 		_events_since_page += 1
@@ -227,12 +238,16 @@ func _merge(batch: Array, prepend: bool) -> void:
 		var id := int(msg.id)
 		if _messages.has(id):
 			continue
-		var own := int(msg.author_id) == remote.holding_id
+		var own := _is_own(msg)
 		var row := VBoxContainer.new()
 		var seconds := int(float(msg.time_ms) / 1000.0)
 		var local: Dictionary = Time.get_datetime_dict_from_unix_time(seconds + int(Time.get_time_zone_from_system().bias) * 60)
 		var stamp := "%02d/%02d · %02d:%02d" % [local.day, local.month, local.hour, local.minute]
-		var by := UiTheme.a_label("%s · %s" % [msg.author_name, stamp], UiTheme.fs(18, 12), UiTheme.A_ACTION if own else UiTheme.A_SOFT)
+		var author := "@" + str(msg.author_username) if msg.has("author_username") else str(msg.author_name)
+		if own:
+			author = "Toi · " + author
+		var by := UiTheme.a_label("%s · %s" % [author, stamp], UiTheme.fs(18, 12), UiTheme.A_ACTION if own else UiTheme.A_SOFT)
+		by.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		var body := UiTheme.a_label(str(msg.body), UiTheme.fs(25, 15), UiTheme.A_TEXT)
 		body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		if own:

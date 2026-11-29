@@ -5,6 +5,16 @@ extends Control
 
 var SEED: int = 2026   # en ligne : la graine du monde est celle du serveur
 const SAVE_PATH: String = "user://empire_save.json"
+const WORLD_EVENTS := [
+	"SocietyFounded", "EnterpriseCreated", "ParcelAcquired", "CashChanged", "GameReset",
+	"BuildingBuilt", "ProductionDone", "ProductSold", "XpGained", "LevelUp", "MarketTick",
+	"EmployeeHired", "ListingCreated", "ListingCancelled", "ListingExpired", "ListingRelisted",
+	"ListingBought", "ListingSold", "EmployeeAssigned", "ManagerAssigned", "BuildingUpgraded",
+	"UpgradeStarted", "HqUpgradeStarted", "HqUpgraded", "CheckedIn", "DailyClaimed",
+	"MissionClaimed", "SaleStarted", "SaleCancelled", "SaleDone", "DealUpdated", "DealDelivered",
+	"DealEnded", "DealSkipped", "ProductionChanged", "ProductionQueued", "EmployeeDismissed",
+	"WagesPaid", "WagesUnpaid", "TrainingStarted", "TrainingDone", "RemoteSynced"
+]
 
 var is_ready: bool = false
 
@@ -279,7 +289,7 @@ func _start() -> void:
 	_hud.card_changed.connect(func() -> void: _refresh_tutorial(_state()))
 	_map.set_world(_world, rs)
 
-	for event_type in ["SocietyFounded", "EnterpriseCreated", "ParcelAcquired", "CashChanged", "GameReset", "BuildingBuilt", "ProductionDone", "ProductSold", "XpGained", "LevelUp", "MarketTick", "EmployeeHired", "ListingCreated", "ListingCancelled", "ListingExpired", "ListingRelisted", "ListingBought", "ListingSold", "EmployeeAssigned", "ManagerAssigned", "BuildingUpgraded", "UpgradeStarted", "HqUpgradeStarted", "HqUpgraded", "CheckedIn", "DailyClaimed", "MissionClaimed", "SaleStarted", "SaleCancelled", "SaleDone", "DealUpdated", "DealDelivered", "DealEnded", "DealSkipped", "ProductionChanged", "ProductionQueued", "EmployeeDismissed", "WagesPaid", "WagesUnpaid", "TrainingStarted", "TrainingDone", "RemoteSynced"]:
+	for event_type in WORLD_EVENTS:
 		EventBus.subscribe(event_type, _on_game_event)
 	_clock_last = GameClock.tick
 	GameClock.tick_changed.connect(_on_clock_tick)
@@ -292,6 +302,11 @@ func _start() -> void:
 	elif not OS.get_cmdline_user_args().has("--out"):
 		_offline_summary(_offline_report)
 	is_ready = true
+
+
+func _exit_tree() -> void:
+	for event_type in WORLD_EVENTS:
+		EventBus.unsubscribe(event_type, _on_game_event)
 
 
 func _state() -> GameState:
@@ -1008,7 +1023,9 @@ func _open_settings() -> void:
 		GameSettings.apply_ui_scale(get_window())
 		_info_panel.show_settings(GameSettings.SCHEMA, GameSettings.values, _settings_buttons()))
 	_info_panel.action_pressed.connect(func(id: String) -> void:
-		if id == "reset":
+		if id == "switch_account":
+			_switch_account()
+		elif id == "reset":
 			_close_info()
 			_hud.show_modal("Nouvelle partie", "Recommencer une partie efface ta société et tes parcelles.",
 				[["reset", "Effacer et recommencer", UiTheme.RED], ["close", "Annuler", UiTheme.BLUE]]))
@@ -1016,7 +1033,24 @@ func _open_settings() -> void:
 
 
 func _settings_buttons() -> Array:
-	return [["reset", "Nouvelle partie", UiTheme.RED]]
+	var buttons := []
+	if Authority.is_remote and _cmd_arg("--user") == "":
+		buttons.append(["switch_account", "Changer de compte", UiTheme.BLUE])
+	buttons.append(["reset", "Nouvelle partie", UiTheme.RED])
+	return buttons
+
+
+func _switch_account() -> void:
+	if _relogin_open:
+		return
+	_relogin_open = true
+	_clear_session()
+	_close_info()
+	_hud.toast("Déconnexion…")
+	process_mode = Node.PROCESS_MODE_DISABLED
+	await (Authority.current as RemoteAuthority).logout()
+	# Un nouvel écran et une nouvelle autorité isolent aussi les brouillons et commandes en attente.
+	get_tree().reload_current_scene()
 
 
 ## Profil du joueur : identité, progression et performances économiques (extensible par sections).
