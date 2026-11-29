@@ -17,6 +17,14 @@ WEB = Path("/srv/empire-world-web")
 CADDY = Path("/etc/empire-world-web/Caddyfile")
 EXPORTER = "/usr/local/libexec/empire-export-firefox"
 ORIGIN = "http://127.0.0.1:8080"
+GAME_ENTRY = b'''    vars game_release /jeu/0/
+    @entry {
+        path_regexp game_page ^(/|/jeu/?|/jeu/[0-9a-f]+(/(index[.]html)?)?)$
+        expression `{http.request.uri.path} != {http.vars.game_release}`
+    }
+    header /jeu/*/ Cache-Control "no-store"
+    header @entry Cache-Control "no-store"
+    redir @entry {http.vars.game_release} 302'''
 
 
 def run(*args, **kwargs):
@@ -70,8 +78,11 @@ def export_web(revision):
 def publish_web(revision):
     old = CADDY.read_bytes()
     route = f"/jeu/{revision}/"
-    new, count = re.subn(rb"(?m)^(\s*redir @entry )/jeu/[0-9a-f]+/ 302$",
-                         rb"\g<1>" + route.encode() + b" 302", old)
+    # Migre aussi les installations qui redirigeaient uniquement la racine du site.
+    new = re.sub(rb'(?m)^    @entry path /\n    header @entry Cache-Control "no-store"\n'
+                 rb'    redir @entry /jeu/[0-9a-f]+/ 302$', GAME_ENTRY, old)
+    new, count = re.subn(rb"(?m)^    vars game_release /jeu/[0-9a-f]+/$",
+                         b"    vars game_release " + route.encode(), new)
     if count != 1:
         raise RuntimeError("Redirection de staging introuvable ou ambiguë dans le Caddyfile")
     if old == new and web_ready(route):
@@ -93,8 +104,13 @@ def publish_web(revision):
 
 def web_ready(route):
     try:
-        with urlopen(ORIGIN + "/", timeout=3) as response:
-            return response.geturl() == ORIGIN + route and b"GODOT_CONFIG" in response.read()
+        for entry in ("/", "/jeu/0/index.html"):
+            with urlopen(ORIGIN + entry, timeout=3) as response:
+                if (response.geturl() != ORIGIN + route or
+                        response.headers.get("Cache-Control") != "no-store" or
+                        b"GODOT_CONFIG" not in response.read()):
+                    return False
+        return True
     except (URLError, TimeoutError):
         return False
 
