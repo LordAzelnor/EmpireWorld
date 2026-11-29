@@ -10,6 +10,8 @@ extends GameAuthority
 
 signal status_changed(status: String)     # "offline" | "online" | "reconnecting"
 signal pending_changed(count: int)        # commandes envoyées ou en file, sans réponse définitive
+signal chat_event(event: Dictionary)
+signal chat_connected()
 signal session_lost()                     # le serveur refuse la session (expirée) : il faut se reconnecter
 
 const BACKOFF_S: Array = [1.0, 2.0, 4.0, 8.0, 15.0]
@@ -314,6 +316,7 @@ func _apply_update(msg: Dictionary, emit_events: bool) -> void:
 	_read_clock(msg)
 	var before: int = JSON.stringify(_snapshot).hash()
 	_snapshot = msg["state"]
+	holding_id = int(_snapshot.get("holding_id", holding_id))
 	_tick = t
 	cursor = c
 	deadlines = msg.get("deadlines", [])
@@ -385,6 +388,9 @@ func _on_ws_text(text: String) -> void:
 				_reconnect_attempt = 0
 				_ping_timer.start()
 				_set_status("online")
+				chat_connected.emit()
+		"chat_message", "chat_read":
+			chat_event.emit(msg)
 		"pong":
 			_read_clock(msg)
 
@@ -414,3 +420,18 @@ func _on_ping_timer() -> void:
 		_on_ws_closed(1006)
 		return
 	net.send_ws({"type": "ping"})
+
+## Requêtes de messagerie indépendantes de la file de commandes économiques.
+func chat_request(path: String, data: Variant = null) -> Dictionary:
+	var session_token := token
+	var method := HTTPClient.METHOD_GET if data == null else HTTPClient.METHOD_POST
+	var r := await net.request(method, "/v1/chat/" + path, data, session_token)
+	if session_token != token:
+		return {"error": "Session modifiée"}
+	if r.net_error:
+		return {"error": "Connexion interrompue"}
+	if int(r.status) == 401:
+		session_lost.emit()
+	if int(r.status) != 200:
+		return {"error": str(r.json.get("message", "Service indisponible"))}
+	return r.json

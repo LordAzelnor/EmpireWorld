@@ -3,7 +3,7 @@ extends Control
 ## Icônes vectorielles dessinées par code (aucune image) : formes pleines, couleurs vives,
 ## contour sombre. Taille libre : tout est calculé à partir de custom_minimum_size.
 
-enum Kind { MAP, FACTORY, PIN, COINS, PERSON, CHART, TROPHY, MAIL, GEAR, STAR, CLOCK, LOCK, CLOSE, BACK, HOME, PLUS, MINUS, BADGE, HAMMER, LEAF, PICKAXE, FLASK, SHOP, CHIP }
+enum Kind { MAP, FACTORY, PIN, COINS, PERSON, CHART, TROPHY, MAIL, GEAR, STAR, CLOCK, LOCK, CLOSE, BACK, HOME, PLUS, MINUS, BADGE, HAMMER, LEAF, PICKAXE, FLASK, SHOP, CHIP, CHAT }
 
 var kind: Kind = Kind.STAR
 var badge_text: String = ""
@@ -148,6 +148,9 @@ func _shape() -> void:
 			_poly([[0.26, 0.1], [0.74, 0.1], [0.68, 0.46], [0.5, 0.62], [0.32, 0.46]], UiTheme.GOLD)
 			_rect(0.44, 0.6, 0.12, 0.16, Color("#e1a800"))
 			_rect(0.28, 0.76, 0.44, 0.12, Color("#e1a800"))
+		Kind.CHAT:
+			_poly([[0.08, 0.16], [0.9, 0.16], [0.9, 0.66], [0.45, 0.66], [0.22, 0.88], [0.22, 0.66], [0.08, 0.66]], UiTheme.A_ACTION)
+			_rect(0.23, 0.36, 0.50, 0.08, UiTheme.NAVY)
 		Kind.MAIL:
 			_rect(0.1, 0.24, 0.8, 0.54, Color("#ffffff"))
 			_poly([[0.1, 0.24], [0.9, 0.24], [0.5, 0.58]], Color("#cfe3ff"))

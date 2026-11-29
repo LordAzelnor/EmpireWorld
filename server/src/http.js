@@ -1,5 +1,6 @@
 // API HTTPS (derrière Caddy) : sessions, commandes idempotentes, synchronisation d'état, marché public.
 import express from 'express';
+import { attachChat } from './chat.js';
 import { VERSION } from './version.js';
 import { HttpError, CrashSimulated } from './world.js';
 
@@ -38,6 +39,8 @@ export function createApp({ world, auth, config, log }) {
     req.account = account;
     next();
   };
+
+  attachChat(app, world, needAuth);
 
   app.get('/healthz', (_req, res) => res.json({ ok: true, tick: world.tick, godot: world.link.up, ...VERSION }));
 

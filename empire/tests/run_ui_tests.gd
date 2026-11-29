@@ -189,6 +189,24 @@ func _run(size: Vector2i) -> void:
 	var hud: Control = scene.get("_hud")
 	var parcels: Dictionary = scene.get("_parcels_by_id")
 	var tag: String = "[%dx%d] " % [size.x, size.y]
+	var mail: Button = hud.find_child("MailButton", true, false)
+	var chat: ChatDock = scene.get("_chat")
+	check(mail != null and mail.tooltip_text == "Messagerie" and mail.accessibility_name == "Messagerie", tag + "enveloppe du HUD")
+	check(mail.size.y >= UiTheme.tap() and mail.size.x >= UiTheme.tap(), tag + "cible tactile de la messagerie")
+	check(not (hud.get("_nav_buttons") as Dictionary).has("messages"), tag + "messagerie déplacée en haut")
+	mail.pressed.emit()
+	check(" ".join(_texts(chat)).contains("La messagerie nécessite le mode en ligne."), tag + "messagerie solo")
+	scene.call("_go_back")
+	chat._tab.pressed.emit()
+	check(chat._open and not chat._global._edit.editable, tag + "tchat solo explicite")
+	await create_timer(0.22).timeout
+	var world_map: WorldMapView = scene.get("_map")
+	var zoom_before := world_map._zoom
+	var panel_point := chat._drawer.get_global_rect().get_center()
+	_click(root.get_final_transform() * panel_point, MOUSE_BUTTON_WHEEL_UP)
+	check(world_map._zoom == zoom_before, tag + "la molette sur le tchat laisse la carte immobile")
+	scene.call("_go_back")
+	check(not chat._open, tag + "retour referme le tiroir")
 	_map_zoom(scene, tag)
 	if OS.get_environment("UI_DEBUG") != "":
 		print("SIZE root=", root.size, " ds=", DisplayServer.window_get_size(), " pv_margin_h=", (scene.get_viewport().get_visible_rect()))

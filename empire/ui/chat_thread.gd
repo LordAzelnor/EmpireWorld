@@ -1,0 +1,287 @@
+class_name ChatThread
+extends VBoxContainer
+## Un compositeur appartient à un seul canal durant toute sa vie.
+signal closed
+
+var remote: RemoteAuthority
+var channel: String
+var correspondent: String
+var drafts: Dictionary
+var _scroll := ScrollContainer.new()
+var _rows := VBoxContainer.new()
+var _older := Button.new()
+var _latest := Button.new()
+var _edit := LineEdit.new()
+var _send := Button.new()
+var _notice: Label
+var _empty: Label
+var _messages: Dictionary = {}
+var _unread: Dictionary = {}
+var _sending := false
+var _loading := false
+var _catch_up := false
+# Curseur de la dernière page confirmée. Un message WSS peut précéder la réponse HTTP
+# ou la première trame de reconnexion ; il ne doit pas faire sauter la page manquante.
+var _page_tail := 0
+var _events_since_page := 0
+var _has_older := false
+var _retry_direction := "before"
+var _initial := false
+var _positioning := 0
+var _reading := false
+var _read_timer := 0.0
+
+func setup(authority: RemoteAuthority, destination: String, display_name: String, saved: Dictionary) -> void:
+	remote = authority
+	channel = destination
+	correspondent = display_name
+	drafts = saved
+	var head := HBoxContainer.new()
+	add_child(head)
+	var title := UiTheme.a_label("Tchat global" if channel == "global" else "Discussion avec " + correspondent, UiTheme.fs(32, 17), UiTheme.A_TEXT, true)
+	title.size_flags_horizontal = SIZE_EXPAND_FILL
+	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	head.add_child(title)
+	var close := Button.new()
+	close.text = "×"
+	close.accessibility_name = "Fermer"
+	UiTheme.atlas_button(close, "secondary", UiTheme.tap(), UiTheme.fs(28, 18))
+	close.pressed.connect(func() -> void: closed.emit())
+	head.add_child(close)
+	_older.text = "Messages précédents"
+	_style(_older)
+	_older.hide()
+	_older.pressed.connect(func() -> void: _load(_retry_direction))
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll.size_flags_vertical = SIZE_EXPAND_FILL
+	UiTheme.touch_scroll(_scroll)
+	add_child(_scroll)
+	_rows.size_flags_horizontal = SIZE_EXPAND_FILL
+	var history := VBoxContainer.new()
+	history.size_flags_horizontal = SIZE_EXPAND_FILL
+	_scroll.add_child(history)
+	history.add_child(_older)
+	history.add_child(_rows)
+	_empty = UiTheme.a_label("", UiTheme.fs(23, 14), UiTheme.A_SOFT)
+	_rows.add_child(_empty)
+	_style(_latest)
+	_latest.text = "Récents ↓"
+	_latest.tooltip_text = "Voir les messages les plus récents"
+	_latest.pressed.connect(_bottom)
+	head.add_child(_latest)
+	_latest.hide()
+	_notice = UiTheme.a_label("", UiTheme.fs(20, 12), UiTheme.A_WARN)
+	add_child(_notice)
+	_notice.hide()
+	add_child(UiTheme.a_label("Tchat global" if channel == "global" else "À " + correspondent, UiTheme.fs(20, 13), UiTheme.A_ACTION, true))
+	var composer := HBoxContainer.new()
+	add_child(composer)
+	_edit.placeholder_text = "Ton message…"
+	_edit.accessibility_name = "Message pour " + correspondent
+	_edit.max_length = 500
+	_edit.size_flags_horizontal = SIZE_EXPAND_FILL
+	_edit.add_theme_font_size_override("font_size", UiTheme.fs(24, 16))
+	composer.add_child(_edit)
+	_send.text = "Envoyer"
+	UiTheme.atlas_button(_send, "primary", UiTheme.tap(), UiTheme.fs(24, 15))
+	composer.add_child(_send)
+	_send.pressed.connect(_submit)
+	_edit.text_submitted.connect(func(_text: String) -> void: _submit())
+	var draft: Dictionary = drafts.get(channel, {})
+	_edit.text = str(draft.get("body", ""))
+	if draft.has("send_id"):
+		_send.text = "Réessayer"
+	_edit.text_changed.connect(func(value: String) -> void:
+		drafts[channel] = {"body": value}
+		_send.text = "Envoyer")
+	if remote == null:
+		_empty.text = "La messagerie nécessite le mode en ligne."
+		_edit.editable = false
+		_send.disabled = true
+		return
+	remote.chat_connected.connect(_reconnect)
+	_load("")
+
+func _style(button: Button) -> void:
+	UiTheme.atlas_button(button, "secondary", UiTheme.tap(), UiTheme.fs(22, 14))
+
+func _reconnect() -> void:
+	if _loading:
+		_catch_up = true
+	else:
+		_load("after" if _initial else "")
+
+func _load(direction: String) -> void:
+	if _loading or remote == null:
+		return
+	_loading = true
+	_older.disabled = true
+	var path := channel
+	if direction == "after":
+		path += "?after=%d" % _page_tail
+	elif direction == "before" and not _messages.is_empty():
+		path += "?before=%d" % int(_messages.keys().min())
+	var r := await remote.chat_request(path)
+	if not is_inside_tree() or is_queued_for_deletion():
+		return
+	_loading = false
+	_older.disabled = false
+	if r.has("error"):
+		_notice.text = str(r.error)
+		_notice.show()
+		_retry_direction = direction
+		_older.text = "Réessayer le chargement"
+		_older.show()
+		return
+	_retry_direction = "before"
+	_older.text = "Messages précédents"
+	if direction != "before" and not r.messages.is_empty():
+		_page_tail = maxi(_page_tail, int(r.messages.back().id))
+	if direction != "before":
+		_events_since_page = 0
+	if direction != "after":
+		_has_older = bool(r.more)
+	_older.visible = _has_older
+	if _send.text != "Réessayer":
+		_notice.hide()
+	_merge(r.messages, direction == "before" and _initial)
+	_initial = true
+	if _messages.is_empty():
+		_empty.text = "Commence la discussion"
+	if _catch_up or (direction == "after" and bool(r.more)):
+		_catch_up = false
+		_reconnect()
+
+func _submit() -> void:
+	if remote == null or _sending or _edit.text.strip_edges().is_empty():
+		return
+	var draft: Dictionary = drafts.get(channel, {}).duplicate()
+	draft.body = _edit.text
+	if not draft.has("send_id"):
+		draft.send_id = GameCommand.new_id()
+	drafts[channel] = draft
+	_sending = true
+	_send.disabled = true
+	_edit.editable = false
+	var result := await remote.chat_request(channel, draft)
+	if not is_inside_tree() or is_queued_for_deletion():
+		return
+	_sending = false
+	_edit.editable = true
+	_send.disabled = false
+	if result.has("error"):
+		_notice.text = str(result.error)
+		_notice.show()
+		_send.text = "Réessayer"
+	else:
+		_merge([result.message], false)
+		drafts.erase(channel)
+		_edit.clear()
+		_send.text = "Envoyer"
+		_notice.hide()
+
+func receive(event: Dictionary) -> void:
+	if event.type == "chat_read":
+		if str(int(event.peer)) == channel:
+			for id in event.ids:
+				_unread.erase(int(id))
+		return
+	var msg: Dictionary = event.message
+	var target := "global"
+	if msg.recipient_id != null:
+		target = str(int(msg.author_id) if int(msg.author_id) != remote.holding_id else int(msg.recipient_id))
+	if target == channel:
+		_merge([msg], false)
+		_events_since_page += 1
+		if _events_since_page >= 30 and not _loading:
+			_reconnect()
+
+func _at_bottom() -> bool:
+	var bar := _scroll.get_v_scroll_bar()
+	return bar.max_value - bar.page - bar.value <= 2.0
+
+func _bottom() -> void:
+	_scroll.scroll_vertical = ceili(_scroll.get_v_scroll_bar().max_value)
+	_latest.hide()
+
+func _merge(batch: Array, prepend: bool) -> void:
+	if batch.is_empty():
+		return
+	var follow := not prepend and (_at_bottom() or not _initial)
+	var old_anchor: Control
+	var anchor_y := 0.0
+	if prepend:
+		for row in _rows.get_children():
+			if row.visible and row.get_global_rect().end.y > _scroll.global_position.y:
+				old_anchor = row
+				anchor_y = row.global_position.y
+				break
+	var added := false
+	for msg: Dictionary in batch:
+		var id := int(msg.id)
+		if _messages.has(id):
+			continue
+		var own := int(msg.author_id) == remote.holding_id
+		var row := VBoxContainer.new()
+		var seconds := int(float(msg.time_ms) / 1000.0)
+		var local: Dictionary = Time.get_datetime_dict_from_unix_time(seconds + int(Time.get_time_zone_from_system().bias) * 60)
+		var stamp := "%02d/%02d · %02d:%02d" % [local.day, local.month, local.hour, local.minute]
+		var by := UiTheme.a_label("%s · %s" % [msg.author_name, stamp], UiTheme.fs(18, 12), UiTheme.A_ACTION if own else UiTheme.A_SOFT)
+		var body := UiTheme.a_label(str(msg.body), UiTheme.fs(25, 15), UiTheme.A_TEXT)
+		body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		if own:
+			by.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			body.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		row.add_child(by)
+		row.add_child(body)
+		_rows.add_child(row)
+		_messages[id] = row
+		if channel != "global" and not own and msg.read_at == null:
+			_unread[id] = row
+		added = true
+	if not added:
+		return
+	_empty.hide()
+	var keys := _messages.keys()
+	keys.sort()
+	for i in keys.size():
+		_rows.move_child(_messages[keys[i]], i)
+	_positioning += 1
+	await get_tree().process_frame
+	if not is_inside_tree():
+		return
+	await get_tree().process_frame
+	if not is_inside_tree():
+		return
+	if is_instance_valid(old_anchor):
+		_scroll.scroll_vertical += roundi(old_anchor.global_position.y - anchor_y)
+	elif follow:
+		_bottom()
+	else:
+		_latest.show()
+	_positioning -= 1
+
+func _process(dt: float) -> void:
+	if remote == null or not is_visible_in_tree() or not _initial or _positioning > 0:
+		return
+	if _at_bottom():
+		_latest.hide()
+	_read_timer -= dt
+	if _read_timer > 0 or _reading or _unread.is_empty() or not get_window().has_focus():
+		return
+	_read_timer = 0.25
+	var visible_ids := []
+	var area := _scroll.get_global_rect()
+	for id in _unread:
+		if area.intersects((_unread[id] as Control).get_global_rect()):
+			visible_ids.append(id)
+		if visible_ids.size() == 100:
+			break
+	if visible_ids.is_empty():
+		return
+	_reading = true
+	var result := await remote.chat_request(channel + "/read", {"ids": visible_ids})
+	_reading = false
+	if not result.has("error"):
+		for id in visible_ids:
+			_unread.erase(id)

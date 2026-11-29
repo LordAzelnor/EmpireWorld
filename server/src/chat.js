@@ -1,0 +1,120 @@
+// Les fils sont adressés par correspondant. La session fournit toujours l'autre moitié de la paire.
+import { tx } from './db.js';
+import { HttpError } from './world.js';
+
+const PAGE = 30;
+const fields = `m.id, m.author_id, m.recipient_id, m.body, m.read_at,
+  (extract(epoch from m.created_at) * 1000)::bigint AS time_ms,
+  coalesce(nullif(h.name,''), a.username) AS author_name`;
+const sources = `chat_messages m JOIN holdings h ON (h.world_id,h.id)=(m.world_id,m.author_id)
+  JOIN accounts a ON a.id=h.account_id`;
+function number(value) {
+  if (!/^\d+$/.test(String(value)) || !Number.isSafeInteger(Number(value)) || Number(value) <= 0)
+    throw new HttpError(400, 'invalid_id', 'Identifiant incorrect');
+  return Number(value);
+}
+async function emit(world, participants, event) {
+  const recipients = [...world.clients].filter(client => !participants || participants.includes(client.holdingId));
+  if (!recipients.length) return;
+  // Une autre passerelle du même cluster peut avoir révoqué la session depuis l'abonnement WSS.
+  const { rows } = await world.pool.query(`SELECT s.id, h.id AS holding FROM sessions s
+    JOIN holdings h ON h.account_id=s.account_id AND h.world_id=$1
+    WHERE s.id=ANY($2::bigint[]) AND s.revoked_at IS NULL AND s.expires_at>now()`,
+    [world.worldId, recipients.map(client => client.sessionId)]);
+  const active = new Map(rows.map(row => [row.id, row.holding]));
+  for (const client of recipients) {
+    if (active.get(client.sessionId) !== client.holdingId) client.invalidate();
+    else if (world.clients.has(client)) client.send(event);
+  }
+}
+
+export function attachChat(app, world, needAuth) {
+  const wid = world.worldId;
+  app.use('/v1/chat', needAuth);
+  app.get('/v1/chat/inbox', async (req, res) => {
+    const me = req.account.holdingId;
+    const threads = await world.pool.query(`
+      WITH mine AS (
+        SELECT id, body, CASE WHEN author_id=$2 THEN recipient_id ELSE author_id END AS peer,
+               recipient_id=$2 AND read_at IS NULL AS unread
+        FROM chat_messages WHERE world_id=$1 AND recipient_id IS NOT NULL AND (author_id=$2 OR recipient_id=$2)
+      ), latest AS (
+        SELECT DISTINCT ON (peer) peer,id,body,count(*) FILTER (WHERE unread) OVER (PARTITION BY peer)::int AS unread
+        FROM mine ORDER BY peer,id DESC
+      ) SELECT l.*, coalesce(nullif(h.name,''),a.username) AS name FROM latest l
+        JOIN holdings h ON (h.world_id,h.id)=($1,l.peer) JOIN accounts a ON a.id=h.account_id ORDER BY l.id DESC`, [wid, me]);
+    res.json({ threads: threads.rows, total: threads.rows.reduce((n, r) => n + r.unread, 0) });
+  });
+
+  // Aucun identifiant de fil arbitraire ni paramètre de monde ne vient du client.
+  app.param('channel', async (req, _res, next, channel) => {
+    if (channel !== 'global') {
+      const peer = number(channel);
+      const member = await world.pool.query('SELECT 1 FROM holdings WHERE world_id=$1 AND id=$2', [wid, peer]);
+      if (peer === req.account.holdingId || !member.rowCount) throw new HttpError(404, 'no_peer', 'Correspondant introuvable');
+      req.peer = peer;
+    }
+    next();
+  });
+
+  app.get('/v1/chat/:channel', async (req, res) => {
+    const me = req.account.holdingId, peer = req.peer;
+    const after = req.query.after !== undefined;
+    if (after && req.query.before !== undefined) throw new HttpError(400, 'invalid_cursor', 'Choisis une seule direction de lecture');
+    const params = [wid];
+    let filter = 'm.pair_low IS NULL';
+    if (peer) {
+      params.push(Math.min(peer, me), Math.max(peer, me));
+      filter = 'm.pair_low=$2 AND m.pair_high=$3';
+    }
+    const cursor = after ? req.query.after : req.query.before;
+    if (cursor !== undefined) {
+      params.push(after && cursor === '0' ? 0 : number(cursor));
+      filter += ` AND m.id ${after ? '>' : '<'} $${params.length}`;
+    }
+    const { rows } = await world.pool.query(`SELECT ${fields} FROM ${sources} WHERE m.world_id=$1 AND ${filter}
+      ORDER BY m.id ${after ? 'ASC' : 'DESC'} LIMIT ${PAGE + 1}`, params);
+    const page = rows.slice(0, PAGE);
+    res.json({ messages: after ? page : page.reverse(), more: rows.length > PAGE });
+  });
+
+  app.post('/v1/chat/:channel', async (req, res) => {
+    const me = req.account.holdingId, peer = req.peer ?? null;
+    const body = typeof req.body?.body === 'string' ? req.body.body.trim() : '';
+    const key = req.body?.send_id;
+    if (!body || [...body].length > 500 || /[\u0000-\u0008\u000b-\u001f\u007f]/u.test(body))
+      throw new HttpError(400, 'invalid_text', 'Écris un message de 1 à 500 caractères');
+    if (typeof key !== 'string' || !/^[A-Za-z0-9_-]{8,64}$/.test(key))
+      throw new HttpError(400, 'invalid_send_id', 'Identifiant d’envoi incorrect');
+    const result = await tx(world.pool, async (c) => {
+      // Attribuer les numéros dans l'ordre des commits, pour que le curseur de pagination ne saute aucun envoi.
+      await c.query('SELECT pg_advisory_xact_lock(5063,$1)', [wid]);
+      const existing = await c.query(`SELECT ${fields} FROM ${sources} WHERE m.world_id=$1 AND m.author_id=$2 AND m.send_id=$3`, [wid, me, key]);
+      if (existing.rowCount) {
+        const message = existing.rows[0];
+        if (message.body !== body || message.recipient_id !== peer) throw new HttpError(409, 'send_conflict', 'Cet identifiant correspond à un autre envoi');
+        return { message, replayed: true };
+      }
+      const recent = await c.query(`SELECT count(*)::int AS n FROM chat_messages WHERE world_id=$1 AND author_id=$2
+        AND created_at>clock_timestamp()-interval '10 seconds'`, [wid, me]);
+      if (recent.rows[0].n >= 8) throw new HttpError(429, 'rate_limited', 'Patiente quelques secondes avant de réessayer');
+      const inserted = await c.query('INSERT INTO chat_messages(world_id,author_id,recipient_id,body,send_id) VALUES($1,$2,$3,$4,$5) RETURNING id', [wid, me, peer, body, key]);
+      const row = await c.query(`SELECT ${fields} FROM ${sources} WHERE m.id=$1`, [inserted.rows[0].id]);
+      return { message: row.rows[0], replayed: false };
+    });
+    if (!result.replayed) await emit(world, peer ? [me, peer] : null, { type: 'chat_message', message: result.message });
+    if (world.faults.fire('drop_response', 'ChatSend')) { req.socket.destroy(); return; }
+    res.json(result);
+  });
+
+  app.post('/v1/chat/:channel/read', async (req, res) => {
+    const ids = req.body?.ids;
+    if (!req.peer || !Array.isArray(ids) || !ids.length || ids.length > 100)
+      throw new HttpError(400, 'invalid_read', 'Messages à marquer comme lus incorrects');
+    const me = req.account.holdingId;
+    const updated = await world.pool.query(`UPDATE chat_messages SET read_at=now() WHERE world_id=$1 AND author_id=$2
+      AND recipient_id=$3 AND read_at IS NULL AND id=ANY($4::bigint[]) RETURNING id`, [wid, req.peer, me, ids.map(number)]);
+    if (updated.rowCount) await emit(world, [me], { type: 'chat_read', peer: req.peer, ids: updated.rows.map(r => r.id) });
+    res.json({ ok: true });
+  });
+}

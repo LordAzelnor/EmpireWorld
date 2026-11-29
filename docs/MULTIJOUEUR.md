@@ -146,3 +146,37 @@ Injection de pannes (jamais en production) : `EMPIRE_FAULT=drop_response:BuyList
 - Les annonces d'autres joueurs ont un identifiant de vue (`société × 1 000 000 000 + id local`) pour ne pas entrer en collision avec les identifiants locaux.
 - Les dates des commandes quotidiennes (`CheckIn`, `ClaimDaily`) sont celles du serveur.
 - Pas de résumé « Pendant ton absence » en ligne : les événements manqués (30 derniers) sont notifiés au retour.
+
+## Messagerie du monde
+
+La fiche Social et la recherche ouvrent un MP par l’identifiant stable de la société dans `world_players`. L’enveloppe en haut à droite retrouve les discussions, y compris celles commencées pendant une absence. La languette à gauche ouvre le tchat du monde. Chaque envoi accepte jusqu’à 500 caractères et un auteur peut envoyer huit messages en dix secondes, privé et global confondus.
+
+Depuis la racine du dépôt, dans l’environnement PostgreSQL de la passerelle, appliquer la migration versionnée `0005_messagerie` avec la connexion directe habituelle.
+
+```sh
+cd server && npm run migrate
+```
+
+- Le monde vient de la passerelle et l’auteur de la session. Pour deux passerelles qui partagent une base, configurer un couple `WORLD_ID` / `WORLD_CODE` distinct par monde ainsi qu’un processus Godot par monde. Le monde existant garde l’identifiant 1.
+- `GET /v1/chat/inbox` retourne les correspondants, le dernier aperçu et les non-lus. `GET /v1/chat/{global|holding_id}` retourne les trente derniers messages en ordre chronologique. Les paramètres exclusifs `before` et `after` paginent les échanges selon leur identifiant serveur.
+- Un POST sur le canal transmet `body` et `send_id`. Un réessai reprend le même identifiant. La paire canonique des deux sociétés est calculée en base. Un POST sur `/v1/chat/{holding_id}/read` transmet les identifiants visibles dans ce fil. Cela permet de garder non lus les messages d’une page encore hors écran.
+- La connexion WSS existante envoie les trames `chat_message` après commit aux participants ou au monde. Les autres sessions du lecteur reçoivent aussi `chat_read`. La reconnexion recharge la boîte et rattrape le canal ouvert par HTTP. Le journal de simulation est indépendant.
+
+### Vérifications de cette livraison
+
+| Parcours exercé | Résultat |
+|---|---|
+| Firefox PC et Chromium en paysage, deux sessions de jeu distinctes | Fiche Social, premier MP, réponse en direct, retour à la fiche et réouverture avec historique. L’arrivée d’un message global a conservé le brouillon et le destinataire privés. Le tiroir s’ouvre sur la carte et dans Entreprises. |
+| Trois correspondants, boîte ouverte sur un client tactile simulé | Pastille 3 à la connexion, 3 dans la liste, 1 après le fil à deux messages, puis disparition après l’autre fil. Un envoi global laisse le total à zéro. |
+| Historique privé de 62 messages dans Firefox | Le chargement de trente messages supplémentaires a gardé le même message à la même hauteur. Une arrivée pendant la lecture a proposé le retour au plus récent. |
+| Coupure de la réponse HTTP après écriture en base | Le jeu conserve le texte et son identifiant. « Réessayer » confirme l’unique copie. |
+| PostgreSQL temporaire, passerelles Node et Godot | Envoi au destinataire déconnecté, lecture après reconnexion, redémarrage, idempotence, limites, confidentialité du direct et du rattrapage. Deux mondes sur la même base isolent leur tchat global. |
+| Carte en 1920 × 1080 et 844 × 390 | Butées ouest et est à trois zooms, lancer diagonal, retour inverse, redimensionnement, animation et sélection de la parcelle la plus à l’est. Pour 120 mouvements consécutifs en butée ouest, le signal de dessin de la carte est passé de 120 à 0 dans les deux formats. |
+
+Pour reproduire la comparaison du dessin, lancer `godot --headless --path . --script res://empire/tests/run_map_bounds_tests.gd`. Le même script avec `-- --bench` mesure également la version précédente.
+
+### Saisie sur le Web mobile
+
+Le HTML du staging au commit `7a7b25a` servait `experimentalVK: false`. Sur les exports Web de diagnostic Godot 4.7.2, les moteurs Chromium et WebKit en profil tactile gardaient un `LineEdit` en édition alors que le document ciblait un `div`. Une insertion de texte du navigateur laissait les deux champs vides. L’export corrigé cible un `input` de type `text` ou `password`. Les observations de focus, d’édition et de changement ont été recueillies sans journaliser les valeurs du formulaire.
+
+Sur Linux, les deux moteurs en profil tactile ont validé l’insertion, l’effacement, la correction, le masquage du mot de passe, la création du compte et la ressaisie sur pseudo prérempli après révocation de la session. Le collage a été exercé dans Chromium et Tab puis Entrée dans Firefox PC. Le bouton de connexion et le compositeur du tchat ont aussi été testés dans une surface réduite en paysage. Les claviers logiciels d’un téléphone Android et d’un iPhone physiques restent à vérifier dans les navigateurs des joueurs. [Options du clavier Web Godot 4.7](https://docs.godotengine.org/en/4.7/classes/class_editorexportplatformweb.html)

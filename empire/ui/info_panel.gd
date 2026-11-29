@@ -114,6 +114,9 @@ func show_sections(sections: Array) -> void:
 			btn.custom_minimum_size = Vector2(0, 60)
 			UiTheme.style_button(btn, bt[2] if bt.size() > 2 else UiTheme.GREEN, 16)
 			btn.text = str(bt[1])
+			if str(bt[0]).begins_with("message:"):
+				btn.custom_minimum_size.y = maxf(btn.custom_minimum_size.y, UiTheme.tap())
+				btn.add_theme_font_size_override("font_size", UiTheme.fs(22, 15))
 			btn.disabled = bt.size() > 3 and bool(bt[3])
 			var bid: String = str(bt[0])
 			btn.pressed.connect(func() -> void: action_pressed.emit(bid))

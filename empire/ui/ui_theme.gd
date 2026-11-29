@@ -241,3 +241,25 @@ static func sp(px: float) -> int:
 ## Cible de toucher minimale (44 px réels en compact, 44 unités sinon).
 static func tap() -> float:
 	return min_target(1.0 / design_k() if compact_mode() else 1.0)
+
+## Zone de jeu au-dessus du clavier. Sur le Web le canvas peut garder sa hauteur
+## alors que le navigateur réduit seulement visualViewport.
+static func available_rect(size: Vector2) -> Rect2:
+	var rect := Rect2(Vector2.ZERO, size)
+	var pixels := window_size()
+	if pixels.x <= 0 or pixels.y <= 0:
+		return rect
+	var scale := size / pixels
+	if OS.has_feature("mobile") and not OS.has_feature("web"):
+		var safe := Rect2(DisplayServer.get_display_safe_area())
+		if safe.has_area():
+			rect = rect.intersection(Rect2(safe.position * scale, safe.size * scale))
+	if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):
+		rect.end.y = minf(rect.end.y, size.y - maxf(0, DisplayServer.virtual_keyboard_get_height()) * scale.y)
+	if OS.has_feature("web"):
+		var win := JavaScriptBridge.get_interface("window")
+		var vp: JavaScriptObject = win.visualViewport
+		if vp != null:
+			var ratio := size.y / maxf(1, float(win.innerHeight))
+			rect = rect.intersection(Rect2(0, float(vp.offsetTop)*ratio, size.x, float(vp.height)*ratio))
+	return rect
