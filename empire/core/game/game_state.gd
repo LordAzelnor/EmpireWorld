@@ -25,6 +25,7 @@ var legacy_energy: Dictionary = {} # ancienne énergie par parcelle (migration)
 var tick: int = 0                  # heures de jeu écoulées (temps autoritaire)
 ## Monde partagé (multijoueur) — jamais sauvegardé ici : fourni par le serveur dans la copie envoyée au client. Vides en solo.
 var world_owners: Dictionary = {}     # id de parcelle -> { holding, name } pour TOUTES les sociétés du monde
+var world_players: Array = []         # profils publics des AUTRES joueurs du monde en ligne (voir RankingRules.world_entry) ; jamais sauvegardé
 var foreign_listings: Array = []      # annonces de produits publiées par les AUTRES joueurs (voir TradeRules.public_listing)
 
 
@@ -264,6 +265,11 @@ static func from_dict(d: Dictionary) -> GameState:
 	var wo: Dictionary = d.get("world_owners", {})
 	for k in wo:
 		s.world_owners[int(k)] = {"holding": int((wo[k] as Dictionary)["holding"]), "name": str((wo[k] as Dictionary).get("name", ""))}
+	for wp in d.get("world_players", []):
+		var pd: Dictionary = wp
+		s.world_players.append({"id": int(pd["id"]), "name": str(pd.get("name", "")), "is_player": false, "simulated": false, "level": int(pd.get("level", 1)),
+			"enterprise_value": int(pd.get("enterprise_value", 0)), "sales_total": int(pd.get("sales_total", 0)), "wealth": int(pd.get("wealth", 0)),
+			"enterprises": int(pd.get("enterprises", 0)), "parcels": int(pd.get("parcels", 0))})
 	for fl in d.get("foreign_listings", []):
 		var fd: Dictionary = fl
 		s.foreign_listings.append({"id": int(fd["id"]), "kind": "product", "seller": "other", "holding_id": int(fd.get("holding_id", 0)), "seller_name": str(fd.get("seller_name", "")),

@@ -97,6 +97,18 @@ func test_shared_world() -> void:
 	var vb: Dictionary = _host.view(2)
 	check(not (vb["world_owners"] as Dictionary).is_empty(), "la vue de B connaît les propriétaires de parcelles")
 	check_eq(int(((vb["world_owners"] as Dictionary)[str(pa)] as Dictionary)["holding"]), 1, "…dont A pour la parcelle de A")
+	var wps: Array = vb["world_players"]
+	var wp_ids: Array = []
+	for wpe in wps:
+		wp_ids.append(int((wpe as Dictionary)["id"]))
+	check_eq(wp_ids, [1, 3], "la vue de B liste les AUTRES joueurs (A et C), pas B lui-même")
+	var wa: Dictionary = wps[0]
+	check(not bool(wa["is_player"]) and not bool(wa["simulated"]), "profil public : joueur réel (ni « toi », ni simulé)")
+	check_eq(int(wa["parcels"]), 1, "profil public de A : sa parcelle comptée")
+	check(int(wa["level"]) >= 1 and int(wa["wealth"]) > 0 and str(wa["name"]) != "", "profil public : nom, niveau, fortune")
+	check(not wa.has("cash") and not wa.has("stock") and not wa.has("employees"), "profil public : aucune donnée privée détaillée")
+	check_eq(GameState.from_dict(vb).world_players.size(), 2, "le client relit les profils publics")
+	check(not JSON.stringify(_host.engines[2].state.to_dict()).contains("world_players"), "jamais écrit dans la sauvegarde d'une société")
 
 	# Production chez A
 	check(_ok(_do(1, "BuildBuilding", {"parcel_id": pa, "building_id": "field_wheat"})), "A construit un champ de blé")

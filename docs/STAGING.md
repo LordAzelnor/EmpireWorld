@@ -5,11 +5,14 @@ Environnement persistant servant de « production de test » : mêmes composants
 | Élément | Valeur |
 |---|---|
 | Adresse du jeu | `https://staging.empworld.fun` (HTTPS) · `wss://staging.empworld.fun/v1/live` (WSS) |
-| DNS | domaine chez Infomaniak, DNS chez Cloudflare : enregistrement **A** `staging` → IP du VPS |
-| VPS | Ubuntu 22.04/24.04 : Caddy (TLS) → passerelle Node `127.0.0.1:8080` → serveur Godot `127.0.0.1:47001` |
+| Nom de domaine | `empworld.fun`, enregistré chez Infomaniak ; DNS géré par Cloudflare (le CNAME `staging` est créé par le tunnel) |
+| Hébergement | **PC IDF** (machine Linux physique à Paris, administrée via Tailscale) : `cloudflared` (tunnel sortant) → passerelle Node `127.0.0.1:8080` → serveur Godot `127.0.0.1:47001`. Aucun port entrant. Variante avec VPS public (Caddy) décrite plus bas, non utilisée. |
 | Base | Neon, projet `empire-world-staging` (AWS Frankfurt, PostgreSQL 17), base **dédiée** `empire_staging` (jamais celle de la production réelle). **Créée.** Offre gratuite : la mise en veille après inactivité (~5 min) ne peut pas être désactivée (réservé aux offres payantes) ; la première requête après une veille attend le réveil du calcul (quelques secondes au plus). Le monde reprend normalement, le serveur rattrape les ticks manqués. |
 | Monde | `WORLD_CODE=staging`, graine 2026, `TICK_MS=150000` (fixé à la création du monde) |
 | Client | `empire/data/online.json` pointe sur le staging ; `--server` / `EMPIRE_SERVER` pour viser une autre pile |
+
+## État (29/11) : en ligne
+`https://staging.empworld.fun/healthz` répond `{"ok":true,…,"godot":true}` ; `/v1/market` renvoie les annonces de la base Neon. À confirmer : WSS entre deux clients, redémarrage de PC IDF (BIOS « Power On après coupure »), mobile.
 
 ## Mise en place (une fois)
 1. **Neon** : fait. Les deux URL (*pooled* `DATABASE_URL`, *direct* `DIRECT_URL`) sont dans `server/deploy/staging/.secrets.env` (ignoré par git).

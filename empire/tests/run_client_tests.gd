@@ -113,6 +113,10 @@ func _run() -> void:
 	var rb_taken: CommandResult = await _cmd(B, "AcquireParcel", {"parcel_id": p1})
 	_check(not rb_taken.accepted and rb_taken.reason_code == "parcel_taken", "B ne peut pas prendre la parcelle de A : parcel_taken")
 	_check(await _wait(func() -> bool: return _st(B).taken_by_other(p1), 15.0), "B voit la parcelle de A comme occupée (monde partagé)")
+	_check(await _wait(func() -> bool: return _st(B).world_players.size() == 1, 15.0), "B voit le profil public de A (classement des vrais joueurs)")
+	var pa_entry: Dictionary = _st(B).world_players[0]
+	_check(str(pa_entry["name"]) == "Alpha" and int(pa_entry["parcels"]) == 1 and not bool(pa_entry["simulated"]), "profil de A : nom, 1 parcelle, joueur réel")
+	_check(_st(A).world_players.size() == 1 and str(_st(A).world_players[0]["name"]) == "Beta", "A voit B, et pas lui-même")
 	var p2: int = _free_parcel(B, rs, [p1])
 	_check((await _cmd(B, "AcquireParcel", {"parcel_id": p2})).accepted, "B acquiert sa parcelle")
 

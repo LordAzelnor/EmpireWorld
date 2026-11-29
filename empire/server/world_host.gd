@@ -240,6 +240,19 @@ func public_listings(except_holding: int = 0) -> Array:
 	return out
 
 
+## Profils publics des sociétés fondées (hors `except_holding`) : mêmes champs que le Classement (nom, niveau, fortune, valeur des
+## entreprises, chiffre d'affaires, entreprises, parcelles). Rien de privé (pas de stock détaillé, d'employés, ni d'annonces ici).
+func public_players(except_holding: int = 0) -> Array:
+	var out: Array = []
+	for hid in holding_ids():
+		if int(hid) == except_holding:
+			continue
+		var st: GameState = (engines[hid] as LocalAuthority).state
+		if st.has_society():
+			out.append(RankingRules.world_entry(rs, st, int(hid), RankingRules.stock_value(rs, st, seed_value)))
+	return out
+
+
 ## Copie de l'état d'une société telle que son propriétaire la voit : son état privé + les informations publiques du monde.
 func view(hid: int) -> Dictionary:
 	var a: LocalAuthority = ensure_holding(hid)
@@ -249,6 +262,7 @@ func view(hid: int) -> Dictionary:
 		wo[str(pid)] = owners_all[pid]
 	d["world_owners"] = wo
 	d["foreign_listings"] = public_listings(hid)
+	d["world_players"] = public_players(hid)
 	d["holding_id"] = hid
 	return d
 

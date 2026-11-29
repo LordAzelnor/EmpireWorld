@@ -25,6 +25,25 @@ static func enterprise_value(rs: Ruleset, state: GameState) -> int:
 	return total
 
 
+## Valeur du stock au prix de vente du marché (centimes) : entre dans la « Fortune ».
+static func stock_value(rs: Ruleset, state: GameState, world_seed: int) -> int:
+	var total: int = 0
+	for p in rs.products:
+		var q: int = state.stock(str((p as Dictionary)["id"]))
+		if q > 0:
+			total += MarketRules.sale_cents(rs, state, world_seed, str((p as Dictionary)["id"]), q)
+	return total
+
+
+## Profil public d'un AUTRE joueur du monde en ligne : mêmes champs que les autres entrées (id = numéro de société).
+static func world_entry(rs: Ruleset, state: GameState, holding_id: int, stock_value_cents: int) -> Dictionary:
+	var e: Dictionary = player_entry(rs, state, stock_value_cents)
+	e["id"] = holding_id
+	e["is_player"] = false
+	e["simulated"] = false
+	return e
+
+
 static func player_entry(rs: Ruleset, state: GameState, stock_value: int) -> Dictionary:
 	return {"id": 0, "name": str(state.society.get("name", "Moi")), "is_player": true, "simulated": false, "level": state.level(),
 		"enterprise_value": enterprise_value(rs, state), "sales_total": int(state.society.get("sales_total", 0)),

@@ -909,7 +909,10 @@ func _all_rank_entries(st: GameState) -> Array:
 		if q > 0:
 			stock_value += MarketRules.sale_cents(rs, st, SEED, str((p as Dictionary)["id"]), q)
 	var all: Array = [RankingRules.player_entry(rs, st, stock_value)]
-	all.append_array(RankingRules.rival_entries(SEED, st.tick))
+	if Authority.is_remote:
+		all.append_array(st.world_players)   # monde en ligne : les vrais joueurs (plus de sociétés simulées)
+	else:
+		all.append_array(RankingRules.rival_entries(SEED, st.tick))
 	return all
 
 
@@ -958,7 +961,7 @@ func _show_player_sheet(pid: int, back_metric: String) -> void:
 				"rows": [["Niveau", str(ed["level"])], ["Entreprises", str(ed["enterprises"])], ["Parcelles", str(ed["parcels"])],
 					["Valeur des entreprises", Money.format_short(int(ed["enterprise_value"]))], ["Chiffre d'affaires", Money.format_short(int(ed["sales_total"]))],
 					["Fortune", Money.format_short(int(ed["wealth"]))]],
-				"buttons": [] if bool(ed["is_player"]) else [["propose:" + str(ed["name"]), "Proposer un contrat", UiTheme.BLUE]]}])
+				"buttons": [] if bool(ed["is_player"]) or not bool(ed["simulated"]) else [["propose:" + str(ed["name"]), "Proposer un contrat", UiTheme.BLUE]]}])
 			return
 
 
