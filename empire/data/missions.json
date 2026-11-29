@@ -1,0 +1,12 @@
+{
+	"_note": "Missions à récompense unique. condition : une condition de TutorialRules (has_parcel, has_building, running…). reward.employee : employé GAGNÉ (jamais acheté), tiré parmi ces raretés (poids de employees.json). Équilibrage ici.",
+	"missions": [
+		{
+			"id": "first_employee",
+			"title": "Un renfort offert",
+			"text": "Construis ton premier bâtiment : un employé te rejoint.",
+			"condition": "has_building",
+			"reward": {"employee": {"rarities": ["E", "F", "G", "H"]}}
+		}
+	]
+}

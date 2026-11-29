@@ -15,6 +15,9 @@ var _rs: Ruleset
 var _seed: int = 2026
 var _world: Dictionary = {}
 var _parcels: Dictionary = {}            # id -> parcelle
+## Vrai (solo) : des vendeurs et acheteurs PNJ alimentent le marché des employés. Faux (monde en ligne) : les employés ne circulent
+## qu'entre joueurs — gagnés (missions), achetés (boutique, plus tard) ou revendus ; ni annonces PNJ, ni acheteur PNJ.
+var npc_employee_market: bool = true
 var _results_by_command: Dictionary = {} # command_id -> CommandResult (idempotence)
 var dedupe_commands: bool = true         # solo : mémorise les résultats ; serveur : l'idempotence durable est celle de la base (par monde et par compte)
 
@@ -76,6 +79,8 @@ func submit(command: GameCommand) -> CommandResult:
 			result = _upgrade_hq(command.payload)
 		"ClaimDaily":
 			result = _claim_daily(command.payload)
+		"ClaimMission":
+			result = _claim_mission(command.payload)
 		"AssignManager":
 			result = _assign_manager(command.payload)
 		"StartSale":
@@ -487,6 +492,36 @@ func apply_player_sale(listing_id: int, qty: int, cost: int) -> Array:
 	return events
 
 
+## Monde partagé — côté ACHETEUR d'une carte d'employé : il paie, l'employé rejoint sa société (nouvel identifiant : ceux des autres sociétés peuvent coïncider).
+func apply_player_employee_purchase(view_listing_id: int, employee: Dictionary, cost: int) -> Array:
+	var e: Dictionary = employee.duplicate(true)
+	e["id"] = EmployeeRules.next_id(state.employees)
+	e["assigned"] = 0
+	e["enterprise"] = 0
+	e["suspended"] = false
+	state.society["cash"] = state.cash() - cost
+	state.employees.append(e)
+	return [GameEvent.make("EmployeeHired", {"employee": e.duplicate(true), "price": cost}, state.tick),
+		GameEvent.make("ListingBought", {"listing_id": view_listing_id, "product": "", "qty": 1, "cost": cost}, state.tick),
+		GameEvent.make("CashChanged", {"cash": state.cash()}, state.tick)]
+
+
+## Monde partagé — côté VENDEUR d'une carte d'employé : il encaisse le prix plein (l'employé a quitté sa société à la mise en vente) ;
+## expérience de vente comme pour toute vente.
+func apply_player_employee_sale(listing_id: int, cost: int) -> Array:
+	var events: Array = []
+	var d: Dictionary = state.listing(listing_id)
+	if d.is_empty():
+		return events
+	state.listings.erase(d)
+	state.society["cash"] = state.cash() + cost
+	state.society["sales_total"] = int(state.society.get("sales_total", 0)) + cost
+	events.append(GameEvent.make("ListingSold", {"listing_id": listing_id, "kind": "employee", "product": "", "qty": 1, "revenue": cost, "quiet": false}, state.tick))
+	events.append_array(_gain_xp(_rs.xp_for_sale(cost)))
+	events.append(GameEvent.make("CashChanged", {"cash": state.cash()}, state.tick))
+	return events
+
+
 ## Renouvelle les annonces PNJ à chaque époque (24 h de jeu) et fait agir les acheteurs PNJ.
 func _refresh_npc_listings() -> void:
 	var kept: Array = []
@@ -494,9 +529,16 @@ func _refresh_npc_listings() -> void:
 		if str((l as Dictionary)["seller"]) != "npc":
 			kept.append(l)
 	var fresh: Array = ListingRules.generate_npc(_rs, _seed, state.tick, state.next_listing_id, _ref_price)
-	state.next_listing_id += fresh.size()
+	state.next_listing_id += fresh.size()   # tous les numéros réservés, même ceux des annonces d'employés écartées ci-dessous (pas de doublon d'identifiant)
+	if not npc_employee_market:
+		fresh = fresh.filter(func(x: Dictionary) -> bool: return str(x["kind"]) != "employee")
 	state.listings = kept
 	state.listings.append_array(fresh)
+
+
+## Retire les annonces d'employés PNJ déjà présentes dans l'état (société créée avant que le marché en ligne ne soit réservé aux joueurs).
+func purge_npc_employees() -> void:
+	state.listings = state.listings.filter(func(x: Dictionary) -> bool: return not (str(x["seller"]) == "npc" and str(x["kind"]) == "employee"))
 
 
 ## Acheteurs PNJ. Produits : flux régulier à chaque heure de jeu (pas de gros lots aléatoires) dont le débit dépend du produit
@@ -510,6 +552,8 @@ func _npc_buyers() -> void:
 		if str(d["kind"]) == "product":
 			_market_flow(d)
 			continue
+		if not npc_employee_market:
+			continue   # en ligne : une carte d'employé ne se vend qu'à un autre joueur
 		var ratio: int = int(d["unit_cents"]) * 1000 / maxi(EmployeeRules.value_cents(_rs, d["employee"]), 1)
 		var roll: int = absi(hash([_seed, state.tick, int(d["id"])])) % 1000
 		if roll >= ListingRules.npc_chance_permille(ratio):
@@ -687,6 +731,37 @@ func _claim_daily(payload: Dictionary) -> CommandResult:
 	var events: Array = [GameEvent.make("DailyClaimed", {"day": idx + 1, "cash": cash, "xp": _rs.daily_xp(idx), "energy": refill}, state.tick),
 		GameEvent.make("CashChanged", {"cash": state.cash()}, state.tick)]
 	events.append_array(_gain_xp(_rs.daily_xp(idx)))
+	_save()
+	return CommandResult.ok(events)
+
+
+# --- Missions (récompense unique, données : missions.json) ----------------------------------------------------------
+
+func _claim_mission(payload: Dictionary) -> CommandResult:
+	if not state.has_society():
+		return CommandResult.rejected("no_society")
+	var id: String = str(payload.get("mission_id", ""))
+	var m: Dictionary = _rs.mission(id)
+	if m.is_empty():
+		return CommandResult.rejected("unknown_mission")
+	var done: Array = state.society.get("missions_done", [])
+	if done.has(id):
+		return CommandResult.rejected("already_claimed")
+	if not TutorialRules.is_done(str(m.get("condition", "")), state, {}, -1):
+		return CommandResult.rejected("mission_not_done")
+	var events: Array = []
+	var reward: Dictionary = m.get("reward", {})
+	if reward.has("employee"):
+		if state.employees.size() >= _rs.max_employees(state.level()):
+			return CommandResult.rejected("employee_cap_reached")   # la mission reste à récupérer
+		var spec: Dictionary = reward["employee"]
+		var key: String = "%s|%s" % [id, str(state.society.get("name", ""))]
+		var e: Dictionary = EmployeeRules.reward(_rs, _seed, key, EmployeeRules.next_id(state.employees), spec.get("rarities", []))
+		state.employees.append(e)
+		events.append(GameEvent.make("EmployeeHired", {"employee": e.duplicate(true), "price": 0}, state.tick))
+	done.append(id)
+	state.society["missions_done"] = done
+	events.append(GameEvent.make("MissionClaimed", {"mission_id": id}, state.tick))
 	_save()
 	return CommandResult.ok(events)
 

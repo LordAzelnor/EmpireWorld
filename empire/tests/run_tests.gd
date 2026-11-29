@@ -23,6 +23,7 @@ func _initialize() -> void:
 	test_caps_and_acquisition(rs)
 	test_local_authority()
 	test_biome_map()
+	test_employee_sources()
 	test_coast(rs)
 	test_world(rs)
 	test_world_index(rs)
@@ -1884,3 +1885,60 @@ func test_market_flow(rs: Ruleset) -> void:
 	# bonus de niveau de société : revenu majoré
 	a.state.society["level"] = 11
 	check(a.market_revenue_permille(mine) > 1000, "le niveau de société majore les revenus de vente")
+
+
+## Sources d'employés : solo = pool PNJ conservé ; employé gagné déterministe, de rareté basse, identifiant libre ; échange en ligne ailleurs (run_multi_tests).
+func test_employee_sources() -> void:
+	var rs: Ruleset = Ruleset.load_from_dir()
+	var low: Array = ["E", "F", "G", "H"]
+	var e1: Dictionary = EmployeeRules.reward(rs, 2026, "first_employee|Alpha", 2000000, low)
+	var e2: Dictionary = EmployeeRules.reward(rs, 2026, "first_employee|Alpha", 2000000, low)
+	check_eq(JSON.stringify(e1), JSON.stringify(e2), "employé gagné : déterministe pour une même clé")
+	check(low.has(str(e1["rarity"])), "employé gagné : rareté basse")
+	# Portrait : déduit du nom et de l'âge, dans la planche de 100 portraits, identique quel que soit le propriétaire.
+	var seen: Dictionary = {}
+	for i in 60:
+		var c: Dictionary = EmployeeRules.candidate(rs, 2026, 1, i)
+		var pi: int = EmployeeRules.portrait_index(rs, c)
+		check(pi >= 0 and pi < EmployeeRules.PORTRAIT_COUNT, "portrait dans la planche (0-99)")
+		seen[pi] = true
+		var fem: bool = (rs.employees["first_name_gender"]["female"] as Array).has(str(c["name"]).get_slice(" ", 0))
+		check((rs.employees["portraits"]["female" if fem else "male"] as Array).has(float(pi)), "portrait du même genre que le prénom")
+		var moved: Dictionary = c.duplicate(true)
+		moved["id"] = 2000000 + i
+		moved["assigned"] = 7
+		check_eq(EmployeeRules.portrait_index(rs, moved), pi, "portrait inchangé quand l'employé change d'identifiant ou de poste")
+	check(seen.size() >= 25, "portraits variés d'un candidat à l'autre")
+	check_eq(str(e1["role"]), "worker", "employé gagné : ordinaire")
+	var rarities: Dictionary = {}
+	for i in 200:
+		var r: Dictionary = EmployeeRules.reward(rs, 2026, "k%d" % i, 2000000 + i, low)
+		rarities[str(r["rarity"])] = true
+		check(low.has(str(r["rarity"])), "employé gagné n°%d : rareté basse" % i)
+	check(rarities.size() >= 3, "employé gagné : plusieurs raretés basses selon leurs poids")
+	check_eq(EmployeeRules.next_id([{"id": 1000000}, {"id": 2000004}]), 2000005, "identifiant libre : au-dessus du plus grand")
+	check_eq(EmployeeRules.next_id([{"id": 1000000}]), 2000000, "identifiant libre : au moins 2 000 000")
+	var modulo: int = int(rs.employees["manager"]["index_modulo"])
+	check_eq(str(EmployeeRules.candidate(rs, 2026, 5, modulo - 1)["role"]), "manager", "pool : le dernier candidat d'un groupe est un manager")
+	check_eq(str(EmployeeRules.candidate(rs, 2026, 5, 0)["role"]), "worker", "pool : les autres candidats sont des ouvriers")
+	check_eq(JSON.stringify(EmployeeRules.candidate(rs, 2026, 5, 1)), JSON.stringify(EmployeeRules.candidate(rs, 2026, 5, 1)), "pool : candidat déterministe")
+	var world: Dictionary = WorldGenerator.generate(rs, 2026, 400)
+	var solo: LocalAuthority = _new_authority(rs, world)
+	solo.submit(GameCommand.make("FoundSociety", {"name": "Solo", "family": "agriculture"}))
+	var npc_emp: int = 0
+	for l in solo.state.listings:
+		if str((l as Dictionary)["seller"]) == "npc" and str((l as Dictionary)["kind"]) == "employee":
+			npc_emp += 1
+	check_eq(npc_emp, int(rs.employees["pool_size"]), "solo : le pool PNJ d'employés est conservé")
+	var online: LocalAuthority = LocalAuthority.new()
+	online.npc_employee_market = false
+	online.setup(rs, 2026, "", world)
+	online.submit(GameCommand.make("FoundSociety", {"name": "En ligne", "family": "agriculture"}))
+	var ids: Array = []
+	for l in online.state.listings:
+		ids.append(int((l as Dictionary)["id"]))
+	var uniq: Dictionary = {}
+	for i in ids:
+		uniq[i] = true
+		check(not (str(online.state.listing(i)["kind"]) == "employee" and str(online.state.listing(i)["seller"]) == "npc"), "en ligne : pas d'annonce d'employé PNJ")
+	check_eq(uniq.size(), ids.size(), "en ligne : identifiants d'annonces tous distincts")

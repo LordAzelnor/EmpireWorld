@@ -279,7 +279,7 @@ func _start() -> void:
 	_hud.card_changed.connect(func() -> void: _refresh_tutorial(_state()))
 	_map.set_world(_world, rs)
 
-	for event_type in ["SocietyFounded", "EnterpriseCreated", "ParcelAcquired", "CashChanged", "GameReset", "BuildingBuilt", "ProductionDone", "ProductSold", "XpGained", "LevelUp", "MarketTick", "EmployeeHired", "ListingCreated", "ListingCancelled", "ListingExpired", "ListingRelisted", "ListingBought", "ListingSold", "EmployeeAssigned", "ManagerAssigned", "BuildingUpgraded", "UpgradeStarted", "HqUpgradeStarted", "HqUpgraded", "CheckedIn", "DailyClaimed", "SaleStarted", "SaleCancelled", "SaleDone", "DealUpdated", "DealDelivered", "DealEnded", "DealSkipped", "ProductionChanged", "ProductionQueued", "EmployeeDismissed", "WagesPaid", "WagesUnpaid", "TrainingStarted", "TrainingDone", "RemoteSynced"]:
+	for event_type in ["SocietyFounded", "EnterpriseCreated", "ParcelAcquired", "CashChanged", "GameReset", "BuildingBuilt", "ProductionDone", "ProductSold", "XpGained", "LevelUp", "MarketTick", "EmployeeHired", "ListingCreated", "ListingCancelled", "ListingExpired", "ListingRelisted", "ListingBought", "ListingSold", "EmployeeAssigned", "ManagerAssigned", "BuildingUpgraded", "UpgradeStarted", "HqUpgradeStarted", "HqUpgraded", "CheckedIn", "DailyClaimed", "MissionClaimed", "SaleStarted", "SaleCancelled", "SaleDone", "DealUpdated", "DealDelivered", "DealEnded", "DealSkipped", "ProductionChanged", "ProductionQueued", "EmployeeDismissed", "WagesPaid", "WagesUnpaid", "TrainingStarted", "TrainingDone", "RemoteSynced"]:
 		EventBus.subscribe(event_type, _on_game_event)
 	_clock_last = GameClock.tick
 	GameClock.tick_changed.connect(_on_clock_tick)
@@ -457,7 +457,9 @@ func _reason_text(code: String) -> String:
 		"bad_recurrence": return "Récurrence invalide."
 		"no_sale": return "Aucune vente en cours ici."
 		"bad_line": return "Emplacement inconnu."
-		"already_claimed": return "Récompense déjà récupérée aujourd'hui."
+		"already_claimed": return "Récompense déjà récupérée."
+		"unknown_mission": return "Mission inconnue."
+		"mission_not_done": return "La mission n'est pas encore accomplie."
 		"not_enough_stock": return "Stock insuffisant."
 		"society_exists": return "Ta société existe déjà."
 		"invalid_name": return "Le nom doit faire entre 2 et 24 caractères."
@@ -512,7 +514,6 @@ func _reason_text(code: String) -> String:
 		"quantity_unavailable": return "Il ne reste plus assez d'unités à ce prix."
 		"price_changed": return "Le prix de l'annonce a changé : rouvre le marché."
 		"own_listing": return "C'est ta propre annonce."
-		"employee_trade_unavailable": return "Les cartes employé ne s'échangent pas entre joueurs."
 		"command_conflict": return "Cette action a déjà été enregistrée avec un autre contenu : recommence."
 		"rate_limited": return "Trop d'actions à la suite : patiente un instant."
 		"unsupported_online": return "Indisponible dans un monde en ligne."
@@ -1130,8 +1131,21 @@ func _refresh_missions() -> void:
 		elif i == cur:
 			mark = "► "
 		rows.append([mark + "Jour %d" % (i + 1), tx])
-	_missions_dock.refresh([{"title": "Récompense du jour (série : %d)" % streak, "rows": rows,
-		"buttons": [["claim", "Déjà récupérée" if claimed else "Récupérer", UiTheme.GREY if claimed else UiTheme.GREEN, claimed]]}], 0 if claimed else 1)
+	var sections: Array = [{"title": "Récompense du jour (série : %d)" % streak, "rows": rows,
+		"buttons": [["claim", "Déjà récupérée" if claimed else "Récupérer", UiTheme.GREY if claimed else UiTheme.GREEN, claimed]]}]
+	var pending: int = 0 if claimed else 1
+	var done_ids: Array = st.society.get("missions_done", [])
+	for m in rs.missions:   # missions à récompense unique (missions.json) : un employé gagné, jamais acheté
+		var md: Dictionary = m
+		var mid: String = str(md["id"])
+		var is_done: bool = done_ids.has(mid)
+		var ready: bool = not is_done and TutorialRules.is_done(str(md.get("condition", "")), st, {}, -1)
+		if ready:
+			pending += 1
+		var label: String = "Déjà récupérée" if is_done else ("Récupérer l'employé" if ready else "À accomplir")
+		sections.append({"title": str(md.get("title", mid)), "rows": [[str(md.get("text", "")), "✓" if is_done else ""]],
+			"buttons": [["claim:" + mid, label, UiTheme.GREEN if ready else UiTheme.GREY, not ready]]})
+	_missions_dock.refresh(sections, pending)
 
 
 func _open_missions() -> void:
@@ -1253,6 +1267,11 @@ func _pick_deal_product(role: String, partner: String) -> void:
 
 
 func _on_mission_action(id: String) -> void:
+	if id.begins_with("claim:"):
+		Authority.send(GameCommand.make("ClaimMission", {"mission_id": id.substr(6)}), func(res: CommandResult) -> void:
+			_hud.toast("Employé offert : il rejoint ton équipe !" if res.accepted else _reason_text(res.reason_code))
+			_refresh_missions())
+		return
 	if id != "claim":
 		_refresh_missions()
 		return
@@ -1617,7 +1636,7 @@ func _market_info(st: GameState) -> Dictionary:
 				card["listing_id"] = int(ld["id"])
 				card["price_cents"] = total
 				card["seller"] = str(ld["seller_name"])
-				card["left_text"] = _npc_left_text(st)
+				card["left_text"] = _npc_left_text(st) if str(ld["seller"]) == "npc" else "Expire dans %s" % _hours_text(maxi(int(ld.get("expires", st.tick)) - st.tick, 0))
 				card["price_text"] = Money.format_short(total)
 				card["delta_pct"] = (float(total) / float(maxi(val, 1)) - 1.0) * 100.0
 				card["affordable"] = st.cash() >= total and st.employees.size() < rs.max_employees(st.level()) and (int(card.get("manager_level", 0)) == 0 or st.level() >= rs.manager_min_level())
@@ -1958,7 +1977,7 @@ func _parcel_view_info(st: GameState, pid: int) -> Dictionary:
 		var ed: Dictionary = e
 		if int(ed["assigned"]) != int(built["id"]):
 			continue
-		posts.append({"id": int(ed["id"]), "name": str(ed["name"]), "rarity": str(ed["rarity"]), "rarity_color": WorldMapView.RARITY_COLORS.get(str(ed["rarity"]), UiTheme.GREY),
+		posts.append({"id": int(ed["id"]), "name": str(ed["name"]), "rarity": str(ed["rarity"]), "portrait": EmployeeRules.portrait_index(rs, ed), "rarity_color": WorldMapView.RARITY_COLORS.get(str(ed["rarity"]), UiTheme.GREY),
 			"spec_name": rs.family_name(str(ed["spec"])), "spec_color": _family_color(str(ed["spec"])), "suspended": bool(ed["suspended"]), "line": int(ed.get("line", 0)),
 			"skills_text": _skills_text(rs, ed),
 			"yield_text": "Suspendu (salaire impayé)" if bool(ed["suspended"]) else "rendement %d %%" % (EmployeeRules.team_yield_permille(rs, [ed], family) / 10),
@@ -1979,7 +1998,7 @@ func _parcel_view_info(st: GameState, pid: int) -> Dictionary:
 			for b in st.buildings:
 				if int((b as Dictionary)["id"]) == int(ed2["assigned"]):
 					where = "à déplacer depuis : %s (parcelle n° %d)" % [str(rs.building(str((b as Dictionary)["type"]))["name"]), int((b as Dictionary)["parcel_id"])]
-		rows.append({"id": int(ed2["id"]), "name": str(ed2["name"]), "rarity": str(ed2["rarity"]), "rarity_color": WorldMapView.RARITY_COLORS.get(str(ed2["rarity"]), UiTheme.GREY),
+		rows.append({"id": int(ed2["id"]), "name": str(ed2["name"]), "rarity": str(ed2["rarity"]), "portrait": EmployeeRules.portrait_index(rs, ed2), "rarity_color": WorldMapView.RARITY_COLORS.get(str(ed2["rarity"]), UiTheme.GREY),
 			"spec_name": rs.family_name(str(ed2["spec"])), "spec_color": _family_color(str(ed2["spec"])), "family": str(ed2["spec"]), "star": str(ed2["spec"]) == family, "from_building": int(ed2["assigned"]),
 			"yield_pct": EmployeeRules.team_yield_permille(rs, [ed2], family) / 10, "where": where,
 			"wage_text": "%s / jour" % Money.format_short(EmployeeRules.wage_cents_per_day(rs, ed2))})
@@ -2573,7 +2592,7 @@ func _employee_card(rs: Ruleset, st: GameState, e: Dictionary) -> Dictionary:
 	return {
 		"training": not trn.is_empty(), "train_level": int(e.get("train_level", 1)),
 		"manager_level": mlevel, "bonus_text": bonus_text,
-		"id": int(e["id"]), "name": str(e["name"]), "rarity": str(e["rarity"]),
+		"id": int(e["id"]), "name": str(e["name"]), "rarity": str(e["rarity"]), "portrait": EmployeeRules.portrait_index(rs, e),
 		"rarity_color": WorldMapView.RARITY_COLORS.get(str(e["rarity"]), UiTheme.GREY),
 		"family": spec, "value_cents": EmployeeRules.value_cents(rs, e), "age": int(e["age"]), "spec_name": rs.family_name(spec), "spec_color": _family_color(spec),
 		"skills_text": " · ".join(names), "assignment": assignment, "assigned": assigned,

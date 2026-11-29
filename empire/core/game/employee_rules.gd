@@ -110,6 +110,12 @@ static func candidate(rs: Ruleset, world_seed: int, epoch: int, index: int) -> D
 		if pick <= 0:
 			rar = r
 			break
+	var is_mgr: bool = index % int(rs.employees["manager"]["index_modulo"]) == int(rs.employees["manager"]["index_modulo"]) - 1
+	return _build(rs, rng, cid, rar, is_mgr)
+
+
+## Construit un employé de rareté `rar` à partir du générateur `rng` (même ordre de tirage pour tous les appelants).
+static func _build(rs: Ruleset, rng: RandomNumberGenerator, cid: int, rar: Dictionary, is_mgr: bool) -> Dictionary:
 	var avg: float = rng.randf_range(float(rar["avg_min"]), float(rar["avg_max"]))
 	var spec: String = FAMILIES[rng.randi_range(0, FAMILIES.size() - 1)]
 	var skills: Dictionary = {}
@@ -120,7 +126,6 @@ static func candidate(rs: Ruleset, world_seed: int, epoch: int, index: int) -> D
 		skills[f] = clampi(int(round(v)), 5, 100)
 	var firsts: Array = rs.employees["first_names"]
 	var lasts: Array = rs.employees["last_names"]
-	var is_mgr: bool = index % int(rs.employees["manager"]["index_modulo"]) == int(rs.employees["manager"]["index_modulo"]) - 1
 	return {
 		"id": cid,
 		"role": "manager" if is_mgr else "worker",
@@ -135,6 +140,58 @@ static func candidate(rs: Ruleset, world_seed: int, epoch: int, index: int) -> D
 		"train_level": 1,
 		"training": {},
 	}
+
+
+## Employé GAGNÉ (mission, tutoriel) : tiré dans les raretés données (poids de employees.json), toujours un employé ordinaire.
+## Déterministe pour (graine du monde, clé) ; l'identifiant est choisi par l'appelant.
+static func reward(rs: Ruleset, world_seed: int, key: String, cid: int, rarity_ids: Array) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([world_seed, key, "reward"])
+	var pool: Array = []
+	var total_w: int = 0
+	for r in rs.employees["rarities"]:
+		if rarity_ids.is_empty() or rarity_ids.has(str((r as Dictionary)["id"])):
+			pool.append(r)
+			total_w += int((r as Dictionary)["weight"])
+	if pool.is_empty():
+		pool = rs.employees["rarities"]
+		for r in pool:
+			total_w += int((r as Dictionary)["weight"])
+	var pick: int = rng.randi_range(1, total_w)
+	var rar: Dictionary = pool[0]
+	for r in pool:
+		pick -= int((r as Dictionary)["weight"])
+		if pick <= 0:
+			rar = r
+			break
+	return _build(rs, rng, cid, rar, false)
+
+
+## Nombre de portraits de la planche `empire/assets/employees_atlas.webp` (10 × 10).
+const PORTRAIT_COUNT: int = 100
+
+
+## Numéro (0 à 99) du portrait d'un employé dans la planche. Le portrait est choisi parmi ceux du même genre que son prénom
+## (employees.json : `first_name_gender` et `portraits`), puis déduit du nom et de l'âge : stable, identique chez tous les
+## joueurs, il suit l'employé quand il est vendu. Rien à stocker ni à synchroniser. Prénom inconnu : toute la planche.
+static func portrait_index(rs: Ruleset, e: Dictionary) -> int:
+	var h: int = int(("%s|%d" % [str(e.get("name", "")), int(e.get("age", 0))]).hash())
+	var first: String = str(e.get("name", "")).get_slice(" ", 0)
+	var gender: Dictionary = rs.employees.get("first_name_gender", {})
+	var pools: Dictionary = rs.employees.get("portraits", {})
+	for g in ["female", "male"]:
+		if (gender.get(g, []) as Array).has(first) and not (pools.get(g, []) as Array).is_empty():
+			var pool: Array = pools[g]
+			return int(pool[h % pool.size()])
+	return h % PORTRAIT_COUNT
+
+
+## Identifiant libre pour un employé qui rejoint une société (acheté à un joueur, gagné) : au-dessus des identifiants de candidats et de départ.
+static func next_id(employees: Array) -> int:
+	var best: int = 2000000
+	for e in employees:
+		best = maxi(best, int((e as Dictionary)["id"]) + 1)
+	return best
 
 
 ## Candidats actuellement disponibles (ceux déjà embauchés sont retirés).

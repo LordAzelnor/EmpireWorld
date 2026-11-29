@@ -329,7 +329,7 @@ func _employee_offer(e: Dictionary) -> Control:
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 14)
 	card.add_child(h)
-	h.add_child(UiIcon.badge(str(e["rarity"]), e["rarity_color"], 60))
+	h.add_child(EmployeePortrait.make(e, 80))
 	var info := VBoxContainer.new()
 	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(info)
@@ -399,7 +399,7 @@ func _team_row(e: Dictionary) -> Control:
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 10)
 	card.add_child(h)
-	h.add_child(UiIcon.badge(str(e["rarity"]), e["rarity_color"], 48))
+	h.add_child(EmployeePortrait.make(e, 64))
 	var left := VBoxContainer.new()
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(left)

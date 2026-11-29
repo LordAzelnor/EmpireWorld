@@ -38,6 +38,7 @@ func ensure_holding(hid: int) -> LocalAuthority:
 	if engines.has(hid):
 		return engines[hid]
 	var a := LocalAuthority.new()
+	a.npc_employee_market = false   # en ligne : les employés ne circulent qu'entre joueurs
 	a.dedupe_commands = false   # l'idempotence durable est celle de la base (par monde et par compte) ; une commande annulée peut être rejouée
 	a.setup(rs, seed_value, "", world)
 	a.state.tick = tick
@@ -52,6 +53,7 @@ func load_holding(rows: Dictionary) -> void:
 	var hid: int = int(rows["holding_id"])
 	var a: LocalAuthority = ensure_holding(hid)
 	a.state = HoldingCodec.from_rows(rows)
+	a.purge_npc_employees()
 	a.state.world_owners = owners_all
 	if not a.state.has_society():
 		a.state.tick = tick
@@ -182,6 +184,17 @@ func _buy_player_listing(buyer: int, seller: int, payload: Dictionary) -> Comman
 	if not bool(chk["ok"]):
 		return CommandResult.rejected(str(chk["reason"]))
 	var l: Dictionary = s.state.listing(TradeRules.local_id(view_id))
+	if str(l["kind"]) == "employee":
+		var price: int = int(chk["cost"])
+		_trade = {"seller": seller, "buyer": buyer, "listing_id": int(l["id"]), "product": "", "qty": 1, "cost": price, "unit_cents": price, "dest": 0}
+		var emp: Dictionary = (l["employee"] as Dictionary).duplicate(true)
+		var sale_ev: Array = s.apply_player_employee_sale(int(l["id"]), price)
+		var buy_ev: Array = b.apply_player_employee_purchase(view_id, emp, price)
+		for e in sale_ev:
+			_sink.append({"holding_id": seller, "type": (e as GameEvent).type, "payload": (e as GameEvent).payload, "tick": (e as GameEvent).tick})
+		for e in buy_ev:
+			_sink.append({"holding_id": buyer, "type": (e as GameEvent).type, "payload": (e as GameEvent).payload, "tick": (e as GameEvent).tick})
+		return CommandResult.ok(buy_ev)
 	var pid: String = str(l["product"])
 	var qty: int = int(chk["qty"])
 	var cost: int = int(chk["cost"])
@@ -235,7 +248,7 @@ func public_listings(except_holding: int = 0) -> Array:
 		var a: LocalAuthority = engines[hid]
 		for l in a.state.listings:
 			var ld: Dictionary = l
-			if str(ld["seller"]) == "player" and str(ld["kind"]) == "product" and int(ld["qty"]) > 0:
+			if str(ld["seller"]) == "player" and int(ld["qty"]) > 0:
 				out.append(TradeRules.public_listing(int(hid), holding_name(int(hid)), ld))
 	return out
 

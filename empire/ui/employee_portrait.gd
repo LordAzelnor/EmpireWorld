@@ -1,0 +1,59 @@
+class_name EmployeePortrait
+extends Control
+## Portrait d'un employé : une case de la planche `empire/assets/employees_atlas.webp` (10 × 10 portraits, 128 px chacun),
+## cadre à la couleur de la rareté et pastille de rareté en bas à droite. Le portrait est déduit du nom et de l'âge
+## (EmployeeRules.portrait_index) : rien à stocker ni à synchroniser, il suit l'employé quand il change de joueur.
+
+const ATLAS_PATH: String = "res://empire/assets/employees_atlas.webp"
+const CELL: int = 128
+const COLS: int = 10
+
+static var _atlas: Texture2D = null
+
+var portrait: int = 0
+var rarity: String = ""
+var frame_color: Color = UiTheme.GREY
+
+
+## card : carte employé (main.gd `_employee_card`) ; px : côté du carré.
+static func make(card: Dictionary, px: float = 72.0) -> EmployeePortrait:
+	var p := EmployeePortrait.new()
+	p.portrait = int(card.get("portrait", 0))
+	p.rarity = str(card.get("rarity", ""))
+	p.frame_color = card.get("rarity_color", UiTheme.GREY)
+	p.custom_minimum_size = Vector2(px, px)
+	p.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return p
+
+
+static func region(index: int) -> Rect2:
+	var i: int = clampi(index, 0, COLS * COLS - 1)
+	return Rect2(Vector2((i % COLS) * CELL, (i / COLS) * CELL), Vector2(CELL, CELL))
+
+
+func _draw() -> void:
+	if _atlas == null:
+		_atlas = load(ATLAS_PATH) as Texture2D
+	var r := Rect2(Vector2.ZERO, size)
+	draw_style_box(UiTheme.box(UiTheme.NAVY, 4, 0, frame_color, false), r)
+	if _atlas != null:
+		draw_texture_rect_region(_atlas, r.grow(-3), region(portrait))
+	draw_style_box(_frame(), r)
+	if rarity != "":
+		var f: Font = get_theme_default_font()
+		var d: float = maxf(size.x * 0.34, 20.0)
+		var c: Vector2 = Vector2(size.x - d * 0.5, size.y - d * 0.5)
+		draw_circle(c, d * 0.5, frame_color)
+		var fs: int = int(d * 0.62)
+		var ts: Vector2 = f.get_string_size(rarity, HORIZONTAL_ALIGNMENT_CENTER, -1, fs)
+		draw_string(f, Vector2(c.x - ts.x * 0.5, c.y + f.get_ascent(fs) * 0.5 - 1.0), rarity, HORIZONTAL_ALIGNMENT_CENTER, -1, fs, UiTheme.NAVY_DARK)
+
+
+func _frame() -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.draw_center = false
+	s.set_corner_radius_all(4)
+	s.set_border_width_all(3)
+	s.border_color = frame_color
+	return s

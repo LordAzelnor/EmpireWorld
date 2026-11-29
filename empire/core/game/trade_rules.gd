@@ -1,6 +1,6 @@
 class_name TradeRules
 extends RefCounted
-## Achat d'une annonce de produit publiée par un AUTRE joueur (monde partagé). Fonction pure : le serveur s'en sert pour
+## Achat d'une annonce (produit ou carte d'employé) publiée par un AUTRE joueur (monde partagé). Fonction pure : le serveur s'en sert pour
 ## décider, l'interface pour expliquer un refus. Les effets (argent, stocks, annonce, XP) sont appliqués par chaque autorité
 ## (LocalAuthority.apply_player_purchase / apply_player_sale), de sorte qu'une règle de vente ne vit qu'à un seul endroit.
 ##
@@ -29,6 +29,9 @@ static func local_id(listing_id: int) -> int:
 
 ## Version publique d'une annonce de produit d'un joueur (ce que voient les autres comptes : rien de privé, pas de provenance).
 static func public_listing(holding_id: int, seller_name: String, l: Dictionary) -> Dictionary:
+	if str(l["kind"]) == "employee":   # carte d'employé : ses caractéristiques sont publiques (comme sur le marché), rien d'autre
+		return {"id": view_id(holding_id, int(l["id"])), "kind": "employee", "seller": "other", "holding_id": holding_id, "seller_name": seller_name,
+			"product": "", "qty": 1, "unit_cents": int(l["unit_cents"]), "expires": int(l.get("expires", 0)), "employee": (l["employee"] as Dictionary).duplicate(true)}
 	return {"id": view_id(holding_id, int(l["id"])), "kind": "product", "seller": "other", "holding_id": holding_id, "seller_name": seller_name,
 		"product": str(l["product"]), "qty": int(l["qty"]), "unit_cents": int(l["unit_cents"]), "expires": int(l.get("expires", 0)), "employee": {}}
 
@@ -46,8 +49,22 @@ static func check(rs: Ruleset, buyer: GameState, buyer_holding: int, seller: Gam
 	if l.is_empty() or str(l["seller"]) != "player" or int(l.get("expires", seller.tick + 1)) <= seller.tick:
 		out["reason"] = "listing_gone"   # déjà vendue, retirée ou expirée
 		return out
-	if str(l["kind"]) != "product":
-		out["reason"] = "employee_trade_unavailable"
+	if str(l["kind"]) == "employee":
+		var emp: Dictionary = l.get("employee", {})
+		var price: int = int(l["unit_cents"])
+		if emp.is_empty():
+			out["reason"] = "listing_gone"
+		elif buyer.employees.size() >= rs.max_employees(buyer.level()):
+			out["reason"] = "employee_cap_reached"
+		elif EmployeeRules.is_manager(emp) and buyer.level() < rs.manager_min_level():
+			out["reason"] = "manager_locked"
+		elif buyer.cash() < price:
+			out["reason"] = "insufficient_funds"
+		else:
+			out["ok"] = true
+			out["qty"] = 1
+			out["cost"] = price
+			out["unit_cents"] = price
 		return out
 	var left: int = int(l["qty"])
 	if left <= 0:

@@ -17,6 +17,7 @@ var employees: Dictionary = {}
 var hq: Dictionary = {}
 var retention: Dictionary = {}
 var sales: Dictionary = {}
+var missions: Array = []          # missions.json : missions à récompense unique (dont l'employé offert)
 var errors: PackedStringArray = PackedStringArray()
 
 
@@ -35,6 +36,7 @@ static func load_from_dir(dir: String = DEFAULT_DIR) -> Ruleset:
 	rs.hq = DataLoader.load_json(dir + "hq.json")
 	rs.retention = DataLoader.load_json(dir + "retention.json")
 	rs.sales = DataLoader.load_json(dir + "sales.json")
+	rs.missions = DataLoader.load_json(dir + "missions.json").get("missions", [])
 	rs.errors = DataValidator.validate(rs.rarities, rs.families, rs.levels, rs.world)
 	if rs.biomes.is_empty():
 		rs.errors.append("biomes.json vide ou introuvable")
@@ -568,3 +570,12 @@ func sales_tolerance_permille(def: Dictionary) -> int:
 
 func deal_param(key: String) -> int:
 	return int((sales.get("deals", {}) as Dictionary).get(key, 0))
+
+
+# --- Missions ------------------------------------------------------------------------------------------------------
+
+func mission(id: String) -> Dictionary:
+	for m in missions:
+		if str((m as Dictionary).get("id", "")) == id:
+			return m
+	return {}

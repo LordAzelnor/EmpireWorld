@@ -272,8 +272,9 @@ static func from_dict(d: Dictionary) -> GameState:
 			"enterprises": int(pd.get("enterprises", 0)), "parcels": int(pd.get("parcels", 0))})
 	for fl in d.get("foreign_listings", []):
 		var fd: Dictionary = fl
-		s.foreign_listings.append({"id": int(fd["id"]), "kind": "product", "seller": "other", "holding_id": int(fd.get("holding_id", 0)), "seller_name": str(fd.get("seller_name", "")),
-			"product": str(fd["product"]), "qty": int(fd["qty"]), "unit_cents": int(fd["unit_cents"]), "expires": int(fd.get("expires", 0)), "employee": {}})
+		var is_emp: bool = str(fd.get("kind", "product")) == "employee"
+		s.foreign_listings.append({"id": int(fd["id"]), "kind": "employee" if is_emp else "product", "seller": "other", "holding_id": int(fd.get("holding_id", 0)), "seller_name": str(fd.get("seller_name", "")),
+			"product": str(fd.get("product", "")), "qty": int(fd["qty"]), "unit_cents": int(fd["unit_cents"]), "expires": int(fd.get("expires", 0)), "employee": _employee_from(fd.get("employee", {})) if is_emp else {}})
 	var mk: Dictionary = d.get("market", {})
 	for k in mk:
 		var hist: Array = []

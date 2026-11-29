@@ -1285,7 +1285,7 @@ func _sec_team(b: Dictionary) -> void:
 		var h := HBoxContainer.new()
 		h.add_theme_constant_override("separation", 12)
 		card.add_child(h)
-		h.add_child(UiIcon.badge(str(p["rarity"]), p["rarity_color"], 60))
+		h.add_child(EmployeePortrait.make(p, 72))
 		var v := VBoxContainer.new()
 		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		h.add_child(v)
@@ -1330,7 +1330,7 @@ func _sec_team(b: Dictionary) -> void:
 		var h2 := HBoxContainer.new()
 		h2.add_theme_constant_override("separation", 12)
 		row.add_child(h2)
-		h2.add_child(UiIcon.badge(str(d["rarity"]), d["rarity_color"], 50))
+		h2.add_child(EmployeePortrait.make(d, 64))
 		var info := VBoxContainer.new()
 		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		h2.add_child(info)

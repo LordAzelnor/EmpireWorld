@@ -27,6 +27,7 @@ func _initialize() -> void:
 	test_codec_roundtrip()
 	test_revert()
 	test_catchup_and_deadlines()
+	test_employee_market()
 	print("--------------------------------")
 	if _failures.is_empty():
 		print("OK : %d vérifications" % _checks)
@@ -281,3 +282,77 @@ func test_catchup_and_deadlines() -> void:
 	_host.revert(int(step2["token"]))
 	check_eq(_host.tick, t0 + 24, "un lot annulé n'avance pas l'horloge")
 	check_eq(((_host.engines[1] as LocalAuthority).state.tick), t0 + 24, "…ni les sociétés")
+
+
+## Marché des employés en ligne : alimenté par les seuls joueurs (gagnés, achetés, revendus), jamais par le système.
+func test_employee_market() -> void:
+	_host = WorldHost.new(_rs, 2026)
+	var cheap: Array = ["E", "F", "G", "H"]
+	var pa: int = _pick(cheap, "agriculture")
+	var pb: int = _pick(cheap, "agriculture", [pa])
+	check(_ok(_do(1, "FoundSociety", {"name": "Alpha", "family": "agriculture"})), "emp : A fonde")
+	check(_ok(_do(2, "FoundSociety", {"name": "Beta", "family": "agriculture"})), "emp : B fonde")
+	for hid in [1, 2]:
+		for l in (_host.engines[hid] as LocalAuthority).state.listings:
+			check(not (str((l as Dictionary)["seller"]) == "npc" and str((l as Dictionary)["kind"]) == "employee"), "emp : aucune annonce d'employé PNJ en ligne (société %d)" % hid)
+	var starter: Dictionary = (_host.engines[1] as LocalAuthority).state.employee(1000000)
+	var price: int = EmployeeRules.value_cents(_rs, starter)
+	var listed: Dictionary = _do(1, "ListEmployee", {"employee_id": 1000000, "price_cents": price})
+	check(_ok(listed), "emp : A met son employé en vente")
+	var seen: Array = (_host.view(2)["foreign_listings"] as Array)
+	check_eq(seen.size(), 1, "emp : B voit l'annonce d'employé de A")
+	var ad: Dictionary = seen[0]
+	check_eq(str(ad["kind"]), "employee", "emp : annonce de type employé")
+	check(not (ad["employee"] as Dictionary).is_empty(), "emp : la carte (compétences, rareté) est publique")
+	var parsed: GameState = GameState.from_dict(_host.view(2))
+	check_eq(str((parsed.foreign_listings[0] as Dictionary)["kind"]), "employee", "emp : le client relit l'annonce d'employé")
+	check(not ((parsed.foreign_listings[0] as Dictionary)["employee"] as Dictionary).is_empty(), "emp : …avec sa carte")
+	# Le marché reste aux joueurs : aucun acheteur PNJ ne vide l'annonce, même à prix très bas
+	check(_ok(_do(1, "CancelListing", {"listing_id": _player_listing(1)})), "emp : A retire l'annonce")
+	check(_ok(_do(1, "ListEmployee", {"employee_id": 1000000, "price_cents": 1})), "emp : A remet l'employé à 1 centime")
+	var adv: Dictionary = _host.advance_to(_host.tick + 48, 48)
+	_host.confirm(int(adv["token"]))
+	check_eq((_host.view(2)["foreign_listings"] as Array).size(), 1, "emp : 48 h plus tard, aucun acheteur PNJ n'a pris l'annonce")
+	check(_ok(_do(1, "CancelListing", {"listing_id": _player_listing(1)})), "emp : A retire de nouveau")
+	check(_ok(_do(1, "ListEmployee", {"employee_id": 1000000, "price_cents": price})), "emp : A remet en vente au prix de la carte")
+	var lid: int = int(((_host.view(2)["foreign_listings"] as Array)[0] as Dictionary)["id"])
+	check_eq(_reason(_do(1, "BuyListing", {"listing_id": lid})), "own_listing", "emp : A n'achète pas sa propre carte")
+	var a0: int = _cash(1)
+	var b0: int = _cash(2)
+	var buy: Dictionary = _do(2, "BuyListing", {"listing_id": lid})
+	check(_ok(buy), "emp : B achète l'employé de A")
+	check_eq(_cash(2), b0 - price, "emp : B débité du prix")
+	check_eq(_cash(1), a0 + price, "emp : A crédité du prix plein")
+	var emps_b: Array = (_host.engines[2] as LocalAuthority).state.employees
+	check_eq(emps_b.size(), 2, "emp : B a 2 employés")
+	var ids: Array = []
+	for e in emps_b:
+		ids.append(int((e as Dictionary)["id"]))
+	check_eq(ids.size(), ids.duplicate().size(), "emp : identifiants distincts")
+	check(ids.has(1000000) and ids.has(2000000), "emp : le nouvel employé reçoit un identifiant libre (≥ 2 000 000), pas celui de A")
+	check_eq((_host.engines[1] as LocalAuthority).state.employees.size(), 0, "emp : A n'a plus l'employé")
+	check_eq((_host.view(2)["foreign_listings"] as Array).size(), 0, "emp : l'annonce a disparu")
+	check_eq(_reason(_do(2, "BuyListing", {"listing_id": lid})), "listing_gone", "emp : on n'achète pas deux fois la même carte")
+	check_eq(int(((buy["trade"]) as Dictionary)["qty"]), 1, "emp : l'échange décrit à la base (qté 1)")
+	check_eq(int(((buy["trade"]) as Dictionary)["cost"]), price, "emp : …au prix plein")
+	# Missions : un employé GAGNÉ (rareté basse), une seule fois, seulement une fois la condition remplie
+	check_eq(_reason(_do(2, "ClaimMission", {"mission_id": "first_employee"})), "mission_not_done", "emp : mission non accomplie")
+	check(_ok(_do(2, "AcquireParcel", {"parcel_id": pb})), "emp : B acquiert une parcelle")
+	check(_ok(_do(2, "BuildBuilding", {"parcel_id": pb, "building_id": "field_wheat"})), "emp : B construit")
+	var claim: Dictionary = _do(2, "ClaimMission", {"mission_id": "first_employee"})
+	check(_ok(claim), "emp : B récupère l'employé offert")
+	var won: Dictionary = (_host.engines[2] as LocalAuthority).state.employees.back()
+	check(["E", "F", "G", "H"].has(str(won["rarity"])), "emp : employé gagné de rareté basse (%s)" % str(won["rarity"]))
+	check_eq(str(won["role"]), "worker", "emp : employé ordinaire")
+	check_eq(_reason(_do(2, "ClaimMission", {"mission_id": "first_employee"})), "already_claimed", "emp : récompense unique")
+	check_eq(_reason(_do(2, "ClaimMission", {"mission_id": "nope"})), "unknown_mission", "emp : mission inconnue")
+	# Sauvegarde : aller-retour SQL
+	test_codec_roundtrip()
+
+
+## Identifiant local de la première annonce publiée par le joueur `hid` (les annonces PNJ de sa vue sont ignorées).
+func _player_listing(hid: int) -> int:
+	for l in (_host.engines[hid] as LocalAuthority).state.listings:
+		if str((l as Dictionary)["seller"]) == "player":
+			return int((l as Dictionary)["id"])
+	return -1

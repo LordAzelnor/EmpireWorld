@@ -55,6 +55,7 @@ func _init() -> void:
 	UiTheme.style_button(_tab, UiTheme.ORANGE, 20)
 	_anchor_top_right(_tab, TAB_W, TAB_W, -16.0, TAB_TOP)
 	_tab.pressed.connect(toggle)
+	_tab.set_meta("tut", "missions_tab")   # cible du tutoriel
 	add_child(_tab)
 	var icon: UiIcon = UiIcon.make(UiIcon.Kind.STAR, 48)
 	icon.position = Vector2((TAB_W - 48) / 2.0, (TAB_W - 48) / 2.0 - 3.0)
@@ -145,4 +146,6 @@ func refresh(sections: Array, pending: int) -> void:
 			btn.disabled = bt.size() > 3 and bool(bt[3])
 			var bid: String = str(bt[0])
 			btn.pressed.connect(func() -> void: action_pressed.emit(bid))
+			if bid.begins_with("claim:"):
+				btn.set_meta("tut", "claim_mission")
 			v.add_child(btn)

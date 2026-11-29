@@ -22,6 +22,9 @@
 | Champ | Type / plage | Rôle |
 |-------|--------------|------|
 | `id`, `name`, `portrait_seed`, `origin_region` | identité | Génération procédurale du visage et du nom selon la région |
+
+**Portraits (implémenté).** La planche `empire/assets/employees_atlas.webp` (100 portraits, grille 10 × 10 de cases de 128 px, importée en compression avec perte ~400 Ko) donne le visage de chaque employé. Le numéro du portrait n'est pas stocké : `EmployeeRules.portrait_index(rs, employé)` le déduit du nom et de l'âge, parmi les portraits du même genre que le prénom (`employees.json` : `first_name_gender` et `portraits`). Il est donc identique chez tous les joueurs et suit l'employé quand il est vendu. Affichage : `EmployeePortrait` (cadre à la couleur de la rareté, pastille de rareté) dans Employés, Marché et vue parcelle. Source : `EmpireWorld_100_Employes.svg` (planche vectorielle de 6 Mo, non embarquée dans le jeu).
+
 | `age` | 18-70 (années de jeu) | Courbe d'apprentissage, valeur, retraite |
 | `skills` | 9 compétences, 0-100 | 6 familles + 3 transversales (§3) |
 | `skill_potential` | 0-100 par compétence | Plafond d'évolution (affiché en fourchette) |
@@ -169,7 +172,15 @@ h(expérience) = min(1 + XP_totale / 2000, 1,5) ; tier : opérationnel × 1, cad
 - Le vendeur **fixe librement** son prix dans une fourchette de **50 % à 300 %** de la valeur estimée (anti-blanchiment entre comptes liés, anti-prix absurdes).
 - La valeur estimée est affichée sur chaque annonce ; l'**écart au prix** est visible (« bonne affaire », « cher »).
 
-### 7.4 Pool de candidats PNJ
+### 7.3 bis Sources d'employés en ligne (décision du 29/11/2026)
+**En ligne, le marché des employés n'est alimenté que par les joueurs.** Le système ne génère aucune annonce d'employé et aucun acheteur PNJ ne prend une carte. Un employé entre dans le jeu par :
+- l'**employé de départ** (rareté E) ;
+- un **gain** : mission ou tutoriel (`empire/data/missions.json`, premier bâtiment construit → un employé ordinaire de rareté E à H, tirage pondéré, déterministe, une seule fois) ;
+- un **achat** à un autre joueur au prix fixé par le vendeur (la future **boutique premium** sera une troisième source, à définir) ;
+puis il est **utilisé** (affecté à un bâtiment, formé) ou **vendu** à un autre joueur. Le vendeur encaisse le prix plein ; l'acheteur reçoit un nouvel identifiant d'employé (≥ 2 000 000) pour éviter les collisions entre sociétés.
+Le mode **solo** garde le pool PNJ ci-dessous (démonstration/entraînement) : seul le monde partagé est 100 % joueurs.
+
+### 7.4 Pool de candidats PNJ (solo uniquement)
 **[DÉCISION D-32]** Le système génère des candidats par région, **achetables au prix de la valeur estimée × 1,15** (marge de convenance). Leur nombre est limité (renouvelé selon la population et la richesse de la région) et leur rareté est **plafonnée à B** pour les achats directs.
 - **S et A** ne sont jamais vendus à prix fixe : quand le système en génère un, il est mis aux **enchères système** (mêmes règles que les parcelles, `MAP_AND_LAND.md` §7.3).
 - Argument : le pool garantit qu'un nouveau joueur peut toujours embaucher (marché jamais vide) sans tuer le marché entre joueurs, grâce à son surcoût et à son plafond de rareté.

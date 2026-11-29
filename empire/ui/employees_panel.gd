@@ -120,7 +120,7 @@ func _row(e: Dictionary, team: bool) -> Control:
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 16)
 	card.add_child(h)
-	h.add_child(UiIcon.badge(str(e["rarity"]), e["rarity_color"], 56))
+	h.add_child(EmployeePortrait.make(e, 80))
 
 	var info := VBoxContainer.new()
 	info.custom_minimum_size = Vector2(430, 0)
