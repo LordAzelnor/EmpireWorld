@@ -999,6 +999,8 @@ func _show_ranking(metric: String) -> void:
 		var ed: Dictionary = e
 		var val: String = str(ed[metric]) if metric == "level" else Money.format_short(int(ed[metric]))
 		rows.append({"rank": int(ed["rank"]), "id": int(ed["id"]), "is_player": bool(ed["is_player"]), "name": str(ed["name"]) + ("  (toi)" if bool(ed["is_player"]) else ""),
+			"level": int(ed["level"]), "points_text": ed.get("points_text", "—"), "avatar_texture": ed.get("avatar_texture"),
+			"metric_label": label,
 			"value_text": ("niv. " + val) if metric == "level" else val, "sub_text": "Niveau %d · %d entreprise(s) · %d parcelle(s)" % [int(ed["level"]), int(ed["enterprises"]), int(ed["parcels"])]})
 	_info_panel.show_ranking(RankingRules.METRICS, metric, rows)
 

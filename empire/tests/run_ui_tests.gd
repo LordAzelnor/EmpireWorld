@@ -164,6 +164,7 @@ func _press(b: Button) -> void:
 
 func _initialize() -> void:
 	var tut_before: Variant = _gs().get_value("show_tutorial")
+	await _ranking_banners()
 	for size in [Vector2i(1920, 1080), Vector2i(844, 390)]:
 		_gs().set_value("show_tutorial", false)   # les autres scénarios ne doivent pas être verrouillés par le tutoriel
 		await _run(size)
@@ -177,6 +178,39 @@ func _initialize() -> void:
 		for f in _failures:
 			print("ÉCHEC : ", f)
 		quit(1)
+
+
+func _ranking_banners() -> void:
+	var panel := InfoPanel.new("Classement")
+	root.add_child(panel)
+	var rows := []
+	for place in range(1, 22):
+		rows.append({"rank": place, "id": 100 - place, "name": "Société %d" % place, "level": 8,
+			"points_text": "—", "metric_label": "Fortune", "value_text": "440 $", "sub_text": "2 parcelles", "is_player": false})
+	rows[9]["points_text"] = "1 280"
+	rows[9]["avatar_texture"] = preload("res://icon.svg")
+	panel.show_ranking(RankingRules.METRICS, "wealth", rows)
+	var opened := []
+	panel.action_pressed.connect(func(id: String) -> void: opened.append(id))
+	for place in [1, 2, 3, 4, 9, 10, 20]:
+		var banner: Button = panel._box.get_child(place)
+		var tier: String = {1: "TITAN", 2: "ÉMERAUDE", 3: "DIAMANT", 4: "ARGENT", 9: "ARGENT", 10: "BRONZE", 20: "BRONZE"}[place]
+		var labels := _texts(banner)
+		check(labels.has(tier) and labels.has(str(place)), "bandeau et médaillon du rang %d" % place)
+		if place == 10:
+			check(banner.get("_face").texture == rows[9]["avatar_texture"] and labels.has("1 280"), "portrait public et points fournis")
+		else:
+			check(labels.has("S") and labels.has("—"), "initiale et points absents au rang %d" % place)
+		check(labels.has("8"), "niveau du rang %d" % place)
+		check(banner.accessibility_description.contains("Fortune · 440 $"), "critère de tri accessible")
+		await _press(banner)
+		check(opened.pop_back() == "player:%d" % (100 - place), "fiche du joueur au rang %d" % place)
+	var next := _btn(panel._box.get_child(21), "Fiche")
+	check(next != null, "carte standard à partir de la 21e place")
+	await _press(next)
+	check(opened.pop_back() == "player:79", "fiche du joueur au rang 21")
+	panel.queue_free()
+	await process_frame
 
 
 func _mention_completion(scene: Node, tag: String) -> void:
