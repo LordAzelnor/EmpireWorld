@@ -24,7 +24,10 @@ const NAV: Array = [
 ]
 
 var _unread_badge: Label
-var _level_icon: UiIcon
+var _level_label: Label
+var _avatar_slot: Control
+var _name_label: Label
+var _avatar_key: String = "\u0000"
 var _xp_bar: ProgressBar
 var _money_label: Label
 var _energy_label: Label
@@ -67,9 +70,49 @@ func _ready() -> void:
 # --- API ---------------------------------------------------------------------
 
 func set_level(level: int, xp_ratio: float = 0.0) -> void:
-	_level_icon.badge_text = str(level)
-	_level_icon.queue_redraw()
+	_level_label.text = "Niv. %d" % level
 	_xp_bar.value = clampf(xp_ratio, 0.0, 1.0) * 100.0
+
+
+## Pseudo et photo de profil (image encodée de la fiche du compte, vide = initiale) ; sans effet si rien n'a changé.
+func set_identity(pseudo: String, logo_encoded: String = "") -> void:
+	var key: String = pseudo + "\u0001" + str(logo_encoded.hash())
+	if key == _avatar_key:
+		return
+	_avatar_key = key
+	_name_label.text = pseudo if pseudo != "" else "Joueur"
+	var tex: Texture2D = RemoteAuthority.logo_texture(logo_encoded) if logo_encoded != "" else null
+	for c in _avatar_slot.get_children():
+		_avatar_slot.remove_child(c)
+		c.queue_free()
+	var side: float = float(_avatar_slot.custom_minimum_size.x)
+	var ring := Panel.new()
+	ring.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var st := StyleBoxFlat.new()
+	st.bg_color = UiTheme.NAVY_DARK
+	st.set_corner_radius_all(int(side / 2.0))
+	st.set_border_width_all(2)
+	st.border_color = UiTheme.GREEN
+	ring.add_theme_stylebox_override("panel", st)
+	ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_avatar_slot.add_child(ring)
+	if tex != null:
+		var face := TextureRect.new()
+		face.texture = tex
+		face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		face.stretch_mode = TextureRect.STRETCH_SCALE
+		face.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 3)
+		var mat := ShaderMaterial.new()
+		mat.shader = preload("res://empire/ui/rank_banners/avatar_rond.gdshader")
+		face.material = mat
+		face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_avatar_slot.add_child(face)
+	else:
+		var ini := UiTheme.label(_name_label.text.strip_edges().left(1).to_upper(), int(side * 0.5), UiTheme.TEXT)
+		ini.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		ini.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		ini.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_avatar_slot.add_child(ini)
 
 
 ## Énergie commune du joueur : « solde/plafond » dans la barre du haut.
@@ -513,20 +556,35 @@ func _build_top_bar() -> void:
 	var prow := HBoxContainer.new()
 	prow.add_theme_constant_override("separation", 12)
 	prow.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_level_icon = UiIcon.badge("1", UiTheme.BLUE, 60)
-	prow.add_child(_level_icon)
+	_avatar_slot = Control.new()
+	_avatar_slot.custom_minimum_size = Vector2(UiTheme.sp(56), UiTheme.sp(56))
+	_avatar_slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_avatar_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	prow.add_child(_avatar_slot)
 	var pcol := VBoxContainer.new()
 	pcol.add_theme_constant_override("separation", 4)
 	pcol.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pcol.alignment = BoxContainer.ALIGNMENT_CENTER
-	pcol.add_child(UiTheme.label("Président", 22))
+	_name_label = UiTheme.label("Joueur", 22)
+	_name_label.custom_minimum_size = Vector2(190, 0)
+	_name_label.clip_text = true
+	_name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	pcol.add_child(_name_label)
+	var lrow := HBoxContainer.new()
+	lrow.add_theme_constant_override("separation", 8)
+	lrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_level_label = UiTheme.label("Niv. 1", 16, UiTheme.TEXT_SOFT)
+	lrow.add_child(_level_label)
 	_xp_bar = ProgressBar.new()
-	_xp_bar.custom_minimum_size = Vector2(180, 16)
+	_xp_bar.custom_minimum_size = Vector2(100, 14)
+	_xp_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_xp_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_xp_bar.show_percentage = false
 	_xp_bar.value = 0.0
-	_xp_bar.add_theme_stylebox_override("background", _flat(UiTheme.NAVY_DARK, 8))
-	_xp_bar.add_theme_stylebox_override("fill", _flat(UiTheme.GREEN, 8))
-	pcol.add_child(_xp_bar)
+	_xp_bar.add_theme_stylebox_override("background", _flat(UiTheme.NAVY_DARK, 7))
+	_xp_bar.add_theme_stylebox_override("fill", _flat(UiTheme.GREEN, 7))
+	lrow.add_child(_xp_bar)
+	pcol.add_child(lrow)
 	prow.add_child(pcol)
 	player.add_child(prow)
 	bar.add_child(player)

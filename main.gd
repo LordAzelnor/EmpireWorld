@@ -530,6 +530,11 @@ func _refresh_all() -> void:
 		_hud.set_money_text(Money.format_short(st.cash()))
 		_hud.set_energy_text("Énergie %d/%d" % [EnergyRules.now_milli(rs, st) / 1000, EnergyRules.total_cap_milli(rs, st) / 1000] if not st.buildings.is_empty() else "Énergie —")
 		_hud.set_level(st.level(), float(int(st.society.get("xp", 0))) / float(rs.xp_to_next(st.level())))
+		if Authority.is_remote:
+			var rem := Authority.current as RemoteAuthority
+			_hud.set_identity(rem.username, str(rem.account.get("logo", "")))
+		else:
+			_hud.set_identity(str(st.society.get("name", "")))
 		_hud.set_parcels_text("%d/%d" % [st.owned_count(), rs.max_parcels(st.level())])
 	else:
 		_hud.set_money_text("—")
