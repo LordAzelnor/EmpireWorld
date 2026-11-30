@@ -61,6 +61,14 @@ func submit(command: GameCommand) -> CommandResult:
 			result = CommandResult.ok([GameEvent.make("Pong", {"echo": command.payload.get("echo", "")}, state.tick)])
 		"FoundSociety":
 			result = _found_society(command.payload)
+		"RenameSociety":
+			var name := str(command.payload.get("name","")).strip_edges()
+			if not state.has_society() or name.length() < 2 or name.length() > 24:
+				result = CommandResult.rejected("invalid_name")
+			else:
+				state.society.name = name
+				_save()
+				result = CommandResult.ok([GameEvent.make("SocietyRenamed", {"name":name},state.tick)])
 		"AcquireParcel":
 			result = _acquire_parcel(command.payload)
 		"BuildBuilding":

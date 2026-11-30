@@ -1,0 +1,178 @@
+:root {
+  color-scheme: dark;
+  font:
+    1rem/1.45 system-ui,
+    sans-serif;
+  background: #122629;
+  color: #f4f5e9;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+    max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
+main {
+  max-width: 42rem;
+  margin: auto;
+  padding: clamp(12px, 3vw, 28px);
+  background: #173338;
+  border: 1px solid #456569;
+  border-radius: 6px;
+}
+header span {
+  color: #cef071;
+  font-weight: 750;
+  letter-spacing: 0.12em;
+  font-size: 0.8rem;
+}
+h1 {
+  font-size: clamp(1.4rem, 4vw, 2rem);
+  margin: 0.15em 0 0.5em;
+}
+h2 {
+  font-size: 1.15rem;
+}
+form,
+section,
+details {
+  margin: 0.8rem 0;
+}
+section {
+  padding: 0.5rem 0;
+  border-top: 1px solid #39595d;
+}
+label {
+  display: block;
+  font-weight: 600;
+  margin: 0.6rem 0 0.2rem;
+}
+input,
+select,
+button {
+  font: inherit;
+  max-width: 100%;
+  min-height: 44px;
+}
+input:not([type='checkbox']),
+select,
+textarea {
+  width: 100%;
+  background: #10272b;
+  color: inherit;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid #769397;
+  border-radius: 4px;
+}
+button,
+summary {
+  cursor: pointer;
+}
+button {
+  border: 1px solid #73999a;
+  border-radius: 4px;
+  background: #254950;
+  color: #fff;
+  margin: 0.4rem 0.4rem 0.2rem 0;
+  padding: 0.45rem 0.9rem;
+}
+button.primary {
+  background: #cef071;
+  color: #16272a;
+  font-weight: 700;
+}
+button:disabled {
+  opacity: 0.6;
+}
+input:focus,
+button:focus-visible,
+summary:focus-visible {
+  outline: 2px solid #f2d15c;
+  outline-offset: 1px;
+}
+input[type='checkbox'] {
+  min-height: 0;
+  width: 20px;
+  height: 20px;
+  vertical-align: middle;
+  margin: 0 0.5em 0 0;
+}
+.error {
+  display: block;
+  color: #ffb29f;
+}
+.error:empty,
+#notice:empty {
+  display: none;
+}
+.preview {
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  background: #34575c;
+  color: #cef071;
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  overflow: hidden;
+}
+.preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.registration .actions {
+  position: sticky;
+  bottom: 0;
+  background: #173338;
+  padding: 0.35rem 0;
+}
+summary {
+  font-weight: 650;
+  padding: 0.5rem 0;
+  min-height: 44px;
+}
+p {
+  margin: 0.5rem 0;
+}
+#notice {
+  color: #eada8e;
+}
+small {
+  color: #bdd2ce;
+}
+a {
+  color: #cef071;
+}
+
+html {
+  scroll-padding-block: 16px 64px;
+}
+.registration input {
+  scroll-margin-bottom: 64px;
+}
+
+.registration-modal {
+  background: #173338;
+}
+.registration-modal main {
+  max-width: none;
+  border: 0;
+  padding: clamp(4px, 1.5vw, 14px);
+}
+.registration-modal header {
+  position: relative;
+  padding-right: 52px;
+}
+.close-registration {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  font-size: 1.5rem;
+}

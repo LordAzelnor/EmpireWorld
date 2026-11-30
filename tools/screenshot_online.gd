@@ -1,7 +1,7 @@
 extends SceneTree
 ## Parcours en ligne joué par l'INTERFACE RÉELLE (main.tscn) : un script par joueur, lancés ensemble contre le même monde.
 ##   godot --path . --rendering-method gl_compatibility --script res://tools/screenshot_online.gd -- \
-##         --role seller|buyer|login --server http://127.0.0.1:8080 --user NOM --password MDP --register --out-prefix /tmp/shots/seller --size 1280x720
+##         --role seller|buyer|login --server http://127.0.0.1:8080 --user NOM --password MDP --register --email NOM@example.test --company NOM --out-prefix /tmp/shots/seller --size 1280x720
 ## seller : fonde, acquiert une parcelle, construit un champ de blé, affecte l'employé, attend 10 blés, publie l'annonce, attend l'achat.
 ## buyer  : fonde, acquiert une parcelle, voit l'annonce de l'autre joueur au marché, l'achète, tente un second achat (refus), coupe sa connexion (bandeau).
 ## Les actions passent par les mêmes méthodes que les clics (main.gd) ; chaque étape clé est capturée.

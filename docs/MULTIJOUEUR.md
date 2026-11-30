@@ -43,8 +43,8 @@ npm run godot
 # 4. Passerelle HTTPS/WSS sur http://127.0.0.1:8080
 npm start
 # 5. Deux clients (depuis la racine du projet, deux fenêtres) :
-godot --path . -- --server http://127.0.0.1:8080 --user alice --password motdepasse-alice --register
-godot --path . -- --server http://127.0.0.1:8080 --user bruno --password motdepasse-bruno --register
+godot --path . -- --server http://127.0.0.1:8080 --user alice --password motdepasse-alice --register --email alice@example.test --company Atlas
+godot --path . -- --server http://127.0.0.1:8080 --user bruno --password motdepasse-bruno --register --email bruno@example.test --company Boréal
 ```
 
 - `--register` crée le compte (à la première fois) ; sans lui, c'est une connexion. Sans `--user/--password`, la session gardée est reprise, sinon l'écran de connexion s'affiche (pseudo + mot de passe, « Se connecter » / « Créer le compte »). Après une première connexion, `godot --path .` suffit (adresse par défaut : `online.json`).

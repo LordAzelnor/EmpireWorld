@@ -10,11 +10,13 @@ export function attachLive({ server, world, auth, log }) {
   });
 
   wss.on('connection', (ws) => {
+    let verificationTimer;
     const client = {
       holdingId: 0, accountId: 0, alive: true,
       send(obj) {
         if (ws.readyState !== ws.OPEN) return;
         if (Date.now() >= client.expiresAt) { client.invalidate(); return; }
+        if (+auth.now() >= client.verificationDue) { ws.close(4403,'confirmation requise'); return; }
         ws.send(JSON.stringify(obj));
       },
       invalidate() { ws.close(4401, 'session expirée'); },
@@ -33,6 +35,16 @@ export function attachLive({ server, world, auth, log }) {
           const account = await auth.authenticate(msg.token);
           if (!account) { ws.close(4401, 'session invalide'); return; }
           if (ws.readyState !== ws.OPEN) return;
+          client.verificationDue = account.verificationDue;
+          if (+auth.now() >= client.verificationDue) { ws.close(4403,'confirmation requise'); return; }
+          if (Number.isFinite(client.verificationDue)) verificationTimer = setTimeout(async () => {
+            try {
+              const current=await auth.authenticate(msg.token);
+              if (!current) {client.invalidate(); return;}
+              client.verificationDue=current.verificationDue;
+              if (+auth.now() >= client.verificationDue) ws.close(4403,'confirmation requise');
+            } catch { ws.close(1011,'reconnexion'); }
+          }, Math.max(1,client.verificationDue - +auth.now()));
           client.sessionId = account.sessionId; client.expiresAt = account.expiresAt;
           clearTimeout(authTimer);
           client.holdingId = account.holdingId; client.accountId = account.accountId;
@@ -47,7 +59,7 @@ export function attachLive({ server, world, auth, log }) {
         }
       } catch (e) { log('ws', e.message); }
     });
-    ws.on('close', () => { clearTimeout(authTimer); world.clients.delete(client); });
+    ws.on('close', () => { clearTimeout(authTimer); clearTimeout(verificationTimer); world.clients.delete(client); });
   });
 
   // Pings réguliers : Cloudflare/Caddy coupent les connexions silencieuses, et on détecte les téléphones disparus.

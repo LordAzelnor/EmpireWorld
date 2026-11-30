@@ -12,6 +12,10 @@ signal status_changed(status: String)     # "offline" | "online" | "reconnecting
 signal pending_changed(count: int)        # commandes envoyées ou en file, sans réponse définitive
 signal chat_event(event: Dictionary)
 signal chat_connected()
+signal form_closed()
+signal verification_required()
+signal account_changed()
+signal profiles_changed()
 signal session_lost()                     # le serveur refuse la session (expirée) : il faut se reconnecter
 
 const BACKOFF_S: Array = [1.0, 2.0, 4.0, 8.0, 15.0]
@@ -24,6 +28,11 @@ var net: RemoteNet
 var base_url: String = ""
 var token: String = ""
 var username: String = ""
+var account: Dictionary = {}
+var profiles: Dictionary = {}
+var logos: Dictionary = {}
+var _profile_revision := 0
+var _form_active := false
 var holding_id: int = 0
 var status: String = "offline"
 var world_seed: int = 2026
@@ -81,7 +90,7 @@ func dispose() -> void:
 # --- Session -----------------------------------------------------------------------------------
 
 ## Connecte (ou crée) un compte et charge l'état validé. Retourne { ok, error }. Aucune écriture locale.
-func login(p_username: String, password: String, create: bool = false) -> Dictionary:
+func login(p_username: String, password: String, create: bool = false, registration: Dictionary = {}) -> Dictionary:
 	var w: Dictionary = await net.request(HTTPClient.METHOD_GET, "/v1/world")
 	if bool(w["net_error"]) or int(w["status"]) != 200:
 		last_error = "server_unreachable"
@@ -91,7 +100,10 @@ func login(p_username: String, password: String, create: bool = false) -> Dictio
 	server_version = str(wj.get("version", ""))
 	server_build = str(wj.get("build", ""))
 	_read_clock(wj)
-	var r: Dictionary = await net.request(HTTPClient.METHOD_POST, "/v1/auth/register" if create else "/v1/auth/login", {"username": p_username, "password": password})
+	var body := registration.duplicate()
+	body["username"] = p_username
+	body["password"] = password
+	var r: Dictionary = await net.request(HTTPClient.METHOD_POST, "/v1/auth/register" if create else "/v1/auth/login", body)
 	if bool(r["net_error"]):
 		last_error = "server_unreachable"
 		return {"ok": false, "error": last_error}
@@ -99,17 +111,86 @@ func login(p_username: String, password: String, create: bool = false) -> Dictio
 	if int(r["status"]) != 200 and int(r["status"]) != 201:
 		last_error = str(rj.get("error", "http_%d" % int(r["status"])))
 		return {"ok": false, "error": last_error}
+	account = rj.get("account", {})
 	token = str(rj.get("token", ""))
 	username = str(rj.get("username", p_username))
 	holding_id = int(rj.get("holding_id", 0))
 	cursor = 0
 	_tick = 0
 	_emitted_seq = 0
+	if account.get("blocked", false):
+		return {"ok":true}
 	var ok: bool = await _sync(-1, false)   # -1 : état neuf + curseur, sans rejouer l'historique
 	if not ok:
 		last_error = "server_unreachable"
 		return {"ok": false, "error": last_error}
 	return {"ok": true, "error": ""}
+
+
+func refresh_account() -> Dictionary:
+	var result := await net.request(HTTPClient.METHOD_GET, "/v1/account", null, token)
+	if int(result.status) != 200:
+		return {"ok":false,"error":"unauthorized" if int(result.status) == 401 else "server_unreachable"}
+	account = result.json
+	username = str(account.username)
+	holding_id = int(account.holding_id)
+	account_changed.emit()
+	return {"ok":true}
+
+
+func open_account_form(mode: String) -> Dictionary:
+	if _form_active:
+		return {"error":"Un formulaire est déjà ouvert."}
+	_form_active = true
+	var portal := AccountPortal.new()
+	_host.add_child(portal)
+	var result := await portal.run(self, mode)
+	portal.free()
+	_form_active = false
+	form_closed.emit()
+	return result
+
+
+func refresh_profiles() -> void:
+	_profile_revision += 1
+	var rev := _profile_revision
+	var r := await net.request(HTTPClient.METHOD_GET, "/v1/profiles", null, token)
+	if rev != _profile_revision or int(r.status) != 200:
+		return
+	var fresh := {}
+	for entry: Dictionary in r.json.get("profiles", []):
+		var id := int(entry.id)
+		fresh[id] = entry
+		if entry.get("logo_version") != profiles.get(id, {}).get("logo_version"):
+			logos.erase(id)
+	profiles = fresh
+	profiles_changed.emit()
+
+
+func fetch_logo(id: int) -> void:
+	if logos.has(id) or not profiles.get(id, {}).get("logo_version"):
+		return
+	var version: String = profiles[id].logo_version
+	logos[id] = null
+	var r := await net.request(HTTPClient.METHOD_GET, "/v1/profiles/%d/logo" % id, null, token)
+	if version != profiles.get(id, {}).get("logo_version"):
+		return
+	if int(r.status) != 200:
+		logos.erase(id)
+		return
+	var texture := logo_texture(str(r.json.logo))
+	if texture:
+		logos[id] = texture
+		profiles_changed.emit()
+
+
+static func logo_texture(encoded: String) -> ImageTexture:
+	if encoded.is_empty():
+		return null
+	var image := Image.new()
+	if image.load_png_from_buffer(Marshalls.base64_to_raw(encoded)) != OK:
+		return null
+	return ImageTexture.create_from_image(image)
 
 
 ## Après une nouvelle connexion (session expirée) : rouvre le direct avec la nouvelle session.
@@ -132,6 +213,11 @@ func resume(p_username: String, p_token: String) -> Dictionary:
 	server_build = str(wj.get("build", ""))
 	_read_clock(wj)
 	token = p_token
+	var details := await refresh_account()
+	if not bool(details.get("ok", false)):
+		return details
+	if account.get("blocked", false):
+		return {"ok":true}
 	cursor = 0
 	_tick = 0
 	_emitted_seq = 0
@@ -267,6 +353,9 @@ func _deliver(command: GameCommand) -> CommandResult:
 				if int(j.get("cursor", 0)) > cursor:
 					await _sync(cursor, true)   # l'écran reflète le dernier état validé avant d'annoncer le résultat
 				return _result_from(j)
+			if st == 403:
+				verification_required.emit()
+				return CommandResult.rejected("verification_required")
 			if st == 401:
 				session_lost.emit()
 				return CommandResult.rejected("unauthorized")
@@ -296,6 +385,9 @@ func _result_from(j: Dictionary) -> CommandResult:
 func _sync(after: int, emit_events: bool) -> bool:
 	var r: Dictionary = await net.request(HTTPClient.METHOD_GET, "/v1/sync?after=%d" % after, null, token)
 	if bool(r["net_error"]):
+		return false
+	if int(r["status"]) == 403:
+		verification_required.emit()
 		return false
 	if int(r["status"]) == 401:
 		session_lost.emit()
@@ -389,7 +481,15 @@ func _on_ws_text(text: String) -> void:
 				_reconnect_attempt = 0
 				_ping_timer.start()
 				_set_status("online")
+				refresh_profiles()
 				chat_connected.emit()
+		"profiles_changed":
+			if int(msg.get("holding_id", -1)) == holding_id:
+				await refresh_account()
+			await _sync(-1, false)
+			refresh_profiles()
+		"account_changed":
+			refresh_account()
 		"chat_message", "chat_read", "chat_mentions_read":
 			chat_event.emit(msg)
 		"pong":
@@ -400,6 +500,9 @@ func _on_ws_closed(code: int) -> void:
 	_ws_ready = false
 	_ping_timer.stop()
 	if not _live:
+		return
+	if code == 4403:
+		verification_required.emit()
 		return
 	if code == 4401:   # session refusée
 		session_lost.emit()

@@ -48,6 +48,10 @@ var _tut_flags: Dictionary = {}
 var _last_checkin_sent: String = ""
 var _clock_last: int = 0
 var _relogin_open: bool = false
+var _verification_open := false
+var _email_reminder: Button
+var _ranking_metric := "level"
+var _ranking_player := -1
 
 
 func _ready() -> void:
@@ -65,6 +69,8 @@ func _ready() -> void:
 	var server_url: String = _online_url()
 	if server_url != "":
 		await _enter_online(server_url)
+		if not await _check_entry(Authority.current as RemoteAuthority):
+			return
 	_start()
 
 
@@ -140,13 +146,89 @@ func _show_login(remote: RemoteAuthority, prefill: String = "", notice: String =
 	if notice != "":
 		login.set_notice(notice)
 	if _cmd_arg("--user") != "" and _cmd_arg("--password") != "":
-		login.auto_submit(_cmd_arg("--user"), _cmd_arg("--password"), OS.get_cmdline_user_args().has("--register"))
+		login.auto_submit(_cmd_arg("--user"), _cmd_arg("--password"), OS.get_cmdline_user_args().has("--register"), {"email":_cmd_arg("--email"),"company_name":_cmd_arg("--company")})
 	await login.entered
 	login_layer.queue_free()
 
 
+func _check_entry(remote: RemoteAuthority) -> bool:
+	if not remote.account.get("blocked", false) and not remote.account.get("needs_email", false):
+		return true
+	while is_inside_tree():
+		var answer := await remote.open_account_form("verify")
+		if answer.get("logout", false):
+			break
+		var details := await remote.refresh_account()
+		while details.get("error") == "server_unreachable":
+			await get_tree().create_timer(2.0).timeout
+			details = await remote.refresh_account()
+		if not details.get("ok", false):
+			break
+		if remote.account.get("blocked", false):
+			continue
+		if remote.account.get("needs_email", false) and not answer.get("done", false):
+			continue
+		var restored := await remote.resume(remote.username, remote.token)
+		while restored.get("error") == "server_unreachable":
+			await get_tree().create_timer(2.0).timeout
+			restored = await remote.resume(remote.username, remote.token)
+		if not restored.get("ok", false):
+			break
+		if not remote.account.get("blocked", false):
+			return true
+	_clear_session()
+	get_tree().reload_current_scene.call_deferred()
+	return false
+
+
+func _on_verification_required() -> void:
+	if _verification_open or _relogin_open:
+		return
+	_verification_open = true
+	var remote := Authority.current as RemoteAuthority
+	if remote._form_active:
+		await remote.form_closed
+	var fresh := await remote.refresh_account()
+	if not fresh.get("ok", false):
+		_verification_open = false
+		_on_session_lost()
+		return
+	var allowed := await _check_entry(remote)
+	_verification_open = false
+	if allowed:
+		remote.resume_live()
+		_refresh_all()
+
+
+func _settings_account() -> void:
+	var remote := Authority.current as RemoteAuthority
+	var result := await remote.open_account_form("settings")
+	if result.get("error"):
+		_hud.toast(str(result.error))
+	else:
+		await remote.refresh_account()
+		_save_session(remote.base_url, remote)
+		await remote.refresh_profiles()
+		await remote._sync(-1, false)
+
+
+func _refresh_reminder() -> void:
+	if not is_instance_valid(_email_reminder):
+		return
+	var data := (Authority.current as RemoteAuthority).account
+	_email_reminder.visible = not data.is_empty() and not data.get("email")
+	if _email_reminder.visible:
+		var seconds := int(float(data.due_ms) / 1000.0)
+		var local: String
+		if OS.has_feature("web"):
+			local = str(JavaScriptBridge.eval("new Date(%d).toLocaleString('fr')" % int(data.due_ms),true))
+		else:
+			local = Time.get_datetime_string_from_unix_time(seconds + int(Time.get_time_zone_from_system().bias)*60,true)
+		_email_reminder.text = "Confirme ton adresse e-mail avant le %s." % local
+
+
 func _on_session_lost() -> void:
-	if not Authority.is_remote or _relogin_open:
+	if not Authority.is_remote or _relogin_open or _verification_open:
 		return
 	_relogin_open = true
 	_chat.reset_session()
@@ -155,6 +237,8 @@ func _on_session_lost() -> void:
 	await _show_login(Authority.current as RemoteAuthority, (Authority.current as RemoteAuthority).username)
 	_save_session((Authority.current as RemoteAuthority).base_url, Authority.current as RemoteAuthority)
 	_relogin_open = false
+	if not await _check_entry(Authority.current as RemoteAuthority):
+		return
 	_chat.show()
 	(Authority.current as RemoteAuthority).resume_live()
 	_refresh_all()
@@ -247,6 +331,16 @@ func _start() -> void:
 	if Authority.is_remote:
 		var remote: RemoteAuthority = Authority.current as RemoteAuthority
 		remote.session_lost.connect(_on_session_lost)
+		remote.verification_required.connect(_on_verification_required)
+		remote.profiles_changed.connect(_refresh_public_sheet)
+		_email_reminder = Button.new()
+		_email_reminder.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+		_email_reminder.grow_horizontal = Control.GROW_DIRECTION_BOTH
+		_email_reminder.offset_top = 90
+		_email_reminder.pressed.connect(_settings_account)
+		_hud.add_child(_email_reminder)
+		remote.account_changed.connect(_refresh_reminder)
+		_refresh_reminder()
 		_hud.set_version_text(AppVersion.label(remote.server_version, remote.server_build))
 		Authority.status_changed.connect(func(st_text: String) -> void: _hud.set_connection(st_text, remote.pending_count()))
 		Authority.pending_changed.connect(func(n: int) -> void: _hud.set_connection(remote.status, n))
@@ -323,7 +417,10 @@ func _show_founding() -> void:
 		return
 	var dialog := FoundingDialog.new()
 	_founding = dialog
-	dialog.setup(DataRegistry.ruleset)
+	var registered := ""
+	if Authority.is_remote:
+		registered = str((Authority.current as RemoteAuthority).account.get("company_name",""))
+	dialog.setup(DataRegistry.ruleset, registered)
 	add_child(dialog)
 	dialog.founded.connect(func(society_name: String, family: String) -> void:
 		Authority.send(GameCommand.make("FoundSociety", {"name": society_name, "family": family}), func(result: CommandResult) -> void:
@@ -956,7 +1053,14 @@ func _all_rank_entries(st: GameState) -> Array:
 			stock_value += MarketRules.sale_cents(rs, st, SEED, str((p as Dictionary)["id"]), q)
 	var all: Array = [RankingRules.player_entry(rs, st, stock_value)]
 	if Authority.is_remote:
-		all.append_array(st.world_players)   # monde en ligne : les vrais joueurs (plus de sociétés simulées)
+		all.append_array(st.world_players.duplicate(true))
+		var remote := Authority.current as RemoteAuthority
+		for row: Dictionary in all:
+			var id := remote.holding_id if row.is_player else int(row.id)
+			var profile: Dictionary = remote.profiles.get(id,{})
+			row["company_name"] = profile.get("company_name",row.name)
+			row["name"] = profile.get("username",remote.username if row.is_player else row.name)
+			row["avatar_texture"] = remote.logos.get(id)
 	else:
 		all.append_array(RankingRules.rival_entries(SEED, st.tick))
 	return all
@@ -975,11 +1079,11 @@ func _open_ranking(metric: String) -> void:
 		if id.begins_with("metric:"):
 			_show_ranking(id.substr(7))
 		elif id.begins_with("player:"):
-			_show_player_sheet(int(id.substr(7)), metric)
+			_show_player_sheet(int(id.substr(7)), _ranking_metric)
 		elif id.begins_with("message:"):
 			for entry: Dictionary in _state().world_players:
 				if int(entry.id) == int(id.substr(8)):
-					_chat.open_thread(int(entry.id), str(entry.name))
+					_chat.open_thread(int(entry.id), str((Authority.current as RemoteAuthority).profiles.get(int(entry.id),entry).get("username",entry.name)))
 					break
 		elif id == "contracts":
 			_open_contracts()
@@ -988,7 +1092,18 @@ func _open_ranking(metric: String) -> void:
 	_show_ranking(metric)
 
 
+func _refresh_public_sheet() -> void:
+	if not is_instance_valid(_info_panel) or _info_panel.title_text() != "Classement":
+		return
+	if _ranking_player >= 0:
+		_show_player_sheet(_ranking_player,_ranking_metric)
+	else:
+		_show_ranking(_ranking_metric)
+
+
 func _show_ranking(metric: String) -> void:
+	_ranking_metric = metric
+	_ranking_player = -1
 	var st: GameState = _state()
 	var label: String = metric
 	for m in RankingRules.METRICS:
@@ -997,16 +1112,24 @@ func _show_ranking(metric: String) -> void:
 	var rows: Array = []
 	for e in RankingRules.ranked(_all_rank_entries(st), metric):
 		var ed: Dictionary = e
+		if Authority.is_remote and int(ed.rank) <= 20:
+			var remote := Authority.current as RemoteAuthority
+			remote.fetch_logo(remote.holding_id if ed.is_player else int(ed.id))
 		var val: String = str(ed[metric]) if metric == "level" else Money.format_short(int(ed[metric]))
 		rows.append({"rank": int(ed["rank"]), "id": int(ed["id"]), "is_player": bool(ed["is_player"]), "name": str(ed["name"]) + ("  (toi)" if bool(ed["is_player"]) else ""),
 			"level": int(ed["level"]), "points_text": ed.get("points_text", "—"), "avatar_texture": ed.get("avatar_texture"),
-			"metric_label": label,
+			"metric_label": label, "company_name":ed.get("company_name",""),
 			"value_text": ("niv. " + val) if metric == "level" else val, "sub_text": "Niveau %d · %d entreprise(s) · %d parcelle(s)" % [int(ed["level"]), int(ed["enterprises"]), int(ed["parcels"])]})
 	_info_panel.show_ranking(RankingRules.METRICS, metric, rows)
 
 
 ## Fiche publique d'une société : uniquement des informations déjà visibles de tous.
 func _show_player_sheet(pid: int, back_metric: String) -> void:
+	_ranking_player = pid
+	_ranking_metric = back_metric
+	if Authority.is_remote:
+		var remote := Authority.current as RemoteAuthority
+		remote.fetch_logo(remote.holding_id if pid == 0 else pid)
 	for e in _all_rank_entries(_state()):
 		var ed: Dictionary = e
 		if int(ed["id"]) == pid:
@@ -1017,7 +1140,8 @@ func _show_player_sheet(pid: int, back_metric: String) -> void:
 				elif Authority.is_remote:
 					actions.append(["message:" + str(pid), "Message", UiTheme.GREEN])
 			_info_panel.show_sections([{"title": str(ed["name"]) + (" · société simulée" if bool(ed["simulated"]) else ""),
-				"rows": [["Niveau", str(ed["level"])], ["Entreprises", str(ed["enterprises"])], ["Parcelles", str(ed["parcels"])],
+				"logo":ed.get("avatar_texture"), "company_name":ed.get("company_name",ed.name),
+				"rows": [["Compagnie", str(ed.get("company_name",ed.name))], ["Niveau", str(ed["level"])], ["Entreprises", str(ed["enterprises"])], ["Parcelles", str(ed["parcels"])],
 					["Valeur des entreprises", Money.format_short(int(ed["enterprise_value"]))], ["Chiffre d'affaires", Money.format_short(int(ed["sales_total"]))],
 					["Fortune", Money.format_short(int(ed["wealth"]))]],
 				"buttons": actions}])
@@ -1037,7 +1161,9 @@ func _open_settings() -> void:
 		GameSettings.apply_ui_scale(get_window())
 		_info_panel.show_settings(GameSettings.SCHEMA, GameSettings.values, _settings_buttons()))
 	_info_panel.action_pressed.connect(func(id: String) -> void:
-		if id == "switch_account":
+		if id == "account":
+			_settings_account()
+		elif id == "switch_account":
 			_switch_account()
 		elif id == "reset":
 			_close_info()
@@ -1048,6 +1174,8 @@ func _open_settings() -> void:
 
 func _settings_buttons() -> Array:
 	var buttons := []
+	if Authority.is_remote:
+		buttons.append(["account", "Compte et confidentialité", UiTheme.BLUE])
 	if Authority.is_remote and _cmd_arg("--user") == "":
 		buttons.append(["switch_account", "Changer de compte", UiTheme.BLUE])
 	buttons.append(["reset", "Nouvelle partie", UiTheme.RED])
@@ -1117,10 +1245,20 @@ func _open_profile() -> void:
 		if str(steps[i]["state"]) == "done" and int(steps[i]["label"]) <= st.level():
 			steps[i]["state"] = "current"
 			break
+	var identity := {
+		"title": str(st.society.get("name", "")),
+		"bar": float(xp) / float(maxi(need, 1)),
+		"rows": [["Niveau", "%d / %d" % [st.level(), rs.levels.get("max_level", 50)]], ["Expérience", "%d / %d" % [xp, need]],
+			["Bonus de vente", "+%.1f %%" % (float(rs.sales_bonus_permille(st.level())) / 10.0)]]
+	}
+	if Authority.is_remote:
+		var remote := Authority.current as RemoteAuthority
+		identity.company_name = identity.title
+		identity.title = remote.profiles.get(remote.holding_id, {}).get("username", remote.username)
+		identity.rows.push_front(["Compagnie", identity.company_name])
+		identity.logo = RemoteAuthority.logo_texture(str(remote.account.get("logo", "")))
 	_info_panel.show_sections([
-		{"title": str(st.society.get("name", "")), "bar": float(xp) / float(maxi(need, 1)),
-			"rows": [["Niveau", "%d / %d" % [st.level(), rs.levels.get("max_level", 50)]], ["Expérience", "%d / %d" % [xp, need]],
-				["Bonus de vente", "+%.1f %%" % (float(rs.sales_bonus_permille(st.level())) / 10.0)]]},
+		identity,
 		{"title": "Déblocages par niveau", "timeline": steps},
 		{"title": "Empire", "rows": [["Entreprises", str(st.enterprises.size())], ["Parcelles", "%d / %d" % [st.owned_count(), rs.max_parcels(st.level())]],
 			["Bâtiments", str(st.buildings.size())], ["Niveaux cumulés", str(lv_sum)], ["Employés", "%d / %d" % [st.employees.size(), rs.max_employees(st.level())]], ["Managers", str(mgrs)]]},

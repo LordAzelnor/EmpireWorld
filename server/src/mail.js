@@ -1,0 +1,106 @@
+import crypto from 'node:crypto';
+import nodemailer from 'nodemailer';
+import { tx } from './db.js';
+import { digest } from './account.js';
+
+export function mailTransport(config) {
+  if (config.mailTransport) return config.mailTransport;
+  if (!config.smtpUrl || !config.mailFrom) return null;
+  return nodemailer.createTransport(config.smtpUrl, { disableFileAccess: true, disableUrlAccess: true });
+}
+function link(config, page, token) {
+  const url = new URL('/v1/email/' + page, config.publicOrigin);
+  url.hash = token;
+  return url.href;
+}
+export function startMail(auth, config, log) {
+  const transport = mailTransport(config);
+  if (!transport) log('mail', 'Relais SMTP non configuré. Les confirmations restent en file.');
+  let running,
+    stopped = false;
+  async function deliver() {
+    for (let i = 0; i < 32 && !stopped; i++) {
+      const found = await tx(auth.pool, async (c) => {
+        const now = auth.now();
+        const {
+          rows: [row],
+        } = await c.query(
+          `SELECT address,attempts FROM account_emails
+          WHERE NOT confirmed AND send_due<=$1 ORDER BY send_due FOR UPDATE SKIP LOCKED LIMIT 1`,
+          [now],
+        );
+        if (!row) return false;
+        const token = crypto.randomBytes(32).toString('base64url');
+        try {
+          await transport.sendMail({
+            from: config.mailFrom,
+            to: row.address,
+            subject: 'Confirme ton adresse e-mail pour Empire World',
+            text:
+              'Pour confirmer ton adresse, ouvre ce lien puis choisis « Confirmer ». Il est valable 24 heures.\n\n' +
+              link(config, 'confirm', token) +
+              '\n\nSi tu n’as pas demandé cet e-mail, tu peux l’ignorer.',
+          });
+        } catch {
+          const retry = new Date(+now + 60000 * Math.min(60, 2 ** Math.min(6, row.attempts)));
+          await c.query('UPDATE account_emails SET attempts=attempts+1,send_due=$2 WHERE address=$1', [
+            row.address,
+            retry,
+          ]);
+          log('mail', 'remise SMTP différée');
+          return true;
+        }
+        await c.query(
+          'UPDATE account_emails SET token_hash=$2,token_expires_at=$3,send_due=NULL WHERE address=$1',
+          [row.address, digest(token), new Date(+now + 86400000)],
+        );
+        return true;
+      });
+      if (!found) break;
+    }
+  }
+  function wake() {
+    if (!stopped && transport && !running)
+      running = deliver()
+        .catch(() => log('mail', 'file indisponible'))
+        .finally(() => {
+          running = null;
+        });
+    return running;
+  }
+  const timer = setInterval(wake, 15000);
+  timer.unref();
+  wake();
+  return {
+    wake,
+    async stop() {
+      stopped = true;
+      clearInterval(timer);
+      await running;
+      transport?.close?.();
+    },
+  };
+}
+// Envoi unitaire d'une campagne : vérification au dernier moment sous le même verrou que le retrait.
+export async function sendPromotion(auth, config, transport, id, subject, text) {
+  return tx(auth.pool, async (c) => {
+    const {
+      rows: [r],
+    } = await c.query(`SELECT marketing,unsubscribe_key FROM accounts WHERE id=$1 FOR UPDATE`, [id]);
+    if (!r?.marketing) return false;
+    const {
+      rows: [e],
+    } = await c.query('SELECT address FROM account_emails WHERE account_id=$1 AND confirmed', [id]);
+    if (!e) return false;
+    await transport.sendMail({
+      from: config.mailFrom,
+      to: e.address,
+      subject,
+      text:
+        text +
+        '\n\nSe désinscrire des offres Empire World : ' +
+        link(config, 'unsubscribe', r.unsubscribe_key),
+    });
+    return true;
+  });
+}

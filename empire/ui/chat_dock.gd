@@ -298,11 +298,11 @@ func _render_list() -> void:
 	for entry: Dictionary in _threads:
 		var btn := Button.new()
 		var count := int(entry.unread)
-		btn.text = str(entry.name) + (" · %d non lu%s" % [count, "s" if count > 1 else ""] if count > 0 else "") + "\n" + str(entry.body).replace("\n", " ")
+		btn.text = str(entry.get("username",entry.name)) + (" · %d non lu%s" % [count, "s" if count > 1 else ""] if count > 0 else "") + "\n" + str(entry.body).replace("\n", " ")
 		btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		UiTheme.atlas_button(btn, "secondary", UiTheme.tap(), UiTheme.fs(23, 14))
-		btn.pressed.connect(open_thread.bind(int(entry.peer), str(entry.name), true))
+		btn.pressed.connect(open_thread.bind(int(entry.peer), str(entry.get("username",entry.name)), true))
 		_list.add_child(btn)
 
 func close_top() -> bool:

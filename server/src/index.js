@@ -5,6 +5,7 @@ import { createPool } from './db.js';
 import { migrate } from './migrate.js';
 import { GodotLink } from './godot_link.js';
 import { World } from './world.js';
+import { startMail } from './mail.js';
 import { Auth } from './auth.js';
 import { createApp } from './http.js';
 import { attachLive } from './live.js';
@@ -23,13 +24,16 @@ export async function startService(overrides = {}) {
   const link = new GodotLink(config.godot);
   const world = new World({ pool, link, config, log, faults: new Faults(config.fault) });
   await world.start();
-  const auth = new Auth({ pool, world, sessionDays: config.sessionDays });
+  const auth = new Auth({ pool, world, sessionDays: config.sessionDays, now:config.accountNow });
+  const mail = startMail(auth, config, log);
+  auth.wakeMailer = mail.wake;
   const app = createApp({ world, auth, config, log });
   const server = http.createServer(app);
   const wss = attachLive({ server, world, auth, log });
   await new Promise((resolve) => server.listen(config.http.port, config.http.host, resolve));
   log(`service prêt sur http://${config.http.host}:${server.address().port} (monde ${config.worldCode}, tick ${world.tick})`);
   const stop = async () => {
+    await mail.stop();
     await world.stop();
     for (const ws of wss.clients) ws.terminate();
     server.closeAllConnections?.();
