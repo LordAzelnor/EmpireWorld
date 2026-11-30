@@ -24,7 +24,7 @@ export function privacyNotice(config) {
     [
       'Destinataires',
       config.privacyProcessors ||
-        'Le profil public est visible des joueurs du monde. Les personnes habilitées de l’éditeur assurent le support. Sur le staging, la passerelle est à Paris, Cloudflare relaie les connexions et Neon héberge PostgreSQL à Francfort. Le relais SMTP reçoit l’adresse destinataire et le message. Son identité reste à renseigner pour la publication.',
+        'Le profil public est visible des joueurs du monde. Les personnes habilitées de l’éditeur assurent le support. Sur le staging, la passerelle est à Paris, Cloudflare relaie les connexions et Neon héberge PostgreSQL à Francfort. Infomaniak reçoit l’adresse destinataire et le contenu du message pour acheminer les e-mails de service et, avec ton accord, les offres.',
     ],
     [
       'Conservation',
