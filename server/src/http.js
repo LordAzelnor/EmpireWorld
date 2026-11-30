@@ -1,5 +1,6 @@
 // API HTTPS (derrière Caddy) : sessions, commandes idempotentes, synchronisation d'état, marché public.
 import express from 'express';
+import { attachAccountRoutes } from './account_routes.js';
 import { attachChat } from './chat.js';
 import { VERSION } from './version.js';
 import { HttpError, CrashSimulated } from './world.js';
@@ -10,7 +11,8 @@ export function createApp({ world, auth, config, log }) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', config.http.trustProxy);
-  app.use(express.json({ limit: '64kb' }));
+  app.use(['/v1/auth/register','/v1/account/update','/v1/account/form/register','/v1/account/form/update'], express.json({limit:'150kb'}));
+  app.use(express.json({limit:'64kb'}));
 
   app.use((req, res, next) => {   // CORS : seulement les origines configurées (site Vercel / back-office pour les routes publiques)
     const origin = req.headers.origin;
@@ -41,23 +43,29 @@ export function createApp({ world, auth, config, log }) {
     next();
   };
 
-  attachChat(app, world, needAuth);
+  const gameAccess = (req, _res, next) => {
+    if (+auth.now() >= req.account.verificationDue) throw new HttpError(403,'verification_required','Confirme ton adresse e-mail pour jouer.');
+    next();
+  };
+  const needGame = [needAuth, gameAccess];
+  attachAccountRoutes(app,{auth,world,config,needAuth,gameAccess,limitAuth});
+  attachChat(app, world, needGame);
 
   app.get('/healthz', (_req, res) => res.json({ ok: true, tick: world.tick, godot: world.link.up, ...VERSION }));
 
   app.get('/v1/world', (_req, res) => res.json({ protocol: PROTOCOL, code: config.worldCode, seed: config.worldSeed, tick: world.tick, ...VERSION, ...world.clock() }));
 
-  app.post('/v1/auth/register', async (req, res) => { limitAuth(req); res.status(201).json(await auth.register(req.body?.username, req.body?.password)); });
-  app.post('/v1/auth/login', async (req, res) => { limitAuth(req); res.json(await auth.login(req.body?.username, req.body?.password)); });
+  app.post('/v1/auth/register', async (req, res) => { limitAuth(req); res.set('Cache-Control','no-store').status(201).json(await auth.register(req.body || {})); auth.wakeMailer(); });
+  app.post('/v1/auth/login', async (req, res) => { limitAuth(req); res.set('Cache-Control','no-store').json(await auth.login(req.body?.username, req.body?.password, req.body?.timezone)); });
   app.post('/v1/auth/logout', needAuth, async (req, res) => { await auth.logout(req.account.sessionId); res.json({ ok: true }); });
 
-  app.get('/v1/sync', needAuth, async (req, res) => {
+  app.get('/v1/sync', needGame, async (req, res) => {
     const after = Number.parseInt(req.query.after ?? '0', 10);
     const update = await world.sync(req.account, Number.isFinite(after) ? after : 0);
     res.json({ ...update, username: req.account.username });
   });
 
-  app.post('/v1/commands', needAuth, async (req, res) => {
+  app.post('/v1/commands', needGame, async (req, res) => {
     const out = await world.submit(req.account, req.body);
     if (out.dropResponse) { req.socket.destroy(); return; }   // panne simulée (tests) : la commande est validée mais la réponse n'arrive jamais
     res.status(out.accepted ? 200 : 200).json(out);

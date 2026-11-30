@@ -80,10 +80,10 @@ func setup(remote: RemoteAuthority, prefill_user: String = "") -> void:
 	_login_btn.pressed.connect(func() -> void: _submit(false))
 	row.add_child(_login_btn)
 	_create_btn = Button.new()
-	_create_btn.text = "Créer le compte"
+	_create_btn.text = "Créer un compte"
 	_create_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	UiTheme.atlas_button(_create_btn, "secondary", 56.0, 24)
-	_create_btn.pressed.connect(func() -> void: _submit(true))
+	_create_btn.pressed.connect(_register_form)
 	row.add_child(_create_btn)
 	_user.text_submitted.connect(func(_t: String) -> void: _pass.grab_focus())
 	_pass.text_submitted.connect(func(_t: String) -> void: _submit(false))
@@ -113,10 +113,10 @@ func set_notice(text: String) -> void:
 
 
 ## Connexion automatique (lancement avec --user / --password : tests, captures, développement).
-func auto_submit(username: String, password: String, create: bool) -> void:
+func auto_submit(username: String, password: String, create: bool, details: Dictionary = {}) -> void:
 	_user.text = username
 	_pass.text = password
-	_submit(create)
+	_submit(create, details)
 
 
 func _field(secret: bool) -> LineEdit:
@@ -139,7 +139,7 @@ func _host_of(url: String) -> String:
 	return url.replace("https://", "").replace("http://", "")
 
 
-func _submit(create: bool) -> void:
+func _submit(create: bool, details: Dictionary = {}) -> void:
 	if _busy:
 		return
 	_status.show()
@@ -152,7 +152,7 @@ func _submit(create: bool) -> void:
 	_create_btn.disabled = true
 	_status.add_theme_color_override("font_color", UiTheme.A_SOFT)
 	_status.text = "Connexion…"
-	var out: Dictionary = await _remote.login(name_text, _pass.text, create)
+	var out: Dictionary = await _remote.login(name_text, _pass.text, create, details)
 	_busy = false
 	_login_btn.disabled = false
 	_create_btn.disabled = false
@@ -162,3 +162,24 @@ func _submit(create: bool) -> void:
 		return
 	_status.add_theme_color_override("font_color", UiTheme.A_WARN)
 	_status.text = reason_text(str(out["error"]))
+
+func _register_form() -> void:
+	if _busy:
+		return
+	_busy = true
+	_create_btn.disabled = true
+	_login_btn.disabled = true
+	var result := await _remote.open_account_form("register")
+	var success := false
+	if result.get("token"):
+		var resumed := await _remote.resume("", str(result.token))
+		success = bool(resumed.get("ok", false))
+		if not success:
+			set_notice("Compte créé. Reconnecte-toi avec ton pseudo.")
+	elif result.has("error"):
+		set_notice(str(result.error))
+	_busy = false
+	_create_btn.disabled = false
+	_login_btn.disabled = false
+	if success:
+		entered.emit()

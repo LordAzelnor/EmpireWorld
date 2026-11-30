@@ -4,7 +4,9 @@
   "private": true,
   "description": "Passerelle HTTPS/WSS + PostgreSQL du premier monde multijoueur persistant d'Empire World (les règles restent dans Godot).",
   "type": "module",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "start": "node src/index.js",
     "migrate": "node src/migrate.js",
@@ -15,7 +17,9 @@
   },
   "dependencies": {
     "express": "5.3.0",
+    "nodemailer": "^10.6.1",
     "pg": "8.23.1",
+    "pngjs": "^7.0.0",
     "ws": "8.23.1"
   },
   "devDependencies": {

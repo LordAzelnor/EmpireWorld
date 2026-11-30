@@ -92,7 +92,7 @@ export class Player {
     const j = await res.json().catch(() => ({}));
     return { status: res.status, ...j };
   }
-  async register(password = 'motdepasse-test') { const r = await this.http('POST', '/v1/auth/register', { username: this.name, password }); this.token = r.token; this.holdingId = r.holding_id; return r; }
+  async register(password = 'motdepasse-test') { const r = await this.http('POST', '/v1/auth/register', { username: this.name, password, email:this.name+'@example.test', company_name:this.name }); this.token = r.token; this.holdingId = r.holding_id; return r; }
   async login(password = 'motdepasse-test') { const r = await this.http('POST', '/v1/auth/login', { username: this.name, password }); this.token = r.token; return r; }
   async sync(after = this.cursor) { const r = await this.http('GET', `/v1/sync?after=${after}`); if (r.state) { this.state = r.state; this.cursor = r.cursor; } return r; }
   async cmd(type, payload = {}, commandId = newId()) { const r = await this.http('POST', '/v1/commands', { command_id: commandId, type, payload }); r.sentId = commandId; return r; }

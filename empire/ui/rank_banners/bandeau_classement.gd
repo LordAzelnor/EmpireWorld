@@ -25,7 +25,7 @@ static func tier_for(rank: int) -> int:
     return 3 if rank <= 9 else 4
 
 ## Appeler une fois sur un bouton neuf, avec l'identifiant traité par le signal pressed du parent.
-func setup(rank: int, pseudo: String, level_text: String, points_text: String, avatar: Texture2D = null, reduced_motion: bool = false) -> void:
+func setup(rank: int, pseudo: String, level_text: String, points_text: String, avatar: Texture2D = null, reduced_motion: bool = false, initials: String = "") -> void:
     var tier := tier_for(rank)
     assert(tier >= 0 and not _ready_for_layout)
     focus_mode = Control.FOCUS_ALL
@@ -66,7 +66,7 @@ func setup(rank: int, pseudo: String, level_text: String, points_text: String, a
         _face.material = photo_mat
         add_child(_face)
     else:
-        _add_label(pseudo.strip_edges().left(1).to_upper(), Rect2(119, 25, 70, 66), 34, Color("#171d20"), HORIZONTAL_ALIGNMENT_CENTER)
+        _add_label(initials if initials != "" else pseudo.strip_edges().left(1).to_upper(), Rect2(119, 25, 70, 66), 34, Color("#171d20"), HORIZONTAL_ALIGNMENT_CENTER)
     _add_label(TITRES[tier], Rect2(238, 23, 250, 26), 13, tone)
     _add_label(pseudo, Rect2(208, 46, 391, 45), 32, Color("#faf8f2"))
     _add_label("NIVEAU", Rect2(638, 23, 108, 26), 12, tone)

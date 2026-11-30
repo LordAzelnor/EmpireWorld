@@ -84,7 +84,7 @@ export function attachChat(app, world, needAuth) {
       ), latest AS (
         SELECT DISTINCT ON (peer) peer,id,body,count(*) FILTER (WHERE unread) OVER (PARTITION BY peer)::int AS unread
         FROM mine ORDER BY peer,id DESC
-      ) SELECT l.*, coalesce(nullif(h.name,''),a.username) AS name FROM latest l
+      ) SELECT l.*, coalesce(nullif(h.name,''),a.username) AS name, a.username FROM latest l
         JOIN holdings h ON (h.world_id,h.id)=($1,l.peer) JOIN accounts a ON a.id=h.account_id ORDER BY l.id DESC`, [wid, me]);
     res.json({ threads: threads.rows, total: threads.rows.reduce((n, r) => n + r.unread, 0) });
   });
