@@ -18,6 +18,13 @@ static func batch_units(recipe: Dictionary) -> int:
 	return maxi(int((outs[0] as Dictionary)["qty"]), 1)
 
 
+## Énergie totale (millièmes) d'un ordre de `count` unités : somme des parts arrondies des unités = (count × cycle) / lot, arrondi vers le haut.
+static func order_energy_milli(cycle_milli: int, batch: int, count: int) -> int:
+	if cycle_milli <= 0 or count <= 0:
+		return 0
+	return (count * cycle_milli + batch - 1) / maxi(batch, 1)
+
+
 ## Part arrondie vers le HAUT, cumulée : ce que coûte la n-ième unité (n ≥ 1) d'un total `total` par lot de `q` unités.
 static func ceil_share(total: int, q: int, n: int) -> int:
 	if total <= 0 or n <= 0:

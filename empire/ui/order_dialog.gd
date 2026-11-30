@@ -61,6 +61,22 @@ static func max_qty(kind: String, item: Dictionary, unit_cents: int, speed_steps
 	return clampi(mini(by_time, int(item["max_qty"])), 0, MAX_QTY)
 
 
+## Énergie (millièmes) d'une production de `qty` unités.
+static func energy_milli(item: Dictionary, qty: int) -> int:
+	return ProductionRules.order_energy_milli(int(item.get("e_cycle_milli", 0)), int(item.get("batch", 1)), qty)
+
+
+## Plus grande quantité de production que l'énergie disponible permet de lancer.
+static func max_qty_energy(item: Dictionary, available_milli: int) -> int:
+	var e_cycle: int = int(item.get("e_cycle_milli", 0))
+	if e_cycle <= 0:
+		return MAX_QTY
+	var n: int = available_milli * int(item.get("batch", 1)) / e_cycle
+	while n > 0 and energy_milli(item, n) > available_milli:
+		n -= 1
+	return clampi(n, 0, MAX_QTY)
+
+
 ## « 30 s », « 12 min », « 1,2 h » : durée réelle d'une durée de jeu.
 static func real_text(mh: int, tick_s: float) -> String:
 	return ProductionRules.real_text(ProductionRules.real_seconds(mh, tick_s)).replace(".", ",")
@@ -301,6 +317,17 @@ func _unit() -> int:
 ## Plus grande quantité possible avec le prix saisi.
 func _cap() -> int:
 	var it: Dictionary = _item()
+	if it.is_empty():
+		return 0
+	var n: int = _cap_time()
+	if _kind() == "production":
+		n = mini(n, max_qty_energy(it, int(_ctx.get("energy_milli", 0))))
+	return n
+
+
+## Plus grande quantité qui tient dans la durée maximale.
+func _cap_time() -> int:
+	var it: Dictionary = _item()
 	return max_qty(_kind(), it, _unit(), _steps(), int(_ctx["max_hours"])) if not it.is_empty() else 0
 
 
@@ -334,7 +361,10 @@ func validate() -> Dictionary:
 	if mh < 0:
 		return {"ok": false, "msg": "À ce prix, personne n'achète.", "mh": mh}
 	if mh > int(_ctx["max_hours"]) * 1000:
-		return {"ok": false, "msg": "Trop long (max %s) : %d au maximum." % [real_text(int(_ctx["max_hours"]) * 1000, float(_ctx["tick_s"])), _cap()], "mh": mh}
+		return {"ok": false, "msg": "Trop long (max %s) : %d au maximum." % [real_text(int(_ctx["max_hours"]) * 1000, float(_ctx["tick_s"])), _cap_time()], "mh": mh}
+	if _kind() == "production" and energy_milli(it, n) > int(_ctx.get("energy_milli", 0)):
+		var emax: int = max_qty_energy(it, int(_ctx.get("energy_milli", 0)))
+		return {"ok": false, "msg": "Énergie insuffisante : %d au maximum." % emax if emax > 0 else "Énergie insuffisante.", "mh": mh}
 	return {"ok": true, "qty": n, "unit": unit, "mh": mh, "msg": ""}
 
 
@@ -379,6 +409,10 @@ func _fill_detail(it: Dictionary, n: int, r: Dictionary) -> void:
 		var need: int = int((i as Dictionary)["qty"])
 		var ok: bool = int(have.get(pid, 0)) >= need
 		_detail.add_child(_lbl("− %d %s%s" % [need, str(names.get(pid, pid)), "" if ok else " (stock %d)" % int(have.get(pid, 0))], 20, 11, UiTheme.A_TEXT if ok else UiTheme.A_WARN))
+	var e_need: int = energy_milli(it, n)
+	if e_need > 0:
+		var e_ok: bool = e_need <= int(_ctx.get("energy_milli", 0))
+		_detail.add_child(_lbl("− %d énergie%s" % [(e_need + 999) / 1000, "" if e_ok else " (dispo %d)" % (int(_ctx.get("energy_milli", 0)) / 1000)], 20, 11, UiTheme.A_TEXT if e_ok else UiTheme.A_WARN))
 	var q_u: int = ProductionRules.batch_units(raw)
 	for o in raw["outputs"]:
 		var got: int = n * int((o as Dictionary)["qty"]) / q_u

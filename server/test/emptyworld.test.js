@@ -48,10 +48,6 @@ test('joueurs déconnectés pendant la production : livrée une seule fois dans 
 
 test('arrêt complet du serveur au-delà de l\'échéance : le retard est réglé une seule fois au redémarrage', async () => {
   let svc = await startNode(db.url, godot.port);
-  // la production est lancée à la main et plafonnée à 24 h de jeu : on relance un ordre avant l'arrêt (l'ancien est arrêté d'abord)
-  const A = new Player(svc.base, 'absente'); await A.login(); await A.sync();
-  await A.cmd('RemoveOrder', { parcel_id: parcels[0], line: 0, index: 0 });
-  assert.equal((await A.cmd('StartProduction', { parcel_id: parcels[0], line: 0, recipe: 0, count: 300 })).accepted, true, 'nouvel ordre de production');
   const t0 = await lastTick();
   const w0 = await wheatOf('Absente');
   await svc.stop(); await godot.stop();
@@ -76,7 +72,7 @@ test('arrêt complet du serveur au-delà de l\'échéance : le retard est régl�
     // Le décompte vient de l'heure serveur
     const A2 = new Player(svc.base, 'absente'); await A2.login(); await A2.sync();
     await A2.cmd('RemoveOrder', { parcel_id: parcels[0], line: 0, index: 0 });
-    assert.equal((await A2.cmd('StartProduction', { parcel_id: parcels[0], line: 0, recipe: 0, count: 300 })).accepted, true, 'nouvel ordre après le rattrapage');
+    assert.equal((await A2.cmd('StartProduction', { parcel_id: parcels[0], line: 0, recipe: 0, count: 50 })).accepted, true, 'nouvel ordre après le rattrapage');
     const s = await A2.sync();
     const d = s.deadlines.find((x) => x.kind === 'production_unit');
     assert.ok(d, 'échéance de production exposée');

@@ -2195,6 +2195,7 @@ func _parcel_view_info(st: GameState, pid: int) -> Dictionary:
 			"wage_text": "%s / jour" % Money.format_short(EmployeeRules.wage_cents_per_day(rs, ed2))})
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["yield_pct"]) > int(b["yield_pct"]))
 	info["pool"] = rows
+	info["energy_now_milli"] = EnergyRules.now_milli(rs, st)
 	info["energy_text"] = "Énergie %s" % EnergyRules.text(rs, st)   # réserve commune à toutes les entreprises
 	info["energy_ratio"] = float(EnergyRules.now_milli(rs, st)) / float(maxi(EnergyRules.total_cap_milli(rs, st), 1))
 	var hq_list: Array = _hq_info(rs, st, st.enterprise(int(st.owners.get(pid, -1))))

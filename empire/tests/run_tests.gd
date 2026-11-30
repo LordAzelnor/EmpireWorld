@@ -459,6 +459,12 @@ func _produce(rs: Ruleset, a: LocalAuthority, parcel_id: int, recipe: int = 0, l
 	var mult: int = maxi(a.production_mult(b, line), 1)
 	var rec: Dictionary = rs.recipe_at(rs.building(str(b["type"])), recipe)
 	var count: int = maxi(hours * 1000 / ProductionRules.unit_milli_hours(rec, mult), 1)
+	# l'énergie de toute la commande doit être disponible : réserve pleine, commande réduite à ce qu'elle permet
+	a.state.energy_pool = EnergyRules.total_cap_milli(rs, a.state)
+	var cycle_milli: int = rs.energy_cycle_cost(str(rs.building(str(b["type"]))["family"]), rec) * 1000
+	var batch: int = ProductionRules.batch_units(rec)
+	while count > 1 and ProductionRules.order_energy_milli(cycle_milli, batch, count) > a.state.energy_pool:
+		count -= 1
 	return a.submit(GameCommand.make("StartProduction", {"parcel_id": parcel_id, "line": line, "recipe": recipe, "count": count}))
 
 
@@ -899,7 +905,7 @@ func test_managers(rs: Ruleset) -> void:
 	check_eq(a.submit(GameCommand.make("AssignManager", {"employee_id": STARTER, "enterprise_id": int(b["enterprise_id"])})).reason_code, "not_a_manager", "un ouvrier n'est pas manager")
 	check_eq(a.submit(GameCommand.make("AssignManager", {"employee_id": 9100, "enterprise_id": 99})).reason_code, "unknown_enterprise", "entreprise inconnue")
 	var w0: int = a.state.stock("wheat")
-	a.advance(8)
+	a.advance(4)
 	var base_gain: int = a.state.stock("wheat") - w0
 	check(a.submit(GameCommand.make("AssignManager", {"employee_id": 9100, "enterprise_id": int(b["enterprise_id"])})).accepted, "manager affecté")
 	var m2: Dictionary = m.duplicate(true)
@@ -907,7 +913,7 @@ func test_managers(rs: Ruleset) -> void:
 	a.state.employees.append(m2)
 	check_eq(a.submit(GameCommand.make("AssignManager", {"employee_id": 9101, "enterprise_id": int(b["enterprise_id"])})).reason_code, "manager_taken", "un seul manager par entreprise")
 	var w1: int = a.state.stock("wheat")
-	a.advance(8)
+	a.advance(4)
 	var boosted: int = a.state.stock("wheat") - w1
 	check(boosted > base_gain, "le manager augmente la production")
 	var back: GameState = GameState.from_dict(JSON.parse_string(JSON.stringify(a.state.to_dict())))
@@ -1351,7 +1357,7 @@ func test_production_sales(rs: Ruleset) -> void:
 	var n_max: int = rs.max_order_hours() * 1000 / umh
 	check_eq(a.submit(GameCommand.make("StartProduction", {"parcel_id": pid, "line": 0, "recipe": 0, "count": n_max + 1})).reason_code, "too_long", "plus de 24 h de production refusé")
 	check_eq(a.submit(GameCommand.make("StartProduction", {"parcel_id": pid, "line": 0, "recipe": 0, "count": 0})).reason_code, "invalid_count", "quantité obligatoire")
-	check(a.submit(GameCommand.make("StartProduction", {"parcel_id": pid, "line": 0, "recipe": 0, "count": n_max})).accepted, "la quantité maximale est acceptée")
+	check(_produce(rs, a, pid).accepted, "la plus grosse quantité payable en énergie est acceptée")
 	# --- 3. Marché : la publication réserve, ne rapporte rien ; l'achat encaisse une seule fois
 	var w: Array = _farm_setup(rs)
 	var m: LocalAuthority = w[0]
@@ -1937,17 +1943,26 @@ func test_manual_orders(rs: Ruleset) -> void:
 	var umh: int = ProductionRules.unit_milli_hours(rec, a.production_mult(b, 0))
 	var n_max: int = 24 * 1000 / umh
 	check_eq(a.submit(GameCommand.make("StartProduction", {"parcel_id": int(field["id"]), "line": 0, "recipe": 0, "count": n_max + 1})).reason_code, "too_long", "au-delà de 24 h : refusé")
-	check(a.submit(GameCommand.make("StartProduction", {"parcel_id": int(field["id"]), "line": 0, "recipe": 0, "count": n_max})).accepted, "tout juste 24 h : accepté")
-	for _h in 26:   # 24 h de jeu + l'arrondi d'une unité ; l'énergie (plus chère, recharge réduite) est remplie chaque heure pour ne tester que la quantité
-		a.state.energy_pool = EnergyRules.total_cap_milli(rs, a.state)
-		a.advance(1)
-	check_eq(a.state.stock("wheat"), n_max, "la quantité demandée est exactement produite, puis la ligne s'arrête")
+	# énergie : toute la commande doit être payable au départ, sinon rien ne démarre
+	var cycle_milli: int = rs.energy_cycle_cost("agriculture", rec) * 1000
+	var batch: int = ProductionRules.batch_units(rec)
+	var pool0: int = EnergyRules.now_milli(rs, a.state)
+	check(ProductionRules.order_energy_milli(cycle_milli, batch, n_max) > pool0, "24 h de blé coûtent plus d'énergie que la réserve")
+	check_eq(a.submit(GameCommand.make("StartProduction", {"parcel_id": int(field["id"]), "line": 0, "recipe": 0, "count": n_max})).reason_code, "no_energy", "pas assez d'énergie : la production ne démarre pas")
+	check_eq(EnergyRules.now_milli(rs, a.state), pool0, "refus : aucune énergie débitée")
+	check(((b["lines"] as Array)[0] as Dictionary)["queue"].is_empty(), "refus : rien en file")
+	var n_e: int = n_max
+	while ProductionRules.order_energy_milli(cycle_milli, batch, n_e) > pool0:
+		n_e -= 1
+	check(a.submit(GameCommand.make("StartProduction", {"parcel_id": int(field["id"]), "line": 0, "recipe": 0, "count": n_e})).accepted, "la plus grosse commande payable est acceptée")
+	a.advance(26)
+	check_eq(a.state.stock("wheat"), n_e, "la quantité demandée est exactement produite, puis la ligne s'arrête")
 	# énergie : coût doublé, recharge divisée par deux (blé : cycle de 4 h = 40 d'énergie ; 1 ligne recharge 3,5 → 1,75 par heure à 70 % de couverture)
 	check_eq(rs.energy_cycle_cost("agriculture", rec), 40, "énergie : un cycle de blé coûte 40")
 	check_eq(rs.energy_need_milli("agriculture", 1), 2500, "énergie : recharge de référence d'une ligne agricole = 2,5 par heure")
 	check_eq(rs.energy_sale_units_per_energy(), 10, "énergie : 10 unités livrées par point d'énergie")
 	a.advance(3)
-	check_eq(a.state.stock("wheat"), n_max, "plus aucune production sans nouveau démarrage")
+	check_eq(a.state.stock("wheat"), n_e, "plus aucune production sans nouveau démarrage")
 	# vente : même plafond, et un prix où personne n'achète est refusé
 	var c: Array = _commerce_setup(rs)
 	var s: LocalAuthority = c[0]

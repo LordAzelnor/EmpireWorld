@@ -289,6 +289,10 @@ func _start_production(payload: Dictionary) -> CommandResult:
 	var recipe: Dictionary = _rs.recipe_at(_rs.building(str(b["type"])), idx)
 	if ProductionRules.unit_milli_hours(recipe, mult) * count > _rs.max_order_hours() * 1000:
 		return CommandResult.rejected("too_long")
+	var family: String = str(_rs.building(str(b["type"]))["family"])
+	_init_energy_if_built()
+	if _energy_now() < ProductionRules.order_energy_milli(_rs.energy_cycle_cost(family, recipe) * 1000, ProductionRules.batch_units(recipe), count):
+		return CommandResult.rejected("no_energy")   # pas assez d'énergie pour toute la commande : rien ne démarre
 	q.append(_new_order(idx, count))
 	_start_all(b)
 	_save()

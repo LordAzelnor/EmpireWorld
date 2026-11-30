@@ -648,14 +648,15 @@ func _open_production_dialog(b: Dictionary, d: Dictionary) -> void:
 		if int(rec["idx"]) == _add_recipe:
 			select = items.size()
 		items.append({"id": int(rec["idx"]), "name": str((outs[0] as Dictionary)["name"]) if not outs.is_empty() else str(rec["short"]),
-			"unit_mh": ProductionRules.unit_milli_hours(rec["raw"], mult), "raw": rec["raw"], "have": have, "names": names})
+			"unit_mh": ProductionRules.unit_milli_hours(rec["raw"], mult), "raw": rec["raw"], "have": have, "names": names,
+			"e_cycle_milli": int(rec["energy_cycle"]) * 1000, "batch": int(rec["batch"])})
 	var dlg := OrderDialog.new()
 	_show_dialog(dlg)
 	dlg.confirmed.connect(func(id: Variant, qty: int, _unit: int) -> void:
 		_add_recipe = int(id)
 		queue_pressed.emit(li, int(id), qty))
 	dlg.open({"kind": "production", "title": "Démarrer une production", "go_text": "Lancer la production", "tick_s": float(_info.get("tick_s", 150.0)),
-		"max_hours": int(_info.get("max_hours", 24)), "items": items, "select": select})
+		"max_hours": int(_info.get("max_hours", 24)), "items": items, "select": select, "energy_milli": int(_info.get("energy_now_milli", 0))})
 
 
 ## Vente : les produits en stock que ce commerce accepte, avec le prix et la vitesse propres à l'emplacement.

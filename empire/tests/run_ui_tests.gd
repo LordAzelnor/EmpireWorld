@@ -382,13 +382,18 @@ func _run(size: Vector2i) -> void:
 				oq.text_changed.emit("abc")
 				check(_btn(dlg, "Lancer la production") == null, tag + "quantité invalide : lancement bloqué")
 				oq = _line_edit(dlg, 0)
-				var over: String = str(int(dlg.call("_cap")) + 1)
+				var over: String = str(int(dlg.call("_cap_time")) + 1)
 				oq.text = over
 				oq.text_changed.emit(over)
 				check(_btn(dlg, "Lancer la production") == null, tag + "plus de 24 h : lancement bloqué")
 				check(" ".join(_texts(dlg)).contains("Trop long"), tag + "plus de 24 h : explication")
 				await _press(_btn(dlg, "Blé"))
 				oq = _line_edit(dlg, 0)
+				var e_over: String = str(int(dlg.call("_cap")) + 1)   # une unité de plus que l'énergie disponible ne le permet
+				oq.text = e_over
+				oq.text_changed.emit(e_over)
+				check(_btn(dlg, "Lancer la production") == null, tag + "énergie insuffisante : lancement bloqué")
+				check(" ".join(_texts(dlg)).contains("Énergie insuffisante"), tag + "énergie insuffisante : explication")
 				oq.text = "40"
 				oq.text_changed.emit("40")
 			var cash_q: int = int(scene.call("_state").cash())
