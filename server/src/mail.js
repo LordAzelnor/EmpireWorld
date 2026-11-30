@@ -1,7 +1,9 @@
 import crypto from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import nodemailer from 'nodemailer';
 import { tx } from './db.js';
 import { digest } from './account.js';
+import { confirmationEmail } from './confirmation_email.js';
 
 export function mailTransport(config) {
   if (config.mailTransport) return config.mailTransport;
@@ -16,6 +18,10 @@ function link(config, page, token) {
 export function startMail(auth, config, log) {
   const transport = mailTransport(config);
   if (!transport) log('mail', 'Relais SMTP non configuré. Les confirmations restent en file.');
+  const map = transport && readFile(new URL('../../empire/data/biome_map_preview.png', import.meta.url)).catch(() => {
+    log('mail', 'Carte indisponible. Le lien de confirmation reste inclus.');
+    return null;
+  });
   let running,
     stopped = false;
   async function deliver() {
@@ -35,11 +41,7 @@ export function startMail(auth, config, log) {
           await transport.sendMail({
             from: config.mailFrom,
             to: row.address,
-            subject: 'Confirme ton adresse e-mail pour Empire World',
-            text:
-              'Pour confirmer ton adresse, ouvre ce lien puis choisis « Confirmer ». Il est valable 24 heures.\n\n' +
-              link(config, 'confirm', token) +
-              '\n\nSi tu n’as pas demandé cet e-mail, tu peux l’ignorer.',
+            ...confirmationEmail(link(config, 'confirm', token), await map),
           });
         } catch {
           const retry = new Date(+now + 60000 * Math.min(60, 2 ** Math.min(6, row.attempts)));

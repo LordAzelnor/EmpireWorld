@@ -62,6 +62,16 @@ test('Comptes, changement de profil, sept jours, préférences et reprise', asyn
   a.holdingId = signed.holding_id;
   assert.equal(signed.account.due_ms, Date.parse('2026-12-10T13:00:00Z'));
   const first = await link('alpha@example.test');
+  const message = sent.find(m => m.to === 'alpha@example.test');
+  const confirmation = message.text.split('\n').find(line => line.includes('/v1/email/confirm#'));
+  assert.equal(message.from, svc.config.mailFrom);
+  assert.ok(confirmation.endsWith('#' + first));
+  assert.equal(message.html.split('href="' + confirmation + '"').length - 1, 2);
+  assert.ok(message.html.includes('Confirmer mon adresse'));
+  const [map] = message.attachments;
+  assert.ok(message.html.includes('src="cid:' + map.cid + '"'));
+  assert.equal(map.content.subarray(1, 4).toString(), 'PNG');
+  assert.doesNotMatch(message.html, /<img[^>]+src="https?:/i);
   assert.equal(
     (await post(b, '/v1/auth/register', { ...registration, username: 'Third' })).error,
     'email_taken',
