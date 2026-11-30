@@ -205,6 +205,9 @@ func _initialize() -> void:
 		if args.has("--avatar-picker"):
 			scene.call("_open_avatar_picker")
 			await process_frame
+	var cd: int = args.find("--chat-demo")   # --chat-demo general|private|thread : tchat avec des messages et des profils fictifs (hors ligne)
+	if cd >= 0:
+		await _chat_demo(scene, args[cd + 1])
 	var pvs: int = args.find("--pvset")
 	var scroll_to: int = -1
 	if pvs >= 0 and scene.get("_parcel_view") != null:
@@ -383,3 +386,44 @@ func _find_dialog(n: Node) -> Node:
 		if r != null:
 			return r
 	return null
+
+
+## Tiroir du tchat rempli de données fictives (aucun serveur) pour les captures.
+func _chat_demo(scene: Node, page: String) -> void:
+	var rem := RemoteAuthority.new(scene, "http://127.0.0.1:1")
+	rem.username = "Benoit"
+	rem.holding_id = 1
+	rem.account = {"avatar": 12}
+	rem.profiles = {1: {"avatar": 12, "username": "Benoit"}, 2: {"avatar": 37, "username": "Éloïse"}, 3: {"avatar": 64, "username": "Marc"}, 4: {"avatar": 0, "username": "Zoé"}}
+	var dock := ChatDock.new()
+	var layer := CanvasLayer.new()
+	layer.layer = 40
+	scene.add_child(layer)
+	layer.add_child(dock)
+	dock.setup(rem)
+	await process_frame
+	dock._toggle(true)
+	await create_timer(0.3).timeout
+	var now_ms: float = Time.get_unix_time_from_system() * 1000.0
+	var msgs: Array = []
+	var talk: Array = [[2, "Éloïse", "Salut tout le monde, qui veut échanger du blé contre du bois ?"], [3, "Marc", "Moi ! J'ai 200 planches en stock."], [1, "Benoit", "Je te prends ça, on se met d'accord sur le prix en privé ?"], [4, "Zoé", "@Benoit bienvenue dans le monde, bonne chance !"]]
+	for i in talk.size():
+		msgs.append({"id": i + 1, "author_id": talk[i][0], "recipient_id": null, "author_username": talk[i][1], "author_name": talk[i][1], "body": talk[i][2], "time_ms": now_ms - (talk.size() - i) * 90000.0, "read_at": null, "is_own": talk[i][0] == 1})
+	dock._global._merge(msgs, false)
+	dock._global._notice.hide()
+	dock._threads = [{"peer": 2, "username": "Éloïse", "name": "Éloïse", "body": "Parfait, on dit 12 $ la planche ?", "unread": 2, "id": 9}, {"peer": 3, "username": "Marc", "name": "Marc", "body": "Merci pour la livraison !", "unread": 0, "id": 8}, {"peer": 4, "username": "Zoé", "name": "Zoé", "body": "À bientôt", "unread": 0, "id": 7}]
+	dock._unread_total = 2
+	if page == "private" or page == "thread":
+		dock._show_page("private")
+		dock._unread_total = 2
+		dock._style_tabs()
+		if page == "thread":
+			dock.open_thread(2, "Éloïse")
+			await process_frame
+			var pm: Array = [{"id": 10, "author_id": 2, "recipient_id": 1, "author_username": "Éloïse", "author_name": "Éloïse", "body": "Parfait, on dit 12 $ la planche ?", "time_ms": now_ms - 120000.0, "read_at": null, "is_own": false}, {"id": 11, "author_id": 1, "recipient_id": 2, "author_username": "Benoit", "author_name": "Benoit", "body": "Marché conclu, j'envoie le virement.", "time_ms": now_ms - 60000.0, "read_at": null, "is_own": true}]
+			dock._thread._merge(pm, false)
+			dock._thread._notice.hide()
+		else:
+			dock._render_list()
+	for k in 6:
+		await process_frame

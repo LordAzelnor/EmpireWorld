@@ -8,8 +8,11 @@ var _tab := Button.new()
 var _mention_badge: Label
 var _mention_revision := 0
 var _drawer := PanelContainer.new()
-var _shade := ModalBackdrop.new()
-var _modal := PanelContainer.new()
+var _tab_general: Button
+var _tab_private: Button
+var _general_holder: VBoxContainer
+var _private_holder: VBoxContainer
+var _page := "general"
 var _thread: ChatThread
 var _global: ChatThread
 var _inbox_scroll: ScrollContainer
@@ -17,7 +20,6 @@ var _inbox_y := 0
 var _list: VBoxContainer
 var _threads: Array = []
 var _drafts: Dictionary = {}
-var _from_inbox := false
 var _open := false
 var _slide := 0.0
 var _tween: Tween
@@ -29,7 +31,7 @@ var _global_last := 0
 var _inbox_error := ""
 var _layout_key := Rect2()
 var _layout_in := 0.0
-var _previous_focus: WeakRef
+var _unread_total := 0
 
 func setup(authority: RemoteAuthority) -> void:
 	remote = authority
@@ -37,8 +39,9 @@ func setup(authority: RemoteAuthority) -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	add_child(_drawer)
 	_drawer.mouse_filter = MOUSE_FILTER_STOP
-	_drawer.add_theme_stylebox_override("panel", UiTheme.panel())
+	_drawer.add_theme_stylebox_override("panel", UiTheme.a_box(UiTheme.A_BG, UiTheme.A_BORDER, 0, 4, UiTheme.sp(10)))
 	_drawer.hide()
+	_build_drawer()
 	var glyph_size := UiTheme.fs(40, 25)
 	var glyph := UiIcon.make(UiIcon.Kind.CHAT, glyph_size)
 	_tab.add_child(glyph)
@@ -63,21 +66,16 @@ func setup(authority: RemoteAuthority) -> void:
 	_mention_badge.set_anchors_and_offsets_preset(PRESET_TOP_RIGHT)
 	_mention_badge.grow_horizontal = GROW_DIRECTION_BEGIN
 	_mention_badge.hide()
-	_tab.pressed.connect(func() -> void: _toggle(not _open))
+	_tab.pressed.connect(func() -> void:
+		if _open:
+			_toggle(false)
+		else:
+			_show_page("general")
+			_toggle(true))
 	add_child(_tab)
 	_tab.custom_minimum_size.y = maxf(_tab.get_minimum_size().y, UiTheme.tap()) * 1.25
 	_tab.add_theme_font_size_override("font_size", UiTheme.fs(25, 17))
 	_update_tab()
-	add_child(_shade)
-	_shade.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
-	_shade.color = Color(0.025, 0.08, 0.09, 0.72)
-	_shade.mouse_filter = MOUSE_FILTER_STOP
-	_shade.hide()
-	_shade.panel = _modal
-	_shade.dismissed.connect(close_top)
-	_modal.mouse_filter = MOUSE_FILTER_STOP
-	_shade.add_child(_modal)
-	_modal.add_theme_stylebox_override("panel", UiTheme.panel())
 	if remote != null:
 		remote.chat_event.connect(_event)
 		remote.chat_connected.connect(_connected)
@@ -116,7 +114,7 @@ func _event(event: Dictionary) -> void:
 			_set_mentioned(true)
 			_refresh_mentions()
 		_global_last = maxi(_global_last, int(event.message.id))
-		if _open:
+		if _open and _page == "general":
 			_global_seen = _global_last
 		_update_tab()
 		if is_instance_valid(_global):
@@ -130,6 +128,9 @@ func _update_tab() -> void:
 	_tab.text = "◀" if _open else "▸"
 	if not _open and _global_last > _global_seen:
 		_tab.text += " •"
+	if _tab_general != null:
+		var fresh: bool = _page != "general" and _global_last > _global_seen
+		_tab_general.text = "Général" + (" •" if fresh else "")
 
 func refresh_inbox() -> void:
 	if remote == null or not visible:
@@ -147,7 +148,9 @@ func refresh_inbox() -> void:
 		_inbox_error = str(r.get("error", ""))
 		if not r.has("error"):
 			_threads = r.threads
-			unread_changed.emit(int(r.total))
+			_unread_total = int(r.total)
+			_style_tabs()
+			unread_changed.emit(_unread_total)
 		if is_instance_valid(_list):
 			_render_list()
 		if not _pending:
@@ -165,9 +168,7 @@ func _toggle(open: bool) -> void:
 	if open:
 		_global_seen = _global_last
 		_drawer.show()
-		if not is_instance_valid(_global):
-			_global = _new_chat(_drawer, "global", "Tchat global")
-			_global.closed.connect(func() -> void: _toggle(false))
+		_ensure_global()
 	else:
 		_release_edit(_drawer)
 	if is_instance_valid(_global):
@@ -178,9 +179,81 @@ func _toggle(open: bool) -> void:
 	_tween = create_tween()
 	_tween.tween_method(_set_slide, _slide, 1.0 if open else 0.0, 0.18).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	if open:
-		_tween.tween_callback(_global.set_process.bind(true))
+		_tween.tween_callback(func() -> void:
+			if is_instance_valid(_global):
+				_global.set_process(true))
 	else:
 		_tween.tween_callback(_drawer.hide)
+
+
+func _ensure_global() -> void:
+	if not is_instance_valid(_global):
+		_global = _new_chat(_general_holder, "global", "Tchat général")
+		_global.size_flags_vertical = SIZE_EXPAND_FILL
+
+
+## Tiroir : en-tête (onglets Général / Privé, fermeture) puis une page à la fois.
+func _build_drawer() -> void:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", UiTheme.sp(8))
+	_drawer.add_child(box)
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", UiTheme.sp(6))
+	box.add_child(header)
+	_tab_general = Button.new()
+	_tab_general.text = "Général"
+	_tab_general.size_flags_horizontal = SIZE_EXPAND_FILL
+	_tab_general.pressed.connect(_show_page.bind("general"))
+	header.add_child(_tab_general)
+	_tab_private = Button.new()
+	_tab_private.size_flags_horizontal = SIZE_EXPAND_FILL
+	_tab_private.pressed.connect(_show_page.bind("private"))
+	header.add_child(_tab_private)
+	var close := Button.new()
+	close.text = "×"
+	close.accessibility_name = "Fermer"
+	UiTheme.atlas_button(close, "secondary", UiTheme.tap(), UiTheme.fs(26, 18))
+	close.pressed.connect(func() -> void: _toggle(false))
+	header.add_child(close)
+	_general_holder = VBoxContainer.new()
+	_general_holder.size_flags_vertical = SIZE_EXPAND_FILL
+	box.add_child(_general_holder)
+	_private_holder = VBoxContainer.new()
+	_private_holder.size_flags_vertical = SIZE_EXPAND_FILL
+	box.add_child(_private_holder)
+	_private_holder.hide()
+	_style_tabs()
+
+
+func _style_tabs() -> void:
+	_tab_private.text = "Privé" + (" (%d)" % _unread_total if _unread_total > 0 else "")
+	_tab_private.accessibility_name = "Messages privés" + (", %d non lus" % _unread_total if _unread_total > 0 else "")
+	var fs := UiTheme.fs(24, 15)
+	UiTheme.atlas_button(_tab_general, "primary" if _page == "general" else "secondary", UiTheme.tap(), fs)
+	UiTheme.atlas_button(_tab_private, "primary" if _page == "private" else "secondary", UiTheme.tap(), fs)
+
+
+func _show_page(page: String) -> void:
+	_page = page
+	_general_holder.visible = page == "general"
+	_private_holder.visible = page == "private"
+	if page == "general":
+		_global_seen = _global_last
+		_release_edit(_private_holder)
+		_ensure_global_if_open()
+	else:
+		_release_edit(_general_holder)
+		if _private_holder.get_child_count() == 0:
+			_show_inbox()
+		refresh_inbox()
+	_style_tabs()
+	_update_tab()
+
+
+func _ensure_global_if_open() -> void:
+	if _open:
+		_ensure_global()
+
 
 func _release_edit(parent: Control) -> void:
 	var focus := get_viewport().gui_get_focus_owner()
@@ -206,82 +279,120 @@ func _process(delta: float) -> void:
 func _layout(rect: Rect2) -> void:
 	if rect.size.x <= 0:
 		return
-	var w := minf(maxf(570, UiTheme.sp(310)), rect.size.x * 0.62)
+	var w := minf(maxf(640, UiTheme.sp(330)), rect.size.x * 0.66)
 	var pad := float(UiTheme.sp(4))
 	var h := maxf(1, rect.size.y - 2 * pad)
 	_drawer.size = Vector2(w, h)
 	_drawer.position = rect.position + Vector2(-(1.0 - _slide) * w, pad)
 	_tab.position = rect.position + Vector2(_slide * w, (rect.size.y - _tab.size.y) / 2)
-	var mw := minf(maxf(780, rect.size.x * 0.56), rect.size.x - 2 * pad)
-	var mh := minf(820, h)
-	_modal.size = Vector2(mw, mh)
-	_modal.position = rect.get_center() - _modal.size / 2
 
-func _clear_modal() -> void:
-	_release_edit(_modal)
+func _clear_private() -> void:
+	_release_edit(_private_holder)
 	_thread = null
-	_list = null
 	_inbox_scroll = null
-	for child in _modal.get_children():
-		_modal.remove_child(child)
+	_list = null
+	for child in _private_holder.get_children():
+		_private_holder.remove_child(child)
 		child.queue_free()
-
-func _enter_modal() -> void:
-	if not _shade.visible:
-		var origin := get_viewport().gui_get_focus_owner()
-		_previous_focus = weakref(origin) if origin else null
-	_shade.show()
 
 
 func _input(event: InputEvent) -> void:
-	if visible and (_open or _shade.visible) and event.is_action_pressed("ui_cancel"):
+	if not visible or not _open:
+		return
+	if event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
 		close_top()
+		return
+	# Un appui hors du tiroir (et de sa languette) le ferme ; une fenêtre modale ouverte garde la priorité.
+	var point := Vector2.ZERO
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+		point = event.position
+	elif event is InputEventScreenTouch and event.pressed:
+		point = event.position
+	else:
+		return
+	for modal: ModalBackdrop in get_tree().get_nodes_in_group(&"modal_backdrops"):
+		if modal.is_visible_in_tree() and not modal.is_queued_for_deletion():
+			return
+	if _contains(_drawer, point) or _contains(_tab, point):
+		return
+	get_viewport().set_input_as_handled()
+	_toggle(false)
 
 
-func open_thread(peer: int, display_name: String, from_inbox := false) -> void:
-	if from_inbox and _inbox_scroll:
-		_inbox_y = _inbox_scroll.scroll_vertical
-	_clear_modal()
-	if _open:
-		_toggle(false)
-	_from_inbox = from_inbox
-	_enter_modal()
-	_thread = _new_chat(_modal, str(peer), display_name)
-	_thread.closed.connect(close_top)
+func _contains(control: Control, point: Vector2) -> bool:
+	return Rect2(Vector2.ZERO, control.size).has_point(control.get_global_transform_with_canvas().affine_inverse() * point)
+
+
+func open_thread(peer: int, display_name: String, _from_inbox := false) -> void:
+	_page = "private"
+	_general_holder.hide()
+	_private_holder.show()
+	_clear_private()
+	_open_thread_view(peer, display_name)
+	_style_tabs()
+	if not _open:
+		_toggle(true)
+
 
 func open_inbox(restore := false) -> void:
 	if not restore:
 		_inbox_y = 0
-	_clear_modal()
-	if _open:
-		_toggle(false)
-	_enter_modal()
-	var box := VBoxContainer.new()
-	_modal.add_child(box)
-	var header := HBoxContainer.new()
-	box.add_child(header)
-	var title := UiTheme.a_label("Messagerie", UiTheme.fs(34, 18), UiTheme.A_TEXT, true)
-	title.size_flags_horizontal = SIZE_EXPAND_FILL
-	header.add_child(title)
-	var close := Button.new()
-	close.text = "×"
-	close.accessibility_name = "Fermer"
-	UiTheme.atlas_button(close, "secondary", UiTheme.tap(), UiTheme.fs(26, 18))
-	close.pressed.connect(close_top)
-	header.add_child(close)
+	_show_page("private")
+	if _private_holder.get_child_count() == 0 or _thread != null:
+		_show_inbox()
+	if not _open:
+		_toggle(true)
+
+
+func _avatar_of(peer: int) -> int:
+	return int(remote.profiles.get(peer, {}).get("avatar", 0)) if remote != null else 0
+
+
+func _open_thread_view(peer: int, display_name: String) -> void:
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", UiTheme.sp(8))
+	_private_holder.add_child(head)
+	var back := Button.new()
+	back.text = "‹ Conversations"
+	back.accessibility_name = "Retour aux conversations"
+	UiTheme.atlas_button(back, "secondary", UiTheme.tap(), UiTheme.fs(22, 14))
+	back.pressed.connect(_back_to_inbox)
+	head.add_child(back)
+	var side := float(UiTheme.fs(44, 30))
+	var slot := Control.new()
+	slot.custom_minimum_size = Vector2(side, side)
+	slot.size_flags_vertical = SIZE_SHRINK_CENTER
+	slot.add_child(AvatarAtlas.badge(_avatar_of(peer), display_name, side))
+	head.add_child(slot)
+	var who := UiTheme.a_label(display_name, UiTheme.fs(28, 17), UiTheme.A_TEXT, true)
+	who.size_flags_horizontal = SIZE_EXPAND_FILL
+	who.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	head.add_child(who)
+	_thread = _new_chat(_private_holder, str(peer), display_name)
+	_thread.size_flags_vertical = SIZE_EXPAND_FILL
+
+
+func _back_to_inbox() -> void:
+	_show_inbox()
+	refresh_inbox()
+
+
+func _show_inbox() -> void:
+	_clear_private()
 	var scroll := ScrollContainer.new()
 	_inbox_scroll = scroll
 	UiTheme.touch_scroll(scroll)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = SIZE_EXPAND_FILL
-	box.add_child(scroll)
+	_private_holder.add_child(scroll)
 	_list = VBoxContainer.new()
 	_list.size_flags_horizontal = SIZE_EXPAND_FILL
+	_list.add_theme_constant_override("separation", UiTheme.sp(6))
 	scroll.add_child(_list)
 	_render_list()
 	scroll.set_deferred("scroll_vertical", _inbox_y)
-	refresh_inbox()
+
 
 func _render_list() -> void:
 	for child in _list.get_children():
@@ -294,50 +405,92 @@ func _render_list() -> void:
 		retry.pressed.connect(refresh_inbox)
 		_list.add_child(retry)
 	elif _threads.is_empty():
-		_list.add_child(UiTheme.a_label("Aucune conversation" if remote != null else "La messagerie nécessite le mode en ligne.", UiTheme.fs(24, 14), UiTheme.A_SOFT))
+		var empty := UiTheme.a_label("Aucune conversation. Ouvre la fiche d'un joueur depuis le classement pour lui écrire." if remote != null else "La messagerie nécessite le mode en ligne.", UiTheme.fs(24, 14), UiTheme.A_SOFT)
+		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_list.add_child(empty)
 	for entry: Dictionary in _threads:
-		var btn := Button.new()
-		var count := int(entry.unread)
-		btn.text = str(entry.get("username",entry.name)) + (" · %d non lu%s" % [count, "s" if count > 1 else ""] if count > 0 else "") + "\n" + str(entry.body).replace("\n", " ")
-		btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		UiTheme.atlas_button(btn, "secondary", UiTheme.tap(), UiTheme.fs(23, 14))
-		btn.pressed.connect(open_thread.bind(int(entry.peer), str(entry.get("username",entry.name)), true))
-		_list.add_child(btn)
+		_list.add_child(_inbox_row(entry))
+
+
+## Une conversation : avatar, nom, aperçu du dernier message, pastille de non-lus.
+func _inbox_row(entry: Dictionary) -> Button:
+	var name := str(entry.get("username", entry.name))
+	var count := int(entry.unread)
+	var side := float(UiTheme.fs(48, 34))
+	var btn := Button.new()
+	UiTheme.atlas_button(btn, "secondary", maxf(side + 2.0 * UiTheme.sp(10), float(UiTheme.fs(88, 62))), UiTheme.fs(22, 14))
+	btn.accessibility_name = name + (", %d non lus" % count if count > 0 else "")
+	btn.pressed.connect(open_thread.bind(int(entry.peer), name))
+	var margin := MarginContainer.new()
+	margin.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	margin.mouse_filter = MOUSE_FILTER_IGNORE
+	for side_name in ["left", "right", "top", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side_name, UiTheme.sp(8))
+	btn.add_child(margin)
+	var line := HBoxContainer.new()
+	line.mouse_filter = MOUSE_FILTER_IGNORE
+	line.add_theme_constant_override("separation", UiTheme.sp(10))
+	margin.add_child(line)
+	var slot := Control.new()
+	slot.custom_minimum_size = Vector2(side, side)
+	slot.mouse_filter = MOUSE_FILTER_IGNORE
+	slot.size_flags_vertical = SIZE_SHRINK_CENTER
+	slot.add_child(AvatarAtlas.badge(_avatar_of(int(entry.peer)), name, side))
+	line.add_child(slot)
+	var col := VBoxContainer.new()
+	col.mouse_filter = MOUSE_FILTER_IGNORE
+	col.size_flags_horizontal = SIZE_EXPAND_FILL
+	col.size_flags_vertical = SIZE_SHRINK_CENTER
+	line.add_child(col)
+	var who := UiTheme.a_label(name, UiTheme.fs(23, 14), UiTheme.A_TEXT, true)
+	who.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	who.clip_text = true
+	col.add_child(who)
+	var preview := UiTheme.a_label(str(entry.body).replace("\n", " "), UiTheme.fs(20, 12), UiTheme.A_ACTION if count > 0 else UiTheme.A_SOFT)
+	preview.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	preview.clip_text = true
+	col.add_child(preview)
+	if count > 0:
+		var pill := UiTheme.a_label(str(count), UiTheme.fs(20, 13), UiTheme.A_BG, true)
+		var pill_style := UiTheme.a_box(UiTheme.A_ACTION, UiTheme.A_ACTION, 0, 12, 8)
+		pill_style.content_margin_top = 0
+		pill_style.content_margin_bottom = 0
+		pill.add_theme_stylebox_override("normal", pill_style)
+		pill.size_flags_vertical = SIZE_SHRINK_CENTER
+		pill.mouse_filter = MOUSE_FILTER_IGNORE
+		line.add_child(pill)
+	return btn
+
 
 func close_top() -> bool:
-	if _shade.visible:
-		if _thread and _from_inbox:
-			open_inbox(true)
-		else:
-			_clear_modal()
-			_shade.hide()
-			if _previous_focus:
-				var origin: Control = _previous_focus.get_ref()
-				if origin and origin.is_visible_in_tree():
-					origin.grab_focus()
-				_previous_focus = null
-		return true
 	if _open:
-		_toggle(false)
+		if _page == "private" and _thread != null:
+			_back_to_inbox()
+		else:
+			_toggle(false)
 		return true
 	return false
+
 
 func reset_session() -> void:
 	_generation += 1
 	_mention_revision += 1
 	_set_mentioned(false)
 	_refreshing = false
-	_clear_modal()
-	_shade.hide()
+	_clear_private()
+	_page = "general"
+	_general_holder.show()
+	_private_holder.hide()
 	_toggle(false)
 	if _global:
-		_drawer.remove_child(_global)
+		_general_holder.remove_child(_global)
 		_global.queue_free()
 		_global = null
 	_threads.clear()
 	_drafts.clear()
 	_global_seen = 0
 	_global_last = 0
+	_unread_total = 0
+	_style_tabs()
 	unread_changed.emit(0)
 	hide()

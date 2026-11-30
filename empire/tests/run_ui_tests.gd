@@ -318,6 +318,23 @@ func _run(size: Vector2i) -> void:
 	check(world_map._zoom == zoom_before, tag + "la molette sur le tchat laisse la carte immobile")
 	scene.call("_go_back")
 	check(not chat._open, tag + "retour referme le tiroir")
+	# Tiroir à deux onglets (Général / Privé) ; un appui hors du tiroir le ferme sans traverser vers la carte.
+	chat._tab.pressed.emit()
+	await create_timer(0.22).timeout
+	check(chat._page == "general" and chat._general_holder.visible and not chat._private_holder.visible, tag + "tchat : onglet Général par défaut")
+	chat._tab_private.pressed.emit()
+	check(chat._page == "private" and chat._private_holder.visible and not chat._general_holder.visible, tag + "tchat : onglet Privé")
+	check(" ".join(_texts(chat._private_holder)).contains("La messagerie nécessite le mode en ligne."), tag + "tchat : liste privée en solo")
+	chat._tab_general.pressed.emit()
+	check(chat._page == "general", tag + "tchat : retour à l'onglet Général")
+	var zoom_outside := world_map._zoom
+	_click(root.get_final_transform() * Vector2(chat.size.x * 0.96, chat.size.y * 0.5))
+	check(not chat._open, tag + "clic hors du tchat : le tiroir se ferme")
+	check(world_map._zoom == zoom_outside, tag + "le clic de fermeture ne traverse pas vers la carte")
+	mail.pressed.emit()
+	check(chat._open and chat._page == "private", tag + "l'enveloppe ouvre l'onglet Privé")
+	scene.call("_go_back")
+	check(not chat._open, tag + "retour referme le tiroir (privé)")
 	_mention_completion(scene, tag)
 	await _outside_modal(scene, chat, tag)
 	_map_zoom(scene, tag)

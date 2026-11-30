@@ -1,7 +1,6 @@
 class_name ChatThread
 extends VBoxContainer
 ## Un compositeur appartient à un seul canal durant toute sa vie.
-signal closed
 
 var remote: RemoteAuthority
 var channel: String
@@ -15,6 +14,7 @@ var _edit := LineEdit.new()
 var _send := Button.new()
 var _notice: Label
 var _empty: Label
+var _badges: Array = []   # [{slot, author, name}] : repeints quand les profils (avatars) changent
 var _messages: Dictionary = {}
 var _unread: Dictionary = {}
 var _sending := false
@@ -36,18 +36,6 @@ func setup(authority: RemoteAuthority, destination: String, display_name: String
 	channel = destination
 	correspondent = display_name
 	drafts = saved
-	var head := HBoxContainer.new()
-	add_child(head)
-	var title := UiTheme.a_label("Tchat global" if channel == "global" else "Discussion avec " + correspondent, UiTheme.fs(32, 17), UiTheme.A_TEXT, true)
-	title.size_flags_horizontal = SIZE_EXPAND_FILL
-	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	head.add_child(title)
-	var close := Button.new()
-	close.text = "×"
-	close.accessibility_name = "Fermer"
-	UiTheme.atlas_button(close, "secondary", UiTheme.tap(), UiTheme.fs(28, 18))
-	close.pressed.connect(func() -> void: closed.emit())
-	head.add_child(close)
 	_older.text = "Messages précédents"
 	_style(_older)
 	_older.hide()
@@ -57,6 +45,7 @@ func setup(authority: RemoteAuthority, destination: String, display_name: String
 	UiTheme.touch_scroll(_scroll)
 	add_child(_scroll)
 	_rows.size_flags_horizontal = SIZE_EXPAND_FILL
+	_rows.add_theme_constant_override("separation", UiTheme.sp(6))
 	var history := VBoxContainer.new()
 	history.size_flags_horizontal = SIZE_EXPAND_FILL
 	_scroll.add_child(history)
@@ -65,27 +54,27 @@ func setup(authority: RemoteAuthority, destination: String, display_name: String
 	_empty = UiTheme.a_label("", UiTheme.fs(23, 14), UiTheme.A_SOFT)
 	_rows.add_child(_empty)
 	_style(_latest)
-	_latest.text = "Récents ↓"
+	_latest.text = "↓ Messages récents"
 	_latest.tooltip_text = "Voir les messages les plus récents"
 	_latest.pressed.connect(_bottom)
-	head.add_child(_latest)
+	add_child(_latest)
 	_latest.hide()
 	_notice = UiTheme.a_label("", UiTheme.fs(20, 12), UiTheme.A_WARN)
 	add_child(_notice)
 	_notice.hide()
-	var destination_label := "Tchat global" if channel == "global" else "À " + correspondent
-	if channel == "global" and remote != null:
-		destination_label += " · @" + remote.username
-	var caption := UiTheme.a_label(destination_label, UiTheme.fs(20, 13), UiTheme.A_ACTION, true)
-	caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	add_child(caption)
 	var composer := HBoxContainer.new()
 	add_child(composer)
-	_edit.placeholder_text = "Ton message…"
+	_edit.placeholder_text = "Écrire à tous…" if channel == "global" else "Écrire à " + correspondent + "…"
 	_edit.accessibility_name = "Message pour " + correspondent
 	_edit.max_length = 500
 	_edit.size_flags_horizontal = SIZE_EXPAND_FILL
 	_edit.add_theme_font_size_override("font_size", UiTheme.fs(24, 16))
+	_edit.add_theme_color_override("font_color", UiTheme.A_TEXT)
+	_edit.add_theme_color_override("caret_color", UiTheme.A_ACTION)
+	_edit.add_theme_stylebox_override("normal", UiTheme.a_box(UiTheme.A_BG, UiTheme.A_BORDER, 0, 4, 10))
+	var edit_focus: StyleBoxFlat = UiTheme.a_box(UiTheme.A_BG, UiTheme.A_FOCUS, 0, 4, 10)
+	edit_focus.set_border_width_all(2)
+	_edit.add_theme_stylebox_override("focus", edit_focus)
 	composer.add_child(_edit)
 	_send.text = "Envoyer"
 	UiTheme.atlas_button(_send, "primary", UiTheme.tap(), UiTheme.fs(24, 15))
@@ -111,6 +100,7 @@ func setup(authority: RemoteAuthority, destination: String, display_name: String
 		picker.setup(remote, _edit)
 		picker.visibility_changed.connect(func() -> void: _scroll.visible = not picker.visible)
 	remote.chat_connected.connect(_reconnect)
+	remote.profiles_changed.connect(_repaint_badges)
 	_load("")
 
 func _style(button: Button) -> void:
@@ -239,22 +229,39 @@ func _merge(batch: Array, prepend: bool) -> void:
 		if _messages.has(id):
 			continue
 		var own := _is_own(msg)
-		var row := VBoxContainer.new()
 		var seconds := int(float(msg.time_ms) / 1000.0)
 		var local: Dictionary = Time.get_datetime_dict_from_unix_time(seconds + int(Time.get_time_zone_from_system().bias) * 60)
 		var stamp := "%02d/%02d · %02d:%02d" % [local.day, local.month, local.hour, local.minute]
-		var author := "@" + str(msg.author_username) if msg.has("author_username") else str(msg.author_name)
-		if own:
-			author = "Toi · " + author
-		var by := UiTheme.a_label("%s · %s" % [author, stamp], UiTheme.fs(18, 12), UiTheme.A_ACTION if own else UiTheme.A_SOFT)
-		by.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		var body := UiTheme.a_label(str(msg.body), UiTheme.fs(25, 15), UiTheme.A_TEXT)
+		var author: String = str(msg.author_username) if msg.has("author_username") else str(msg.author_name)
+		var row := PanelContainer.new()
+		row.size_flags_horizontal = SIZE_EXPAND_FILL
+		var box: StyleBoxFlat = UiTheme.a_box(UiTheme.A_PANEL.lightened(0.07), UiTheme.A_ACTION.darkened(0.2) if own else UiTheme.A_BORDER, 0, 4, UiTheme.sp(8))
+		row.add_theme_stylebox_override("panel", box)
+		var line := HBoxContainer.new()
+		line.add_theme_constant_override("separation", UiTheme.sp(8))
+		row.add_child(line)
+		var side: float = float(UiTheme.fs(44, 30))
+		var slot := Control.new()
+		slot.custom_minimum_size = Vector2(side, side)
+		slot.size_flags_vertical = SIZE_SHRINK_BEGIN
+		line.add_child(slot)
+		_badges.append({"slot": slot, "author": int(msg.author_id), "name": author, "side": side})
+		_paint_badge(_badges.back())
+		var col := VBoxContainer.new()
+		col.size_flags_horizontal = SIZE_EXPAND_FILL
+		col.add_theme_constant_override("separation", 2)
+		line.add_child(col)
+		var head := HBoxContainer.new()
+		col.add_child(head)
+		var who := UiTheme.a_label(author, UiTheme.fs(21, 13), UiTheme.A_ACTION if own else UiTheme.A_TEXT, true)
+		who.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		who.size_flags_horizontal = SIZE_EXPAND_FILL
+		head.add_child(who)
+		head.add_child(UiTheme.a_label(stamp, UiTheme.fs(17, 11), UiTheme.A_SOFT))
+		var body := UiTheme.a_label(str(msg.body), UiTheme.fs(24, 15), UiTheme.A_TEXT)
 		body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		if own:
-			by.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-			body.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		row.add_child(by)
-		row.add_child(body)
+		body.size_flags_horizontal = SIZE_EXPAND_FILL
+		col.add_child(body)
 		_rows.add_child(row)
 		_messages[id] = row
 		if bool(msg.get("mention_unread", false)) or (channel != "global" and not own and msg.read_at == null):
@@ -281,6 +288,30 @@ func _merge(batch: Array, prepend: bool) -> void:
 	else:
 		_latest.show()
 	_positioning -= 1
+
+## Avatar du joueur `author` (profil public, ou compte pour soi) dans sa pastille.
+func _avatar_of(author: int) -> int:
+	if remote == null:
+		return 0
+	if author == remote.holding_id:
+		return int(remote.account.get("avatar", 0))
+	return int(remote.profiles.get(author, {}).get("avatar", 0))
+
+
+func _paint_badge(entry: Dictionary) -> void:
+	var slot: Control = entry["slot"]
+	if not is_instance_valid(slot):
+		return
+	for c in slot.get_children():
+		slot.remove_child(c)
+		c.queue_free()
+	slot.add_child(AvatarAtlas.badge(_avatar_of(int(entry["author"])), str(entry["name"]), float(entry["side"])))
+
+
+func _repaint_badges() -> void:
+	for entry: Dictionary in _badges:
+		_paint_badge(entry)
+
 
 func _process(dt: float) -> void:
 	if remote == null or not _scroll.is_visible_in_tree() or not _initial or _positioning > 0:

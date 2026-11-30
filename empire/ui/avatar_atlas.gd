@@ -32,3 +32,40 @@ static func texture(index: int) -> Texture2D:
 	var tex: ImageTexture = ImageTexture.create_from_image(_image.get_region(Rect2i((i % COLS) * CELL, (i / COLS) * CELL, CELL, CELL)))
 	_cache[index] = tex
 	return tex
+
+
+## Pastille ronde d'un joueur : avatar dans un anneau vert, ou initiale du pseudo si le joueur n'en a pas choisi.
+## Remplit tout son parent (qui fixe la taille) ; `side` sert au rayon et à la taille de l'initiale.
+static func badge(avatar: int, pseudo: String, side: float) -> Control:
+	var root := Control.new()
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var ring := Panel.new()
+	ring.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var st := StyleBoxFlat.new()
+	st.bg_color = UiTheme.NAVY_DARK
+	st.set_corner_radius_all(int(side / 2.0))
+	st.set_border_width_all(2)
+	st.border_color = UiTheme.GREEN
+	ring.add_theme_stylebox_override("panel", st)
+	ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(ring)
+	var tex: Texture2D = texture(avatar)
+	if tex != null:
+		var face := TextureRect.new()
+		face.texture = tex
+		face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		face.stretch_mode = TextureRect.STRETCH_SCALE
+		face.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 3)
+		var mat := ShaderMaterial.new()
+		mat.shader = preload("res://empire/ui/rank_banners/avatar_rond.gdshader")
+		face.material = mat
+		face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		root.add_child(face)
+	else:
+		var ini := UiTheme.a_label(pseudo.strip_edges().left(1).to_upper(), int(side * 0.5), UiTheme.A_TEXT, true)
+		ini.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		ini.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		ini.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		root.add_child(ini)
+	return root
