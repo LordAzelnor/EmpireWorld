@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { PNG } from 'pngjs';
 import {
   Player,
   startDb,
@@ -154,16 +153,13 @@ test('Comptes, changement de profil, sept jours, préférences et reprise', asyn
   await post(b, '/v1/chat/global', { body: '@Alpha2 bonjour', send_id: 'after-name-change' });
   assert.equal((await a.http('GET', '/v1/chat/mentions')).unread, true);
   a.closeWs();
-  const image = new PNG({ width: 2, height: 2 });
-  image.data.fill(155);
-  assert.equal((await update('logo', PNG.sync.write(image).toString('base64'))).status, 200);
-  const publicLogo = (await b.http('GET', '/v1/profiles/' + a.holdingId + '/logo')).logo;
-  assert.ok(publicLogo);
-  assert.equal((await update('logo', 'invalid')).error, 'bad_logo');
-  assert.equal((await b.http('GET', '/v1/profiles/' + a.holdingId + '/logo')).logo, publicLogo);
+  assert.equal((await update('avatar', 37)).status, 200);
+  assert.equal((await update('avatar', 101)).error, 'bad_avatar');
+  assert.equal((await update('avatar', 'x')).error, 'bad_avatar');
   const peer = (await b.http('GET', '/v1/profiles')).profiles.find((p) => p.id === a.holdingId);
   assert.equal(peer.username, 'Alpha2');
   assert.equal(peer.company_name, 'Nord');
+  assert.equal(peer.avatar, 37);
   assert.ok(!JSON.stringify([peer, (await b.sync()).state]).includes('@example.test'));
   const renamed = (await a.sync()).state;
   for (const key of ['owners', 'buildings', 'employees', 'stocks', 'enterprises'])
@@ -175,15 +171,15 @@ test('Comptes, changement de profil, sept jours, préférences et reprise', asyn
   const reconnect = new Player(svc.base, 'Alpha2');
   assert.equal((await reconnect.login('initial-1234')).status, 401);
   const saved = (await reconnect.login('replacement')).account;
-  assert.equal(saved.logo, publicLogo);
+  assert.equal(saved.avatar, 37);
   assert.equal(saved.company_name, 'Nord');
   assert.equal(saved.marketing, false);
   now = new Date(+now + 61000);
   assert.equal((await update('email', 'newer@example.test')).email, 'next@example.test');
   assert.equal((await confirm(await link('newer@example.test'))).status, 200);
   assert.equal((await a.http('GET', '/v1/account')).email, 'newer@example.test');
-  assert.equal((await update('logo', '')).logo, '');
-  assert.equal((await b.http('GET', '/v1/profiles/' + a.holdingId + '/logo')).logo, '');
+  assert.equal((await update('avatar', '')).avatar, null);
+  assert.equal((await b.http('GET', '/v1/profiles')).profiles.find((p) => p.id === a.holdingId).avatar, null);
   // Date civile au changement d'heure et fermeture effective d'un socket inactif.
   now = new Date('2027-03-24T13:00:00Z');
   const spring = new Player(svc.base, 'Equinoxe');

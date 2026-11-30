@@ -1,0 +1,4 @@
+Avatars de profil (avatars_atlas.webp) : collection « Empire World — 100 avatars de profil », 10 x 10 cases de 128 px, ordre de lecture.
+Licence CC0 1.0 Universel (https://creativecommons.org/publicdomain/zero/1.0/) : usage commercial, modification et redistribution libres, sans attribution obligatoire.
+Séries : 001-025 Bestiaire · 026-050 Reliques et inventions · 051-075 Masques et esprits · 076-100 Mondes et phénomènes.
+La même planche sert au portail de compte (server/account-web/avatars.webp, noms dans account.js).

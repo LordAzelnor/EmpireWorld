@@ -532,7 +532,7 @@ func _refresh_all() -> void:
 		_hud.set_level(st.level(), float(int(st.society.get("xp", 0))) / float(rs.xp_to_next(st.level())))
 		if Authority.is_remote:
 			var rem := Authority.current as RemoteAuthority
-			_hud.set_identity(rem.username, str(rem.account.get("logo", "")))
+			_hud.set_identity(rem.username, int(rem.account.get("avatar", 0)))
 		else:
 			_hud.set_identity(str(st.society.get("name", "")))
 		_hud.set_parcels_text("%d/%d" % [st.owned_count(), rs.max_parcels(st.level())])
@@ -1065,7 +1065,7 @@ func _all_rank_entries(st: GameState) -> Array:
 			var profile: Dictionary = remote.profiles.get(id,{})
 			row["company_name"] = profile.get("company_name",row.name)
 			row["name"] = profile.get("username",remote.username if row.is_player else row.name)
-			row["avatar_texture"] = remote.logos.get(id)
+			row["avatar_texture"] = AvatarAtlas.texture(int(profile.get("avatar", 0)))
 	else:
 		all.append_array(RankingRules.rival_entries(SEED, st.tick))
 	return all
@@ -1117,9 +1117,6 @@ func _show_ranking(metric: String) -> void:
 	var rows: Array = []
 	for e in RankingRules.ranked(_all_rank_entries(st), metric):
 		var ed: Dictionary = e
-		if Authority.is_remote and int(ed.rank) <= 20:
-			var remote := Authority.current as RemoteAuthority
-			remote.fetch_logo(remote.holding_id if ed.is_player else int(ed.id))
 		var val: String = str(ed[metric]) if metric == "level" else Money.format_short(int(ed[metric]))
 		rows.append({"rank": int(ed["rank"]), "id": int(ed["id"]), "is_player": bool(ed["is_player"]), "name": str(ed["name"]) + ("  (toi)" if bool(ed["is_player"]) else ""),
 			"level": int(ed["level"]), "points_text": ed.get("points_text", "—"), "avatar_texture": ed.get("avatar_texture"),
@@ -1132,9 +1129,6 @@ func _show_ranking(metric: String) -> void:
 func _show_player_sheet(pid: int, back_metric: String) -> void:
 	_ranking_player = pid
 	_ranking_metric = back_metric
-	if Authority.is_remote:
-		var remote := Authority.current as RemoteAuthority
-		remote.fetch_logo(remote.holding_id if pid == 0 else pid)
 	for e in _all_rank_entries(_state()):
 		var ed: Dictionary = e
 		if int(ed["id"]) == pid:
@@ -1261,7 +1255,7 @@ func _open_profile() -> void:
 		identity.company_name = identity.title
 		identity.title = remote.profiles.get(remote.holding_id, {}).get("username", remote.username)
 		identity.rows.push_front(["Compagnie", identity.company_name])
-		identity.logo = RemoteAuthority.logo_texture(str(remote.account.get("logo", "")))
+		identity.logo = AvatarAtlas.texture(int(remote.account.get("avatar", 0)))
 	_info_panel.show_sections([
 		identity,
 		{"title": "Déblocages par niveau", "timeline": steps},

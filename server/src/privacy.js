@@ -11,7 +11,7 @@ export function privacyNotice(config) {
     ],
     [
       'Compte et jeu',
-      'Ton adresse privée sert à confirmer ton compte et recevoir les messages de service. Le pseudo, le nom de compagnie et le logo sont publics dans le monde. La session, la progression et les échanges sont traités pour exécuter le service demandé. Les participants reçoivent leurs messages privés.',
+      'Ton adresse privée sert à confirmer ton compte et recevoir les messages de service. Le pseudo, le nom de compagnie et l’avatar sont publics dans le monde. La session, la progression et les échanges sont traités pour exécuter le service demandé. Les participants reçoivent leurs messages privés.',
     ],
     [
       'Sécurité et droits',

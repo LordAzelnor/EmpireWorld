@@ -1,7 +1,7 @@
 // Comptes et sessions. Mot de passe : scrypt (Node, sans dépendance native). Jeton de session : 32 octets aléatoires, seul son SHA-256 est stocké.
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
-import { beginGrace, cleanLogo, requestLink, recordChoice, conflict, accountView } from './account.js';
+import { beginGrace, cleanAvatar, requestLink, recordChoice, conflict, accountView } from './account.js';
 import { tx } from './db.js';
 import { HttpError, companyName } from './world.js';
 
@@ -51,11 +51,11 @@ export class Auth {
     return token;
   }
 
-  async register({username,password,email,company_name,logo,marketing=false,timezone}, onRegistered) {
+  async register({username,password,email,company_name,avatar,marketing=false,timezone}, onRegistered) {
     this.validateUsername(username);
     this.validatePassword(password);
     const company = companyName(company_name);
-    const image = cleanLogo(logo);
+    const avatarId = cleanAvatar(avatar);
     const now = this.now();
     const hash = await hashPassword(password);
     let out;
@@ -66,7 +66,7 @@ export class Auth {
         await beginGrace(c,accountId,now,timezone);
         await requestLink(c,accountId,email,now);
         await recordChoice(c,accountId,marketing,now);
-        const h = await c.query('INSERT INTO holdings (world_id, account_id,registration_name,logo_png) VALUES ($1,$2,$3,$4) RETURNING id', [this.world.worldId, accountId,company,image]);
+        const h = await c.query('INSERT INTO holdings (world_id, account_id,registration_name,avatar) VALUES ($1,$2,$3,$4) RETURNING id', [this.world.worldId, accountId,company,avatarId]);
         if (onRegistered) await onRegistered(c,accountId);
         const token = onRegistered ? null : await this.createSession(c, accountId);
         return { accountId, holdingId: h.rows[0].id, token };

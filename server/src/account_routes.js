@@ -72,23 +72,11 @@ export function attachAccountRoutes(app, { auth, world, config, needAuth, gameAc
   app.post('/v1/account/update', needAuth, save);
   app.get('/v1/profiles', needAuth, gameAccess, async (_req, res) => {
     const { rows } = await pool.query(
-      `SELECT h.id,a.username,h.name AS company_name,md5(h.logo_png) AS logo_version
+      `SELECT h.id,a.username,h.name AS company_name,h.avatar
       FROM holdings h JOIN accounts a ON a.id=h.account_id WHERE h.world_id=$1 AND h.founded`,
       [world.worldId],
     );
     res.json({ profiles: rows });
-  });
-  app.get('/v1/profiles/:id/logo', needAuth, gameAccess, async (req, res) => {
-    const id = Number(req.params.id);
-    if (!Number.isSafeInteger(id) || id < 1) throw new HttpError(404, 'no_profile');
-    const {
-      rows: [r],
-    } = await pool.query('SELECT logo_png FROM holdings WHERE world_id=$1 AND id=$2 AND founded', [
-      world.worldId,
-      id,
-    ]);
-    if (!r) throw new HttpError(404, 'no_profile');
-    res.json({ logo: r.logo_png?.toString('base64') || '' });
   });
   app.post('/v1/account/forms', async (req, res) => {
     const mode = req.body?.mode;

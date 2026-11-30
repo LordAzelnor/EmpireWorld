@@ -71,6 +71,7 @@ model Holding {
 
   registrationName String @default("") @map("registration_name")
   logoPng Bytes? @map("logo_png")
+  avatar  Int?   @db.SmallInt
 
   @@id([worldId, id])
   @@unique([worldId, accountId])

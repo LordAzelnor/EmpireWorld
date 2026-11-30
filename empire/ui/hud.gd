@@ -74,14 +74,14 @@ func set_level(level: int, xp_ratio: float = 0.0) -> void:
 	_xp_bar.value = clampf(xp_ratio, 0.0, 1.0) * 100.0
 
 
-## Pseudo et photo de profil (image encodée de la fiche du compte, vide = initiale) ; sans effet si rien n'a changé.
-func set_identity(pseudo: String, logo_encoded: String = "") -> void:
-	var key: String = pseudo + "\u0001" + str(logo_encoded.hash())
+## Pseudo et avatar (numéro 1 à 100 de la fiche du compte, 0 = initiale) ; sans effet si rien n'a changé.
+func set_identity(pseudo: String, avatar: int = 0) -> void:
+	var key: String = pseudo + "\u0001" + str(avatar)
 	if key == _avatar_key:
 		return
 	_avatar_key = key
 	_name_label.text = pseudo if pseudo != "" else "Joueur"
-	var tex: Texture2D = RemoteAuthority.logo_texture(logo_encoded) if logo_encoded != "" else null
+	var tex: Texture2D = AvatarAtlas.texture(avatar)
 	for c in _avatar_slot.get_children():
 		_avatar_slot.remove_child(c)
 		c.queue_free()

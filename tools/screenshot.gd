@@ -191,18 +191,11 @@ func _initialize() -> void:
 			scene.call("_on_nav_pressed", "p:" + args[sec + 1])
 			await process_frame
 			await process_frame
-	var idn: int = args.find("--identity")   # --identity pseudo[:photo] : pseudo du HUD, avec une photo de test si « :photo »
+	var idn: int = args.find("--identity")   # --identity pseudo[:avatar] : pseudo du HUD, avec l'avatar n° 1 à 100 si « :n »
 	if idn >= 0:
 		var ip: PackedStringArray = args[idn + 1].split(":")
-		var enc: String = ""
-		if ip.size() > 1:
-			var img := Image.create(128, 128, false, Image.FORMAT_RGBA8)
-			for y in 128:
-				for x in 128:
-					img.set_pixel(x, y, Color(0.9 - x / 300.0, 0.5 + y / 400.0, 0.3 + x / 250.0))
-			enc = Marshalls.raw_to_base64(img.save_png_to_buffer())
 		await process_frame
-		scene.get("_hud").call("set_identity", ip[0], enc)
+		scene.get("_hud").call("set_identity", ip[0], int(ip[1]) if ip.size() > 1 else 0)
 		await process_frame
 	var pvs: int = args.find("--pvset")
 	var scroll_to: int = -1

@@ -219,7 +219,7 @@ Flux : clic sur une parcelle de la carte → fiche d'information (HUD) → **VOI
 Petite languette carrée (icône étoile) en haut à droite sous la roue crantée, visible seulement sur la vue carte du monde (`empire/ui/missions_dock.gd`) : ouvre un panneau coulissant avec la récompense quotidienne (pastille rouge quand elle est récupérable). Le bouton « Messages » du menu du bas retrouve sa fonction d'origine (messagerie, bientôt disponible).
 
 ## Profil
-**Onglet profil du HUD** (`hud.gd`, `set_identity`) : photo de profil ronde (initiale si pas de photo), pseudo du compte (nom de la société en solo) et, dessous, « Niv. N » avec la barre d'expérience. Cliquer sur le profil (en haut à gauche) affiche le niveau, la barre d'expérience et une frise horizontale « Déblocages par niveau » (défilement latéral, niveau actuel en jaune : bâtiments, catégories, raretés, améliorations).
+**Onglet profil du HUD** (`hud.gd`, `set_identity`) : avatar de profil rond choisi parmi 100 (initiale si aucun avatar choisi), pseudo du compte (nom de la société en solo) et, dessous, « Niv. N » avec la barre d'expérience. Cliquer sur le profil (en haut à gauche) affiche le niveau, la barre d'expérience et une frise horizontale « Déblocages par niveau » (défilement latéral, niveau actuel en jaune : bâtiments, catégories, raretés, améliorations).
 
 ## Direction visuelle « Atlas de terrain »
 Appliquée à tout le jeu via `empire/ui/ui_theme.gd` (palette sombre vert-bleu, texte crème, action vert lime #CEF071, boutons rectangulaires rayon 4 / bord 1 / relief 2, texte en casse normale, focus clavier #A4DBEE). Les noms de constantes historiques sont conservés : aucun écran ni mécanisme n'a changé de logique.

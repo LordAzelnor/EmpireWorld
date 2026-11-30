@@ -69,90 +69,30 @@ function report(input, msg) {
   document.getElementById(input.id + '-error').textContent = msg;
   input.focus();
 }
-function initials(name) {
-  return (
-    name
-      .trim()
-      .split(/\s+/u)
-      .slice(0, 2)
-      .map((w) => Array.from(w)[0] || '')
-      .join('')
-      .toUpperCase() || 'EW'
-  );
-}
-function logoPicker(parent, company, original = '') {
-  let value = original,
-    generation = 0;
-  el('label', 'Logo de la compagnie', parent, { for: 'logo' });
-  const preview = el('div', '', parent, { class: 'preview', 'aria-label': 'Aperçu du logo' });
-  const input = el('input', null, parent, { type: 'file', id: 'logo', accept: 'image/png,image/jpeg' });
-  const err = el('small', '', parent, { class: 'error', id: 'logo-error', role: 'alert' });
-  input.setAttribute('aria-describedby', 'logo-error');
-  function paint() {
-    preview.replaceChildren();
-    if (value)
-      el('img', null, preview, { alt: 'Logo de la compagnie', src: 'data:image/png;base64,' + value });
-    else preview.textContent = initials(company.value);
-  }
-  company.addEventListener('input', paint);
-  paint();
-  input.onchange = async () => {
-    const f = input.files[0],
-      seq = ++generation;
-    if (!f) return;
-    input.dataset.loading = 'true';
-    try {
-      if (f.size > 4 * 1024 * 1024 || !['image/png', 'image/jpeg'].includes(f.type)) throw Error();
-      const url = URL.createObjectURL(f);
-      const img = new Image();
-      try {
-        img.src = url;
-        await img.decode();
-        if (seq !== generation) return;
-        const side = Math.min(img.naturalWidth, img.naturalHeight),
-          canvas = document.createElement('canvas');
-        canvas.width = canvas.height = 128;
-        canvas
-          .getContext('2d')
-          .drawImage(
-            img,
-            (img.naturalWidth - side) / 2,
-            (img.naturalHeight - side) / 2,
-            side,
-            side,
-            0,
-            0,
-            128,
-            128,
-          );
-        value = canvas.toDataURL('image/png').split(',')[1];
-        err.textContent = '';
-        paint();
-      } finally {
-        URL.revokeObjectURL(url);
-      }
-    } catch {
-      if (seq === generation) {
-        err.textContent =
-          'Import impossible. Choisis une image PNG ou JPEG de moins de 4 Mo. Le logo précédent est conservé.';
-        input.value = '';
-      }
-    } finally {
-      if (seq === generation) delete input.dataset.loading;
-    }
-  };
-  button(parent, 'Retirer le logo', () => {
-    generation++;
-    delete input.dataset.loading;
-    value = '';
-    input.value = '';
-    err.textContent = '';
-    paint();
+const AVATAR_NAMES = ["Lynx des braises", "Cerf de jade", "Chouette saphir", "Renard des dunes", "Bélier d’or", "Corbeau à la perle", "Méduse-lanterne", "Ours de l’aurore", "Tortue opaline", "Pangolin de minuit", "Phénix écarlate", "Chauve-souris d’améthyste", "Mante émeraude", "Abeille alchimiste", "Lièvre lunaire", "Serpent des abysses", "Sanglier des cendres", "Hippocampe corail", "Scarabée de bronze", "Panthère des étoiles", "Panda des fougères", "Papillon de lune", "Grenouille de jade", "Bison des montagnes", "Loutre à la perle", "Forge ardente", "Casque des profondeurs", "Oiseau mécanique", "Cadran solaire", "Télescope céleste", "Fiole du dragon", "Automate de cuivre", "Miroir irisé", "Nef de laiton", "Turbine azur", "Enclume de feu", "Clé du lapidaire", "Grimoire ailé", "Boussole du large", "Lanterne de givre", "Astrolabe cobalt", "Grue mécanique", "Sablier des glaces", "Rubis taillé", "Drone-scarabée", "Théière de jade", "Diapason de cristal", "Caméra à bobines", "Bathysphère turquoise", "Jumelles de velours", "Cartographe du ciel", "Gardienne du foyer", "Golem au tournesol", "Plongeur des abysses", "Esprit d’améthyste", "Sage des champignons", "Ancien de la forêt", "Prêtresse solaire", "Troll des laves", "Mystique des neiges", "Masque des ramures", "Masque du bouffon", "Masque de jade", "Masque aux fissures d’or", "Masque au bec d’or", "Esprit de l’orage", "Lion de la garde", "Farfadet des flammes", "Dryade orchidée", "Gobelin de la forge", "Esprit de la carpe", "Nomade des sables", "Gargouille d’azur", "Voyante du croissant", "Esprit de bougie", "Phare des tempêtes", "Île suspendue", "Caldeira rouge", "Grotte de cristal", "Temple des sables", "Tournesol d’ambre", "Sommet boréal", "Fleur carnivore", "Pont des érables", "Atoll de corail", "Galaxie spirale", "Éclipse double", "Comète ardente", "Planète aux anneaux", "Nova bleue", "Orage du large", "Ammonite d’ambre", "Vague du couchant", "Orchidée nocturne", "Cactus du crépuscule", "Citadelle écarlate", "Cascade de jade", "Forêt de champignons", "Arche glaciaire", "Feuille d’automne"];
+function avatarPicker(parent, original = null) {
+  let value = original || null;
+  el('label', 'Avatar de profil', parent, { for: 'avatar' });
+  const grid = el('div', '', parent, { class: 'avatars', id: 'avatar', role: 'group', 'aria-label': 'Avatar de profil' });
+  const err = el('small', '', parent, { class: 'error', id: 'avatar-error', role: 'alert' });
+  const cells = AVATAR_NAMES.map((name, i) => {
+    const b = el('button', null, grid, { type: 'button', class: 'avatar', 'aria-label': name, title: name });
+    b.style.backgroundPosition = -(i % 10) * 56 + 'px ' + -Math.floor(i / 10) * 56 + 'px';
+    b.onclick = () => {
+      value = value === i + 1 ? null : i + 1;
+      paint();
+    };
+    return b;
   });
-  return () => {
-    if (input.dataset.loading) throw Error('Attends la fin de l’import de l’image.');
-    return value;
-  };
+  function paint() {
+    cells.forEach((b, i) => {
+      b.setAttribute('aria-pressed', String(value === i + 1));
+      b.classList.toggle('on', value === i + 1);
+    });
+    err.textContent = '';
+  }
+  paint();
+  return () => value;
 }
 function submit(form, label, fn) {
   const actions = el('div', null, form, { class: 'actions' }),
@@ -226,7 +166,7 @@ function register() {
     autocomplete: 'new-password',
     enterkeyhint: 'done',
   });
-  const logo = logoPicker(f, company);
+  const avatar = avatarPicker(f);
   const marketing = checkbox(f, 'marketing', offers, false);
   policy(f).catch((e) => (notice.textContent = e.message));
   submit(f, 'Créer mon compte', async () => {
@@ -239,7 +179,7 @@ function register() {
         username: user.value.trim(),
         company_name: company.value.trim(),
         password: pass.value,
-        logo: logo(),
+        avatar: avatar(),
         marketing: marketing.checked,
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       });
@@ -251,7 +191,7 @@ function register() {
         username_taken: user,
         bad_company: company,
         bad_password: pass,
-        bad_logo: f.querySelector('#logo'),
+        bad_avatar: f.querySelector('#avatar'),
       }[e.code];
       if (control) return report(control, e.message);
       throw e;
@@ -332,10 +272,10 @@ function renderAccount() {
     editText('username', 'Pseudo', account.username);
     companyInput = editText('company', 'Nom de la compagnie', account.company_name);
     const f = el('form', null, content);
-    const logo = logoPicker(f, companyInput, account.logo);
-    submit(f, 'Enregistrer le logo', async () => {
-      account = await update('logo', logo());
-      notice.textContent = 'Logo enregistré.';
+    const avatar = avatarPicker(f, account.avatar);
+    submit(f, 'Enregistrer l’avatar', async () => {
+      account = await update('avatar', avatar());
+      notice.textContent = 'Avatar enregistré.';
     });
   }
   editText(

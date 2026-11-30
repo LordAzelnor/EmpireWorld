@@ -30,7 +30,6 @@ var token: String = ""
 var username: String = ""
 var account: Dictionary = {}
 var profiles: Dictionary = {}
-var logos: Dictionary = {}
 var _profile_revision := 0
 var _form_active := false
 var holding_id: int = 0
@@ -161,36 +160,8 @@ func refresh_profiles() -> void:
 	for entry: Dictionary in r.json.get("profiles", []):
 		var id := int(entry.id)
 		fresh[id] = entry
-		if entry.get("logo_version") != profiles.get(id, {}).get("logo_version"):
-			logos.erase(id)
 	profiles = fresh
 	profiles_changed.emit()
-
-
-func fetch_logo(id: int) -> void:
-	if logos.has(id) or not profiles.get(id, {}).get("logo_version"):
-		return
-	var version: String = profiles[id].logo_version
-	logos[id] = null
-	var r := await net.request(HTTPClient.METHOD_GET, "/v1/profiles/%d/logo" % id, null, token)
-	if version != profiles.get(id, {}).get("logo_version"):
-		return
-	if int(r.status) != 200:
-		logos.erase(id)
-		return
-	var texture := logo_texture(str(r.json.logo))
-	if texture:
-		logos[id] = texture
-		profiles_changed.emit()
-
-
-static func logo_texture(encoded: String) -> ImageTexture:
-	if encoded.is_empty():
-		return null
-	var image := Image.new()
-	if image.load_png_from_buffer(Marshalls.base64_to_raw(encoded)) != OK:
-		return null
-	return ImageTexture.create_from_image(image)
 
 
 ## Après une nouvelle connexion (session expirée) : rouvre le direct avec la nouvelle session.

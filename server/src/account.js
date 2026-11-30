@@ -1,6 +1,5 @@
 // Les coordonnées privées ne transitent que sur les routes du compte authentifié.
 import crypto from 'node:crypto';
-import { PNG } from 'pngjs';
 import { tx } from './db.js';
 import { HttpError, companyName } from './world.js';
 
@@ -25,20 +24,14 @@ export function emailAddress(input) {
     throw bad('bad_email', 'Indique une adresse e-mail valide.');
   return s;
 }
-export function cleanLogo(input) {
+export const AVATAR_COUNT = 100;
+/** Avatar choisi : entier de 1 à 100 (ou vide = aucun). */
+export function cleanAvatar(input) {
   if (input == null || input === '') return null;
-  try {
-    if (typeof input !== 'string' || input.length > 131072 || !/^[A-Za-z0-9+/]+=*$/.test(input))
-      throw Error();
-    const raw = Buffer.from(input, 'base64');
-    if (raw.length < 33 || raw.readUInt32BE(16) > 256 || raw.readUInt32BE(20) > 256) throw Error();
-    const decoded = PNG.sync.read(raw);
-    const png = PNG.sync.write(decoded);
-    if (png.length > 98304) throw Error();
-    return png;
-  } catch {
-    throw bad('bad_logo', 'Choisis une image PNG ou JPEG plus petite. Le logo précédent est conservé.');
-  }
+  const n = typeof input === 'number' ? input : /^\d{1,3}$/.test(String(input)) ? Number(input) : NaN;
+  if (!Number.isInteger(n) || n < 1 || n > AVATAR_COUNT)
+    throw bad('bad_avatar', 'Choisis un avatar dans la liste. Le précédent est conservé.');
+  return n;
 }
 export async function beginGrace(c, id, now, timezone) {
   let zone = 'Europe/Paris';
@@ -92,17 +85,16 @@ export async function accountView(auth, a) {
     rows: [r],
   } = await auth.pool.query(
     `SELECT a.username,a.verification_due_at,a.marketing,h.id AS holding_id,
-    coalesce(nullif(h.name,''), h.registration_name) AS company_name,h.logo_png,
+    coalesce(nullif(h.name,''), h.registration_name) AS company_name,h.avatar,
     confirmed.address AS email, pending.address AS pending_email
     FROM accounts a JOIN holdings h ON h.account_id=a.id AND h.world_id=$2
     LEFT JOIN account_emails confirmed ON confirmed.account_id=a.id AND confirmed.confirmed
     LEFT JOIN account_emails pending ON pending.account_id=a.id AND NOT pending.confirmed WHERE a.id=$1`,
     [a.accountId, auth.world.worldId],
   );
-  const { verification_due_at, logo_png, ...fields } = r;
+  const { verification_due_at, ...fields } = r;
   return {
     ...fields,
-    logo: logo_png?.toString('base64') || '',
     due_ms: +verification_due_at,
     blocked: !r.email && +auth.now() >= +verification_due_at,
     needs_email: !r.email && !r.pending_email,
@@ -187,11 +179,11 @@ export async function updateAccount(auth, a, body) {
           ]);
           break;
         }
-        case 'logo':
-          await c.query('UPDATE holdings SET logo_png=$3 WHERE world_id=$1 AND id=$2', [
+        case 'avatar':
+          await c.query('UPDATE holdings SET avatar=$3 WHERE world_id=$1 AND id=$2', [
             world.worldId,
             a.holdingId,
-            cleanLogo(body.value),
+            cleanAvatar(body.value),
           ]);
           break;
         case 'password':
@@ -206,7 +198,7 @@ export async function updateAccount(auth, a, body) {
   }
   if (body.field === 'password')
     for (const cl of world.clients) if (cl.accountId === id && cl.sessionId !== a.sessionId) cl.invalidate();
-  if (['username', 'logo'].includes(body.field))
+  if (['username', 'avatar'].includes(body.field))
     for (const cl of world.clients) cl.send({ type: 'profiles_changed', holding_id: a.holdingId });
   return accountView(auth, a);
 }
