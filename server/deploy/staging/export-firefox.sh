@@ -7,7 +7,8 @@ project=$(mktemp -d)
 trap 'rm -rf -- "$project"' EXIT
 git -C /opt/empire-world archive "$revision" | tar -x -C "$project"
 short=$(git -C /opt/empire-world rev-parse --short "$revision")
-printf '{"build":"%s"}\n' "$short" > "$project/empire/data/build.json"
+count=$(git -C /opt/empire-world rev-list --count "$revision")
+printf '{"build":"%s","count":"%s"}\n' "$short" "$count" > "$project/empire/data/build.json"
 godot=/opt/godot/godot
 "$godot" --headless --path "$project" --import
 "$godot" --headless --path "$project" --export-release Firefox "$output/index.html"

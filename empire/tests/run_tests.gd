@@ -1924,6 +1924,11 @@ func test_market_flow(rs: Ruleset) -> void:
 ## Sources d'employés : solo = pool PNJ conservé ; employé gagné déterministe, de rareté basse, identifiant libre ; échange en ligne ailleurs (run_multi_tests).
 ## Production et vente lancées à la main : rien ne démarre seul, quantité obligatoire, durée plafonnée (max_order_hours).
 func test_manual_orders(rs: Ruleset) -> void:
+	# numéro de version : « majeur.mineur » + nombre de commits (monte tout seul)
+	check_eq(AppVersion.major_minor("0.1.0"), "0.1", "version : majeur.mineur d'un numéro complet")
+	check_eq(AppVersion.major_minor("2"), "2.0", "version : mineur manquant = 0")
+	var vparts: PackedStringArray = AppVersion.version().split(".")
+	check(vparts.size() == 3 and vparts[2].is_valid_int(), "version : forme majeur.mineur.n (%s)" % AppVersion.version())
 	check_eq(rs.max_order_hours(), 24, "durée maximale d'une production ou d'une vente : 24 h de jeu")
 	# construire et affecter ne lance rien
 	var world: Dictionary = WorldGenerator.generate(rs, 2026, 4200)
