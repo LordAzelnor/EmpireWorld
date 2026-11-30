@@ -29,12 +29,10 @@ var _prev_focus: Control = null
 func _init() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	name = "SearchModal"
-	var dim := ColorRect.new()
+	var dim := ModalBackdrop.new()
+	dim.dismissed.connect(close_modal)
 	dim.color = Color(0.03, 0.06, 0.12, 0.78)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	dim.gui_input.connect(func(ev: InputEvent) -> void:
-		if ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed:
-			close_modal())
 	add_child(dim)
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -42,6 +40,7 @@ func _init() -> void:
 	add_child(center)
 	var comp: bool = UiTheme.compact_mode()
 	var panel := PanelContainer.new()
+	dim.panel = panel
 	panel.add_theme_stylebox_override("panel", UiTheme.a_box(UiTheme.A_PANEL, UiTheme.A_BORDER, 0, 4, UiTheme.sp(10) if comp else 24))
 	center.add_child(panel)
 	var box := VBoxContainer.new()

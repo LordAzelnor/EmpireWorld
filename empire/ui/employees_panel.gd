@@ -26,7 +26,8 @@ var _train_skill: String = ""
 
 func _init() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var dim := ColorRect.new()
+	var dim := ModalBackdrop.new()
+	dim.dismissed.connect(closed.emit)
 	dim.color = Color(0.03, 0.06, 0.12, 0.72)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(dim)
@@ -35,6 +36,7 @@ func _init() -> void:
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(center)
 	var card := PanelContainer.new()
+	dim.panel = card
 	card.add_theme_stylebox_override("panel", UiTheme.panel(UiTheme.NAVY, 30))
 	center.add_child(card)
 	var outer := VBoxContainer.new()
@@ -174,7 +176,8 @@ func show_picker(title: String, choices: Array) -> void:
 	hide_picker()
 	_picker = Control.new()
 	_picker.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var dim := ColorRect.new()
+	var dim := ModalBackdrop.new()
+	dim.dismissed.connect(hide_picker)
 	dim.color = Color(0, 0, 0, 0.55)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_picker.add_child(dim)
@@ -183,6 +186,7 @@ func show_picker(title: String, choices: Array) -> void:
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_picker.add_child(center)
 	var card := PanelContainer.new()
+	dim.panel = card
 	card.add_theme_stylebox_override("panel", UiTheme.panel(UiTheme.NAVY, 26))
 	center.add_child(card)
 	var v := VBoxContainer.new()
@@ -232,7 +236,8 @@ func _render_training() -> void:
 	_training = Control.new()
 	_training.name = "TrainingSheet"
 	_training.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var dim := ColorRect.new()
+	var dim := ModalBackdrop.new()
+	dim.dismissed.connect(hide_training)
 	dim.color = Color(0, 0, 0, 0.6)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_training.add_child(dim)
@@ -241,6 +246,7 @@ func _render_training() -> void:
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_training.add_child(center)
 	var card := PanelContainer.new()
+	dim.panel = card
 	card.add_theme_stylebox_override("panel", UiTheme.panel(UiTheme.NAVY, 26))
 	center.add_child(card)
 	var v := VBoxContainer.new()

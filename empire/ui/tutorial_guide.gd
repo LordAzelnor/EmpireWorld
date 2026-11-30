@@ -132,7 +132,8 @@ func show_welcome(title: String, text: String) -> void:
 	_welcome.name = "TutorialWelcome"
 	_welcome.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_root.add_child(_welcome)
-	var dim := ColorRect.new()
+	var dim := ModalBackdrop.new()
+	dim.dismissed.connect(close_welcome)
 	dim.color = Color(0.03, 0.07, 0.08, 0.82)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_welcome.add_child(dim)
@@ -141,6 +142,7 @@ func show_welcome(title: String, text: String) -> void:
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_welcome.add_child(center)
 	var card := PanelContainer.new()
+	dim.panel = card
 	card.add_theme_stylebox_override("panel", UiTheme.a_box(UiTheme.A_PANEL, UiTheme.A_ACTION, 0, 4, UiTheme.sp(22)))
 	center.add_child(card)
 	var v := VBoxContainer.new()

@@ -421,7 +421,8 @@ func show_modal(title: String, text: String, choices: Array) -> void:
 	hide_modal()
 	_modal = Control.new()
 	_modal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var dim := ColorRect.new()
+	var dim := ModalBackdrop.new()
+	dim.dismissed.connect(hide_modal)
 	dim.color = Color(0.03, 0.06, 0.12, 0.7)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_modal.add_child(dim)
@@ -430,6 +431,7 @@ func show_modal(title: String, text: String, choices: Array) -> void:
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_modal.add_child(center)
 	var card := PanelContainer.new()
+	dim.panel = card
 	card.add_theme_stylebox_override("panel", UiTheme.panel(UiTheme.NAVY, 30))
 	center.add_child(card)
 	var box := VBoxContainer.new()

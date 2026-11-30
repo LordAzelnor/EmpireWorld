@@ -8,7 +8,7 @@ var _tab := Button.new()
 var _mention_badge: Label
 var _mention_revision := 0
 var _drawer := PanelContainer.new()
-var _shade := ColorRect.new()
+var _shade := ModalBackdrop.new()
 var _modal := PanelContainer.new()
 var _thread: ChatThread
 var _global: ChatThread
@@ -73,6 +73,9 @@ func setup(authority: RemoteAuthority) -> void:
 	_shade.color = Color(0.025, 0.08, 0.09, 0.72)
 	_shade.mouse_filter = MOUSE_FILTER_STOP
 	_shade.hide()
+	_shade.panel = _modal
+	_shade.dismissed.connect(close_top)
+	_modal.mouse_filter = MOUSE_FILTER_STOP
 	_shade.add_child(_modal)
 	_modal.add_theme_stylebox_override("panel", UiTheme.panel())
 	if remote != null:

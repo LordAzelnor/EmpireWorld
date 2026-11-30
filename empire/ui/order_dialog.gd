@@ -131,7 +131,8 @@ func _edit(text: String, numeric_kind: int) -> LineEdit:
 func _build_frame() -> void:
 	for c in get_children():
 		c.queue_free()
-	var dim := ColorRect.new()
+	var dim := ModalBackdrop.new()
+	dim.dismissed.connect(close_dialog)
 	dim.color = Color(0.03, 0.06, 0.08, 0.8)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(dim)
@@ -146,6 +147,7 @@ func _build_frame() -> void:
 	m.add_theme_constant_override("margin_bottom", UiTheme.sp(14) if comp else 120)
 	add_child(m)
 	var panel := PanelContainer.new()
+	dim.panel = panel
 	panel.add_theme_stylebox_override("panel", UiTheme.a_box(UiTheme.A_PANEL, UiTheme.A_BORDER, 0, 4, UiTheme.sp(12) if comp else 22))
 	panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	m.add_child(panel)
