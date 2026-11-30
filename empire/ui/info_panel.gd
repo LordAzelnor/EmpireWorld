@@ -106,8 +106,13 @@ func show_sections(sections: Array) -> void:
 	_clear()
 	for s in sections:
 		var sd: Dictionary = s
-		var v: VBoxContainer = _card(str(sd.get("title", "")))
-		if sd.has("company_name"):
+		var is_identity: bool = sd.has("company_name")
+		var v: VBoxContainer = _card("" if is_identity else str(sd.get("title", "")))
+		if is_identity:
+			# Avatar rond à gauche, pseudo en grand à sa droite.
+			var head := HBoxContainer.new()
+			head.add_theme_constant_override("separation", 20)
+			v.add_child(head)
 			if sd.get("logo") is Texture2D:
 				var picture := TextureRect.new()
 				picture.texture = sd.logo
@@ -117,10 +122,18 @@ func show_sections(sections: Array) -> void:
 				var round_mat := ShaderMaterial.new()
 				round_mat.shader = preload("res://empire/ui/rank_banners/avatar_rond.gdshader")
 				picture.material = round_mat
-				picture.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-				v.add_child(picture)
+				head.add_child(picture)
 			else:
-				v.add_child(UiTheme.label(_initials(str(sd.company_name)),32,UiTheme.GOLD))
+				var ini: Label = UiTheme.label(_initials(str(sd.company_name)), 40, UiTheme.GOLD)
+				ini.custom_minimum_size = Vector2(96, 96)
+				ini.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+				ini.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+				head.add_child(ini)
+			var name_label: Label = UiTheme.label(str(sd.get("title", "")), 48, UiTheme.GOLD, 6)
+			name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			name_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			head.add_child(name_label)
 		if sd.has("bar"):
 			var bar := ProgressBar.new()
 			bar.custom_minimum_size = Vector2(0, 20)
