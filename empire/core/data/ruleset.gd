@@ -412,9 +412,15 @@ func energy_cap(building_level: int) -> int:
 	return _energy("cap_base") + _energy("cap_per_level") * maxi(building_level - 1, 0)
 
 
-## Besoin d'énergie par heure si toutes les lignes tournent en continu, en millièmes d'unité.
+## Base de recharge horaire d'une ligne (millièmes d'unité), indépendante du coût d'un cycle : le coût a été doublé alors que la recharge a été divisée par deux.
+func energy_regen_base_milli() -> int:
+	var e: Dictionary = levels.get("energy", {})
+	return int(e.get("regen_milli_per_line_hour", _energy("per_cycle_hour") * 1000))
+
+
+## Recharge de référence par heure pour les lignes d'un bâtiment (avant couverture), en millièmes d'unité.
 func energy_need_milli(family: String, building_level: int) -> int:
-	return building_lines(building_level) * _energy("per_cycle_hour") * _energy_family_mult(family)
+	return building_lines(building_level) * energy_regen_base_milli() * _energy_family_mult(family) / 1000
 
 
 ## Couverture (‰ du besoin) rechargée chaque heure : base + longévité du jeu + rétention du joueur (+ bonus logistique).

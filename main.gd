@@ -2205,6 +2205,8 @@ func _parcel_view_info(st: GameState, pid: int) -> Dictionary:
 			pads[int(hd["slot"])] = {"kind": hd["kind"], "name": hd["short"], "level": hd["level"], "working": any_running, "building": hd["building"], "ratio": hd["ratio"]}
 	info["hq_pads"] = pads
 	info["hq_list"] = hq_list
+	var ent_id: int = int(st.owners.get(pid, -1))
+	info["warehouse"] = {"stock": _enterprise_stock_rows(rs, st, ent_id), "capacity": StockRules.capacity(rs, st, ent_id)}   # stock de l'entreprise propriétaire de la parcelle
 	info["building"] = {"building_id": int(built["id"]), "name": str(def["name"]), "level": level, "max_level": rs.building_max_level(), "status": str(base["status"]),
 		"ratio": main_ratio, "running": any_running, "yield_text": yield_text, "upgrade": up, "levels": levels, "free_slots": slots - n_assigned, "posts": posts, "free_count": free_count,
 		"team_text": "%d/%d postes" % [n_assigned, slots], "recipes": recipes, "lines": lines_out, "slots": slots,

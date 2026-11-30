@@ -118,7 +118,8 @@
 		"manager_min_level": 5
 	},
 	"energy": {
-		"per_cycle_hour": 5,
+		"per_cycle_hour": 10,
+		"regen_milli_per_line_hour": 2500,
 		"cap_base": 100,
 		"cap_per_level": 40,
 		"base_coverage_permille": 700,
@@ -126,7 +127,7 @@
 		"longevity_max_permille": 200,
 		"retention_permille_per_day": 25,
 		"retention_max_permille": 200,
-		"sale_units_per_energy": 20,
+		"sale_units_per_energy": 10,
 		"family_mult_permille": {
 			"agriculture": 1000,
 			"extraction": 1200,

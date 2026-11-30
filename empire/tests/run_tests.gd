@@ -1938,8 +1938,14 @@ func test_manual_orders(rs: Ruleset) -> void:
 	var n_max: int = 24 * 1000 / umh
 	check_eq(a.submit(GameCommand.make("StartProduction", {"parcel_id": int(field["id"]), "line": 0, "recipe": 0, "count": n_max + 1})).reason_code, "too_long", "au-delà de 24 h : refusé")
 	check(a.submit(GameCommand.make("StartProduction", {"parcel_id": int(field["id"]), "line": 0, "recipe": 0, "count": n_max})).accepted, "tout juste 24 h : accepté")
-	a.advance(26)   # 24 h de jeu + l'arrondi d'une unité
+	for _h in 26:   # 24 h de jeu + l'arrondi d'une unité ; l'énergie (plus chère, recharge réduite) est remplie chaque heure pour ne tester que la quantité
+		a.state.energy_pool = EnergyRules.total_cap_milli(rs, a.state)
+		a.advance(1)
 	check_eq(a.state.stock("wheat"), n_max, "la quantité demandée est exactement produite, puis la ligne s'arrête")
+	# énergie : coût doublé, recharge divisée par deux (blé : cycle de 4 h = 40 d'énergie ; 1 ligne recharge 3,5 → 1,75 par heure à 70 % de couverture)
+	check_eq(rs.energy_cycle_cost("agriculture", rec), 40, "énergie : un cycle de blé coûte 40")
+	check_eq(rs.energy_need_milli("agriculture", 1), 2500, "énergie : recharge de référence d'une ligne agricole = 2,5 par heure")
+	check_eq(rs.energy_sale_units_per_energy(), 10, "énergie : 10 unités livrées par point d'énergie")
 	a.advance(3)
 	check_eq(a.state.stock("wheat"), n_max, "plus aucune production sans nouveau démarrage")
 	# vente : même plafond, et un prix où personne n'achète est refusé

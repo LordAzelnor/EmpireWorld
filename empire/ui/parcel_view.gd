@@ -1063,6 +1063,8 @@ func _sec_hq() -> void:
 		var up: Button = _btn("Améliorer · %s · %s" % [str(d["cost_text"]), str(d["hours_text"])], UiTheme.GREEN if bool(d["can"]) else UiTheme.GREY, 0, 64, func() -> void: hq_upgrade_pressed.emit(kind), 22)
 		up.disabled = not bool(d["can"])
 		_right.add_child(up)
+	if str(d["kind"]) == "warehouse":
+		_warehouse_stock_card()
 	var lc: PanelContainer = _card()
 	var lv := VBoxContainer.new()
 	lv.add_theme_constant_override("separation", 4)
@@ -1073,6 +1075,31 @@ func _sec_hq() -> void:
 		var col: Color = UiTheme.GREEN if bool(ld["reached"]) else (UiTheme.GOLD if bool(ld["next"]) else UiTheme.TEXT_SOFT)
 		_line(lv, "%s Niv. %d — %s" % ["✔" if bool(ld["reached"]) else "•", int(ld["lv"]), str(ld["text"])], 17, col)
 	_right.add_child(lc)
+
+
+## Entrepôt : les produits en stock de l'entreprise (quantité sur la capacité par produit).
+func _warehouse_stock_card() -> void:
+	var w: Dictionary = _info.get("warehouse", {})
+	var cap: int = maxi(int(w.get("capacity", 0)), 1)
+	var card: PanelContainer = _card()
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	card.add_child(v)
+	v.add_child(UiTheme.label("Stock de l'entreprise", 24, UiTheme.GOLD, 4))
+	var rows: Array = w.get("stock", [])
+	if rows.is_empty():
+		_line(v, "Vide", 19)
+	for r in rows:
+		var rd: Dictionary = r
+		var head := HBoxContainer.new()
+		head.add_theme_constant_override("separation", 12)
+		v.add_child(head)
+		var nm: Label = UiTheme.label(str(rd["name"]), 21, UiTheme.TEXT, 4)
+		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		head.add_child(nm)
+		head.add_child(UiTheme.label("%d / %d" % [int(rd["qty"]), cap], 20, UiTheme.TEXT_SOFT, 3))
+		v.add_child(_bar(clampf(float(int(rd["qty"])) / float(cap), 0.0, 1.0), UiTheme.GREEN, 8.0))
+	_right.add_child(card)
 
 
 # --- Employés ----------------------------------------------------------------------------------
