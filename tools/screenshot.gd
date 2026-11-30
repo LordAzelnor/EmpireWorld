@@ -195,8 +195,16 @@ func _initialize() -> void:
 	if idn >= 0:
 		var ip: PackedStringArray = args[idn + 1].split(":")
 		await process_frame
+		if ip.size() > 1:
+			authority.submit(GameCommand.make("SetAvatar", {"avatar": int(ip[1])}))
 		scene.get("_hud").call("set_identity", ip[0], int(ip[1]) if ip.size() > 1 else 0)
 		await process_frame
+	if args.has("--profile") or args.has("--avatar-picker"):   # ouvre l'onglet profil, et en plus le sélecteur d'avatar
+		scene.call("_open_profile")
+		await process_frame
+		if args.has("--avatar-picker"):
+			scene.call("_open_avatar_picker")
+			await process_frame
 	var pvs: int = args.find("--pvset")
 	var scroll_to: int = -1
 	if pvs >= 0 and scene.get("_parcel_view") != null:

@@ -532,9 +532,9 @@ func _refresh_all() -> void:
 		_hud.set_level(st.level(), float(int(st.society.get("xp", 0))) / float(rs.xp_to_next(st.level())))
 		if Authority.is_remote:
 			var rem := Authority.current as RemoteAuthority
-			_hud.set_identity(rem.username, int(rem.account.get("avatar", 0)))
+			_hud.set_identity(rem.username, _avatar_index())
 		else:
-			_hud.set_identity(str(st.society.get("name", "")))
+			_hud.set_identity(str(st.society.get("name", "")), _avatar_index())
 		_hud.set_parcels_text("%d/%d" % [st.owned_count(), rs.max_parcels(st.level())])
 	else:
 		_hud.set_money_text("—")
@@ -1255,7 +1255,13 @@ func _open_profile() -> void:
 		identity.company_name = identity.title
 		identity.title = remote.profiles.get(remote.holding_id, {}).get("username", remote.username)
 		identity.rows.push_front(["Compagnie", identity.company_name])
-		identity.logo = AvatarAtlas.texture(int(remote.account.get("avatar", 0)))
+	else:
+		identity.company_name = identity.title
+	identity.logo = AvatarAtlas.texture(_avatar_index())
+	identity.buttons = [["avatar", "Changer d'avatar"]]
+	_info_panel.action_pressed.connect(func(id: String) -> void:
+		if id == "avatar":
+			_open_avatar_picker())
 	_info_panel.show_sections([
 		identity,
 		{"title": "Déblocages par niveau", "timeline": steps},
@@ -1264,6 +1270,43 @@ func _open_profile() -> void:
 		{"title": "Performance économique", "rows": [["Trésorerie", Money.format_short(st.cash())], ["Valeur du stock", Money.format_short(stock_value)],
 			["Fortune estimée", Money.format_short(st.cash() + stock_value)], ["Salaires", "%s / jour" % Money.format_short(wages)], ["Cycles de production", str(cycles)]]},
 	])
+
+
+## Avatar du joueur (1 à 100, 0 = aucun) : celui du compte en ligne, celui de la société en solo.
+func _avatar_index() -> int:
+	if Authority.is_remote:
+		return int((Authority.current as RemoteAuthority).account.get("avatar", 0))
+	return int(_state().society.get("avatar", 0))
+
+
+func _open_avatar_picker() -> void:
+	var picker := AvatarPicker.new()
+	get_tree().root.add_child(picker)
+	picker.open(_avatar_index())
+	picker.chosen.connect(_choose_avatar)
+
+
+## Applique l'avatar choisi : compte en ligne (serveur) ou commande locale SetAvatar (solo), puis rafraîchit HUD et profil.
+func _choose_avatar(index: int) -> void:
+	if Authority.is_remote:
+		var r: Dictionary = await (Authority.current as RemoteAuthority).set_avatar(index)
+		if not bool(r.get("ok", false)):
+			_hud.toast("Avatar non modifié. Réessaie dans un instant.")
+			return
+	else:
+		var res: CommandResult = Authority.current.submit(GameCommand.make("SetAvatar", {"avatar": index}))
+		if not res.accepted:
+			_hud.toast("Avatar non modifié.")
+			return
+	_hud.set_identity(_hud_pseudo(), index)
+	if _info_panel != null and is_instance_valid(_info_panel) and _info_panel.title_text() == "Profil":
+		_open_profile()
+
+
+func _hud_pseudo() -> String:
+	if Authority.is_remote:
+		return (Authority.current as RemoteAuthority).username
+	return str(_state().society.get("name", ""))
 
 
 ## « Pendant ton absence » : résumé de ce que l'empire a produit hors ligne.

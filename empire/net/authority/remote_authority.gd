@@ -137,6 +137,17 @@ func refresh_account() -> Dictionary:
 	return {"ok":true}
 
 
+## Change l'avatar du compte (1 à 100) ; le serveur valide et prévient les autres joueurs. Retourne { ok, error }.
+func set_avatar(avatar: int) -> Dictionary:
+	var r := await net.request(HTTPClient.METHOD_POST, "/v1/account/update", {"field": "avatar", "value": avatar}, token)
+	if int(r.status) != 200:
+		return {"ok": false, "error": str(r.json.get("error", "server_unreachable")) if r.json is Dictionary else "server_unreachable"}
+	account = r.json
+	account_changed.emit()
+	refresh_profiles()
+	return {"ok": true, "error": ""}
+
+
 func open_account_form(mode: String) -> Dictionary:
 	if _form_active:
 		return {"error":"Un formulaire est déjà ouvert."}

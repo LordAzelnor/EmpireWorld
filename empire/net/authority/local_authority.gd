@@ -1,7 +1,7 @@
 class_name LocalAuthority
 extends GameAuthority
 ## Autorité locale (prototype solo) : valide les commandes, modifie l'état, émet des
-## événements et sauvegarde. Commandes : Ping, FoundSociety, AcquireParcel, BuildBuilding, UpgradeBuilding, StartProduction, StartSale, CancelSale, ProposeDeal, AnswerDeal, CancelDeal, ListProduct, ListEmployee, CancelListing, BuyListing, AssignEmployee, DismissEmployee, ResetGame.
+## événements et sauvegarde. Commandes : Ping, FoundSociety, SetAvatar, AcquireParcel, BuildBuilding, UpgradeBuilding, StartProduction, StartSale, CancelSale, ProposeDeal, AnswerDeal, CancelDeal, ListProduct, ListEmployee, CancelListing, BuyListing, AssignEmployee, DismissEmployee, ResetGame.
 
 const SAVE_VERSION: int = 3   # 2 : stocks par entreprise, énergie commune, formation ; 3 : production unité par unité (voir _migrate_state)
 const STARTER_ID: int = 1000000
@@ -69,6 +69,14 @@ func submit(command: GameCommand) -> CommandResult:
 				state.society.name = name
 				_save()
 				result = CommandResult.ok([GameEvent.make("SocietyRenamed", {"name":name},state.tick)])
+		"SetAvatar":
+			var avatar: int = int(command.payload.get("avatar", 0))
+			if not state.has_society() or avatar < 1 or avatar > 100:
+				result = CommandResult.rejected("bad_avatar")
+			else:
+				state.society.avatar = avatar
+				_save()
+				result = CommandResult.ok([GameEvent.make("AvatarChanged", {"avatar": avatar}, state.tick)])
 		"AcquireParcel":
 			result = _acquire_parcel(command.payload)
 		"BuildBuilding":

@@ -113,7 +113,10 @@ func show_sections(sections: Array) -> void:
 				picture.texture = sd.logo
 				picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 				picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-				picture.custom_minimum_size = Vector2(80,80)
+				picture.custom_minimum_size = Vector2(96, 96)
+				var round_mat := ShaderMaterial.new()
+				round_mat.shader = preload("res://empire/ui/rank_banners/avatar_rond.gdshader")
+				picture.material = round_mat
 				picture.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 				v.add_child(picture)
 			else:

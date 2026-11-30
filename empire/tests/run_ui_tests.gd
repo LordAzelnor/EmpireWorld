@@ -165,6 +165,7 @@ func _press(b: Button) -> void:
 func _initialize() -> void:
 	var tut_before: Variant = _gs().get_value("show_tutorial")
 	await _ranking_banners()
+	await _avatar_picker()
 	for size in [Vector2i(1920, 1080), Vector2i(844, 390)]:
 		_gs().set_value("show_tutorial", false)   # les autres scénarios ne doivent pas être verrouillés par le tutoriel
 		await _run(size)
@@ -178,6 +179,33 @@ func _initialize() -> void:
 		for f in _failures:
 			print("ÉCHEC : ", f)
 		quit(1)
+
+
+func _avatar_buttons(n: Node, out: Array) -> void:
+	if n is Button and (n as Button).has_meta("avatar"):
+		out.append(n)
+	for c in n.get_children():
+		_avatar_buttons(c, out)
+
+
+## Modale « Changer d'avatar » : 100 avatars, un appui émet l'index choisi et ferme la modale.
+func _avatar_picker() -> void:
+	var picker := AvatarPicker.new()
+	root.add_child(picker)
+	picker.open(37)
+	var picked := []
+	picker.chosen.connect(func(i: int) -> void: picked.append(i))
+	await process_frame
+	var buttons := []
+	_avatar_buttons(picker, buttons)
+	check(buttons.size() == 100, "la grille propose les 100 avatars")
+	check((buttons[0] as Button).icon != null and (buttons[99] as Button).icon != null, "chaque avatar a son image")
+	check(AvatarAtlas.texture(0) == null and AvatarAtlas.texture(101) == null, "hors plage : pas d'image (initiale)")
+	(buttons[41] as Button).pressed.emit()
+	await process_frame
+	await process_frame
+	check(picked == [42], "un appui choisit l'avatar n° 42")
+	check(not is_instance_valid(picker) or picker.is_queued_for_deletion(), "la modale se ferme après le choix")
 
 
 func _ranking_banners() -> void:

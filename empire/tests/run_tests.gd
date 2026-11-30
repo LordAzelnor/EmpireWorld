@@ -1118,6 +1118,10 @@ func test_retention(rs: Ruleset) -> void:
 	var a: LocalAuthority = setup[0]
 	a.state.society["streak"] = 1
 	var cash0: int = a.state.cash()
+	check_eq(a.submit(GameCommand.make("SetAvatar", {"avatar": 0})).reason_code, "bad_avatar", "avatar 0 refusé")
+	check_eq(a.submit(GameCommand.make("SetAvatar", {"avatar": 101})).reason_code, "bad_avatar", "avatar 101 refusé")
+	check(a.submit(GameCommand.make("SetAvatar", {"avatar": 37})).accepted and int(a.state.society.get("avatar", 0)) == 37, "SetAvatar : avatar 37 enregistré sur la société")
+	check_eq(int(GameState.from_dict(a.state.to_dict()).society.get("avatar", 0)), 37, "l'avatar survit à la sauvegarde")
 	check(a.submit(GameCommand.make("ClaimDaily", {"date": "2026-11-28"})).accepted, "récompense du jour récupérée")
 	check(a.state.cash() > cash0, "la récompense crédite de l'argent")
 	check_eq(a.submit(GameCommand.make("ClaimDaily", {"date": "2026-11-28"})).reason_code, "already_claimed", "une fois par jour")
