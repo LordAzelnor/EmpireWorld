@@ -205,6 +205,7 @@ async function finish(logout = false) {
   complete(logout ? 'Déconnexion effectuée.' : 'Tu peux revenir dans le jeu.');
 }
 function complete(message) {
+  document.querySelector('.close-registration')?.remove();
   content.replaceChildren();
   notice.textContent = message;
   title.textContent = 'Empire World';
@@ -257,7 +258,37 @@ function register() {
     }
     complete('Compte créé. Reviens dans le jeu pour choisir ton métier.');
   });
-  button(content, 'Retour à la connexion', () => finish());
+  const create = f.querySelector('[type=submit]');
+  const embedded = window.parent !== window;
+  const back = button(content, 'Retour à la connexion', async () => {
+    if (!f.isConnected || create.disabled) return;
+    create.disabled = true;
+    try {
+      await finish();
+    } catch (err) {
+      if (embedded) window.parent.postMessage({ registrationCancelled: true }, '*');
+      else throw err;
+    } finally {
+      create.disabled = false;
+    }
+  });
+  if (embedded) {
+    document.body.classList.add('registration-modal');
+    const close = el('button', '×', document.querySelector('header'), {type:'button'});
+    close.className = 'close-registration';
+    close.setAttribute('aria-label', 'Fermer l’inscription');
+    close.onclick = () => back.click();
+    window.addEventListener('keydown', ev => {
+      if (ev.key === 'Escape' && !ev.isComposing) {
+        ev.preventDefault();
+        back.click();
+      }
+    });
+    window.addEventListener('message', ev => {
+      if (ev.source === window.parent && ev.data?.closeEmpireRegistration) back.click();
+    });
+    window.parent.postMessage({ registrationReady: true }, '*');
+  }
 }
 function update(key, value, extra = {}) {
   return api('account/form/update', { field: key, value, ...extra });

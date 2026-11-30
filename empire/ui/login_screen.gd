@@ -1,6 +1,6 @@
 class_name LoginScreen
 extends Control
-## Écran de connexion au monde en ligne : pseudo + mot de passe, « Se connecter » ou « Créer le compte ».
+## Écran de connexion au monde en ligne : pseudo + mot de passe, « Se connecter » et une modale dédiée « Créer un compte ».
 ## L'interface n'écrit rien : elle demande une session à l'autorité distante et affiche la réponse (refus expliqués).
 
 signal entered()
@@ -169,6 +169,7 @@ func _register_form() -> void:
 	_busy = true
 	_create_btn.disabled = true
 	_login_btn.disabled = true
+	_status.hide()
 	var result := await _remote.open_account_form("register")
 	var success := false
 	if result.get("token"):
@@ -183,3 +184,5 @@ func _register_form() -> void:
 	_login_btn.disabled = false
 	if success:
 		entered.emit()
+	else:
+		_create_btn.grab_focus()
