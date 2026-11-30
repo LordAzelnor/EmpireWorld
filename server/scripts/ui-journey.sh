@@ -23,7 +23,7 @@ URL="http://127.0.0.1:${PORT:-8080}"
 echo "pile prête : $(curl -s $URL/healthz)"
 client() { # role user
   timeout 170 xvfb-run -a -s "-screen 0 ${SZ}x24" "$GODOT" --path "$PROJECT" --rendering-method gl_compatibility --script res://tools/screenshot_online.gd -- \
-    --role "$1" --server "$URL" --user "$2" --password "motdepasse-test" $([[ "$1" == *2 ]] || echo --register) --out-prefix "$OUT/$1" --size "$SZ" > "$OUT/$1.log" 2>&1
+    --role "$1" --server "$URL" --user "$2" --password "motdepasse-test" $([[ "$1" == *2 ]] || echo --register) --email "$2@example.test" --company "$2" --out-prefix "$OUT/$1" --size "$SZ" > "$OUT/$1.log" 2>&1
 }
 # ONLY=login | seller | buyer | seller2 (le vendeur se reconnecte et constate la vente) | buyer2 (l'acheteur perd puis retrouve sa connexion) | resume (relance sans identifiants) | after (seller2 + buyer2) | all (défaut : tout à la suite)
 # Le monde est conservé entre les appels (FRESH=1 pour repartir de zéro) : arrêter la pile entre deux rôles = redémarrage du monde.

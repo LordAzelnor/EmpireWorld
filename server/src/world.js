@@ -24,6 +24,12 @@ export class HttpError extends Error {
   constructor(status, code, message) { super(message || code); this.status = status; this.code = code; }
 }
 
+export function companyName(input) {
+  const name = typeof input === 'string' ? input.trim() : '';
+  if ([...name].length < 2 || [...name].length > 24 || /\p{C}/u.test(name)) throw new HttpError(400,'bad_company', 'Choisis un nom de compagnie de 2 à 24 caractères.');
+  return name;
+}
+
 export function canonical(v) {
   if (Array.isArray(v)) return `[${v.map(canonical).join(',')}]`;
   if (v && typeof v === 'object') return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join(',')}}`;
@@ -148,9 +154,13 @@ export class World {
     if (typeof commandId !== 'string' || !COMMAND_ID.test(commandId)) throw new HttpError(400, 'bad_command_id', 'command_id invalide (8 à 64 caractères : lettres, chiffres, _ -)');
     if (typeof type !== 'string' || !COMMAND_TYPE.test(type)) throw new HttpError(400, 'bad_type', 'type de commande invalide');
     if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) throw new HttpError(400, 'bad_payload', 'payload invalide');
+    if (type === 'RenameSociety') companyName(payload.name);
     const requestHash = crypto.createHash('sha256').update(canonical({ type, payload })).digest('hex');
     this.checkRate(account.accountId);
     return this.mutex.run(async () => {
+      if (+this.config.accountNow() >= account.verificationDue) {
+        throw new HttpError(403, 'verification_required', 'Confirme ton adresse e-mail pour jouer.');
+      }
       if (this.recovering || !this.link.up) throw new HttpError(503, 'world_unavailable', 'le monde redémarre, réessaie dans un instant');
       const prev = await findCommand(this.pool, this.worldId, account.accountId, commandId);
       if (prev) {
@@ -188,6 +198,9 @@ export class World {
       }
       const dropResponse = this.faults?.fire('drop_response', type) || false;
       await this.broadcast({ journal: res.journal, touched: new Set(Object.keys(out.rows).map(Number)), cursor: res.cursor });
+      if(result.accepted && ['FoundSociety','RenameSociety'].includes(type)) {
+        for(const cl of this.clients) cl.send({type:'profiles_changed',holding_id:account.holdingId});
+      }
       return { ...cmd.result, command_id: commandId, type, cursor: res.cursor, replayed: false, dropResponse };
     });
   }

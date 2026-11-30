@@ -61,6 +61,15 @@ func _init(title: String = "") -> void:
 	scroll.add_child(_box)
 
 
+func _initials(company: String) -> String:
+	var letters := ""
+	for word in company.split(" ",false):
+		letters += word.left(1).to_upper()
+		if letters.length() >= 2:
+			break
+	return letters
+
+
 func _size_ranking(outer: Control) -> void:
 	if UiTheme.compact_mode():
 		outer.custom_minimum_size.x = UiTheme.sp(minf(660.0, UiTheme.window_size().x * 0.84))
@@ -96,6 +105,17 @@ func show_sections(sections: Array) -> void:
 	for s in sections:
 		var sd: Dictionary = s
 		var v: VBoxContainer = _card(str(sd.get("title", "")))
+		if sd.has("company_name"):
+			if sd.get("logo") is Texture2D:
+				var picture := TextureRect.new()
+				picture.texture = sd.logo
+				picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+				picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+				picture.custom_minimum_size = Vector2(80,80)
+				picture.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+				v.add_child(picture)
+			else:
+				v.add_child(UiTheme.label(_initials(str(sd.company_name)),32,UiTheme.GOLD))
 		if sd.has("bar"):
 			var bar := ProgressBar.new()
 			bar.custom_minimum_size = Vector2(0, 20)
@@ -278,7 +298,7 @@ func show_ranking(metrics: Array, current: String, rows: Array) -> void:
 		var place := int(rd["rank"])
 		if RankBanner.tier_for(place) >= 0:
 			var banner := RankBanner.new()
-			banner.setup(place, rd["name"], str(rd["level"]), rd["points_text"], rd.get("avatar_texture"), reduced_motion)
+			banner.setup(place, rd["name"], str(rd["level"]), rd["points_text"], rd.get("avatar_texture"), reduced_motion, _initials(str(rd.get("company_name",""))))
 			banner.accessibility_description = "%s · %s\n%s" % [rd["metric_label"], rd["value_text"], rd["sub_text"]]
 			banner.tooltip_text += "\n" + banner.accessibility_description
 			banner.pressed.connect(action_pressed.emit.bind("player:%d" % int(rd["id"])))

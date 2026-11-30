@@ -32,6 +32,14 @@ model Account {
   passwordHash String   @map("password_hash")
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
+  verificationStartedAt DateTime? @map("verification_started_at") @db.Timestamptz(6)
+  verificationDueAt DateTime? @map("verification_due_at") @db.Timestamptz(6)
+  marketing Boolean @default(false)
+  marketingChangedAt DateTime? @map("marketing_changed_at") @db.Timestamptz(6)
+  marketingVersion String? @map("marketing_version")
+  unsubscribeKey String @unique @default(dbgenerated("gen_random_uuid()")) @map("unsubscribe_key") @db.Uuid
+  lastEmailRequest DateTime? @map("last_email_request") @db.Timestamptz(6)
+
   @@map("accounts")
 }
 
@@ -61,8 +69,12 @@ model Holding {
   updatedTick BigInt   @default(0) @map("updated_tick")
   updatedAt   DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
 
+  registrationName String @default("") @map("registration_name")
+  logoPng Bytes? @map("logo_png")
+
   @@id([worldId, id])
   @@unique([worldId, accountId])
+
   @@map("holdings")
 }
 
@@ -195,4 +207,48 @@ model UnreadChatMention {
 
   @@id([worldId, holdingId, messageId])
   @@map("unread_chat_mentions")
+}
+
+model AccountEmail {
+  address String @id
+  accountId BigInt @map("account_id")
+  confirmed Boolean @default(false)
+  tokenHash Bytes? @unique @map("token_hash")
+  tokenExpiresAt DateTime? @map("token_expires_at") @db.Timestamptz(6)
+  sendDue DateTime? @map("send_due") @db.Timestamptz(6)
+  attempts Int @default(0)
+  @@unique([accountId,confirmed])
+  @@map("account_emails")
+}
+
+model MarketingChoice {
+  id BigInt @id @default(autoincrement())
+  accountId BigInt @map("account_id")
+  agreed Boolean
+  changedAt DateTime @map("changed_at") @db.Timestamptz(6)
+  wordingVersion String @map("wording_version")
+  @@map("marketing_choices")
+}
+
+model PrivacyRequest {
+  id BigInt @id @default(autoincrement())
+  accountId BigInt? @map("account_id")
+  kind String
+  details String @default("")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  completedAt DateTime? @map("completed_at") @db.Timestamptz(6)
+  @@map("privacy_requests")
+}
+
+model AccountForm {
+  launchHash Bytes @id @map("launch_hash")
+  pollHash Bytes @unique @map("poll_hash")
+  worldId Int @map("world_id")
+  mode String
+  sessionId BigInt? @map("session_id")
+  resultId BigInt? @map("result_id")
+  finished Boolean @default(false)
+  signedOut Boolean @default(false) @map("signed_out")
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+  @@map("account_forms")
 }

@@ -9,7 +9,7 @@ var _name_edit: LineEdit
 var _start_button: Button
 
 
-func setup(rs: Ruleset) -> void:
+func setup(rs: Ruleset, registered_name: String = "") -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var dim := ColorRect.new()
@@ -36,7 +36,8 @@ func setup(rs: Ruleset) -> void:
 
 	box.add_child(UiTheme.label("Nom de ta société", 22, UiTheme.TEXT_SOFT, 4))
 	_name_edit = LineEdit.new()
-	_name_edit.text = "Ma société"
+	_name_edit.text = registered_name if registered_name != "" else "Ma société"
+	_name_edit.editable = registered_name == ""
 	_name_edit.max_length = 24
 	_name_edit.custom_minimum_size = Vector2(0, 66)
 	_name_edit.add_theme_font_override("font", UiTheme.bold_font())

@@ -35,6 +35,11 @@ export function loadConfig(overrides = {}) {
       testControls: env.TEST_CONTROLS === '1' && env.NODE_ENV !== 'production',
     },
     http: { host: env.HOST || '127.0.0.1', port: int(env.PORT, 8080), trustProxy: int(env.TRUST_PROXY, 1), corsOrigins: (env.CORS_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean) },
+    accountNow: () => new Date(),
+    publicOrigin: env.PUBLIC_ORIGIN || 'https://staging.empworld.fun',
+    smtpUrl: env.SMTP_URL, mailFrom: env.MAIL_FROM || 'Empire World <contact@sovr.fr>',
+    publisher: env.PRIVACY_PUBLISHER || 'SOVR (éditeur provisoire)', privacyContact: env.PRIVACY_CONTACT || 'contact@sovr.fr',
+    privacyProcessors: env.PRIVACY_PROCESSORS, privacyTransfers: env.PRIVACY_TRANSFERS, privacyRetention: env.PRIVACY_RETENTION,
     sessionDays: int(env.SESSION_DAYS, 30),
     fault: env.NODE_ENV === 'production' ? '' : env.EMPIRE_FAULT || '',   // injection de pannes pour les tests (jamais en production)
     commandRate: { windowMs: 10000, max: 60 },
