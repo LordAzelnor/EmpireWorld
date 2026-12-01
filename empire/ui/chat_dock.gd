@@ -33,7 +33,12 @@ var _inbox_error := ""
 var _layout_key := Rect2()
 var _layout_in := 0.0
 var _unread_total := 0
-var _arrow: UiIcon
+var _header: PanelContainer
+var _heading: Label
+var _status: Label
+var _status_dot: Label
+var _private_count: Label
+var _global_dot: Panel
 
 func setup(authority: RemoteAuthority) -> void:
 	remote = authority
@@ -41,36 +46,54 @@ func setup(authority: RemoteAuthority) -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	add_child(_drawer)
 	_drawer.mouse_filter = MOUSE_FILTER_STOP
-	_drawer.add_theme_stylebox_override("panel", UiTheme.a_box(UiTheme.A_BG, UiTheme.A_BORDER, 0, 4, UiTheme.sp(10)))
+	_drawer.oversampling_with_scale = OVERSAMPLING_WITH_SCALE_ENABLED
+	_drawer.scale = Vector2.ONE * _canvas_units_per_pixel()
+	var paper := ChatSkin.box(ChatSkin.PAPER, 17, 1, 1, Color("#9baf93"))
+	paper.shadow_color = Color("#06191755")
+	paper.shadow_size = 8
+	paper.shadow_offset = Vector2(0, 3)
+	_drawer.add_theme_stylebox_override("panel", paper)
 	_drawer.hide()
 	_build_drawer()
-	var glyph_size := UiTheme.fs(40, 25)
-	var glyph := UiIcon.make(UiIcon.Kind.CHAT, glyph_size)
-	_tab.add_child(glyph)
-	glyph.set_anchors_and_offsets_preset(PRESET_CENTER_LEFT)
-	glyph.position.x = UiTheme.sp(3)
-	glyph.offset_top = -glyph_size * 0.5
-	glyph.offset_bottom = glyph_size * 0.5
-	_tab.custom_minimum_size.x = maxf(70, UiTheme.sp(50)) * 1.25
+	ChatSkin.button(_tab, Color("#1c452f"), ChatSkin.GOLD)
+	_tab.custom_minimum_size = Vector2(maxf(70, UiTheme.sp(50)), UiTheme.tap()) * 1.25
 	_tab.tooltip_text = "Tchat global"
 	_tab.accessibility_name = "Tchat global"
-	UiTheme.atlas_button(_tab, "secondary", UiTheme.tap(), UiTheme.fs(22, 15))
-	_tab.alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var arrow_size: float = glyph_size * 0.62
-	_arrow = UiIcon.make(UiIcon.Kind.NEXT, arrow_size)   # flèche dessinée (pas de glyphe de police)
-	_tab.add_child(_arrow)
-	_arrow.set_anchors_and_offsets_preset(PRESET_CENTER_RIGHT)
-	_arrow.offset_left = -arrow_size - UiTheme.sp(6)
-	_arrow.offset_right = -UiTheme.sp(6)
-	_arrow.offset_top = -arrow_size * 0.5
-	_arrow.offset_bottom = arrow_size * 0.5
-	_mention_badge = UiTheme.a_label("@", UiTheme.fs(20, 13), UiTheme.A_BG, true)
+	for state: String in ["normal", "hover", "pressed"]:
+		var shape := _tab.get_theme_stylebox(state) as StyleBoxFlat
+		shape.set_corner_radius_all(UiTheme.sp(16))
+		shape.corner_radius_top_left = 0
+		shape.corner_radius_bottom_left = 0
+		shape.border_color = ChatSkin.GOLD
+		shape.set_border_width_all(1)
+	var symbols := HBoxContainer.new()
+	symbols.mouse_filter = MOUSE_FILTER_IGNORE
+	symbols.add_theme_constant_override("separation", UiTheme.sp(5))
+	_tab.add_child(symbols)
+	symbols.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	symbols.alignment = BoxContainer.ALIGNMENT_CENTER
+	for glyph: ChatSkin.Glyph in [ChatSkin.Glyph.CHAT, ChatSkin.Glyph.NEXT]:
+		var pic := TextureRect.new()
+		var side := UiTheme.fs(36, 27) if glyph == ChatSkin.Glyph.CHAT else UiTheme.fs(17, 13)
+		pic.custom_minimum_size = Vector2(side, side)
+		pic.size_flags_vertical = SIZE_SHRINK_CENTER
+		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		pic.texture = ChatSkin.icon(glyph)
+		pic.modulate = ChatSkin.GOLD
+		pic.mouse_filter = MOUSE_FILTER_IGNORE
+		symbols.add_child(pic)
+	_global_dot = Panel.new()
+	_global_dot.mouse_filter = MOUSE_FILTER_IGNORE
+	_global_dot.add_theme_stylebox_override("panel", ChatSkin.box(ChatSkin.GOLD, 8))
+	_tab.add_child(_global_dot)
+	_global_dot.set_anchors_and_offsets_preset(PRESET_TOP_RIGHT)
+	_global_dot.offset_left = -UiTheme.sp(13)
+	_global_dot.offset_right = -UiTheme.sp(5)
+	_global_dot.offset_top = UiTheme.sp(5)
+	_global_dot.offset_bottom = UiTheme.sp(13)
+	_mention_badge = UiTheme.a_label("@", UiTheme.fs(20, 13), ChatSkin.INK, true)
 	_mention_badge.name = "MentionBadge"
-	_mention_badge.mouse_filter = MOUSE_FILTER_IGNORE
-	var badge_style := UiTheme.a_box(UiTheme.A_ACTION, UiTheme.A_ACTION, 0, 12, 3)
-	badge_style.content_margin_top = 0
-	badge_style.content_margin_bottom = 0
-	_mention_badge.add_theme_stylebox_override("normal", badge_style)
+	_mention_badge.add_theme_stylebox_override("normal", ChatSkin.box(ChatSkin.GOLD, 10, 4))
 	_tab.add_child(_mention_badge)
 	_mention_badge.set_anchors_and_offsets_preset(PRESET_TOP_RIGHT)
 	_mention_badge.grow_horizontal = GROW_DIRECTION_BEGIN
@@ -82,10 +105,9 @@ func setup(authority: RemoteAuthority) -> void:
 			_show_page("general")
 			_toggle(true))
 	add_child(_tab)
-	_tab.custom_minimum_size.y = maxf(_tab.get_minimum_size().y, UiTheme.tap()) * 1.25
-	_tab.add_theme_font_size_override("font_size", UiTheme.fs(25, 17))
 	_update_tab()
 	if remote != null:
+		remote.status_changed.connect(_display_status)
 		remote.chat_event.connect(_event)
 		remote.chat_connected.connect(_connected)
 		_connected()
@@ -99,6 +121,7 @@ func _refresh_mentions() -> void:
 
 func _set_mentioned(unread: bool) -> void:
 	_mention_badge.visible = unread
+	_update_tab()
 	_tab.accessibility_name = "Tchat global · mention non lue" if unread else "Tchat global"
 
 func _connected() -> void:
@@ -134,9 +157,8 @@ func _event(event: Dictionary) -> void:
 	refresh_inbox()
 
 func _update_tab() -> void:
-	_arrow.kind = UiIcon.Kind.BACK if _open else UiIcon.Kind.NEXT
-	_arrow.queue_redraw()
-	_tab.text = "•" if not _open and _global_last > _global_seen else ""
+	_tab.visible = not _open
+	_global_dot.visible = _global_last > _global_seen and not _mention_badge.visible
 	if _tab_general != null:
 		var fresh: bool = _page != "general" and _global_last > _global_seen
 		_tab_general.text = "Général" + (" •" if fresh else "")
@@ -205,26 +227,61 @@ func _ensure_global() -> void:
 ## Tiroir : en-tête (onglets Général / Privé, fermeture) puis une page à la fois.
 func _build_drawer() -> void:
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", UiTheme.sp(8))
+	box.add_theme_constant_override("separation", 0)
 	_drawer.add_child(box)
+	var forest := ChatSkin.box(ChatSkin.FOREST, 16, 15, 4)
+	forest.corner_radius_bottom_left = 0
+	forest.corner_radius_bottom_right = 0
+	_header = ChatSkin.band(box, forest)
 	var header := HBoxContainer.new()
-	header.add_theme_constant_override("separation", UiTheme.sp(6))
-	box.add_child(header)
-	_tab_general = Button.new()
-	_tab_general.text = "Général"
-	_tab_general.size_flags_horizontal = SIZE_EXPAND_FILL
-	_tab_general.pressed.connect(_show_page.bind("general"))
-	header.add_child(_tab_general)
-	_tab_private = Button.new()
-	_tab_private.size_flags_horizontal = SIZE_EXPAND_FILL
-	_tab_private.pressed.connect(_show_page.bind("private"))
-	header.add_child(_tab_private)
+	header.add_theme_constant_override("separation", 10)
+	_header.add_child(header)
+	var crest := ChatSkin.band(header, ChatSkin.box(Color("#2e4a36"), 10, 6, 6, Color("#776f4d")))
+	crest.size_flags_vertical = SIZE_SHRINK_CENTER
+	var glyph := TextureRect.new()
+	glyph.texture = ChatSkin.icon(ChatSkin.Glyph.CHAT)
+	glyph.custom_minimum_size = Vector2(24, 24)
+	glyph.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	glyph.modulate = ChatSkin.GOLD
+	crest.add_child(glyph)
+	var titles := VBoxContainer.new()
+	titles.alignment = BoxContainer.ALIGNMENT_CENTER
+	titles.size_flags_horizontal = SIZE_EXPAND_FILL
+	titles.add_theme_constant_override("separation", 1)
+	header.add_child(titles)
+	_heading = UiTheme.a_label("Tchat du monde", 25, ChatSkin.PAPER)
+	_heading.add_theme_font_override("font", ChatSkin.SERIF)
+	titles.add_child(_heading)
+	var status_row := HBoxContainer.new()
+	titles.add_child(status_row)
+	_status_dot = UiTheme.a_label("●", 9, ChatSkin.GOLD)
+	status_row.add_child(_status_dot)
+	_status = UiTheme.a_label("", 11, Color("#d9e3cf"))
+	status_row.add_child(_status)
+	_display_status(remote.status if remote != null else "solo")
 	var close := Button.new()
-	close.text = "×"
-	close.accessibility_name = "Fermer"
-	UiTheme.atlas_button(close, "secondary", UiTheme.tap(), UiTheme.fs(26, 18))
+	ChatSkin.button(close, Color("#294737"), Color("#d8e2cc"))
+	ChatSkin.glyph_button(close, ChatSkin.Glyph.FOLD, 17, "Replier le tchat")
+	close.custom_minimum_size.x = 44
+	close.size_flags_vertical = SIZE_SHRINK_CENTER
 	close.pressed.connect(func() -> void: _toggle(false))
 	header.add_child(close)
+	var strip := ChatSkin.band(box, ChatSkin.box(ChatSkin.BAND, 0, 12))
+	var tabs := HBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 8)
+	strip.add_child(tabs)
+	_tab_general = Button.new()
+	ChatSkin.glyph_button(_tab_general, ChatSkin.Glyph.GLOBE, 15, "Tchat général")
+	_tab_general.pressed.connect(_show_page.bind("general"))
+	tabs.add_child(_tab_general)
+	_tab_private = Button.new()
+	ChatSkin.glyph_button(_tab_private, ChatSkin.Glyph.MAIL, 15, "Messages privés")
+	_tab_private.pressed.connect(_show_page.bind("private"))
+	tabs.add_child(_tab_private)
+	_private_count = UiTheme.a_label("", 11, ChatSkin.ALERT, true)
+	_private_count.size_flags_vertical = SIZE_SHRINK_CENTER
+	_private_count.add_theme_stylebox_override("normal", ChatSkin.box(Color("#f0d9d2"), 6, 5, 1))
+	tabs.add_child(_private_count)
 	_general_holder = VBoxContainer.new()
 	_general_holder.size_flags_vertical = SIZE_EXPAND_FILL
 	box.add_child(_general_holder)
@@ -236,11 +293,24 @@ func _build_drawer() -> void:
 
 
 func _style_tabs() -> void:
-	_tab_private.text = "Privé" + (" (%d)" % _unread_total if _unread_total > 0 else "")
+	_tab_private.text = "Privé"
+	_private_count.text = str(_unread_total)
+	_private_count.visible = _unread_total > 0
 	_tab_private.accessibility_name = "Messages privés" + (", %d non lus" % _unread_total if _unread_total > 0 else "")
-	var fs := UiTheme.fs(24, 15)
-	UiTheme.atlas_button(_tab_general, "primary" if _page == "general" else "secondary", UiTheme.tap(), fs)
-	UiTheme.atlas_button(_tab_private, "primary" if _page == "private" else "secondary", UiTheme.tap(), fs)
+	for button: Button in [_tab_general, _tab_private]:
+		var active := (button == _tab_general) == (_page == "general")
+		ChatSkin.button(button, ChatSkin.BAND, ChatSkin.GREEN if active else ChatSkin.MUTED, 44, 0)
+		if active:
+			for state: String in ["normal", "hover", "pressed"]:
+				var style := button.get_theme_stylebox(state) as StyleBoxFlat
+				style.border_color = ChatSkin.GREEN
+				style.border_width_bottom = 3
+
+
+func _display_status(status: String) -> void:
+	var labels := {"online": "En ligne", "reconnecting": "Reconnexion…", "offline": "Hors ligne", "solo": "Mode solo"}
+	_status.text = labels.get(status, "Hors ligne")
+	_status_dot.add_theme_color_override("font_color", Color("#97c879") if status == "online" else ChatSkin.GOLD)
 
 
 func _show_page(page: String) -> void:
@@ -286,15 +356,37 @@ func _process(delta: float) -> void:
 		_layout_key = rect
 		_layout(rect)
 
+func _canvas_units_per_pixel() -> float:
+	var window := UiTheme.window_size()
+	return 1.0 / maxf(0.1, minf(window.x / 1920.0, window.y / 1080.0))
+
+
 func _layout(rect: Rect2) -> void:
 	if rect.size.x <= 0:
 		return
-	var w := minf(maxf(640, UiTheme.sp(330)), rect.size.x * 0.66)
-	var pad := float(UiTheme.sp(4))
-	var h := maxf(1, rect.size.y - 2 * pad)
-	_drawer.size = Vector2(w, h)
-	_drawer.position = rect.position + Vector2(-(1.0 - _slide) * w, pad)
-	_tab.position = rect.position + Vector2(_slide * w, (rect.size.y - _tab.size.y) / 2)
+	# Le papier est composé en pixels de référence, puis converti dans le canevas du jeu.
+	var unit := _canvas_units_per_pixel()
+	var area := rect.size / unit
+	var low := area.y < 566
+	var portrait := area.x < 566
+	var inset := 8.0 if low or portrait else 19.0
+	var top := 49.0 if low else (64.0 if portrait else 82.0)
+	var bottom := 5.0 if low else 16.0
+	var width := clampf(area.x * 0.335, 366.0, 442.0)
+	if portrait:
+		width = minf(430.0, area.x - 2 * inset)
+	elif low:
+		width = minf(385.0, area.x * 0.53)
+	# Quand le clavier réduit la zone, la priorité revient au canal et à sa saisie.
+	if area.y < 275:
+		top = 2.0
+	_header.visible = area.y >= 240
+	_header.custom_minimum_size.y = 52 if low else 85
+	_heading.add_theme_font_size_override("font_size", 20 if low else 25)
+	_drawer.scale = Vector2.ONE * unit
+	_drawer.size = Vector2(width, minf(845, maxf(1, area.y - top - bottom)))
+	_drawer.position = rect.position + Vector2(lerpf(-width - 10, inset, _slide), top) * unit
+	_tab.position = rect.position + Vector2(0, (rect.size.y - _tab.size.y) / 2)
 
 func _clear_private() -> void:
 	_release_edit(_private_holder)
@@ -324,7 +416,7 @@ func _input(event: InputEvent) -> void:
 	for modal: ModalBackdrop in get_tree().get_nodes_in_group(&"modal_backdrops"):
 		if modal.is_visible_in_tree() and not modal.is_queued_for_deletion():
 			return
-	if _contains(_drawer, point) or _contains(_tab, point):
+	if _contains(_drawer, point) or (_tab.visible and _contains(_tab, point)):
 		return
 	get_viewport().set_input_as_handled()
 	_toggle(false)
@@ -360,22 +452,24 @@ func _avatar_of(peer: int) -> int:
 
 
 func _open_thread_view(peer: int, display_name: String) -> void:
+	var band := ChatSkin.band(_private_holder, ChatSkin.box(ChatSkin.BAND, 0, 12, 2))
 	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", UiTheme.sp(8))
-	_private_holder.add_child(head)
+	head.add_theme_constant_override("separation", 8)
+	band.add_child(head)
 	var back := Button.new()
-	back.text = "‹ Conversations"
+	ChatSkin.glyph_button(back, ChatSkin.Glyph.BACK, 18, "Retour aux conversations")
+	back.custom_minimum_size.x = 44
 	back.accessibility_name = "Retour aux conversations"
-	UiTheme.atlas_button(back, "secondary", UiTheme.tap(), UiTheme.fs(22, 14))
+	ChatSkin.button(back, ChatSkin.BAND)
 	back.pressed.connect(_back_to_inbox)
 	head.add_child(back)
-	var side := float(UiTheme.fs(44, 30))
+	var side := 28.0
 	var slot := Control.new()
 	slot.custom_minimum_size = Vector2(side, side)
 	slot.size_flags_vertical = SIZE_SHRINK_CENTER
 	slot.add_child(AvatarAtlas.badge(_avatar_of(peer), display_name, side))
 	head.add_child(slot)
-	var who := UiTheme.a_label(display_name, UiTheme.fs(28, 17), UiTheme.A_TEXT, true)
+	var who := UiTheme.a_label(display_name, 14, ChatSkin.INK, true)
 	who.size_flags_horizontal = SIZE_EXPAND_FILL
 	who.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	head.add_child(who)
@@ -393,12 +487,13 @@ func _show_inbox() -> void:
 	var scroll := ScrollContainer.new()
 	_inbox_scroll = scroll
 	UiTheme.touch_scroll(scroll)
+	ChatSkin.scrollbar(scroll)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = SIZE_EXPAND_FILL
 	_private_holder.add_child(scroll)
 	_list = VBoxContainer.new()
 	_list.size_flags_horizontal = SIZE_EXPAND_FILL
-	_list.add_theme_constant_override("separation", UiTheme.sp(6))
+	_list.add_theme_constant_override("separation", 1)
 	scroll.add_child(_list)
 	_render_list()
 	scroll.set_deferred("scroll_vertical", _inbox_y)
@@ -411,12 +506,13 @@ func _render_list() -> void:
 	if _inbox_error != "":
 		var retry := Button.new()
 		retry.text = _inbox_error + " · Réessayer"
-		UiTheme.atlas_button(retry, "secondary", UiTheme.tap(), UiTheme.fs(22, 14))
+		ChatSkin.button(retry)
 		retry.pressed.connect(refresh_inbox)
 		_list.add_child(retry)
 	elif _threads.is_empty():
-		var empty := UiTheme.a_label("Aucune conversation. Ouvre la fiche d'un joueur depuis le classement pour lui écrire." if remote != null else "La messagerie nécessite le mode en ligne.", UiTheme.fs(24, 14), UiTheme.A_SOFT)
+		var empty := UiTheme.a_label("Aucune conversation. Ouvre la fiche d'un joueur depuis le classement pour lui écrire." if remote != null else "La messagerie nécessite le mode en ligne.", 14, ChatSkin.MUTED)
 		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		empty.add_theme_stylebox_override("normal", ChatSkin.box(ChatSkin.PAPER, 0, 15, 12))
 		_list.add_child(empty)
 	for entry: Dictionary in _threads:
 		_list.add_child(_inbox_row(entry))
@@ -426,20 +522,23 @@ func _render_list() -> void:
 func _inbox_row(entry: Dictionary) -> Button:
 	var name := str(entry.get("username", entry.name))
 	var count := int(entry.unread)
-	var side := float(UiTheme.fs(48, 34))
+	var side := 40.0
 	var btn := Button.new()
-	UiTheme.atlas_button(btn, "secondary", maxf(side + 2.0 * UiTheme.sp(10), float(UiTheme.fs(88, 62))), UiTheme.fs(22, 14))
+	ChatSkin.button(btn, ChatSkin.PAPER, ChatSkin.INK, 64, 0)
+	var normal := btn.get_theme_stylebox("normal") as StyleBoxFlat
+	normal.border_color = ChatSkin.HAIR
+	normal.border_width_bottom = 1
 	btn.accessibility_name = name + (", %d non lus" % count if count > 0 else "")
 	btn.pressed.connect(open_thread.bind(int(entry.peer), name))
 	var margin := MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	margin.mouse_filter = MOUSE_FILTER_IGNORE
 	for side_name in ["left", "right", "top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side_name, UiTheme.sp(8))
+		margin.add_theme_constant_override("margin_" + side_name, 12)
 	btn.add_child(margin)
 	var line := HBoxContainer.new()
 	line.mouse_filter = MOUSE_FILTER_IGNORE
-	line.add_theme_constant_override("separation", UiTheme.sp(10))
+	line.add_theme_constant_override("separation", 12)
 	margin.add_child(line)
 	var slot := Control.new()
 	slot.custom_minimum_size = Vector2(side, side)
@@ -452,17 +551,17 @@ func _inbox_row(entry: Dictionary) -> Button:
 	col.size_flags_horizontal = SIZE_EXPAND_FILL
 	col.size_flags_vertical = SIZE_SHRINK_CENTER
 	line.add_child(col)
-	var who := UiTheme.a_label(name, UiTheme.fs(23, 14), UiTheme.A_TEXT, true)
+	var who := UiTheme.a_label(name, 14, ChatSkin.INK, true)
 	who.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	who.clip_text = true
 	col.add_child(who)
-	var preview := UiTheme.a_label(str(entry.body).replace("\n", " "), UiTheme.fs(20, 12), UiTheme.A_ACTION if count > 0 else UiTheme.A_SOFT)
+	var preview := UiTheme.a_label(str(entry.body).replace("\n", " "), 13, ChatSkin.INK if count > 0 else ChatSkin.MUTED)
 	preview.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	preview.clip_text = true
 	col.add_child(preview)
 	if count > 0:
-		var pill := UiTheme.a_label(str(count), UiTheme.fs(20, 13), UiTheme.A_BG, true)
-		var pill_style := UiTheme.a_box(UiTheme.A_ACTION, UiTheme.A_ACTION, 0, 12, 8)
+		var pill := UiTheme.a_label(str(count), 12, ChatSkin.PAPER, true)
+		var pill_style := ChatSkin.box(ChatSkin.GREEN, 10, 7, 2)
 		pill_style.content_margin_top = 0
 		pill_style.content_margin_bottom = 0
 		pill.add_theme_stylebox_override("normal", pill_style)

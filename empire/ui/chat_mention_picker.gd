@@ -21,6 +21,8 @@ func setup(remote: RemoteAuthority, edit: LineEdit) -> void:
 	horizontal_scroll_mode = SCROLL_MODE_DISABLED
 	size_flags_vertical = SIZE_EXPAND_FILL
 	UiTheme.touch_scroll(self)
+	ChatSkin.scrollbar(self)
+	add_theme_stylebox_override("panel", ChatSkin.box(ChatSkin.ENTRY, 10, 8, 4, ChatSkin.HAIR))
 	_items.size_flags_horizontal = SIZE_EXPAND_FILL
 	add_child(_items)
 	hide()
@@ -79,20 +81,22 @@ func _render() -> void:
 	for child in _items.get_children():
 		_items.remove_child(child)
 		child.queue_free()
+	_items.add_child(UiTheme.a_label("Mentionner un joueur en ligne", 12, ChatSkin.MUTED, true))
 	for username: String in _players:
 		if not username.to_lower().begins_with(_prefix):
 			continue
 		var option := Button.new()
 		option.text = "@" + username
-		UiTheme.atlas_button(option, "secondary", UiTheme.tap(), UiTheme.fs(21, 15))
+		ChatSkin.button(option, ChatSkin.ENTRY, ChatSkin.GREEN)
+		option.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		option.focus_mode = FOCUS_NONE
 		option.pressed.connect(_insert.bind(username))
 		_items.add_child(option)
-	if _items.get_child_count() == 0:
+	if _items.get_child_count() == 1:
 		var hint := _error
 		if hint.is_empty():
 			hint = "Recherche…" if _refresh_in <= 0.0 else "Aucun joueur correspondant"
-		_items.add_child(UiTheme.a_label(hint, UiTheme.fs(20, 13), UiTheme.A_SOFT))
+		_items.add_child(UiTheme.a_label(hint, 13, ChatSkin.MUTED))
 
 func _insert(username: String) -> void:
 	var token := _active_token()
