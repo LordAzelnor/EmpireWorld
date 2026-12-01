@@ -7,7 +7,7 @@ extends RefCounted
 ## Résultat : { ok, reason, price, enterprise_id (-1 = en créer une), creates_enterprise }
 static func check(rs: Ruleset, state: GameState, parcel: Dictionary) -> Dictionary:
 	var rarity: String = str(parcel["rarity"])
-	var out: Dictionary = {"ok": false, "reason": "", "price": rs.parcel_price_cents(rarity),
+	var out: Dictionary = {"ok": false, "reason": "", "price": rs.purchase_price(rarity, state.owned_count()),
 		"enterprise_id": -1, "creates_enterprise": false, "family": ""}
 	if not state.has_society():
 		out["reason"] = "no_society"
@@ -29,8 +29,8 @@ static func check(rs: Ruleset, state: GameState, parcel: Dictionary) -> Dictiona
 		out["reason"] = "family_locked"
 		return out
 	out["family"] = fam
-	if state.owned_count() >= rs.max_parcels(state.level()):
-		out["reason"] = "parcel_cap_reached"
+	if int(out["price"]) < 0:
+		out["reason"] = "insufficient_funds"
 		return out
 	var eid: int = state.enterprise_for_families(str(parcel["family"]), str(parcel["family2"]))
 	if eid < 0:

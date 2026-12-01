@@ -3,7 +3,7 @@ extends GameAuthority
 ## Autorité locale (prototype solo) : valide les commandes, modifie l'état, émet des
 ## événements et sauvegarde. Commandes : Ping, FoundSociety, SetAvatar, AcquireParcel, BuildBuilding, UpgradeBuilding, StartProduction, StartSale, CancelSale, ProposeDeal, AnswerDeal, CancelDeal, ListProduct, ListEmployee, CancelListing, BuyListing, AssignEmployee, DismissEmployee, ResetGame.
 
-const SAVE_VERSION: int = 4   # 2 : stocks par entreprise, énergie commune, formation ; 3 : production unité par unité (voir _migrate_state)
+const SAVE_VERSION: int = 5   # 2 : stocks par entreprise, énergie commune, formation ; 3 : production unité par unité (voir _migrate_state)
 const STARTER_ID: int = 1000000
 const MAX_TEAM: int = 2   # ancien plafond fixe (voir Ruleset.staff_slots)
 const MAX_QUEUE: int = 6
@@ -168,6 +168,10 @@ func _acquire_parcel(payload: Dictionary) -> CommandResult:
 		return CommandResult.rejected("unknown_parcel")
 	var parcel: Dictionary = _parcels[pid]
 	var check: Dictionary = AcquisitionRules.check(_rs, state, parcel)
+	# Un ancien client affiche toujours le prix de base.
+	var quoted := int(payload.get("price_cents", _rs.parcel_price_cents(str(parcel.rarity))))
+	if (check.ok or check.reason == "insufficient_funds") and quoted != int(check.price):
+		return CommandResult.rejected("land_price_changed")
 	if not bool(check["ok"]):
 		return CommandResult.rejected(str(check["reason"]))
 	var events: Array = []
@@ -195,7 +199,10 @@ func _build_building(payload: Dictionary) -> CommandResult:
 		return CommandResult.rejected("unknown_parcel")
 	if not state.owners.has(pid):
 		return CommandResult.rejected("parcel_not_owned")
-	if not state.building_on(pid).is_empty():
+	var slot := int(payload.get("slot", 0))
+	if slot < 0 or slot >= GameState.ACTIVITY_SLOTS or state.level() < _rs.activity_level(slot):
+		return CommandResult.rejected("slot_locked")
+	if not state.building_on(pid, slot).is_empty():
 		return CommandResult.rejected("parcel_built")
 	var def: Dictionary = _rs.building(str(payload.get("building_id", "")))
 	if def.is_empty():
@@ -203,8 +210,6 @@ func _build_building(payload: Dictionary) -> CommandResult:
 	if def["recipe"] == null and not _rs.is_sales(def):
 		return CommandResult.rejected("building_unavailable")
 	var eid: int = int(state.owners[pid])
-	if str(state.enterprise(eid).get("family", "")) != str(def["family"]):
-		return CommandResult.rejected("wrong_family")
 	if not _rs.family_unlocked(state.level(), str(def["family"])):
 		return CommandResult.rejected("family_locked")
 	if state.level() < int(def["unlock_level"]):
@@ -213,7 +218,7 @@ func _build_building(payload: Dictionary) -> CommandResult:
 	if state.cash() < cost:
 		return CommandResult.rejected("insufficient_funds")
 	state.society["cash"] = state.cash() - cost
-	var b: Dictionary = {"id": state.next_building_id, "parcel_id": pid, "enterprise_id": eid, "type": str(def["id"]), "level": 1, "progress": 0, "running": false, "lines": [{"queue": [], "acc": 0, "running": false}], "upgrade_to": 0, "upgrade_left": 0, "cycles": 0}
+	var b: Dictionary = {"id": state.next_building_id, "parcel_id": pid, "slot": slot, "favored": _rs.terrain_favors(_parcels[pid], str(def.family)), "enterprise_id": eid, "type": str(def["id"]), "level": 1, "progress": 0, "running": false, "lines": [{"queue": [], "acc": 0, "running": false, "e_paid": 0, "cyc": 0}], "upgrade_to": 0, "upgrade_left": 0, "cycles": 0}
 	state.next_building_id += 1
 	state.buildings.append(b)
 	_init_energy()
@@ -231,8 +236,7 @@ func _build_building(payload: Dictionary) -> CommandResult:
 func _upgrade_building(payload: Dictionary) -> CommandResult:
 	if not state.has_society():
 		return CommandResult.rejected("no_society")
-	var pid: int = int(payload.get("parcel_id", -1))
-	var b: Dictionary = state.building_on(pid)
+	var b: Dictionary = _activity(payload)
 	if b.is_empty():
 		return CommandResult.rejected("no_building")
 	var to_level: int = int(b["level"]) + 1
@@ -258,10 +262,20 @@ func _upgrade_building(payload: Dictionary) -> CommandResult:
 	return CommandResult.ok(events)
 
 
+## Les clients antérieurs ciblent le premier emplacement. Un identifiant explicite doit
+## appartenir à cette société ET à cette parcelle.
+func _activity(payload: Dictionary) -> Dictionary:
+	var pid := int(payload.get("parcel_id", -1))
+	if not payload.has("building_id"):
+		return state.building_on(pid, 0)
+	var b := state.building_by_id(int(payload.building_id))
+	return b if int(b.get("parcel_id", -2)) == pid else {}
+
+
 func _line_ref(payload: Dictionary) -> Dictionary:
 	if not state.has_society():
 		return {"error": "no_society"}
-	var b: Dictionary = state.building_on(int(payload.get("parcel_id", -1)))
+	var b: Dictionary = _activity(payload)
 	if b.is_empty():
 		return {"error": "no_building"}
 	var li: int = int(payload.get("line", 0))
@@ -780,8 +794,8 @@ func _claim_mission(payload: Dictionary) -> CommandResult:
 
 # --- Ventes aux PNJ (bâtiments de vente) ---------------------------------------------------------
 
-func _sales_building(pid: int) -> Dictionary:
-	var b: Dictionary = state.building_on(pid)
+func _sales_building(payload: Dictionary) -> Dictionary:
+	var b: Dictionary = _activity(payload)
 	if b.is_empty() or not _rs.is_sales(_rs.building(str(b["type"]))):
 		return {}
 	return b
@@ -789,13 +803,13 @@ func _sales_building(pid: int) -> Dictionary:
 
 ## Bonus de vente (‰) : managers de vente et bureau d'entreprise. La capacité vient du niveau du bâtiment (courbe de sales.json).
 func _sales_quality(b: Dictionary) -> int:
-	return ProductionRules.sales_quality(_rs, state, int(b["enterprise_id"]))
+	return ProductionRules.shelf_quality(_rs, state, b)
 
 
 func _start_sale(payload: Dictionary) -> CommandResult:
 	if not state.has_society():
 		return CommandResult.rejected("no_society")
-	var b: Dictionary = _sales_building(int(payload.get("parcel_id", -1)))
+	var b: Dictionary = _sales_building(payload)
 	if b.is_empty():
 		return CommandResult.rejected("not_sales_building")
 	var li: int = int(payload.get("line", 0))
@@ -829,11 +843,11 @@ func _start_sale(payload: Dictionary) -> CommandResult:
 	var src: Array = StockRules.take(state, pid, qty, int(b["enterprise_id"]))   # l'entrepôt de l'entreprise du magasin passe en premier
 	line["sale"] = {"product": pid, "qty": qty, "left": qty, "unit_cents": unit, "acc": 0, "earned": 0, "src": src}
 	_save()
-	return CommandResult.ok([GameEvent.make("SaleStarted", {"parcel_id": int(b["parcel_id"]), "line": li, "product": pid, "qty": qty}, state.tick)])
+	return CommandResult.ok([GameEvent.make("SaleStarted", {"building_id": int(b.id), "parcel_id": int(b["parcel_id"]), "line": li, "product": pid, "qty": qty}, state.tick)])
 
 
 func _cancel_sale(payload: Dictionary) -> CommandResult:
-	var b: Dictionary = _sales_building(int(payload.get("parcel_id", -1)))
+	var b: Dictionary = _sales_building(payload)
 	if b.is_empty():
 		return CommandResult.rejected("not_sales_building")
 	var li: int = int(payload.get("line", 0))
@@ -846,7 +860,7 @@ func _cancel_sale(payload: Dictionary) -> CommandResult:
 	StockRules.give_back(_rs, state, str(sale["product"]), sale.get("src", []), int(sale["left"]))
 	line["sale"] = {}
 	_save()
-	return CommandResult.ok([GameEvent.make("SaleCancelled", {"parcel_id": int(b["parcel_id"]), "line": li}, state.tick)])
+	return CommandResult.ok([GameEvent.make("SaleCancelled", {"building_id": int(b.id), "parcel_id": int(b["parcel_id"]), "line": li}, state.tick)])
 
 
 ## Vitesse d'écoulement d'une vente (millièmes d'unité par heure de jeu) :
@@ -1320,7 +1334,7 @@ func advance(hours: int) -> void:
 				if int(b["upgrade_left"]) <= 0:
 					b["level"] = int(b["upgrade_to"])
 					while (b["lines"] as Array).size() < _rs.lines_for(_rs.building(str(b["type"])), int(b["level"])):
-						(b["lines"] as Array).append({"queue": [], "acc": 0, "running": false})
+						(b["lines"] as Array).append({"queue": [], "acc": 0, "running": false, "e_paid": 0, "cyc": 0})
 					b["upgrade_to"] = 0
 					b["upgrade_left"] = 0
 					event_emitted.emit(GameEvent.make("BuildingUpgraded", {"building_id": int(b["id"]), "level": int(b["level"])}, state.tick))
@@ -1643,7 +1657,13 @@ func _drop_continuous_orders() -> void:
 ##   le stock reste en réserve (clé 0) jusqu'à la première création. Quantités historiques conservées, même au-delà d'un plafond ;
 ## - énergie par parcelle -> réserve commune : somme des soldes valides, bornée par la somme des plafonds ;
 ## - annonces et rayons déjà engagés -> provenance = entrepôt par défaut du produit ; cycles en cours et files conservés.
+func restore_activity_sites() -> void:
+	for b: Dictionary in state.buildings:
+		b.favored = _rs.terrain_favors(_parcels.get(int(b.parcel_id), {}), str(_rs.building(str(b.type)).family))
+
+
 func _migrate_state() -> void:
+	restore_activity_sites()
 	for e in state.enterprises:
 		if not state.stocks.has(int((e as Dictionary)["id"])):
 			state.stocks[int((e as Dictionary)["id"])] = {}

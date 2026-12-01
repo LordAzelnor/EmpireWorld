@@ -52,7 +52,7 @@ func _initialize() -> void:
 	# --- Rechargement de la sauvegarde ---------------------------------------------------------
 	var txt: String = FileAccess.get_file_as_string(SAVE)
 	var parsed: Dictionary = JSON.parse_string(txt)
-	check(int(parsed["version"]) == LocalAuthority.SAVE_VERSION and LocalAuthority.SAVE_VERSION == 4, "sauvegarde au format v4")
+	check(int(parsed["version"]) == LocalAuthority.SAVE_VERSION and LocalAuthority.SAVE_VERSION == 5, "sauvegarde au format v5")
 	check(not txt.contains("world_owners") and not txt.contains("foreign_listings"), "aucune donnée du monde partagé dans la sauvegarde solo")
 	# Copie du format historique : seul le registre géographique était implicite dans la graine.
 	parsed.version = 3
@@ -61,7 +61,7 @@ func _initialize() -> void:
 	writer.close()
 	var b := LocalAuthority.new()
 	b.setup(rs, 2026, SAVE, world)
-	check(b.load_error == "" and int(JSON.parse_string(FileAccess.get_file_as_string(SAVE)).version) == 4, "migration v3 vers v4 persistée")
+	check(b.load_error == "" and int(JSON.parse_string(FileAccess.get_file_as_string(SAVE)).version) == 5, "migration v3 vers v5 persistée")
 	var again := LocalAuthority.new()
 	again.start(rs, 2026, SAVE)
 	check(_norm(again.state) == _norm(b.state), "second démarrage idempotent")
@@ -96,7 +96,7 @@ func _initialize() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
 	print("--------------------------------")
 	if _failures.is_empty():
-		print("OK : %d vérifications (solo, migration v3 → v4)" % _checks)
+		print("OK : %d vérifications (solo, migration v3 → v5)" % _checks)
 		quit(0)
 	else:
 		for f in _failures:

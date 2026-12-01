@@ -176,15 +176,10 @@ func test_rarity_distribution(rs: Ruleset) -> void:
 
 
 func test_caps_and_acquisition(rs: Ruleset) -> void:
-	check_eq(rs.max_parcels(0), 0, "plafond niveau 0")
-	check_eq(rs.max_parcels(1), 3, "plafond niveau 1")
-	check_eq(rs.max_parcels(4), 3, "plafond niveau 4")
-	check_eq(rs.max_parcels(5), 6, "plafond niveau 5")
-	check_eq(rs.max_parcels(14), 6, "plafond niveau 14")
-	check_eq(rs.max_parcels(15), 10, "plafond niveau 15")
-	check_eq(rs.max_parcels(25), 15, "plafond niveau 25")
-	check_eq(rs.max_parcels(35), 20, "plafond niveau 35")
-	check_eq(rs.max_parcels(50), 20, "plafond niveau 50")
+	for pair in [[0, 150000], [29, 406782], [39, 573806], [99, 4520494], [100, 4678711]]:
+		check_eq(rs.purchase_price("F", pair[0]), pair[1], "achat F après %d terrains" % pair[0])
+	check_eq(rs.purchase_price("F", 5250), -1, "grand exposant : prix hors capacité")
+	check_eq(Ruleset.land_price(100, 1, 50), 101, "demi-centime arrondi en fin de calcul")
 	check_eq(rs.min_level_for_rarity("S"), 32, "niveau requis S")
 	check_eq(rs.min_level_for_rarity("H"), 1, "niveau requis H")
 	check_eq(rs.acquisition_mode("S"), "system_auction", "S = enchère système")
@@ -359,7 +354,7 @@ func _new_authority(rs: Ruleset, world: Dictionary, save_path: String = "") -> L
 
 
 func _buy(a: LocalAuthority, parcel_id: int) -> CommandResult:
-	return a.submit(GameCommand.make("AcquireParcel", {"parcel_id": parcel_id}))
+	return a.submit(GameCommand.make("AcquireParcel", {"parcel_id": parcel_id, "price_cents": a._rs.purchase_price(a._parcels.get(parcel_id, {}).get("rarity", "H"), a.state.owned_count())}))
 
 
 func test_game(rs: Ruleset) -> void:
@@ -402,9 +397,9 @@ func test_game(rs: Ruleset) -> void:
 	check(r2.accepted, "achat d'une deuxième parcelle agricole")
 	check_eq(a.state.enterprises.size(), 1, "pas de nouvelle entreprise pour le même métier")
 	var third: Dictionary = _pick_parcel(world, cheap, "agriculture", [int(first["id"]), int(second["id"])])
-	check(_buy(a, int(third["id"])).accepted, "troisième parcelle (plafond niveau 1 = 3)")
+	check(_buy(a, int(third["id"])).accepted, "troisième parcelle")
 	var fourth: Dictionary = _pick_parcel(world, cheap, "agriculture", [int(first["id"]), int(second["id"]), int(third["id"])])
-	check_eq(_buy(a, int(fourth["id"])).reason_code, "parcel_cap_reached", "plafond de parcelles")
+	check(_buy(a, int(fourth.id)).accepted, "achat au-delà de l’ancien quota")
 	# niveau 5 : l'extraction est débloquée, une entreprise est créée automatiquement
 	var a5: LocalAuthority = _new_authority(rs, world)
 	a5.submit(GameCommand.make("FoundSociety", {"name": "Dupont", "family": "agriculture"}))
@@ -480,13 +475,13 @@ func test_production(rs: Ruleset) -> void:
 	a.submit(GameCommand.make("FoundSociety", {"name": "Dupont", "family": "agriculture"}))
 	check_eq(_build(a, int(farm["id"]), "field_wheat").reason_code, "parcel_not_owned", "parcelle non possédée")
 	_buy(a, int(farm["id"]))
-	check_eq(_build(a, int(farm["id"]), "bakery").reason_code, "wrong_family", "bâtiment d'un autre métier")
+	check_eq(_build(a, int(farm["id"]), "bakery").reason_code, "family_locked", "métier pas encore débloqué")
 	check_eq(_build(a, int(farm["id"]), "nimportequoi").reason_code, "unknown_building", "bâtiment inconnu")
 	var cash0: int = a.state.cash()
 	var built: CommandResult = _build(a, int(farm["id"]), "field_wheat")
 	check(built.accepted, "champ de blé construit")
 	check_eq(a.state.cash(), cash0 - 150000, "coût de construction débité")
-	check_eq(_build(a, int(farm["id"]), "field_wheat").reason_code, "parcel_built", "une seule construction par parcelle")
+	check_eq(_build(a, int(farm["id"]), "field_wheat").reason_code, "parcel_built", "une seule construction par emplacement")
 	var field_id: int = int(a.state.building_on(int(farm["id"]))["id"])
 	a.advance(8)
 	check_eq(a.state.stock("wheat"), 0, "sans employé, pas de production")
@@ -496,11 +491,13 @@ func test_production(rs: Ruleset) -> void:
 	check_eq(a.state.stock("wheat"), 0, "affecter un employé ne lance aucune production")
 	var y: int = EmployeeRules.team_yield_permille(rs, [a.state.employee(STARTER)], "agriculture")
 	check(y > 600 and y < 900, "rendement de l'employé de départ ≈ 0,75")
-	check_eq(a.production_mult(a.state.building_on(int(farm["id"])), 0), y, "niveau 1 : multiplicateur de production = rendement de l'équipe")
+	y = y * (1000 + int(rs.levels.terrain_bonus_permille)) / 1000
+	check_eq(a.production_mult(a.state.building_on(int(farm["id"])), 0), y, "niveau 1 : multiplicateur de production = équipe et terrain")
 	# production unité par unité : 100 blés / 4 h = 1 blé toutes les 2,4 min de jeu à rendement 1 ; le rendement accélère le travail
 	var wheat_w: int = ProductionRules.unit_work(rs.recipe_at(rs.building("field_wheat"), 0))
 	check_eq(wheat_w, 40000, "un blé = 0,04 h de jeu de travail nominal")
 	check(_produce(rs, a, int(farm["id"])).accepted, "production démarrée à la main")
+	var ordered := int(a.state.building_on(farm.id).lines[0].queue[0].qty0)
 	a.advance(1)
 	var w1: int = y * 1000 / wheat_w   # unités finies après 1 h
 	check_eq(a.state.stock("wheat"), w1, "le blé arrive unité par unité dès la première heure, sans attendre la fin d'un lot")
@@ -508,7 +505,7 @@ func test_production(rs: Ruleset) -> void:
 	a.advance(3)
 	check_eq(a.state.stock("wheat"), 4 * y * 1000 / wheat_w, "production proportionnelle au temps (4 h)")
 	a.advance(8)
-	check_eq(a.state.stock("wheat"), 12 * y * 1000 / wheat_w, "production continue (12 h)")
+	check_eq(a.state.stock("wheat"), mini(ordered, 12 * y * 1000 / wheat_w), "production continue (12 h)")
 	check_eq(a.state.tick, 21, "temps autoritaire")
 	check(not a.submit(GameCommand.make("SellProduct", {"product": "wheat", "qty": 100})).accepted, "plus de vente instantanée aux PNJ")
 	MarketRules.register_sale(a.state, "wheat", 100)
@@ -810,13 +807,16 @@ func test_upgrade(rs: Ruleset) -> void:
 		check_eq(int(a.state.building_on(int(field["id"]))["level"]), target, "niveau %d atteint" % target)
 	check_eq(a.submit(GameCommand.make("UpgradeBuilding", {"parcel_id": int(field["id"])})).reason_code, "max_building_level", "niveau maximal")
 	# production : le niveau 3 produit 1,5× plus
+	a.submit(GameCommand.make("RemoveOrder", {"parcel_id": int(field.id), "line": 0, "index": 0}))
+	a.state.stocks[int(b.enterprise_id)].erase("wheat")
+	_produce(rs, a, int(field.id))
 	var before: int = a.state.stock("wheat")
-	a.advance(4)
+	a.advance(2)
 	var gained: int = a.state.stock("wheat") - before
 	var yield_pm: int = EmployeeRules.team_yield_permille(rs, a.state.team_of(int(b["id"])), "agriculture")
-	var mult_max: int = yield_pm * rs.building_output_permille(rs.building_max_level()) / 1000
+	var mult_max: int = (yield_pm * (1000 + int(rs.levels.terrain_bonus_permille)) / 1000) * rs.building_output_permille(rs.building_max_level()) / 1000
 	check_eq(a.production_mult(b, 0), mult_max, "niveau maximal : le niveau accélère la production")
-	check(absi(gained - 4 * mult_max * 1000 / 40000) <= 1, "production au niveau maximal (4 h × multiplicateur, ± 1 unité d'arrondi)")
+	check(absi(gained - 2 * mult_max * 1000 / 40000) <= 1, "production au niveau maximal (2 h × multiplicateur, ± 1 unité d'arrondi)")
 	var back: GameState = GameState.from_dict(JSON.parse_string(JSON.stringify(a.state.to_dict())))
 	check_eq(int(back.building_on(int(field["id"]))["level"]), rs.building_max_level(), "niveau sauvegardé")
 	# choix de production

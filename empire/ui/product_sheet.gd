@@ -6,11 +6,11 @@ extends VBoxContainer
 ## conservé par l'appelant) pour rester stable quand la fiche est reconstruite à chaque tick.
 
 signal publish_pressed(product: String, qty: int, unit_cents: int)
-signal shelve_pressed(product: String, parcel_id: int, line: int, qty: int, unit_cents: int)
+signal shelve_pressed(product: String, parcel_id: int, building_id: int, line: int, qty: int, unit_cents: int)
 signal cancel_listing_pressed(listing_id: int)
 signal relist_pressed(listing_id: int)
-signal cancel_sale_pressed(parcel_id: int, line: int)
-signal open_shelf_pressed(parcel_id: int, line: int)
+signal cancel_sale_pressed(parcel_id: int, building_id: int, line: int)
+signal open_shelf_pressed(parcel_id: int, building_id: int, line: int)
 signal flow_pressed(product: String)
 
 var _info: Dictionary = {}
@@ -217,24 +217,24 @@ func _build_form(ch: Dictionary) -> void:
 		if not _lock.is_empty():
 			var filtered: Array = []
 			for t in targets:
-				if int((t as Dictionary)["parcel_id"]) == int(_lock["parcel_id"]) and int((t as Dictionary)["line"]) == int(_lock["line"]):
+				if int((t as Dictionary)["building_id"]) == int(_lock["building_id"]) and int((t as Dictionary)["line"]) == int(_lock["line"]):
 					filtered.append(t)
 			targets = filtered
 		var sel: String = str(_draft.get("target", ""))
 		var valid_sel: bool = false
 		for t in targets:
-			if "%d:%d" % [int((t as Dictionary)["parcel_id"]), int((t as Dictionary)["line"])] == sel and bool((t as Dictionary)["free"]):
+			if "%d:%d" % [int((t as Dictionary)["building_id"]), int((t as Dictionary)["line"])] == sel and bool((t as Dictionary)["free"]):
 				valid_sel = true
 		if not valid_sel:
 			sel = ""
 			for t in targets:
 				if bool((t as Dictionary)["free"]):
-					sel = "%d:%d" % [int((t as Dictionary)["parcel_id"]), int((t as Dictionary)["line"])]
+					sel = "%d:%d" % [int((t as Dictionary)["building_id"]), int((t as Dictionary)["line"])]
 					break
 			_draft["target"] = sel
 		for t in targets:
 			var td: Dictionary = t
-			var key: String = "%d:%d" % [int(td["parcel_id"]), int(td["line"])]
+			var key: String = "%d:%d" % [int(td["building_id"]), int(td["line"])]
 			var tb: Button = _btn("%s%s" % [str(td["label"]), "" if bool(td["free"]) else " · occupé"], "primary" if key == sel else "secondary", func() -> void:
 				_draft["target"] = key
 				_rebuild())
@@ -299,7 +299,7 @@ func validate() -> Dictionary:
 	if is_shelf:
 		var key: String = str(_draft.get("target", ""))
 		for t in ch["targets"]:
-			if "%d:%d" % [int((t as Dictionary)["parcel_id"]), int((t as Dictionary)["line"])] == key:
+			if "%d:%d" % [int((t as Dictionary)["building_id"]), int((t as Dictionary)["line"])] == key:
 				tgt = t
 		if tgt.is_empty():
 			return {"ok": false, "msg": "Choisis un rayon libre."}
@@ -376,7 +376,7 @@ func _submit() -> void:
 		return
 	if str(_draft["chan"]) == "shelf":
 		var t: Dictionary = r["target"]
-		shelve_pressed.emit(str(_info["id"]), int(t["parcel_id"]), int(t["line"]), int(r["qty"]), int(r["unit"]))
+		shelve_pressed.emit(str(_info["id"]), int(t["parcel_id"]), int(t["building_id"]), int(t["line"]), int(r["qty"]), int(r["unit"]))
 	else:
 		publish_pressed.emit(str(_info["id"]), int(r["qty"]), int(r["unit"]))
 
@@ -448,5 +448,5 @@ func _build_tracking(listings: Array, sales: Array) -> void:
 		v2.add_child(row2)
 		var pidn: int = int(d2["parcel_id"])
 		var ln: int = int(d2["line"])
-		row2.add_child(_btn("Retirer du rayon", "secondary", func() -> void: cancel_sale_pressed.emit(pidn, ln)))
-		row2.add_child(_btn("Voir le rayon", "secondary", func() -> void: open_shelf_pressed.emit(pidn, ln)))
+		row2.add_child(_btn("Retirer du rayon", "secondary", func() -> void: cancel_sale_pressed.emit(pidn, int(d2.building_id), ln)))
+		row2.add_child(_btn("Voir le rayon", "secondary", func() -> void: open_shelf_pressed.emit(pidn, int(d2.building_id), ln)))

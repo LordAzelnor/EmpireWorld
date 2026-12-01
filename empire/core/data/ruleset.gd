@@ -102,16 +102,57 @@ func can_acquire_rarity(level: int, id: String) -> bool:
 	return level >= min_level_for_rarity(id)
 
 
-# --- Plafonds (D-29) ---------------------------------------------------------
+## Devis dans la limite exacte du protocole JSON de la passerelle. -1 = hors capacité monétaire.
+const MAX_SAFE_CENTS := 9007199254740991
+var _land_prices: Dictionary = {}
 
-## Nombre maximal de parcelles pour un niveau de société (plafond strict).
-func max_parcels(level: int) -> int:
-	var best: int = 0
-	for entry in levels.get("parcel_caps", []):
-		var c: Dictionary = entry
-		if level >= int(c.get("min_level", 1)):
-			best = int(c.get("max_parcels", 0))
-	return best
+
+func purchase_price(rarity: String, owned: int) -> int:
+	var base := parcel_price_cents(rarity)
+	if acquisition_mode(rarity) != "purchase" or owned == 0:
+		return base
+	var rate := int(levels.land_growth_bps)
+	var key := Vector3i(base, owned, rate)
+	if not _land_prices.has(key):
+		_land_prices[key] = land_price(base, owned, rate)
+	return int(_land_prices[key])
+
+
+## Base 10 000. Après N multiplications, les N premiers groupes sont la fraction.
+## Seul le résultat final est arrondi. On arrête dès que le solde maximal serait dépassé.
+static func land_price(base: int, owned: int, rate_bps: int) -> int:
+	if rate_bps == 0 or owned == 0:
+		return base
+	var digits: Array[int] = []
+	var whole := base
+	while whole > 0:
+		digits.append(whole % 10000)
+		whole /= 10000
+	for n in range(1, owned + 1):
+		var carry := 0
+		for i in digits.size():
+			var value := digits[i] * (10000 + rate_bps) + carry
+			digits[i] = value % 10000
+			carry = value / 10000
+		while carry > 0:
+			digits.append(carry % 10000)
+			carry /= 10000
+		whole = 0
+		for i in range(digits.size() - 1, n - 1, -1):
+			if whole > (MAX_SAFE_CENTS - digits[i]) / 10000:
+				return -1
+			whole = whole * 10000 + digits[i]
+	if digits.size() >= owned and digits[owned-1] >= 5000:
+		whole += 1
+	return whole if whole <= MAX_SAFE_CENTS else -1
+
+
+func activity_level(slot: int) -> int:
+	return int(levels.activity_slot_levels[slot])
+
+
+func terrain_favors(parcel: Dictionary, family: String) -> bool:
+	return family == parcel.get("family", "") or family == parcel.get("family2", "")
 
 
 # --- Familles et monde ---------------------------------------------------------
@@ -346,8 +387,9 @@ func xp_for_sale(revenue_cents: int) -> int:
 ## Textes des déblocages obtenus en atteignant `level`.
 func unlocks_at(level: int) -> PackedStringArray:
 	var result := PackedStringArray()
-	if level > 1 and max_parcels(level) > max_parcels(level - 1):
-		result.append("Plafond de parcelles : %d" % max_parcels(level))
+	for slot in range(1, GameState.ACTIVITY_SLOTS):
+		if level == activity_level(slot):
+			result.append("Emplacement d’activité %d par parcelle" % (slot + 1))
 	for b in buildings:
 		if int((b as Dictionary)["unlock_level"]) == level and level > 1:
 			result.append("Bâtiment : %s%s" % [str((b as Dictionary)["name"]), "" if (b as Dictionary)["recipe"] != null or is_sales(b) else " (bientôt)"])

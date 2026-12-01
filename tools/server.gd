@@ -123,6 +123,7 @@ func _handle(line: String) -> void:
 				_reply(rid, {"ok": false, "error": "test_controls_disabled"})
 				return
 			var ids: Array = []
+			var prices: Array = []
 			var skip: Array = []
 			for sk in req.get("skip", []):   # JSON → flottants : on compare en entiers
 				skip.append(int(sk))
@@ -132,7 +133,8 @@ func _handle(line: String) -> void:
 					break
 				if ["E", "F", "G", "H"].has(str(d["rarity"])) and str(d["family"]) == str(req.get("family", "agriculture")) and str(d["family2"]) == "" and not skip.has(int(d["id"])):
 					ids.append(int(d["id"]))
-			_reply(rid, {"ok": true, "ids": ids})
+					prices.append(_host.rs.purchase_price(d.rarity, clampi(int(req.get("owned", 0)), 0, 5250)))
+			_reply(rid, {"ok": true, "ids": ids, "prices": prices})
 		"shutdown":
 			_reply(rid, {"ok": true})
 			quit(0)

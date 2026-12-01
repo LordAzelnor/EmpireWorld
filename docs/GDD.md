@@ -242,17 +242,17 @@ Principe : **les définitions (produits, recettes, bâtiments, raretés, courbes
 | D-22 | Perte de niveau / reset | Aucun au lancement ; les revers pèsent sur la réputation et la notation | PROG |
 | D-23 | Propriété de la parcelle | **Validée (révisée)** : l'entreprise est créée par le joueur au début du jeu ; les parcelles achetées lui appartiennent ; pas de location | GDD, MAP |
 | D-24 | Liquidités | **Validée** : un seul total de liquidités par joueur, toutes entreprises confondues, utilisable librement ; chaque entreprise a ses propres statistiques mais pas de caisse séparée | ECO |
-| D-25 | Plafond d'entreprises | **Validée (révisée)** : pas de plafond propre ; autant d'entreprises que de parcelles, le plafond de parcelles (D-29) limite | PROG |
+| D-25 | Plafond d'entreprises | **Validée (révisée)** : pas de plafond propre ; autant d'entreprises que de parcelles | PROG |
 | D-26 | Vente d'une parcelle construite | **Validée (révisée)** : vendre = enchère de la parcelle ; sont cédés les bâtiments et les stocks de ces bâtiments ; **les employés restent au joueur** ; l'entreprise subsiste | MAP, ECO |
 | D-27 | Règles des enchères | **Validée** : durée 6/12/24/48 h réelles (défaut 24 h), un seul bouton « Enchérir +X » (pas prédéfini), prolongation anti-sniping de 10 min, séquestre de la mise, prix de départ ≥ 50 % de la valeur estimée ; raretés S et A vendues par enchère système, les autres au prix d'achat | MAP |
 | D-28 | Types de parcelle | **Validée (révisée)** : type de parcelle = type d'entreprise (6 familles) ; une entreprise ne construit que sur une parcelle de son type ; les parcelles **mixtes** (2 types) sont plus rares, rareté C ou supérieure | MAP |
-| D-29 | Plafond de parcelles | **Validée, plafond strict** : 3 (niv. 1-4), 6 (5-14), 10 (15-24), 15 (25-34), 20 (35+), toutes entreprises confondues ; le monde contient beaucoup de parcelles pour que personne ne puisse tout prendre (D-35) | PROG, MAP |
+| D-29 | Prix du foncier | Prix de base × 1,035^N, arrondi au centime. N compte les terrains détenus dans ce monde par toutes les entreprises du joueur. | PROG, MAP |
 | D-30 | Niveau requis par rareté | H/G/F : 1 ; E : 3 ; D : 6 ; C : 10 ; B : 16 ; A : 24 ; S : 32 (S et A uniquement par enchère système) | PROG, MAP |
 | D-31 | Direction artistique | **Validée** : graphismes et menus type Clash of Clans, carte du monde type Grepolis ; **style simple, il suffit que ça ressemble** ; aucun asset repris | GDD, TECH |
 | D-32 | Pool de candidats PNJ | Achetables à la valeur estimée × 1,15, rareté plafonnée à B ; S et A mis aux enchères système | EMP |
 | D-33 | Entretien des employés | Entretien quotidien = valeur estimée × 0,4 %, prélevé sur les liquidités du joueur | EMP, ECO |
 | D-34 | Départ des employés | **Supprimée** : les employés n'ont pas de bonheur (version 0.3 de `EMPLOYEES.md`) | EMP |
-| D-35 | Dimensionnement du monde | ≥ 40 parcelles par joueur ; même si tous les joueurs atteignent le plafond de 20, au plus 50 % des parcelles sont occupées ; nouvelles régions ouvertes quand l'occupation moyenne dépasse 50 % | MAP |
+| D-35 | Dimensionnement du monde | Atlas de 5 250 parcelles réparties entre 32 régions. | MAP |
 | D-36 | Monde réel et affichage des parcelles | **Proposée (demande du joueur)** : le monde reprend les continents réels, colorés par biome (climat/végétation, approximation simple : latitude, zones sèches/humides, déserts et massifs réels). Les parcelles sont des points (ronds) sur la terre ferme, regroupées en régions géographiques ; dézoomé, une bulle par région indique le nombre de parcelles disponibles ; les parcelles n'apparaissent qu'après un clic sur la bulle. La densité de parcelles et la répartition des types dépendent du biome (agriculture favorisée en zone tempérée/méditerranéenne, extraction en montagne/désert/toundra). Données : Natural Earth (domaine public) | MAP |
 
 ---

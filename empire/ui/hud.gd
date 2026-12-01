@@ -10,6 +10,7 @@ signal back_pressed()
 signal zoom_pressed(factor: float)
 signal home_pressed()
 signal action_pressed(kind: String, parcel_id: int)
+signal purchase_requested(parcel_id: int, price_cents: int)
 signal modal_choice(id: String)
 signal card_changed()
 signal energy_pressed()
@@ -408,7 +409,7 @@ func show_parcel(info: Dictionary) -> void:
 		actions.add_child(_a_action("Voir la parcelle", "", UiIcon.Kind.PIN, "secondary", min_h, func() -> void: action_pressed.emit("view", pid), "view"))
 		match action:
 			"acquire":
-				actions.add_child(_a_action("Acquérir", str(info["price_text"]), UiIcon.Kind.COINS, "primary", min_h, func() -> void: action_pressed.emit("acquire", pid), "acquire"))
+				actions.add_child(_a_action("Acquérir", str(info["price_text"]), UiIcon.Kind.COINS, "primary", min_h, func() -> void: purchase_requested.emit(pid, int(info.price)), "acquire"))
 			"bid":
 				actions.add_child(_a_action("Enchérir", "", UiIcon.Kind.HAMMER, "primary", min_h, func() -> void: action_pressed.emit("bid", pid), "bid"))
 			_:
@@ -621,7 +622,7 @@ func _build_top_bar() -> void:
 			energy_pressed.emit())
 	bar.add_child(resources)
 	resources.add_child(epill)
-	_parcels_label = UiTheme.label("0/3", UiTheme.fs(24,11))
+	_parcels_label = UiTheme.label("0", UiTheme.fs(24,11))
 	resources.add_child(_pill(UiIcon.Kind.PIN, _parcels_label))
 	_money_label = UiTheme.label("—", UiTheme.fs(26,12), UiTheme.GOLD, 6)
 	resources.add_child(_pill(UiIcon.Kind.COINS, _money_label))

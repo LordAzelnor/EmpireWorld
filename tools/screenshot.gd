@@ -45,7 +45,7 @@ func _initialize() -> void:
 	var bi: int = args.find("--buy")
 	if bi >= 0:
 		for pid in args[bi + 1].split(","):
-			authority.submit(GameCommand.make("AcquireParcel", {"parcel_id": int(pid)}))
+			authority.submit(GameCommand.make("AcquireParcel", {"parcel_id": int(pid), "price_cents": authority._rs.purchase_price(authority._parcels[int(pid)].rarity, authority.state.owned_count())}))
 	var ui: int = args.find("--build")
 	if ui >= 0:
 		for spec in args[ui + 1].split(","):
@@ -61,7 +61,7 @@ func _initialize() -> void:
 		var wd: Dictionary = scene.get("_world")
 		for p in wd["parcels"]:
 			if ["E", "F", "G", "H"].has(str(p["rarity"])) and str(p["family"]) == ap2[0] and str(p["family2"]) == "":
-				authority.submit(GameCommand.make("AcquireParcel", {"parcel_id": int(p["id"])}))
+				authority.submit(GameCommand.make("AcquireParcel", {"parcel_id": int(p["id"]), "price_cents": authority._rs.purchase_price(p.rarity, authority.state.owned_count())}))
 				authority.submit(GameCommand.make("BuildBuilding", {"parcel_id": int(p["id"]), "building_id": ap2[1]}))
 				var bid: int = int(authority.current.state.building_on(int(p["id"]))["id"])
 				authority.submit(GameCommand.make("AssignEmployee", {"employee_id": 1000000, "building_id": bid}))
