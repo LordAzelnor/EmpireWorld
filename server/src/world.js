@@ -6,6 +6,7 @@
 //   3. UNE transaction SQL valide (gardes, état, résultat, journal, échéances)  -> succès : confirm ; échec : revert (la mémoire revient au dernier état validé)
 //   4. APRÈS validation seulement : diffusion WSS puis réponse HTTP.
 import crypto from 'node:crypto';
+import { installAtlas } from './atlas.js';
 import { commitBatch, recordRejection, findCommand, eventsAfter, loadWorldRows, GuardFailed, StaleState, Desync } from './persist.js';
 
 class Mutex {
@@ -72,6 +73,11 @@ export class World {
     this.epochMs = w.epoch_ms; this.tickMs = w.tick_ms; this.tick = w.last_tick; this.cursor = w.event_seq;
     const hello = await this.link.request('hello');
     if (!hello.ok || Number(hello.seed) !== Number(w.seed)) throw new Error(`graine du monde incohérente : base ${w.seed}, serveur de jeu ${hello.seed}`);
+    if (Number(hello.parcels) !== 5250) throw new Error('Version du serveur Godot incompatible avec l’atlas');
+    await installAtlas(this.pool, this.worldId, async () => {
+      const check = await this.link.request('validate_legacy_atlas');
+      if (!check.ok) throw new Error(check.error);
+    });
     const { holdings, versions } = await loadWorldRows(this.pool, this.worldId);
     this.versions = versions;
     const r = await this.link.request('reset', { tick: this.tick, holdings });

@@ -15,6 +15,11 @@ func _initialize() -> void:
 		root.size = Vector2i(int(wh[0]), int(wh[1]))
 	else:
 		root.size = Vector2i(1280, 720)
+	# X11 applique la taille initiale après _initialize ; attendre avant de construire le HUD.
+	var target := Vector2i(int(args[zi+1].get_slice("x", 0)), int(args[zi+1].get_slice("x", 1))) if zi >= 0 else Vector2i(1280,720)
+	await process_frame
+	root.size = target
+	await process_frame
 	var sc: int = args.find("--scale")
 	if sc >= 0:
 		await process_frame
@@ -92,6 +97,11 @@ func _initialize() -> void:
 			authority.submit(GameCommand.make("StartProduction", {"parcel_id": 5, "line": 0, "recipe": 1, "count": 3}))
 	if args.has("--upgrade"):
 		authority.submit(GameCommand.make("UpgradeBuilding", {"parcel_id": 5}))
+	var staff := args.find("--assign-starter")
+	if staff >= 0:
+		var b: Dictionary = authority.current.state.building_on(int(args[staff + 1]))
+		if not b.is_empty():
+			authority.submit(GameCommand.make("AssignEmployee", {"employee_id": LocalAuthority.STARTER_ID, "building_id": b.id}))
 	var ord: int = args.find("--order")   # --order pid:ligne:recette:quantité[:remplace] : commande en quantité (remplace = retire d'abord l'ordre en cours)
 	if ord >= 0:
 		var op: PackedStringArray = args[ord + 1].split(":")

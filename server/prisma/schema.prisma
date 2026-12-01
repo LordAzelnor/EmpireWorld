@@ -22,6 +22,8 @@ model World {
   eventSeq  BigInt   @default(0) @map("event_seq")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
+  parcels WorldParcel[]
+
   @@map("worlds")
 }
 
@@ -252,4 +254,17 @@ model AccountForm {
   signedOut Boolean @default(false) @map("signed_out")
   expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
   @@map("account_forms")
+}
+
+model WorldParcel {
+  worldId   Int @map("world_id")
+  parcelId  Int @map("parcel_id")
+  region    String
+  longitude Float
+  latitude  Float
+  name      String
+  world     World @relation(fields: [worldId], references: [id], onDelete: Cascade)
+
+  @@id([worldId, parcelId])
+  @@map("world_parcels")
 }

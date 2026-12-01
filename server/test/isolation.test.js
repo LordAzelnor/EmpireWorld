@@ -1,12 +1,12 @@
 // Scénario « Isolation » : B voit l'annonce publique de A, seul A modifie son entrepôt ; l'identité vient de la session.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { startDb, startGodot, startNode, pickParcels, Player, waitFor, rawQuery, setupProducer, assertOk } from './helpers/stack.js';
+import { freePort, startDb, startGodot, startNode, pickParcels, Player, waitFor, rawQuery, setupProducer, assertOk } from './helpers/stack.js';
 
 let db, godot, svc, parcels;
 before(async () => {
   db = await startDb();
-  godot = await startGodot(48300 + Math.floor(Math.random() * 100));
+  godot = await startGodot(await freePort());
   parcels = await pickParcels(godot.port, 'agriculture', 3);
   svc = await startNode(db.url, godot.port);
 });

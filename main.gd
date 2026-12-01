@@ -316,6 +316,9 @@ func _start() -> void:
 	if Authority.is_remote:
 		SEED = (Authority.current as RemoteAuthority).world_seed
 	Authority.current.start(rs, SEED, SAVE_PATH)
+	if Authority.current is LocalAuthority and not Authority.current.load_error.is_empty():
+		_loading.text = Authority.current.load_error
+		return
 	if Authority.current.has_method("apply_offline"):
 		_offline_report = Authority.current.apply_offline(Time.get_unix_time_from_system())
 	_world = Authority.current.world()
@@ -794,7 +797,7 @@ func _on_parcel_selected(parcel: Dictionary) -> void:
 	_refresh_tutorial(st)
 	var info: Dictionary = {
 		"id": pid,
-		"title": "Parcelle n° %d" % pid,
+		"title": ParcelAtlas.title(parcel),
 		"region": str((regions[int(parcel["region"])] as Dictionary)["name"]),
 		"biome": rs.biome_name(int(parcel["biome"])),
 		"biome_color": _biome_color(int(parcel["biome"])),
@@ -1762,7 +1765,7 @@ func _companies_info(st: GameState) -> Dictionary:
 		for pid in st.parcels_of(int(ed["id"])):
 			if st.building_on(int(pid)).is_empty() and _parcels_by_id.has(pid):
 				var pc: Dictionary = _parcels_by_id[pid]
-				bare.append({"parcel_id": int(pid), "name": "Parcelle n° %d · %s" % [int(pid), str((_world["regions"][int(pc["region"])] as Dictionary)["name"])]})
+				bare.append({"parcel_id": int(pid), "name": "%s · %s" % [ParcelAtlas.title(pc), str((_world["regions"][int(pc["region"])] as Dictionary)["name"])]})
 		ents.append({"id": int(ed["id"]), "name": str(ed["name"]), "family_id": str(ed["family"]), "color": _family_color(str(ed["family"])),
 			"parcel_count": st.parcels_of(int(ed["id"])).size(), "buildings": blds, "bare": bare,
 			"stock": _enterprise_stock_rows(rs, st, int(ed["id"])), "capacity": StockRules.capacity(rs, st, int(ed["id"]))})
@@ -2001,14 +2004,14 @@ func _parcel_view_info(st: GameState, pid: int) -> Dictionary:
 	var owner_family: String = str(st.enterprise(eid).get("family", ""))
 	var info: Dictionary = {
 		"tick_s": GameClock.tick_real_seconds(), "max_hours": rs.max_order_hours(),
-		"id": pid, "title": "Parcelle n° %d" % pid, "region": str((regions[int(parcel["region"])] as Dictionary)["name"]),
+		"id": pid, "title": ParcelAtlas.title(parcel), "region": str((regions[int(parcel["region"])] as Dictionary)["name"]),
 		"biome": rs.biome_name(int(parcel["biome"])), "biome_color": _biome_color(int(parcel["biome"])),
 		"family": rs.family_name(str(parcel["family"])), "family_color": _family_color(str(parcel["family"])),
 		"family2": rs.family_name(str(parcel["family2"])) if str(parcel["family2"]) != "" else "", "family2_color": _family_color(str(parcel["family2"])),
 		"rarity": rarity, "rarity_color": WorldMapView.RARITY_COLORS.get(rarity, UiTheme.GREY),
 		"owner_text": str(st.enterprise(eid).get("name", "?")), "filters": _family_filters(), "built": false, "buildable": [], "pool": [],
 		"owned": eid >= 0, "rows": _parcel_sheet_rows(rs, st, parcel), "price_text": Money.format_short(rs.parcel_price_cents(rarity)),
-		"action": "owned", "blocked_text": "", "family_id": str(parcel["family"]) if eid < 0 else owner_family,
+		"action": "owned", "blocked_text": "", "biome_key": parcel.get("biome_key", "temperate"), "family_id": str(parcel["family"]) if eid < 0 else owner_family,
 		"parcels": _owned_parcels_list(st, rs, pid),
 	}
 	if eid < 0:
@@ -2093,7 +2096,7 @@ func _parcel_view_info(st: GameState, pid: int) -> Dictionary:
 			var made_o: int = int(odd.get("made", 0))
 			var total_o: int = 0 if cont else made_o + int(odd["left"])
 			queue_out.append({"index": oi, "recipe": int(odd["recipe"]), "left": int(odd["left"]), "made": made_o, "total": total_o, "title": str(rec["short"]),
-				"product": str(((rec["outputs"] as Array)[0] as Dictionary)["name"]), "inputs": rec["inputs"],
+				"product_id": str(rec["outputs"][0]["id"]), "product": str(((rec["outputs"] as Array)[0] as Dictionary)["name"]), "inputs": rec["inputs"],
 				"count_text": "en continu" if cont and oi == (ld["queue"] as Array).size() - 1 else ("en continu, puis la suite" if cont else "%d unité%s" % [total_o, "s" if total_o > 1 else ""]), "current": oi == 0})
 			oi += 1
 		var status_l: String
@@ -2245,7 +2248,7 @@ func _parcel_view_info(st: GameState, pid: int) -> Dictionary:
 	info["hq_list"] = hq_list
 	var ent_id: int = int(st.owners.get(pid, -1))
 	info["warehouse"] = {"stock": _enterprise_stock_rows(rs, st, ent_id), "capacity": StockRules.capacity(rs, st, ent_id)}   # stock de l'entreprise propriétaire de la parcelle
-	info["building"] = {"building_id": int(built["id"]), "name": str(def["name"]), "level": level, "max_level": rs.building_max_level(), "status": str(base["status"]),
+	info["building"] = {"building_id": int(built["id"]), "type": str(built["type"]), "name": str(def["name"]), "level": level, "max_level": rs.building_max_level(), "status": str(base["status"]),
 		"ratio": main_ratio, "running": any_running, "yield_text": yield_text, "upgrade": up, "levels": levels, "free_slots": slots - n_assigned, "posts": posts, "free_count": free_count,
 		"team_text": "%d/%d postes" % [n_assigned, slots], "recipes": recipes, "lines": lines_out, "slots": slots,
 		"upgrading": upgrading, "upgrade_to": up_to, "up_ratio": up_ratio, "upgrade_left_text": "reste %s" % _hours_text(left)}
@@ -2288,7 +2291,7 @@ func _parcel_view_info(st: GameState, pid: int) -> Dictionary:
 	if rs.is_sales(def):
 		_sales_info(info, rs, st, built)
 	info["sale"] = _sale_overview(rs, st, built, def)
-	info["parcel_label"] = "Parcelle n° %d" % pid
+	info["parcel_label"] = ParcelAtlas.title(_parcels_by_id[pid])
 	return info
 
 
@@ -2673,7 +2676,7 @@ func _owned_parcels_list(st: GameState, rs: Ruleset, current: int) -> Array:
 			var upg: bool = int(b.get("upgrade_to", 0)) > 0
 			summary = "%s · niveau %d · %s" % [str(rs.building(str(b["type"]))["name"]), int(b["level"]), "travaux" if upg else ("en production" if bool(b["running"]) and not st.team_of(int(b["id"])).is_empty() else "à l'arrêt")]
 		var rar: String = str(parcel["rarity"])
-		out.append({"id": int(pid), "title": "Parcelle n° %d" % int(pid), "region": str((_world["regions"][int(parcel["region"])] as Dictionary)["name"]),
+		out.append({"id": int(pid), "title": ParcelAtlas.title(parcel), "region": str((_world["regions"][int(parcel["region"])] as Dictionary)["name"]),
 			"rarity": rar, "rarity_color": WorldMapView.RARITY_COLORS.get(rar, UiTheme.GREY), "summary": summary, "current": int(pid) == current})
 	return out
 

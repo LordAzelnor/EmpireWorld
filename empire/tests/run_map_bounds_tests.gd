@@ -15,9 +15,9 @@ func _run() -> void:
 	var map := WorldMapView.new()
 	root.add_child(map)
 	var rs: Ruleset = root.get_node("DataRegistry").ruleset
-	map.set_world(WorldGenerator.generate(rs, 2026, 4200), rs)
+	map.set_world(ParcelAtlas.world(2026), rs)
 	map.draw.connect(func() -> void: draws += 1)
-	for viewport_size in [Vector2(1920,1080), Vector2(844,390)]:
+	for viewport_size in [Vector2(1920,1080), Vector2(844,390), Vector2(390,844)]:
 		map.size = viewport_size
 		map.fit_to_world()
 		var rect := map._map_rect
@@ -54,7 +54,7 @@ func _run() -> void:
 				await process_frame
 			check(draws == 0, "aucun redessin en butée verticale")
 			print("Bord ", "nord" if side < 0 else "sud", " · ", viewport_size, " · 120 déplacements · ", draws, " redessins")
-		for z: float in [10.0, 42.0, 130.0]:
+		for z: float in [10.0, 42.0, 130.0, WorldMapView.MAX_ZOOM]:
 			map._zoom = z
 			for axis in [Vector2.AXIS_X, Vector2.AXIS_Y]:
 				var other: int = 1 - axis
@@ -94,6 +94,25 @@ func _run() -> void:
 			map.focus_parcel(id)
 			var point := map._world_to_screen(Vector2(parcels[id].x, parcels[id].y))
 			check(Rect2(Vector2.ZERO, map.size).has_point(point) and map._parcel_at_screen(point) == id, "parcelle de bord sélectionnable")
+		map.focus_parcel(569)
+		var center := map.size * 0.5
+		for finger in 2:
+			var touch := InputEventScreenTouch.new()
+			touch.index = finger
+			touch.position = center + Vector2(6 * finger, 0)
+			touch.pressed = true
+			map._gui_input(touch)
+		var spread := InputEventScreenDrag.new()
+		spread.index = 1
+		spread.position = center + Vector2(140, 0)
+		map._gui_input(spread)
+		check(is_equal_approx(map._zoom, WorldMapView.MAX_ZOOM), "pincement à deux doigts jusqu'au zoom maximal")
+		for finger in 2:
+			var lift := InputEventScreenTouch.new()
+			lift.index = finger
+			lift.pressed = false
+			map._gui_input(lift)
+		check(not map._pinching and map._touches.is_empty(), "fin du geste multitouch")
 		map.size *= 1.5
 		check(_inside_vertical_bounds(map), "redimensionnement")
 		map.open_region(int(parcels[north].region))

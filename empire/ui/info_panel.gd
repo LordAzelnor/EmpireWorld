@@ -310,7 +310,8 @@ func show_ranking(metrics: Array, current: String, rows: Array) -> void:
 	contracts_btn.pressed.connect(func() -> void: action_pressed.emit("contracts"))
 	flow.add_child(contracts_btn)
 	_box.add_child(flow)
-	var reduced_motion := OS.has_feature("web") and bool(JavaScriptBridge.eval("window.matchMedia('(prefers-reduced-motion: reduce)').matches"))
+	var settings := get_node_or_null("/root/GameSettings")
+	var reduced_motion := bool(settings and settings.get_value("reduced_motion")) or OS.has_feature("web") and bool(JavaScriptBridge.eval("window.matchMedia('(prefers-reduced-motion: reduce)').matches"))
 	for r in rows:
 		var rd: Dictionary = r
 		var place := int(rd["rank"])

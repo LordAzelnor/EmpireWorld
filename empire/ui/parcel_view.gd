@@ -32,8 +32,14 @@ var _filter: String = ""
 var _left: VBoxContainer
 var _right: VBoxContainer
 var _section_title: Label
+var _preview := ""
+var _columns: BoxContainer
+var _margin: MarginContainer
+var _actions: PanelContainer
 var _scene: ParcelScene
 var _head: HBoxContainer
+var _tags: HBoxContainer
+var _status_margin: MarginContainer
 var _status_box: VBoxContainer
 var _k: float = 1.0                 # 1 sur grand écran, 1/échelle sur écran compact
 var _compact: bool = false
@@ -71,17 +77,19 @@ func _init() -> void:
 		_k = (1.0 / maxf(minf(win.x / 1920.0, win.y / 1080.0), 0.1)) if _compact else 1.0
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var bg := ColorRect.new()
-	bg.color = Color(0.07, 0.12, 0.24)
+	bg.color = UiTheme.NAVY_DARK
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
 	var margin := MarginContainer.new()
+	_margin = margin
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	margin.add_theme_constant_override("margin_top", 120)
 	margin.add_theme_constant_override("margin_bottom", 178)
 	margin.add_theme_constant_override("margin_left", 30)
 	margin.add_theme_constant_override("margin_right", 30)
 	add_child(margin)
-	var cols := HBoxContainer.new()
+	var cols := BoxContainer.new()
+	_columns = cols
 	cols.add_theme_constant_override("separation", 20)
 	margin.add_child(cols)
 	_left = VBoxContainer.new()
@@ -91,6 +99,9 @@ func _init() -> void:
 	_head = HBoxContainer.new()
 	_head.add_theme_constant_override("separation", 12)
 	_left.add_child(_head)
+	_tags = HBoxContainer.new()
+	_tags.add_theme_constant_override("separation", 6)
+	_left.add_child(_tags)
 	_scene = ParcelScene.new()
 	_scene.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_scene.custom_minimum_size = Vector2(560, 300)
@@ -98,8 +109,11 @@ func _init() -> void:
 	_left.add_child(_scene)
 	_status_box = VBoxContainer.new()
 	_status_box.add_theme_constant_override("separation", 4)
-	_left.add_child(_status_box)
+	_status_margin = MarginContainer.new()
+	_left.add_child(_status_margin)
+	_status_margin.add_child(_status_box)
 	var rpanel := PanelContainer.new()
+	_actions = rpanel
 	rpanel.custom_minimum_size = Vector2(360.0 * _k if _compact else 660.0, 0)
 	rpanel.add_theme_stylebox_override("panel", UiTheme.a_box(UiTheme.A_PANEL, UiTheme.A_BORDER, 0, 4, _s(16)))
 	cols.add_child(rpanel)
@@ -107,6 +121,7 @@ func _init() -> void:
 	rv.add_theme_constant_override("separation", 10)
 	rpanel.add_child(rv)
 	_section_title = UiTheme.a_label("", _s(11 if _compact else 20), UiTheme.A_ACTION, true)
+	_section_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	rv.add_child(_section_title)
 	var scroll := ScrollContainer.new()
 	_scroll = scroll
@@ -124,6 +139,21 @@ func _init() -> void:
 	rpad.add_child(_right)
 	_help_slot = VBoxContainer.new()
 	rv.add_child(_help_slot)
+	resized.connect(_layout)
+	_layout()
+
+
+func _layout() -> void:
+	var portrait := size.y > size.x
+	_margin.add_theme_constant_override("margin_top", UiTheme.fs(120, 97 if portrait else 64))
+	_margin.add_theme_constant_override("margin_bottom", UiTheme.fs(178, 59))
+	_columns.vertical = portrait
+	_status_margin.add_theme_constant_override("margin_left", UiTheme.sp(59) if portrait else 0)
+	_scene.custom_minimum_size = Vector2(0, 260 if portrait else 170)
+	_actions.custom_minimum_size.x = 0 if portrait else (360.0 * _k if _compact else 660.0)
+	_left.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_actions.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_actions.size_flags_stretch_ratio = 0.83 if portrait else 1.0
 
 
 ## Sections : production, team, upgrade, stats, parcels (bâtiment construit) ; build, stats, parcels (terrain nu
@@ -139,6 +169,8 @@ func set_section(id: String) -> void:
 
 
 func refresh(info: Dictionary) -> void:
+	if info.id != _info.get("id", -1) or info.built:
+		_preview = ""
 	_info = info
 	# Après « Affecter un employé » : retour automatique à la ligne concernée dès que l'affectation a eu lieu.
 	if _return_line >= 0 and section == "team" and info.has("building"):
@@ -217,6 +249,7 @@ func _render() -> void:
 		_sheet.capture_focus()
 	_sheet = null
 	_clear(_head)
+	_clear(_tags)
 	_clear(_status_box)
 	_clear(_right)
 	var i: Dictionary = _info
@@ -233,23 +266,29 @@ func _render() -> void:
 		section = allowed[0]
 	# en-tête
 	_head.add_child(UiIcon.badge(str(i["rarity"]), i["rarity_color"], 50))
-	var t: Label = UiTheme.label(str(i["title"]), 34, UiTheme.GOLD, 8)
+	var t: Label = UiTheme.label(str(i["title"]), UiTheme.fs(34,15), UiTheme.GOLD, 8)
+	t.custom_minimum_size.x = 0
+	t.tooltip_text = t.text
+	t.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	t.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_head.add_child(t)
-	_head.add_child(UiTheme.chip(str(i["family"]), i["family_color"]))
+	_tags.visible = _compact
+	var tags := _tags if _compact else _head
+	tags.add_child(UiTheme.chip(str(i["family"]), i["family_color"], UiTheme.fs(18,9)))
 	if str(i["family2"]) != "":
-		_head.add_child(UiTheme.chip(str(i["family2"]), i["family2_color"]))
-	_head.add_child(UiTheme.chip(str(i["biome"]), i["biome_color"]))
-	_head.add_child(UiTheme.chip(str(i["region"]), UiTheme.NAVY_LIGHT))
+		tags.add_child(UiTheme.chip(str(i["family2"]), i["family2_color"], UiTheme.fs(18,9)))
+	tags.add_child(UiTheme.chip(str(i["biome"]), i["biome_color"], UiTheme.fs(18,9)))
+	tags.add_child(UiTheme.chip(str(i["region"]), UiTheme.NAVY_LIGHT, UiTheme.fs(18,9)))
 	_push_scene()
 	# état sous le terrain
 	if built:
 		var b: Dictionary = i["building"]
-		_status_box.add_child(UiTheme.label("%s · niveau %d/%d" % [str(b["name"]), int(b["level"]), int(b["max_level"])], 26, UiTheme.TEXT, 5))
+		_status_box.add_child(UiTheme.label("%s · niveau %d/%d" % [str(b["name"]), int(b["level"]), int(b["max_level"])], UiTheme.fs(26,13), UiTheme.TEXT, 5))
 		var upg: bool = bool(b["upgrading"])
-		_status_box.add_child(UiTheme.label(str(b["status"]), 20, UiTheme.GOLD if upg else (UiTheme.GREEN if bool(b["running"]) else UiTheme.ORANGE), 4))
+		_status_box.add_child(UiTheme.label(str(b["status"]), UiTheme.fs(20,11), UiTheme.GOLD if upg else (UiTheme.GREEN if bool(b["running"]) else UiTheme.ORANGE), 4))
 		_status_box.add_child(_bar(float(b["up_ratio"]) if upg else float(b["ratio"]), UiTheme.GOLD if upg else UiTheme.GREEN, 14.0))
-		_status_box.add_child(UiTheme.label("⚡ %s" % str(i.get("energy_text", "")), 18, UiTheme.TEXT_SOFT, 3))
+		_status_box.add_child(UiTheme.label("⚡ %s" % str(i.get("energy_text", "")), UiTheme.fs(18,10), UiTheme.TEXT_SOFT, 3))
 		_status_box.add_child(_bar(float(i.get("energy_ratio", 0.0)), UiTheme.TEAL, 10.0))
 	elif owned:
 		_status_box.add_child(UiTheme.label("Terrain nu · %s" % str(i["owner_text"]), 22, UiTheme.TEXT_SOFT, 3))
@@ -292,32 +331,15 @@ func _render() -> void:
 
 
 func _push_scene() -> void:
-	var i: Dictionary = _info
-	var built: bool = bool(i["built"])
-	_scene.ground = i["biome_color"]
-	_scene.accent = i["family_color"]
-	_scene.family = str(i.get("family_id", "agriculture"))
-	_scene.seed_value = int(i["id"])
-	_scene.built = built
-	if not built:
-		_scene.level = 1
-		return
-	var b: Dictionary = i["building"]
-	_scene.hq_pads = i.get("hq_pads", [])
-	_scene.contract_truck = bool(i.get("contract_truck", false))
-	_scene.level = int(b["level"])
-	_scene.running = bool(b["running"])
-	_scene.blocked = not bool(b["running"])
-	_scene.upgrading = bool(b["upgrading"])
-	_scene.up_to = int(b["upgrade_to"])
-	_scene.up_ratio = float(b["up_ratio"])
-	_scene.up_text = "Travaux · niveau %d · %s" % [int(b["upgrade_to"]), str(b["upgrade_left_text"])] if bool(b["upgrading"]) else ""
-	_scene.stock_fill = clampf(float(i.get("stock_total", 0)) / 600.0, 0.0, 1.0)
-	var cols: Array = []
-	for p in b["posts"]:
-		if not (p as Dictionary).is_empty():
-			cols.append(p["rarity_color"])
-	_scene.workers = cols
+	_scene.configure(_info, _sel_line, _preview)
+
+
+func _preview_button(id: String, label: String) -> Button:
+	var button := _btn(label, UiTheme.NAVY_LIGHT, 0, 52, func() -> void:
+		_preview = "" if _preview == id else id
+		_push_scene())
+	button.tooltip_text = "Aperçu sur le terrain"
+	return button
 
 
 # --- Production --------------------------------------------------------------------------------
@@ -958,7 +980,7 @@ func _sec_zone() -> void:
 		var card: PanelContainer = _card()
 		var bv := VBoxContainer.new()
 		card.add_child(bv)
-		bv.add_child(UiTheme.label("%s · %s" % [str(d["name"]), str(d["cost_text"])], 24, UiTheme.TEXT, 4))
+		bv.add_child(_preview_button(str(d.id), "%s · %s" % [d.name, d.cost_text]))
 		_line(bv, str(d["recipe_text"]), 18)
 		_right.add_child(card)
 
@@ -976,7 +998,7 @@ func _sec_build() -> void:
 		var v := VBoxContainer.new()
 		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		h.add_child(v)
-		v.add_child(UiTheme.label(str(d["name"]), 26, UiTheme.TEXT, 5))
+		v.add_child(_preview_button(str(d.id), str(d.name)))
 		_line(v, str(d["recipe_text"]), 18)
 		var bid: String = str(d["id"])
 		var can: bool = bool(d["available"]) and bool(d["level_ok"]) and bool(d["affordable"])

@@ -3,13 +3,14 @@ extends GameAuthority
 ## Autorité locale (prototype solo) : valide les commandes, modifie l'état, émet des
 ## événements et sauvegarde. Commandes : Ping, FoundSociety, SetAvatar, AcquireParcel, BuildBuilding, UpgradeBuilding, StartProduction, StartSale, CancelSale, ProposeDeal, AnswerDeal, CancelDeal, ListProduct, ListEmployee, CancelListing, BuyListing, AssignEmployee, DismissEmployee, ResetGame.
 
-const SAVE_VERSION: int = 3   # 2 : stocks par entreprise, énergie commune, formation ; 3 : production unité par unité (voir _migrate_state)
+const SAVE_VERSION: int = 4   # 2 : stocks par entreprise, énergie commune, formation ; 3 : production unité par unité (voir _migrate_state)
 const STARTER_ID: int = 1000000
 const MAX_TEAM: int = 2   # ancien plafond fixe (voir Ruleset.staff_slots)
 const MAX_QUEUE: int = 6
 
 var state: GameState = GameState.new()
 var save_path: String = ""
+var load_error: String = ""
 
 var _rs: Ruleset
 var _seed: int = 2026
@@ -28,10 +29,11 @@ func start(rs: Ruleset, world_seed: int, p_save_path: String = "") -> void:
 
 
 func setup(rs: Ruleset, world_seed: int, p_save_path: String, p_world: Dictionary) -> void:
+	load_error = ""
 	_rs = rs
 	_seed = world_seed
 	save_path = p_save_path
-	_world = p_world if not p_world.is_empty() else WorldGenerator.generate(rs, world_seed, int(rs.world.get("mvp_parcel_count", 4200)))
+	_world = p_world if not p_world.is_empty() else ParcelAtlas.world(world_seed)
 	_parcels.clear()
 	for p in _world["parcels"]:
 		var d: Dictionary = p
@@ -1556,13 +1558,19 @@ func _new_enterprise(family: String) -> Dictionary:
 # --- Sauvegarde ------------------------------------------------------------------
 
 func _save() -> void:
-	if save_path == "":
+	if save_path == "" or not load_error.is_empty():
 		return
-	var f: FileAccess = FileAccess.open(save_path, FileAccess.WRITE)
+	var temp := save_path + ".tmp"
+	var f: FileAccess = FileAccess.open(temp, FileAccess.WRITE)
 	if f == null:
 		push_warning("Sauvegarde impossible : " + save_path)
 		return
 	f.store_string(JSON.stringify({"version": SAVE_VERSION, "world_seed": _seed, "state": state.to_dict()}))
+	f.flush()
+	var err := f.get_error()
+	f.close()
+	if err != OK or DirAccess.rename_absolute(temp, save_path) != OK:
+		push_error("Écriture incomplète de la sauvegarde")
 
 
 func _load() -> void:
@@ -1570,14 +1578,24 @@ func _load() -> void:
 		return
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(save_path))
 	if typeof(parsed) != TYPE_DICTIONARY:
+		load_error = "Sauvegarde illisible."
 		return
 	var d: Dictionary = parsed
 	var version: int = int(d.get("version", 0))
 	if version < 1 or version > SAVE_VERSION or int(d.get("world_seed", -1)) != _seed:
-		return   # versions 1 à SAVE_VERSION : les anciennes sont migrées (voir _migrate_state)
+		load_error = "Version ou graine de sauvegarde incompatible."
+		return
+	if not d.get("state") is Dictionary:
+		load_error = "État de partie illisible."
+		return
+	if version < 4 and _world.has("atlas_version"):
+		load_error = ParcelAtlas.legacy_collision(_rs, _seed)
+		if not load_error.is_empty():
+			return
 	var loaded: GameState = GameState.from_dict(d.get("state", {}))
 	for pid in loaded.owners:
 		if not _parcels.has(int(pid)):
+			load_error = "Identifiant de parcelle inconnu : %s" % pid
 			return
 	state = loaded
 	_migrate_state()
@@ -1591,6 +1609,9 @@ func _load() -> void:
 			has_npc = has_npc or str((l as Dictionary)["seller"]) == "npc"
 		if not has_npc:
 			_refresh_npc_listings()
+
+	if version < SAVE_VERSION:
+		_save()
 
 
 ## La production « en continu » n'existe plus (le joueur démarre une quantité) : les anciennes sont arrêtées, les unités déjà

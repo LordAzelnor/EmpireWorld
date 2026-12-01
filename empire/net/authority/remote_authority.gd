@@ -22,7 +22,6 @@ const BACKOFF_S: Array = [1.0, 2.0, 4.0, 8.0, 15.0]
 const PING_EVERY_S: float = 20.0
 const SILENCE_LIMIT_S: float = 60.0
 const MAX_REPLAYED_EVENTS: int = 30       # au retour d'une longue absence, on ne rejoue en notifications que les plus récents
-const WORLD_PARCEL_COUNT_KEY: String = "mvp_parcel_count"
 
 var net: RemoteNet
 var base_url: String = ""
@@ -95,6 +94,9 @@ func login(p_username: String, password: String, create: bool = false, registrat
 		last_error = "server_unreachable"
 		return {"ok": false, "error": last_error}
 	var wj: Dictionary = w["json"]
+	if int(wj.get("atlas_version", 0)) != ParcelAtlas.VERSION or int(wj.get("parcel_count", 0)) != ParcelAtlas.COUNT:
+		last_error = "atlas_incompatible"
+		return {"ok": false, "error": last_error}
 	world_seed = int(wj.get("seed", 2026))
 	server_version = str(wj.get("version", ""))
 	server_build = str(wj.get("build", ""))
@@ -190,6 +192,9 @@ func resume(p_username: String, p_token: String) -> Dictionary:
 		last_error = "server_unreachable"
 		return {"ok": false, "error": last_error}
 	var wj: Dictionary = w["json"]
+	if int(wj.get("atlas_version", 0)) != ParcelAtlas.VERSION or int(wj.get("parcel_count", 0)) != ParcelAtlas.COUNT:
+		last_error = "atlas_incompatible"
+		return {"ok": false, "error": last_error}
 	world_seed = int(wj.get("seed", 2026))
 	server_version = str(wj.get("version", ""))
 	server_build = str(wj.get("build", ""))
@@ -234,7 +239,7 @@ func start(rs: Ruleset, p_world_seed: int, _save_path: String = "") -> void:
 	if token != "":
 		p_world_seed = world_seed   # le monde est celui du serveur
 	world_seed = p_world_seed
-	_world = WorldGenerator.generate(rs, world_seed, int(rs.world.get(WORLD_PARCEL_COUNT_KEY, 4200)))
+	_world = ParcelAtlas.world(world_seed)
 	_calc = LocalAuthority.new()
 	_calc.setup(rs, world_seed, "", _world)
 	_calc.state = GameState.from_dict(_snapshot)

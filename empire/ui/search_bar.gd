@@ -210,7 +210,7 @@ func _on_text_changed(_t: String) -> void:
 ## Selon la longueur du texte : aide courte, ou démarrage du délai de recherche (état « chargement » entre-temps).
 func _show_for_text() -> void:
 	var q: String = _edit.text.strip_edges()
-	if q.length() < SearchRules.MIN_CHARS:
+	if q.length() < SearchRules.MIN_CHARS and not q.is_valid_int():
 		_timer.stop()
 		_state = "short" if q.length() > 0 else "idle"
 		_render_drop()

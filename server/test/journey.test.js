@@ -1,12 +1,12 @@
 // Scénario « Deux joueurs » : A produit, met en vente, B achète. Vraie base PostgreSQL + vrai serveur Godot headless + vrai service.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { startDb, startGodot, startNode, pickParcels, Player, waitFor, rawQuery, sleep } from './helpers/stack.js';
+import { freePort, startDb, startGodot, startNode, pickParcels, Player, waitFor, rawQuery, sleep } from './helpers/stack.js';
 
 let db, godot, svc, parcels;
 before(async () => {
   db = await startDb();
-  godot = await startGodot(47100 + Math.floor(Math.random() * 500));
+  godot = await startGodot(await freePort());
   parcels = await pickParcels(godot.port, 'agriculture', 4);
   svc = await startNode(db.url, godot.port);
 });

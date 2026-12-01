@@ -51,7 +51,7 @@ static func build_parcel_index(rs: Ruleset, world: Dictionary) -> Array:
 		var biome: String = rs.biome_name(int(d["biome"]))
 		var type_text: String = f1 + ((" / " + f2) if f2 != "" else "") + " · " + biome
 		out.append({"id": int(d["id"]), "region": str((regions[int(d["region"])] as Dictionary)["name"]), "type_text": type_text, "rarity": str(d["rarity"]),
-			"hay": norm(f1 + " " + f2 + " " + biome)})
+			"name": d.get("name", ""), "hay": norm("%d %s %s %s %s %s" % [d.id, d.get("name", ""), regions[int(d.region)].name, f1, f2, biome])})
 	return out
 
 
@@ -97,15 +97,15 @@ static func run(rs: Ruleset, state: GameState, parcel_index: Array, rank_entries
 	var groups: Dictionary = out["groups"]
 	for g in GROUPS:
 		groups[str((g as Array)[0])] = {"count": 0, "items": []}
-	if q.length() < MIN_CHARS:
+	if q.length() < MIN_CHARS and not q.is_valid_int():
 		return out
 	var items: Array = []
 	for pe in parcel_index:
-		if matches(str((pe as Dictionary)["hay"]), q):
+		if (str(pe.id) == q if q.is_valid_int() else matches(str(pe.hay), q)):
 			var owned: bool = state.owners.has(int((pe as Dictionary)["id"]))
 			var it: Dictionary = (pe as Dictionary).duplicate()
 			it["status"] = "À toi" if owned else "Libre"
-			it["title"] = "Parcelle n° %d" % int(it["id"])
+			it["title"] = ParcelAtlas.title(it)
 			it["sub"] = "%s · %s · %s" % [str(it["region"]), str(it["type_text"]), str(it["status"])]
 			items.append(it)
 	(groups["parcels"] as Dictionary)["items"] = items

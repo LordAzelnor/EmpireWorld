@@ -29,7 +29,7 @@ var _trade: Dictionary = {}        # dernier échange entre joueurs de la comman
 func _init(p_rs: Ruleset, p_seed: int, p_world: Dictionary = {}) -> void:
 	rs = p_rs
 	seed_value = p_seed
-	world = p_world if not p_world.is_empty() else WorldGenerator.generate(rs, p_seed, int(rs.world.get("mvp_parcel_count", 4200)))
+	world = p_world if not p_world.is_empty() else ParcelAtlas.world(p_seed)
 
 
 # --- Sociétés ------------------------------------------------------------------------------

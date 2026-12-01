@@ -91,6 +91,9 @@ func _handle(line: String) -> void:
 	match str(req.get("op", "")):
 		"hello":
 			_reply(rid, {"ok": true, "protocol": 1, "seed": _seed, "tick": _host.tick, "parcels": (_host.world["parcels"] as Array).size(), "holdings": _host.engines.size()})
+		"validate_legacy_atlas":
+			var collision := ParcelAtlas.legacy_collision(_host.rs, _seed)
+			_reply(rid, {"ok": collision.is_empty(), "error": collision})
 		"reset":   # Node recharge tout le monde (démarrage du service, reconnexion)
 			var rs: Ruleset = _host.rs
 			_host = WorldHost.new(rs, _seed, _host.world)

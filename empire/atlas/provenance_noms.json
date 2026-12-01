@@ -1,0 +1,33 @@
+{
+  "count": 5250,
+  "coverage": {
+    "point": 5197,
+    "coast": 53
+  },
+  "locality": 3478,
+  "area_only": 1772,
+  "city_km": {
+    "max": 55.0,
+    "median": 19.3
+  },
+  "landmarks": 1514,
+  "sources": {
+    "admin": "https://naturalearth.s3.amazonaws.com/10m_cultural/ne_10m_admin_1_states_provinces.zip",
+    "nation": "https://naturalearth.s3.amazonaws.com/10m_cultural/ne_10m_admin_0_countries.zip",
+    "necity": "https://naturalearth.s3.amazonaws.com/10m_cultural/ne_10m_populated_places.zip",
+    "city": "https://download.geonames.org/export/dump/cities1000.zip",
+    "smaller": "https://download.geonames.org/export/dump/cities500.zip",
+    "physical": "https://naturalearth.s3.amazonaws.com/10m_physical/ne_10m_geography_regions_polys.zip",
+    "waterways": "https://naturalearth.s3.amazonaws.com/10m_physical/ne_10m_rivers_lake_centerlines.zip"
+  },
+  "sha256": {
+    "admin": "efc59726337323058f9446210adc96673179cd344e053666ee3d28cb58ba2b05",
+    "nation": "ce1ac7036499a0edd641fbc093cd209a98f96a49d2eca8480aaacad35138a7f6",
+    "necity": "cd149186f03d2603e0410da399b980a4357d0ac32d3a2305a49ed3dffcc41d7b",
+    "city": "cca5718aca0a8aae9f864f44f9230b7821a91d37c7e3e82189b54d6c94531a67",
+    "smaller": "8be9c75e183ad1b3f2c1e3664059584a6de642da1a0541704bf00f619910d4af",
+    "physical": "cb7b9db200284ed1551f20eacc7f3333e9b5f311c19f7cb2670694529f688682",
+    "waterways": "ded71b01870855ccfe19b51f2ec14c9bb48fae23c0e9f3c11974d426433b5c38"
+  },
+  "game_region_only": []
+}

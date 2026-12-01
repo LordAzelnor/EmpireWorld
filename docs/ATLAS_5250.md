@@ -1,0 +1,58 @@
+# Essayer l’atlas Empire World
+
+Avec Godot 4.7.2, ouvrir le projet de la branche et lancer le jeu en solo. Sous Linux, cette commande réserve un dossier neuf à la partie de démonstration.
+
+```bash
+XDG_DATA_HOME="$(mktemp -d)" godot --path . -- --solo
+```
+
+L’export de démonstration utilise un nom d’application distinct et une configuration solo. Sur Android, il s’installe sous `fun.empworld.atlaspreview`. Pour exporter sur son poste avec les modèles Godot de la même version, créer un dossier de sortie et lancer l’une de ces commandes.
+
+```bash
+python3 tools/build_atlas_preview.py web /tmp/empire-preview/index.html
+python3 -m http.server 8000 --bind 127.0.0.1 --directory /tmp/empire-preview
+```
+
+Ouvrir ensuite `http://127.0.0.1:8000`. La tâche GitHub Actions « Aperçu jouable de l’atlas » prépare également une archive `EmpireWorld-Atlas-Web` pour la PR. Une fois l’archive décompressée, la deuxième commande suffit en indiquant son dossier.
+
+```bash
+python3 tools/build_atlas_preview.py android /tmp/EmpireWorld-Atlas.apk
+```
+
+L’option `--android-compatibility` choisit OpenGL ES pour un émulateur dont la surface Vulkan échoue. Elle n’affecte que la copie de démonstration.
+
+## Parcours de la parcelle 570
+
+1. Fonder une société agricole et rechercher « Fonte Boa » ou « 570 ».
+2. Ouvrir la fiche en Amazonie puis « Voir la parcelle ». Toucher le nom d’un bâtiment proposé pour en afficher l’aperçu.
+3. Acquérir la parcelle, construire un champ de blé, affecter l’employé de départ et commander du blé. Les quatre dessins suivent la commande de la ligne affichée. La livraison apparaît dans l’entrepôt.
+4. Toucher le bâtiment pour retrouver ses améliorations. La silhouette change lorsque les travaux sont terminés. La préférence « Réduire les animations » se trouve dans les paramètres.
+
+| Vue | Capture du client Godot |
+| --- | --- |
+| Cadastre en Amazonie | [Carte et fiche de la 570](../captures/atlas-5250/cadastre.webp) |
+| Ordinateur, 1 440 × 900 | [Champ de blé en production](../captures/atlas-5250/pc.webp) |
+| Téléphone, 390 × 844 et 844 × 390 | [Portrait](../captures/atlas-5250/telephone.webp) · [Paysage](../captures/atlas-5250/telephone-large.webp) |
+
+## Parties existantes et multijoueur
+
+Le serveur et le client utilisent 5 250 identifiants, 5 250 noms et 32 régions. Les contours proviennent du même kit. Pour la géographie historique de graine 2026, les 4 200 identifiants précédents conservent leurs coordonnées et leur région. Les 1 050 suivants complètent le registre. Le nombre disponible par région est recalculé à partir des propriétaires.
+
+Le fichier de sauvegarde solo passe en version 4 après comparaison avec l’ancienne géographie. Une collision bloque le chargement avant l’écriture et laisse le fichier d’origine disponible. En multijoueur, la migration SQL crée le registre géographique. Au démarrage, la passerelle verrouille le monde dans une transaction, vérifie les lignes connues puis complète les identifiants manquants. Les tables des parties, des comptes et des transactions gardent leurs données. Le client vérifie la version et l’effectif annoncés par la passerelle avant de reprendre une session.
+
+Les recettes ont utilisé une copie synthétique de sauvegarde et des bases PostgreSQL temporaires. Pour la recette multijoueur, démarrer le service Node et le serveur Godot issus du même commit, puis indiquer leur URL au client avec `-- --server URL`. Le guide du dépôt donne les commandes de démarrage. [Guide multijoueur](MULTIJOUEUR.md)
+
+## Vérifications reproductibles
+
+```bash
+godot --headless --editor --import --path .
+godot --headless --path . --script res://tools/world_stats.gd
+godot --headless --path . --script res://empire/tests/run_atlas_tests.gd
+godot --headless --path . --script res://empire/tests/run_solo_reload_tests.gd
+godot --headless --path . --script res://empire/tests/run_map_bounds_tests.gd
+(cd server && npm ci && GODOT_BIN="$(command -v godot)" npm test)
+```
+
+La recette dédiée couvre la géographie, les recherches par nom, région et numéro, l’aperçu, l’achat, les quatre stades d’une commande de 200 blés, le stock et une amélioration effective. Les vérifications de rendu couvrent aussi les dix niveaux, les trois bâtiments d’entreprise, la cheminée en activité, le changement de ligne, l’arrêt hors écran et le mouvement réduit. Les suites existantes exercent les règles économiques, les rangs, les messages privés, les mentions et la reprise de session. Les tests de carte injectent les déplacements souris et un pincement à deux doigts jusqu’au zoom maximal.
+
+Les planches de construction contiennent 69 modèles de dix niveaux. Les dix combinaisons bâtiment–culture possèdent chacune 40 illustrations, une par niveau et stade. Pour régénérer les planches depuis le dossier du kit, utiliser `tools/import_atlas_art.py` (Pillow et librsvg). `tools/bake_atlas_tiles.py` prépare les triangles de remplissage pair-impair avec un compilateur C++ et GLU. Les exports utilisent directement les ressources déjà préparées. [Crédits cartographiques](../empire/atlas/Cartographie.md)
