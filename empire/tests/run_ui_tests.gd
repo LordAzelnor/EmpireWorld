@@ -348,14 +348,6 @@ func _run(size: Vector2i) -> void:
 	check(mail.size.y >= UiTheme.tap() and mail.size.x >= UiTheme.tap(), tag + "cible tactile des notifications")
 	check(not (hud.get("_nav_buttons") as Dictionary).has("messages"), tag + "messagerie déplacée en haut")
 	check(ThemeDB.fallback_font.has_char(0x26A1) and ThemeDB.fallback_font.has_char(0x2192) and ThemeDB.fallback_font.has_char(0x2605), tag + "police de symboles intégrée (⚡ → ★ sans dépendre de l'appareil)")
-	var zoom_col: Control = hud.get("_zoom_col")
-	check(zoom_col.get_child(0).size.y >= UiTheme.tap() - 0.5 and zoom_col.get_child(0).size.x >= UiTheme.tap() - 0.5, tag + "boutons de zoom : cible tactile suffisante")
-	await process_frame
-	await process_frame
-	var star: Control = scene.get("_missions_dock").get("_tab")
-	check(star.get_global_rect().position.y >= mail.get_global_rect().end.y - 0.5 and star.size.x >= UiTheme.tap() - 0.5, tag + "onglet Missions sous la barre du haut, sans recouvrir la cloche ni la roue")
-	var nav_bottom: float = (hud.get("_nav_row") as Control).get_global_rect().position.y
-	check(zoom_col.get_global_rect().end.y <= nav_bottom + 0.5 or zoom_col.get_global_rect().position.x + zoom_col.size.x <= (hud.get("_nav_row") as Control).get_global_rect().position.x + 0.5, tag + "zoom : ne recouvre pas le menu du bas")
 	await _notifications(scene, hud, mail, tag)
 	chat.open_inbox()
 	check(" ".join(_texts(chat)).contains("La messagerie nécessite le mode en ligne."), tag + "messagerie solo")

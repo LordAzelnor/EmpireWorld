@@ -15,9 +15,6 @@ var _panel: PanelContainer
 var _box: VBoxContainer
 var _open: bool = false
 var _last: String = ""
-var _icon: UiIcon
-var _placed_top: float = -1.0
-var _placed_side: float = -1.0
 
 
 func _init() -> void:
@@ -60,30 +57,13 @@ func _init() -> void:
 	_tab.pressed.connect(toggle)
 	_tab.set_meta("tut", "missions_tab")   # cible du tutoriel
 	add_child(_tab)
-	_icon = UiIcon.make(UiIcon.Kind.STAR, 48)
-	_icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 18)
-	_tab.add_child(_icon)
+	var icon: UiIcon = UiIcon.make(UiIcon.Kind.STAR, 48)
+	icon.position = Vector2((TAB_W - 48) / 2.0, (TAB_W - 48) / 2.0 - 3.0)
+	_tab.add_child(icon)
 	_badge = UiTheme.label("!", 20, Color.WHITE, 4)
 	_badge.position = Vector2(TAB_W - 24, -8)
 	_badge.visible = false
 	_tab.add_child(_badge)
-
-
-## Place la languette sous la barre du haut (hauteur réelle, variable selon l'appareil et l'orientation) et à la taille d'une cible tactile.
-## `top` : bas de la barre du haut, en pixels de ce contrôle.
-func place(top: float) -> void:
-	var side: float = maxf(UiTheme.fs(int(TAB_W), 48), UiTheme.tap())
-	var y: float = top + UiTheme.sp(8)
-	if is_equal_approx(y, _placed_top) and is_equal_approx(side, _placed_side):
-		return
-	_placed_top = y
-	_placed_side = side
-	var margin: float = maxf(16.0, UiTheme.sp(8))
-	_anchor_top_right(_tab, side, side, -margin, y)
-	var inner: int = int(side * 0.22)
-	_icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, inner)
-	_badge.position = Vector2(side - _badge.size.x - 4.0, 2.0)
-	_anchor_top_right(_panel, minf(PANEL_W, size.x - 2.0 * margin), 560.0, -margin, y + side + 8.0)
 
 
 func _anchor_top_right(c: Control, w: float, h: float, right_margin: float, top: float) -> void:
