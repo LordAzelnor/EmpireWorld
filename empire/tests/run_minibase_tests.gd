@@ -95,7 +95,7 @@ func _run() -> void:
 	var i := args.find("--capture")
 	if i >= 0:
 		await create_timer(3.0).timeout
-		await RenderingServer.frame_post_draw
+		RenderingServer.force_draw()
 		check(root.get_texture().get_image().save_png(args[i+1]) == OK, "capture")
 	_economy(economy)
 	print("MINIBASE ", root.size, " · rendements ‰ ", normal_rate, " / ", favored_rate, " · ", failures.size(), " échec(s)")
