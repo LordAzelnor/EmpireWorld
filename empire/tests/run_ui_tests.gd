@@ -94,6 +94,8 @@ func _texts(n: Node) -> PackedStringArray:
 	var out := PackedStringArray()
 	if n is Label:
 		out.append((n as Label).text)
+	elif n is RichTextLabel:
+		out.append((n as RichTextLabel).get_parsed_text())
 	elif n is Button:
 		out.append((n as Button).text)
 	for c in n.get_children():
@@ -241,6 +243,45 @@ func _ranking_banners() -> void:
 	await process_frame
 
 
+## Cloche + panneau de notifications + pastilles des menus (NotificationCenter).
+func _notifications(scene: Node, hud: Control, bell: Button, tag: String) -> void:
+	var center: NotificationCenter = scene.get("_notifications")
+	var badge: Label = hud.get("_unread_badge")
+	check(center != null and not badge.visible, tag + "notifications : aucune pastille au départ")
+	bell.pressed.emit()
+	await process_frame
+	var panel: NotificationsPanel = scene.get("_notif_panel")
+	check(panel != null and is_instance_valid(panel) and " ".join(_texts(panel)).contains("Aucune notification"), tag + "cloche : le panneau s'ouvre (vide)")
+	center.push("production", "Production terminée", "Ferme · 3 × Blé", {})
+	center.push("sale", "Vente terminée", "12 encaissés", {"type": "menu", "id": "market"})
+	await process_frame
+	var shown: String = " ".join(_texts(panel))
+	check(shown.contains("Production terminée") and shown.contains("Vente terminée") and not shown.contains("Aucune notification"), tag + "le panneau se met à jour en direct")
+	check(badge.visible and badge.text == "2", tag + "cloche : 2 non lues")
+	var nav: Dictionary = hud.get("_nav_buttons")
+	var companies: Button = nav["companies"]
+	var cbadge: Label = companies.get_node_or_null("NavBadge")
+	check(cbadge != null and cbadge.visible and cbadge.text == "1" and (nav["market"] as Button).get_node("NavBadge").visible, tag + "pastilles sur les menus Entreprises et Marché")
+	var before: int = center.unread_total()
+	panel.close_dialog()
+	await process_frame
+	check(center.unread_total() == before, tag + "fermer le panneau ne marque rien comme lu")
+	scene.call("_on_nav_pressed", "companies")
+	await process_frame
+	check(center.unread_for_menu("companies") == 0 and not companies.get_node("NavBadge").visible and badge.text == "1", tag + "ouvrir un menu efface sa pastille")
+	scene.call("_go_back")
+	center.mark_all_read()
+	check(not badge.visible, tag + "tout lu : plus de pastille")
+	center.clear_all()
+	_chat_bbcode(tag)
+
+
+func _chat_bbcode(tag: String) -> void:
+	check(ChatThread.mention_bbcode("Salut @Anna et [b]toi[/b]") == "Salut [b]@Anna[/b] et [lb]b]toi[lb]/b]", tag + "mentions en gras, crochets neutralisés")
+	check(not ChatThread.mention_bbcode("à @anna, vite").contains("[color=") and ChatThread.mention_bbcode("à @anna, vite", "Anna").contains("[b][color="), tag + "ma mention est mise en couleur")
+	check(ChatThread.mention_bbcode("mail a@b.fr") == "mail a@b.fr" and ChatThread.mention_bbcode("fin @Bob.") == "fin [b]@Bob[/b].", tag + "adresse courriel ignorée, point final exclu")
+
+
 func _mention_completion(scene: Node, tag: String) -> void:
 	var edit := LineEdit.new()
 	edit.max_length = 500
@@ -299,13 +340,15 @@ func _run(size: Vector2i) -> void:
 	var hud: Control = scene.get("_hud")
 	var parcels: Dictionary = scene.get("_parcels_by_id")
 	var tag: String = "[%dx%d] " % [size.x, size.y]
-	var mail: Button = hud.find_child("MailButton", true, false)
+	var mail: Button = hud.find_child("NotificationsButton", true, false)
 	var chat: ChatDock = scene.get("_chat")
 	check(chat._tab.size.x >= 1.25 * maxf(70, UiTheme.sp(50)) and chat._tab.size.y >= 1.25 * UiTheme.tap(), tag + "languette agrandie sur toute sa cible tactile")
-	check(mail != null and mail.tooltip_text == "Messagerie" and mail.accessibility_name == "Messagerie", tag + "enveloppe du HUD")
-	check(mail.size.y >= UiTheme.tap() and mail.size.x >= UiTheme.tap(), tag + "cible tactile de la messagerie")
+	check(mail != null and mail.tooltip_text == "Notifications" and mail.accessibility_name == "Notifications", tag + "cloche du HUD")
+	check(hud.find_child("MailButton", true, false) == null, tag + "l'enveloppe est remplacée par la cloche")
+	check(mail.size.y >= UiTheme.tap() and mail.size.x >= UiTheme.tap(), tag + "cible tactile des notifications")
 	check(not (hud.get("_nav_buttons") as Dictionary).has("messages"), tag + "messagerie déplacée en haut")
-	mail.pressed.emit()
+	await _notifications(scene, hud, mail, tag)
+	chat.open_inbox()
 	check(" ".join(_texts(chat)).contains("La messagerie nécessite le mode en ligne."), tag + "messagerie solo")
 	scene.call("_go_back")
 	chat._tab.pressed.emit()
@@ -331,8 +374,8 @@ func _run(size: Vector2i) -> void:
 	_click(root.get_final_transform() * Vector2(chat.size.x * 0.96, chat.size.y * 0.5))
 	check(not chat._open, tag + "clic hors du tchat : le tiroir se ferme")
 	check(world_map._zoom == zoom_outside, tag + "le clic de fermeture ne traverse pas vers la carte")
-	mail.pressed.emit()
-	check(chat._open and chat._page == "private", tag + "l'enveloppe ouvre l'onglet Privé")
+	chat.open_inbox()
+	check(chat._open and chat._page == "private", tag + "la messagerie s'ouvre sur l'onglet Privé")
 	scene.call("_go_back")
 	check(not chat._open, tag + "retour referme le tiroir (privé)")
 	_mention_completion(scene, tag)

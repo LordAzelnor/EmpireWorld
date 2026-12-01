@@ -2,6 +2,7 @@ class_name ChatDock
 extends Control
 ## Couche indépendante des vues de gestion : leur sélection et leur défilement sont conservés.
 signal unread_changed(count: int)
+signal threads_changed(threads: Array)
 
 var remote: RemoteAuthority
 var _tab := Button.new()
@@ -151,6 +152,7 @@ func refresh_inbox() -> void:
 			_unread_total = int(r.total)
 			_style_tabs()
 			unread_changed.emit(_unread_total)
+			threads_changed.emit(_threads)
 		if is_instance_valid(_list):
 			_render_list()
 		if not _pending:
@@ -493,4 +495,5 @@ func reset_session() -> void:
 	_unread_total = 0
 	_style_tabs()
 	unread_changed.emit(0)
+	threads_changed.emit([])
 	hide()

@@ -49,6 +49,7 @@ var _version_label: Label = null     # numéro de version (client et serveur), b
 var _card_tween: Tween
 var _nav_row: HBoxContainer
 var _nav_buttons: Dictionary = {}
+var _nav_badges: Dictionary = {}
 var _zoom_col: VBoxContainer
 var _help_slot: VBoxContainer = null
 var _parcel_card: bool = false
@@ -627,11 +628,11 @@ func _build_top_bar() -> void:
 	_time_label = UiTheme.label("", UiTheme.fs(22,10))
 	resources.add_child(_pill(UiIcon.Kind.CLOCK, _time_label))
 	var mail_size := maxf(70, UiTheme.tap())
-	var mail := _icon_button(UiIcon.Kind.MAIL, UiTheme.BLUE, mail_size, UiTheme.fs(42,22))
-	mail.name = "MailButton"
-	mail.tooltip_text = "Messagerie"
-	mail.accessibility_name = "Messagerie"
-	mail.pressed.connect(func() -> void: nav_pressed.emit("messages"))
+	var mail := _icon_button(UiIcon.Kind.BELL, UiTheme.BLUE, mail_size, UiTheme.fs(42,22))
+	mail.name = "NotificationsButton"
+	mail.tooltip_text = "Notifications"
+	mail.accessibility_name = "Notifications"
+	mail.pressed.connect(func() -> void: nav_pressed.emit("notifications"))
 	bar.add_child(mail)
 	_unread_badge = UiTheme.a_label("", UiTheme.fs(19, 12), Color.WHITE, true)
 	_unread_badge.add_theme_stylebox_override("normal", UiTheme.a_box(UiTheme.RED, UiTheme.RED, 0, 32, 4))
@@ -665,9 +666,44 @@ func _layout_resources(bar: HBoxContainer, resources: HBoxContainer, mail: Butto
 		resources.offset_top = bar.position.y + bar.get_combined_minimum_size().y + UiTheme.sp(3)
 
 
+## Total de notifications non lues, sur la cloche.
 func set_unread(count: int) -> void:
-	_unread_badge.text = str(count)
+	_unread_badge.text = str(count) if count < 100 else "99+"
 	_unread_badge.visible = count > 0
+	var bell: Control = _unread_badge.get_parent() as Control
+	if bell != null:
+		bell.accessibility_name = "Notifications" + (", %d non lues" % count if count > 0 else "")
+
+
+## Pastille de notifications non lues sur un bouton du menu du bas (0 = masquée). Conservée quand le menu est reconstruit.
+func set_nav_badge(id: String, count: int) -> void:
+	_nav_badges[id] = count
+	_apply_nav_badge(id)
+
+
+func _apply_nav_badge(id: String) -> void:
+	var b: Button = _nav_buttons.get(id) as Button
+	if b == null or not is_instance_valid(b):
+		return
+	var badge: Label = b.get_node_or_null("NavBadge") as Label
+	var count: int = int(_nav_badges.get(id, 0))
+	if count <= 0:
+		if badge != null:
+			badge.hide()
+		return
+	if badge == null:
+		badge = UiTheme.a_label("", UiTheme.fs(19, 12), Color.WHITE, true)
+		badge.name = "NavBadge"
+		badge.add_theme_stylebox_override("normal", UiTheme.a_box(UiTheme.RED, UiTheme.A_BG, 0, 32, 5))
+		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		b.add_child(badge)
+		badge.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+		badge.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+		badge.offset_top = -6.0
+		badge.offset_right = 6.0
+	badge.text = str(count) if count < 100 else "99+"
+	badge.show()
 
 
 ## Pastille dont l'icône est un glyphe texte (énergie).
@@ -761,6 +797,7 @@ func set_nav(items: Array, active: String = "") -> void:
 		b.set_meta("tut", "nav_" + id)   # cible du tutoriel
 		_nav_row.add_child(b)
 		_nav_buttons[id] = b
+		_apply_nav_badge(id)
 
 
 ## Mode « vue parcelle » : la carte n'est plus visible, donc ni zoom, ni retour, ni fiche flottante.
@@ -826,9 +863,8 @@ func toggle_legend() -> void:
 	v.add_child(UiTheme.label("Couleur = activité de la parcelle", 17, UiTheme.TEXT_SOFT, 2))
 	for f in EmployeeRules.FAMILIES:
 		v.add_child(_legend_row("dot", WorldMapView.FAMILY_COLORS.get(f, UiTheme.GREY), rs.family_name(f)))
-	v.add_child(UiTheme.label("Contour = rareté (S la plus rare → H)", 17, UiTheme.TEXT_SOFT, 2))
-	v.add_child(_legend_row("ring", WorldMapView.RARITY_COLORS["S"], "S / A / B : parcelles rares"))
-	v.add_child(_legend_row("ring", WorldMapView.RARITY_COLORS["D"], "C à H : parcelles courantes"))
+	v.add_child(UiTheme.label("Badge = rareté (S la plus rare → H)", 17, UiTheme.TEXT_SOFT, 2))
+	v.add_child(_rarity_legend())
 	v.add_child(UiTheme.label("Halo = état", 17, UiTheme.TEXT_SOFT, 2))
 	v.add_child(_legend_row("halo", UiTheme.GOLD, "Ta parcelle"))
 	v.add_child(_legend_row("halo", UiTheme.GREEN, "Libre : tu peux l'acheter"))
@@ -845,6 +881,24 @@ func toggle_legend() -> void:
 	_legend.offset_bottom = -150.0
 	_legend.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	add_child(_legend)
+
+
+## Les neuf raretés, de S à H, en badges de leur couleur (les mêmes que sur la carte).
+func _rarity_legend() -> Control:
+	var grid := GridContainer.new()
+	grid.columns = 9
+	grid.add_theme_constant_override("h_separation", 4)
+	for r in ["S", "A", "B", "C", "D", "E", "F", "G", "H"]:
+		var cell := Control.new()
+		cell.custom_minimum_size = Vector2(30, 30)
+		var letter: String = r
+		cell.draw.connect(func() -> void:
+			cell.draw_style_box(WorldMapView.rarity_box(letter, 1.0), Rect2(Vector2(2, 2), Vector2(26, 26)))
+			var font: Font = UiTheme.bold_font()
+			cell.draw_string_outline(font, Vector2(2, 22), letter, HORIZONTAL_ALIGNMENT_CENTER, 26, 18, 4, Color("#0a1226"))
+			cell.draw_string(font, Vector2(2, 22), letter, HORIZONTAL_ALIGNMENT_CENTER, 26, 18, Color.WHITE))
+		grid.add_child(cell)
+	return grid
 
 
 func _legend_row(kind: String, color: Color, text: String) -> Control:

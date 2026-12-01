@@ -57,6 +57,7 @@ func _initialize() -> void:
 	test_unit_production(rs)
 	test_migration_v3(rs)
 	test_market_flow(rs)
+	test_notifications(rs)
 	print("--------------------------------")
 	if _failures.is_empty():
 		print("OK : %d vérifications" % _checks)
@@ -2056,3 +2057,58 @@ func test_employee_sources() -> void:
 		uniq[i] = true
 		check(not (str(online.state.listing(i)["kind"]) == "employee" and str(online.state.listing(i)["seller"]) == "npc"), "en ligne : pas d'annonce d'employé PNJ")
 	check_eq(uniq.size(), ids.size(), "en ligne : identifiants d'annonces tous distincts")
+
+
+## Notifications : événement de fin de commande de production + centre de notifications (non lus, menus, messages).
+func test_notifications(rs: Ruleset) -> void:
+	var world: Dictionary = WorldGenerator.generate(rs, 2026, 4200)
+	var a: LocalAuthority = _new_authority(rs, world)
+	a.submit(GameCommand.make("FoundSociety", {"name": "Dupont", "family": "agriculture"}))
+	var field: Dictionary = _pick_parcel(world, ["E", "F", "G", "H"], "agriculture")
+	_buy(a, int(field["id"]))
+	_build(a, int(field["id"]), "field_wheat")
+	var b: Dictionary = a.state.building_on(int(field["id"]))
+	_assign(a, STARTER, int(b["id"]))
+	var seen: Array = []
+	a.event_emitted.connect(func(e: GameEvent) -> void: seen.append(e))
+	check(a.submit(GameCommand.make("StartProduction", {"parcel_id": int(field["id"]), "line": 0, "recipe": 0, "count": 2})).accepted, "notifications : commande de 2 unités acceptée")
+	a.advance(26)
+	var done: Array = seen.filter(func(e: GameEvent) -> bool: return e.type == "ProductionOrderDone")
+	check_eq(done.size(), 1, "une seule notification de fin pour la commande entière")
+	if not done.is_empty():
+		var p: Dictionary = (done[0] as GameEvent).payload
+		check(int(p["building_id"]) == int(b["id"]) and int(p["units"]) == 2 and str(p["type"]) == "field_wheat", "fin de commande : bâtiment, type et nombre d'unités")
+	var n := NotificationCenter.new()
+	var changes: Array = [0]
+	n.changed.connect(func() -> void: changes[0] += 1)
+	n.push("production", "Production terminée", "Ferme · 2 × Blé", {"type": "building", "id": 1})
+	n.push("sale", "Vente", "+10")
+	n.push("inconnu", "Autre")
+	check_eq(n.unread_total(), 3, "centre : 3 non lues")
+	check_eq(n.unread_for_menu("companies"), 1, "centre : la production relève du menu Entreprises")
+	check_eq(n.unread_for_menu("market"), 1, "centre : la vente relève du menu Marché")
+	check_eq(str((n.items[0] as Dictionary)["kind"]), "event", "centre : type inconnu = événement (cloche seulement)")
+	n.mark_menu_read("companies")
+	check_eq(n.unread_total(), 2, "centre : ouvrir un menu lit ses notifications")
+	n.set_messages([{"peer": 7, "username": "Anna", "body": "Salut", "unread": 2}, {"peer": 8, "username": "Bob", "body": "yo", "unread": 0}])
+	check_eq(n.unread_total(), 3, "centre : un message privé non lu par conversation")
+	check_eq(n.unread_for_menu("ranking"), 1, "centre : les messages portent le badge Social")
+	var before: int = changes[0]
+	n.set_messages([{"peer": 7, "username": "Anna", "body": "Salut", "unread": 2}])
+	check_eq(changes[0], before, "centre : liste de messages inchangée, aucun signal")
+	n.mark_menu_read("ranking")
+	n.mark_all_read()
+	check_eq(n.unread_for_menu("ranking"), 1, "centre : un message ne se lit qu'en ouvrant la conversation")
+	n.set_messages([])
+	check_eq(n.unread_total(), 0, "centre : conversation lue = notification retirée")
+	for i in 70:
+		n.push("event", "e%d" % i)
+	check_eq(n.items.size(), NotificationCenter.MAX_ITEMS, "centre : historique borné")
+	n.push("finance", "Salaires", "", {}, "wages")
+	n.push("finance", "Salaires", "", {}, "wages")
+	check_eq(n.items.filter(func(it: Dictionary) -> bool: return str(it["key"]) == "wages").size(), 1, "centre : une clé = une seule entrée")
+	var now: float = Time.get_unix_time_from_system()
+	check_eq(NotificationCenter.time_ago(now - 5, now), "à l'instant", "durée : à l'instant")
+	check_eq(NotificationCenter.time_ago(now - 300, now), "il y a 5 min", "durée : minutes")
+	check_eq(NotificationCenter.time_ago(now - 7200, now), "il y a 2 h", "durée : heures")
+	check_eq(NotificationCenter.time_ago(now - 3 * 86400, now), "il y a 3 j", "durée : jours")

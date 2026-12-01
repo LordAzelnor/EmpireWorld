@@ -1310,7 +1310,7 @@ func advance(hours: int) -> void:
 			_npc_buyers()
 			_expire_listings()
 			_tick_training()
-		var produced: Dictionary = {"batches": [], "cycles": 0}   # unités terminées pendant cette heure de jeu
+		var produced: Dictionary = {"batches": [], "cycles": 0, "orders_done": []}   # unités terminées pendant cette heure de jeu
 		_tick_hq()
 		_regen_energy_pool()   # une seule recharge de la réserve commune par heure de jeu
 		for bv in state.buildings:
@@ -1337,6 +1337,8 @@ func advance(hours: int) -> void:
 			event_emitted.emit(GameEvent.make("ProductionDone", {"batches": produced["batches"]}, state.tick))
 			for e in _gain_xp(_rs.xp_gain("cycle") * int(produced["cycles"])):
 				event_emitted.emit(e)
+		for od in produced["orders_done"]:   # une commande de production arrivée à son terme (notification « fin de production »)
+			event_emitted.emit(GameEvent.make("ProductionOrderDone", od, state.tick))
 	if state.has_society():
 		event_emitted.emit(GameEvent.make("MarketTick", {}, state.tick))
 	_save()
@@ -1471,6 +1473,7 @@ func _complete_unit(b: Dictionary, li: int, done: Dictionary) -> void:
 	if int(order["left"]) > 0:
 		order["left"] = int(order["left"]) - 1
 		if int(order["left"]) <= 0:
+			(done["orders_done"] as Array).append({"building_id": int(b["id"]), "type": str(b["type"]), "recipe": int(order["recipe"]), "units": n})
 			q.pop_front()
 	elif q.size() > 1:
 		q.pop_front()   # production continue : cède la place à la commande suivante

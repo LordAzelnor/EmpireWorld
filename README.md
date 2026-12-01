@@ -163,8 +163,9 @@ Flux : clic sur une parcelle de la carte → fiche d'information (HUD) → **VOI
 - Pas de notion de qualité sur les produits dans le jeu actuel : le tri « niveau » s'applique aux employés (valeur/rareté).
 
 ## Phase V1-7 — Carte : légende et zoom automatique
-- Bouton « ? » sous les boutons de zoom : légende (couleur = activité, contour = rareté, halo = état : à toi / achetable / enchère / inaccessible, sélection, parcelles d'autres joueurs à venir).
+- Bouton « ? » sous les boutons de zoom : légende (couleur = activité, badge carré arrondi = rareté S → H, une teinte nette par rang — `WorldMapView.RARITY_COLORS` / `rarity_box`, la légende affiche la rangée S…H —, halo = état : à toi / achetable / enchère / inaccessible, sélection, parcelles d'autres joueurs à venir).
 - Zoom très proche (≥ `ENTER_ZOOM` = 210) sur une parcelle d'une région ouverte : ouverture automatique de la vue parcelle (signal `parcel_zoomed`, une seule fois jusqu'à ce qu'on dézoome). Fonctionne avec molette, pincement, boutons et double-tap.
+- Les noms de parcelles ne s'affichent qu'au zoom le plus proche (`NAMES_ZOOM` = 150, seule la parcelle sélectionnée garde son étiquette avant).
 
 ## Phase V1-8 — Classement & bases sociales
 - `RankingRules` : entrées au format commun (niveau, valeur des entreprises, chiffre d'affaires, fortune, entreprises, parcelles) pour le joueur et 7 sociétés simulées déterministes qui progressent avec le temps. Des joueurs réels s'ajouteront dans `entries` sans toucher à l'écran.
@@ -216,7 +217,9 @@ Flux : clic sur une parcelle de la carte → fiche d'information (HUD) → **VOI
 - Captures : `--missions`, `--sales-view`, `--stock id:qty`, `--sale produit:qté:prix`.
 
 ## Onglet Missions flottant
-Petite languette carrée (icône étoile) en haut à droite sous la roue crantée, visible seulement sur la vue carte du monde (`empire/ui/missions_dock.gd`) : ouvre un panneau coulissant avec la récompense quotidienne (pastille rouge quand elle est récupérable). Le bouton « Messages » du menu du bas retrouve sa fonction d'origine (messagerie, bientôt disponible).
+Petite languette carrée (icône étoile) en haut à droite sous la roue crantée, visible seulement sur la vue carte du monde (`empire/ui/missions_dock.gd`) : ouvre un panneau coulissant avec la récompense quotidienne (pastille rouge quand elle est récupérable). 
+## Notifications
+La cloche en haut à droite (à la place de l'ancienne enveloppe) ouvre le panneau **Notifications** (`notifications_panel.gd`, fermeture par clic extérieur / Échap) ; sa pastille rouge donne le total de non lues (« 99+ » au-delà). `NotificationCenter` (`empire/services/notification_center.gd`, alimenté par `main.gd`) regroupe : **messages privés** (une entrée par conversation non lue, retirée dès qu'elle est lue dans le tchat), **fin de production** (nouvel événement `ProductionOrderDone`, une fois par commande terminée), **travaux** (bâtiment, siège), **ventes** (bâtiment de vente, annonces), **contrats**, **formations**, **finances** (salaires impayés) et **événements** (niveau atteint). Un clic sur une entrée l'ouvre au bon endroit (conversation, parcelle du bâtiment, menu). Des **pastilles** apparaissent aussi sur les menus du bas (Entreprises, Marché, Employés, Finance, Social = messages) et disparaissent à l'ouverture du menu (`HUD.set_nav_badge`). L'historique (60 entrées max) vit le temps de la session ; les demandes d'amis rejoindront le même centre (`push("friend", …)`) quand ce système existera. Capture : `tools/screenshot.gd --notif-demo [panel]`.
 
 ## Profil
 **Onglet profil du HUD** (`hud.gd`, `set_identity`) : avatar de profil rond choisi parmi 100 (initiale si aucun avatar choisi), modifiable par le bouton « Changer d'avatar » du profil (`avatar_picker.gd`, grille des 100 avatars ; en ligne : compte via `/v1/account/update`, en solo : commande `SetAvatar` stockée sur la société), pseudo du compte (nom de la société en solo) et, dessous, « Niv. N » avec la barre d'expérience. Cliquer sur le profil (en haut à gauche) affiche le niveau, la barre d'expérience et une frise horizontale « Déblocages par niveau » (défilement latéral, niveau actuel en jaune : bâtiments, catégories, raretés, améliorations).

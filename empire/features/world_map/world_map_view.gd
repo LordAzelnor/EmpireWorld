@@ -19,11 +19,32 @@ const FAMILY_COLORS: Dictionary = {
 	"commerce": Color("#d9506a"),
 	"services_tech": Color("#9a6fe0"),
 }
+## Une teinte franche par rareté (S la plus rare → H) : le badge se lit à la couleur ET à la lettre, sans avoir à comparer des gris.
 const RARITY_COLORS: Dictionary = {
-	"S": Color("#ffd34d"), "A": Color("#c77dff"), "B": Color("#4da3ff"),
-	"C": Color("#4fd1a5"), "D": Color("#e6edf3"), "E": Color("#cfd8e0"),
-	"F": Color("#b3bec8"), "G": Color("#98a4af"), "H": Color("#808b96"),
+	"S": Color("#ffc93c"), "A": Color("#b45cff"), "B": Color("#3fa0ff"),
+	"C": Color("#2fd1b0"), "D": Color("#8edb4b"), "E": Color("#f29a3c"),
+	"F": Color("#e2553f"), "G": Color("#a9876a"), "H": Color("#8d98a5"),
 }
+const NAMES_ZOOM: float = 150.0   # les noms de parcelles n'apparaissent qu'au zoom maximal (juste avant l'ouverture de la vue parcelle)
+static var _badge_boxes: Dictionary = {}
+
+
+## Badge de rareté : carré arrondi (rayon 4, comme les boutons Atlas) plein de la teinte de la rareté, liseré sombre ;
+## les raretés S, A et B ont en plus un halo de leur couleur.
+static func rarity_box(rarity: String, dim: float) -> StyleBoxFlat:
+	var key: String = "%s%d" % [rarity, int(dim * 100.0)]
+	if _badge_boxes.has(key):
+		return _badge_boxes[key]
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(RARITY_COLORS.get(rarity, Color.GRAY), dim)
+	sb.set_corner_radius_all(4)
+	sb.set_border_width_all(2)
+	sb.border_color = Color("#0a1226", dim)
+	if rarity in ["S", "A", "B"]:
+		sb.shadow_color = Color(RARITY_COLORS[rarity], 0.55 * dim)
+		sb.shadow_size = 5
+	_badge_boxes[key] = sb
+	return sb
 
 ## Calque de dessin : le contenu est peint par la vue (painter), dans cet ordre de superposition :
 ## mer (la vue), terres (shader), détails (lacs, décors, fleuves, côtes), surcouche (parcelles).
@@ -666,14 +687,17 @@ func _draw_parcels(font: Font) -> void:
 		_ov.draw_arc(c, rad + 1.5, 0.0, TAU, 28, Color("#0a1226", 0.85 * dim), 2.5, true)
 		var ring_w: float = 3.5 if rarity in ["S", "A", "B"] else 2.0
 		_ov.draw_arc(c, rad, 0.0, TAU, 28, Color(RARITY_COLORS[rarity], dim), ring_w, true)
-		# Pastille de rareté (coin bas-droit).
-		if rad >= 12.0:
-			var bp: Vector2 = c + Vector2(rad * 0.72, rad * 0.72)
-			var br: float = maxf(7.0, rad * 0.42)
-			_ov.draw_circle(bp, br + 1.5, Color("#0a1226", dim))
-			_ov.draw_circle(bp, br, Color(RARITY_COLORS[rarity], dim))
-			_ov.draw_string(bold, bp + Vector2(-br, br * 0.38), rarity, HORIZONTAL_ALIGNMENT_CENTER, br * 2.0, int(br * 1.25), Color("#0a1226", dim))
-	if _zoom >= 52:
+		# Badge de rareté (coin bas-droit) : carré arrondi coloré, lettre blanche cernée de sombre.
+		if rad >= 9.0:
+			var bdim: float = maxf(dim, 0.92)   # même sur une parcelle verrouillée, la rareté reste lisible
+			var br: float = maxf(8.5, rad * 0.5)
+			var bp: Vector2 = c + Vector2(rad * 0.78, rad * 0.78)
+			_ov.draw_style_box(rarity_box(rarity, bdim), Rect2(bp - Vector2(br, br), Vector2(br, br) * 2.0))
+			var letter_size: int = int(br * 1.3)
+			var letter_pos: Vector2 = bp + Vector2(-br, br * 0.42)
+			_ov.draw_string_outline(bold, letter_pos, rarity, HORIZONTAL_ALIGNMENT_CENTER, br * 2.0, letter_size, 4, Color("#0a1226", bdim))
+			_ov.draw_string(bold, letter_pos, rarity, HORIZONTAL_ALIGNMENT_CENTER, br * 2.0, letter_size, Color(1, 1, 1, bdim))
+	if _zoom >= NAMES_ZOOM:
 		_draw_names(list, font, rad)
 	if _hover_parcel >= 0 and _hover_parcel != _selected:
 		_ring(_hover_parcel, rad + 9.0, Color(1, 1, 1, 0.7), 2.0)

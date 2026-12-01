@@ -12,7 +12,7 @@ const WORLD_EVENTS := [
 	"ListingBought", "ListingSold", "EmployeeAssigned", "ManagerAssigned", "BuildingUpgraded",
 	"UpgradeStarted", "HqUpgradeStarted", "HqUpgraded", "CheckedIn", "DailyClaimed",
 	"MissionClaimed", "SaleStarted", "SaleCancelled", "SaleDone", "DealUpdated", "DealDelivered",
-	"DealEnded", "DealSkipped", "ProductionChanged", "ProductionQueued", "EmployeeDismissed",
+	"DealEnded", "DealSkipped", "ProductionChanged", "ProductionQueued", "EmployeeDismissed", "ProductionOrderDone",
 	"WagesPaid", "WagesUnpaid", "TrainingStarted", "TrainingDone", "RemoteSynced"
 ]
 
@@ -362,7 +362,8 @@ func _start() -> void:
 	add_child(chat_layer)
 	_chat = ChatDock.new()
 	chat_layer.add_child(_chat)
-	_chat.unread_changed.connect(_hud.set_unread)
+	_chat.threads_changed.connect(_notifications.set_messages)
+	_notifications.changed.connect(_on_notifications_changed)
 	_chat.setup(Authority.current as RemoteAuthority)
 	_setup_guide()
 	_missions_dock = MissionsDock.new()
@@ -460,7 +461,86 @@ func _update_time(tick: int) -> void:
 
 # --- Synchronisation interface <- autorité ----------------------------------------------
 
+## Centre de notifications : fins de production, travaux, ventes, contrats, formations, finances (cloche + badges des menus).
+var _notifications := NotificationCenter.new()
+var _notif_panel: NotificationsPanel = null
+const NOTIF_MENUS: Array = ["companies", "market", "employees", "finance", "ranking"]
+
+
+func _building_label(building_id: int) -> String:
+	for bv in _state().buildings:
+		if int((bv as Dictionary)["id"]) == building_id:
+			var bdef: Dictionary = DataRegistry.ruleset.building(str((bv as Dictionary)["type"]))
+			return str(bdef.get("name", (bv as Dictionary)["type"]))
+	return "Bâtiment"
+
+
+## Transforme un événement de jeu en notification (le toast, lui, reste géré par _on_game_event).
+func _notify_event(event: GameEvent) -> void:
+	var p: Dictionary = event.payload
+	var rs: Ruleset = DataRegistry.ruleset
+	match event.type:
+		"ProductionOrderDone":
+			var bdef: Dictionary = rs.building(str(p["type"]))
+			var recipe: Dictionary = rs.recipe_at(bdef, int(p["recipe"]))
+			var outs: Array = recipe.get("outputs", [])
+			var what: String = rs.product_name(str((outs[0] as Dictionary)["product"])) if not outs.is_empty() else "production"
+			_notifications.push("production", "Production terminée", "%s · %d × %s" % [_building_label(int(p["building_id"])), int(p["units"]), what], {"type": "building", "id": int(p["building_id"])})
+		"BuildingUpgraded":
+			_notifications.push("works", "Travaux terminés", "%s · niveau %d" % [_building_label(int(p["building_id"])), int(p["level"])], {"type": "building", "id": int(p["building_id"])})
+		"HqUpgraded":
+			_notifications.push("works", "Siège amélioré", "Ton siège passe au niveau supérieur.", {"type": "menu", "id": "companies"})
+		"SaleDone":
+			_notifications.push("sale", "Vente terminée", "%s encaissés" % Money.format_short(int(p["earned"])), {"type": "menu", "id": "market"})
+		"ListingSold":
+			if not bool(p.get("quiet", false)):
+				var what2: String = "un employé" if str(p["kind"]) == "employee" else "%d %s" % [int(p["qty"]), rs.product_name(str(p["product"]))]
+				_notifications.push("sale", "Annonce vendue", "%s · +%s" % [what2, Money.format_short(int(p["revenue"]))], {"type": "menu", "id": "market"})
+		"DealDelivered":
+			var seller: bool = str(p["role"]) == "seller"
+			_notifications.push("contract", "Livraison de contrat", "%d %s %s · %s" % [int(p["qty"]), rs.product_name(str(p["product"])), "livrés" if seller else "reçus", Money.format_short(int(p["total"]))], {"type": "menu", "id": "market"})
+		"DealEnded":
+			var done: bool = str(p["reason"]) == "done"
+			_notifications.push("contract", "Contrat terminé" if done else "Contrat annulé", "%s%s" % [str(p["partner"]), "" if done else " · " + _reason_text(str(p["reason"]))], {"type": "menu", "id": "market"})
+		"TrainingDone":
+			_notifications.push("training", "Formation terminée", "Un employé a fini sa formation.", {"type": "menu", "id": "employees"})
+		"WagesUnpaid":
+			_notifications.push("finance", "Salaires impayés", "Des employés sont suspendus : approvisionne ta trésorerie.", {"type": "menu", "id": "finance"}, "wages")
+		"LevelUp":
+			_notifications.push("event", "Niveau %d atteint" % int(p["level"]), "Ta société progresse.")
+
+
+func _on_notifications_changed() -> void:
+	_hud.set_unread(_notifications.unread_total())
+	for m in NOTIF_MENUS:
+		_hud.set_nav_badge(m, _notifications.unread_for_menu(m))
+
+
+func _open_notifications() -> void:
+	if _notif_panel != null and is_instance_valid(_notif_panel):
+		return
+	_notif_panel = NotificationsPanel.new()
+	get_tree().root.add_child(_notif_panel)
+	_notif_panel.activated.connect(_on_notification_activated)
+	_notif_panel.open(_notifications)
+
+
+func _on_notification_activated(item: Dictionary) -> void:
+	var t: Dictionary = item.get("target", {})
+	match str(t.get("type", "")):
+		"chat":
+			_chat.open_thread(int(t["peer"]), str(t.get("name", "")))
+		"building":
+			for bv in _state().buildings:
+				if int((bv as Dictionary)["id"]) == int(t["id"]):
+					_open_parcel_view(int((bv as Dictionary)["parcel_id"]))
+					return
+		"menu":
+			_on_nav_pressed(str(t["id"]))
+
+
 func _on_game_event(event: GameEvent) -> void:
+	_notify_event(event)
 	if event.type == "WagesPaid":
 		_hud.toast("Salaires payés : −%s" % Money.format_short(int(event.payload["total"])))
 	elif event.type == "WagesUnpaid":
@@ -959,17 +1039,23 @@ func _on_nav_pressed(id: String) -> void:
 		"map":
 			_map.go_home()
 		"companies":
+			_notifications.mark_menu_read(id)
 			_open_panel()
 		"market":
+			_notifications.mark_menu_read(id)
 			_open_market()
 		"employees":
+			_notifications.mark_menu_read(id)
 			_open_employees()
+		"finance":
+			_notifications.mark_menu_read(id)
+			_hud.toast("Bientôt disponible")
 		"settings":
 			_open_settings()
 		"profile":
 			_open_profile()
-		"messages":
-			_chat.open_inbox()
+		"notifications":
+			_open_notifications()
 		"ranking":
 			_open_ranking("level")
 		_:

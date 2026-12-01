@@ -149,6 +149,22 @@ func _initialize() -> void:
 	if args.has("--ranking"):
 		scene.call("_open_ranking", "level")
 		await process_frame
+	if args.has("--notif-demo"):   # --notif-demo [panel] : quelques notifications fictives (pastilles du HUD) ; « panel » ouvre aussi la liste
+		var nc: NotificationCenter = scene.get("_notifications")
+		nc.push("event", "Niveau 4 atteint", "Ta société progresse.")
+		nc.push("contract", "Livraison de contrat", "40 Blé livrés · 128 €", {"type": "menu", "id": "market"})
+		nc.push("sale", "Vente terminée", "312 € encaissés", {"type": "menu", "id": "market"})
+		nc.push("training", "Formation terminée", "Un employé a fini sa formation.", {"type": "menu", "id": "employees"})
+		nc.push("works", "Travaux terminés", "Champ de blé · niveau 2", {})
+		nc.push("production", "Production terminée", "Champ de blé · 12 × Blé", {})
+		nc.set_messages([{"peer": 7, "username": "Anna", "body": "Salut, tu vends du blé ?", "unread": 2}])
+		for it: Dictionary in nc.items:
+			if str(it["kind"]) in ["contract", "event"]:
+				it["read"] = true
+		nc.changed.emit()
+		if args[args.find("--notif-demo") + 1] == "panel":
+			scene.call("_open_notifications")
+		await process_frame
 	if args.has("--legend"):
 		scene.get("_hud").call("toggle_legend")
 		await process_frame
@@ -341,9 +357,13 @@ func _initialize() -> void:
 	var o: int = args.find("--open")
 	if view != null and o >= 0:
 		view.open_region(int(args[o + 1]), false)
-	var f: int = args.find("--focus")
+	var f: int = args.find("--focus")   # --focus index[:zoom]
 	if view != null and f >= 0:
-		view.focus_parcel(int(args[f + 1]))
+		var fz: PackedStringArray = args[f + 1].split(":")
+		if fz.size() > 1:
+			view.focus_parcel(int(fz[0]), float(fz[1]))
+		else:
+			view.focus_parcel(int(fz[0]))
 	if view != null and args.has("--autozoom"):
 		view.zoom_by(3.0)
 		for k in 4:

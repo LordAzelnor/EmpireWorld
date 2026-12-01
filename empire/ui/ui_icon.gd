@@ -3,7 +3,7 @@ extends Control
 ## Icônes vectorielles dessinées par code (aucune image) : formes pleines, couleurs vives,
 ## contour sombre. Taille libre : tout est calculé à partir de custom_minimum_size.
 
-enum Kind { MAP, FACTORY, PIN, COINS, PERSON, CHART, TROPHY, MAIL, GEAR, STAR, CLOCK, LOCK, CLOSE, BACK, HOME, PLUS, MINUS, BADGE, HAMMER, LEAF, PICKAXE, FLASK, SHOP, CHIP, CHAT }
+enum Kind { MAP, FACTORY, PIN, COINS, PERSON, CHART, TROPHY, MAIL, GEAR, STAR, CLOCK, LOCK, CLOSE, BACK, HOME, PLUS, MINUS, BADGE, HAMMER, LEAF, PICKAXE, FLASK, SHOP, CHIP, CHAT, BELL }
 
 var kind: Kind = Kind.STAR
 var badge_text: String = ""
@@ -109,7 +109,7 @@ const ATLAS_ICONS := {
 	Kind.MAP: "map", Kind.FACTORY: "building", Kind.PIN: "pin", Kind.COINS: "coin", Kind.PERSON: "people",
 	Kind.CHART: "chart", Kind.TROPHY: "trophy", Kind.MAIL: "mail", Kind.GEAR: "gear", Kind.CLOCK: "clock",
 	Kind.LOCK: "lock", Kind.CLOSE: "x", Kind.BACK: "left", Kind.HOME: "home", Kind.PLUS: "plus",
-	Kind.MINUS: "minus", Kind.LEAF: "leaf", Kind.PICKAXE: "pick", Kind.SHOP: "market", Kind.CHAT: "chat"}
+	Kind.MINUS: "minus", Kind.LEAF: "leaf", Kind.PICKAXE: "pick", Kind.SHOP: "market", Kind.CHAT: "chat", Kind.BELL: "bell"}
 static var _icons: Dictionary = {}
 func _draw() -> void:
 	_s = minf(size.x, size.y)
@@ -223,7 +223,13 @@ func _shape() -> void:
 			_rect(0.22, 0.22, 0.56, 0.56, UiTheme.PURPLE)
 			_rect(0.38, 0.38, 0.24, 0.24, Color("#e4d2ff"))
 		Kind.BADGE:
-			_circle(0.5, 0.5, 0.46, badge_color)
+			if not _shadow:
+				var box := StyleBoxFlat.new()   # carré arrondi plein de la teinte de la rareté, comme sur la carte
+				box.bg_color = badge_color
+				box.set_corner_radius_all(maxi(3, int(_s * 0.14)))
+				box.set_border_width_all(maxi(2, int(_s * 0.05)))
+				box.border_color = UiTheme.OUTLINE
+				draw_style_box(box, Rect2(_p(0.06, 0.06), Vector2(_s, _s) * 0.88))
 			var font: Font = UiTheme.bold_font()
 			var fs: int = int(_s * 0.55)
 			var w: float = font.get_string_size(badge_text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x

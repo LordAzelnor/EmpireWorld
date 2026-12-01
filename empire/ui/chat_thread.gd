@@ -211,6 +211,46 @@ func _bottom() -> void:
 	_scroll.scroll_vertical = ceili(_scroll.get_v_scroll_bar().max_value)
 	_latest.hide()
 
+## Mentions « @pseudo » : même motif que le sélecteur de mentions (ChatMentionPicker).
+const MENTION_PATTERN: String = "(?<![\\p{L}\\p{N}_.@-])@[\\p{L}\\p{N}_.-]*[\\p{L}\\p{N}_]"
+static var _mention_re: RegEx = null
+
+
+## Texte d'un message en BBCode : le texte du joueur est neutralisé (« [ » littéral), les mentions passent en gras ;
+## celles qui visent `me` (mon pseudo) prennent en plus la couleur d'accent.
+static func mention_bbcode(text: String, me: String = "") -> String:
+	if _mention_re == null:
+		_mention_re = RegEx.create_from_string(MENTION_PATTERN)
+	var safe: String = text.replace("[", "[lb]")
+	var out := ""
+	var at := 0
+	for m in _mention_re.search_all(safe):
+		var tag: String = m.get_string()
+		out += safe.substr(at, m.get_start() - at)
+		var mine: bool = me != "" and tag.substr(1).to_lower() == me.to_lower()
+		out += ("[b][color=#%s]%s[/color][/b]" % [UiTheme.A_FOCUS.to_html(false), tag]) if mine else "[b]%s[/b]" % tag
+		at = m.get_end()
+	return out + safe.substr(at)
+
+
+func _body_label(text: String) -> RichTextLabel:
+	var size: int = UiTheme.fs(24, 15)
+	var body := RichTextLabel.new()
+	body.bbcode_enabled = true
+	body.fit_content = true
+	body.scroll_active = false
+	body.selection_enabled = false
+	body.mouse_filter = Control.MOUSE_FILTER_IGNORE   # le défilement tactile passe à la liste
+	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.size_flags_horizontal = SIZE_EXPAND_FILL
+	body.add_theme_font_size_override("normal_font_size", size)
+	body.add_theme_font_size_override("bold_font_size", size)
+	body.add_theme_font_override("bold_font", UiTheme.bold_font())
+	body.add_theme_color_override("default_color", UiTheme.A_TEXT)
+	body.text = mention_bbcode(text, remote.username if remote != null else "")
+	return body
+
+
 func _merge(batch: Array, prepend: bool) -> void:
 	if batch.is_empty():
 		return
@@ -258,10 +298,7 @@ func _merge(batch: Array, prepend: bool) -> void:
 		who.size_flags_horizontal = SIZE_EXPAND_FILL
 		head.add_child(who)
 		head.add_child(UiTheme.a_label(stamp, UiTheme.fs(17, 11), UiTheme.A_SOFT))
-		var body := UiTheme.a_label(str(msg.body), UiTheme.fs(24, 15), UiTheme.A_TEXT)
-		body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		body.size_flags_horizontal = SIZE_EXPAND_FILL
-		col.add_child(body)
+		col.add_child(_body_label(str(msg.body)))
 		_rows.add_child(row)
 		_messages[id] = row
 		if bool(msg.get("mention_unread", false)) or (channel != "global" and not own and msg.read_at == null):
