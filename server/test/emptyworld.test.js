@@ -1,12 +1,12 @@
 // Scénario « Monde vide » : plus aucun joueur connecté pendant une production ; puis arrêt complet du serveur au-delà de l'échéance.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { startDb, startGodot, startNode, pickParcels, Player, waitFor, rawQuery, setupProducer, sleep } from './helpers/stack.js';
+import { freePort, startDb, startGodot, startNode, pickParcels, Player, waitFor, rawQuery, setupProducer, sleep } from './helpers/stack.js';
 
 let db, godot, parcels, gport;
 before(async () => {
   db = await startDb();
-  gport = 48100 + Math.floor(Math.random() * 100);
+  gport = await freePort();
   godot = await startGodot(gport);
   parcels = await pickParcels(godot.port, 'agriculture', 2);
 });

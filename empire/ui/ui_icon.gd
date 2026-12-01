@@ -105,9 +105,20 @@ func _arc_points(cx: float, cy: float, r: float, a0: float, a1: float, n: int = 
 	return pts
 
 
+const ATLAS_ICONS := {
+	Kind.MAP: "map", Kind.FACTORY: "building", Kind.PIN: "pin", Kind.COINS: "coin", Kind.PERSON: "people",
+	Kind.CHART: "chart", Kind.TROPHY: "trophy", Kind.MAIL: "mail", Kind.GEAR: "gear", Kind.CLOCK: "clock",
+	Kind.LOCK: "lock", Kind.CLOSE: "x", Kind.BACK: "left", Kind.HOME: "home", Kind.PLUS: "plus",
+	Kind.MINUS: "minus", Kind.LEAF: "leaf", Kind.PICKAXE: "pick", Kind.SHOP: "market", Kind.CHAT: "chat"}
+static var _icons: Dictionary = {}
 func _draw() -> void:
 	_s = minf(size.x, size.y)
 	_o = Vector2((size.x - _s) / 2.0, (size.y - _s) / 2.0)
+	if ATLAS_ICONS.has(kind):
+		if not _icons.has(kind):
+			_icons[kind] = load("res://empire/atlas/pictogrammes/%s.svg" % ATLAS_ICONS[kind])
+		draw_texture_rect(_icons[kind], Rect2(_o, Vector2.ONE * _s), false)
+		return
 	_shadow = true
 	_shape()
 	_shadow = false

@@ -11,6 +11,7 @@ const DEFAULTS: Dictionary = {
 	"ui_scale": 0.0,
 	"sound": true,
 	"music": true,
+	"reduced_motion": false,
 	"notifications": true,
 	"game_speed": 1,
 	"language": "fr",
@@ -21,6 +22,7 @@ const DEFAULTS: Dictionary = {
 ## Description des paramètres affichés dans l'écran Paramètres : [clé, libellé, type, options/null, disponible en V1].
 const SCHEMA: Array = [
 	["ui_scale", "Taille de l'interface", "choice", [[0.0, "Auto"], [1.0, "Normale"], [0.85, "Réduite"]], true],
+	["reduced_motion", "Réduire les animations", "bool", null, true],
 	["show_tutorial", "Aide de jeu", "bool", null, true],
 	["sound", "Son", "bool", null, false],
 	["music", "Musique", "bool", null, false],

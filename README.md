@@ -52,11 +52,11 @@ tools/         Générateur de monde, simulateur d'économie (à venir)
 ## Monde et carte
 
 Le monde reprend la géographie réelle : `empire/data/biome_map.json` (terre/mer et biome tous les 0,25°, projection équirectangulaire) est produit par `tools/build_biome_map.py` à partir de Natural Earth (domaine public). Le climat est une approximation (latitude + zones sèches/humides + déserts et massifs réels).
-`empire/core/world/world_generator.gd` place les parcelles (des points sur la terre ferme) dans 32 régions définies dans `empire/data/regions.json`, en fonction de la densité de chaque biome (`biomes.json`). Le type de parcelle dépend aussi du biome (peu d'agriculture dans le désert, beaucoup d'extraction en montagne).
+Le registre `empire/atlas/monde.json` fixe la géographie des 5 250 parcelles nommées dans 32 régions. La parcelle 570 est « Fonte Boa · Forêt du nord-ouest », en Amazonie. L’ancien générateur sert à comparer les emplacements lors de la reprise des sauvegardes. Les propriétaires et l’économie restent sous le contrôle de l’autorité de jeu.
 Sur la carte, dézoomé : une bulle par région avec le nombre de parcelles disponibles ; un clic ouvre la région et fait apparaître les parcelles (des ronds).
 
 ```
-godot --headless --path . --script res://tools/world_stats.gd -- --seed 2026 --parcels 4200 --out monde.json
+godot --headless --path . --script res://tools/world_stats.gd -- --seed 2026 --out monde.json
 ```
 
 ## Prochaines étapes
@@ -267,7 +267,7 @@ Source de vérité : le prompt « les ressources augmentent au fur et à mesure�
 - Tests : `run_tests.gd` (1603 vérifications, dont `test_unit_production`, `test_migration_v3`, `test_market_flow`) et `run_ui_tests.gd` (266, formulaire de commande et fiche de vente inclus). Captures : `--order pid:ligne:recette:qté[:remplace]`, `--advance-after h`, `--notuto` dans `tools/screenshot.gd`.
 
 ## Monde multijoueur persistant (premier monde)
-Deux joueurs (mobile/PC) partagent un même monde qui continue sans eux. Détail, protocole, déploiement VPS/Neon/TLS : **`docs/MULTIJOUEUR.md`**. **Le jeu démarre en ligne par défaut** (session gardée sur l'appareil, écran de connexion sinon, pas de repli silencieux en solo) ; le solo reste un mode de développement (`--solo`, `LocalAuthority` et sauvegarde v3 inchangés). URL du serveur : `--server` › `EMPIRE_SERVER` › `empire/data/online.json` (aujourd'hui le staging `https://staging.empworld.fun`, voir `docs/STAGING.md`).
+Deux joueurs (mobile/PC) partagent un même monde qui continue sans eux. Détail, protocole, déploiement VPS/Neon/TLS : **`docs/MULTIJOUEUR.md`**. **Le jeu démarre en ligne par défaut** (session gardée sur l'appareil, écran de connexion sinon, pas de repli silencieux en solo) ; le solo reste un mode de développement (`--solo`, `LocalAuthority` et sauvegarde locale v4, compatible avec les parties v3 de même géographie). URL du serveur : `--server` › `EMPIRE_SERVER` › `empire/data/online.json` (aujourd'hui le staging `https://staging.empworld.fun`, voir `docs/STAGING.md`).
 - **Architecture** : client Godot (`RemoteAuthority`) ⇄ HTTPS/WSS ⇄ passerelle Node (`server/`) ⇄ serveur de monde Godot headless (`tools/server.gd`, règles du dépôt) + PostgreSQL (local ou Neon). Les calculs économiques restent dans Godot ; PostgreSQL fait foi (une transaction par commande, `BuyListing` protégé contre les achats simultanés, `command_id` durable par monde et compte).
 - **Démarrer en local** (`cd server && npm install && cp .env.example .env`, puis) : `npm run db:local` · `npm run godot` · `npm start` · clients : `godot --path . -- --server http://127.0.0.1:8080 --user alice --password … --register --email alice@example.test --company Atlas` (idem `bruno`). Sans `--user/--password` : session gardée reprise, sinon écran de connexion.
 - **Client** : `Authority.send(cmd, on_done)` (non bloquant : « en attente » → accepté/refusé avec motif), bandeau « Reconnexion au monde… » dans le HUD, annonces et parcelles des autres joueurs dans le Marché et la carte ; Numéro de version client + serveur en bas à droite (`tools/stamp-build.ps1` avant export, voir `docs/MULTIJOUEUR.md`) ; Classement, recherche et fiches Social = les vrais joueurs du monde (profil public minimum : nom, niveau, fortune, valeur des entreprises, chiffre d'affaires, entreprises, parcelles ; plus de sociétés simulées en ligne).

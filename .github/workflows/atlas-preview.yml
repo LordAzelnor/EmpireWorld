@@ -1,0 +1,42 @@
+name: Aperçu jouable de l’atlas
+on:
+  pull_request:
+    paths:
+      - "empire/**"
+      - "main.gd"
+      - "main.tscn"
+      - "project.godot"
+      - "export_presets.cfg"
+      - "tools/build_atlas_preview.py"
+      - ".github/workflows/atlas-preview.yml"
+permissions:
+  contents: read
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Installer Godot et son modèle Web sans threads
+        env:
+          RELEASE: https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable
+        run: |
+          cd "$RUNNER_TEMP"
+          curl --retry 3 -fsSL "$RELEASE/Godot_v4.7.2-stable_linux.x86_64.zip" -o godot.zip
+          curl --retry 3 -fsSL "$RELEASE/Godot_v4.7.2-stable_export_templates.tpz" -o templates.tpz
+          sha256sum --check <<'SUMS'
+          cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4  godot.zip
+          f298490b8d44d934be425a5a65a51bf15f422428b229a06a6e11d9ffea248011  templates.tpz
+          SUMS
+          unzip -q godot.zip
+          unzip -jq templates.tpz 'templates/web_nothreads_release.zip'
+      - name: Exporter la partie de démonstration isolée
+        run: |
+          GODOT_BIN="$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64" python3 tools/build_atlas_preview.py web "$RUNNER_TEMP/preview/index.html" --web-template "$RUNNER_TEMP/web_nothreads_release.zip"
+          test -s "$RUNNER_TEMP/preview/index.pck"
+          test -s "$RUNNER_TEMP/preview/index.wasm"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EmpireWorld-Atlas-Web
+          path: ${{ runner.temp }}/preview/
+          if-no-files-found: error

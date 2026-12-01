@@ -1,15 +1,13 @@
 extends SceneTree
 ## Génère le monde et affiche des statistiques ; exporte un JSON si --out est donné.
-##   godot --headless --path . --script res://tools/world_stats.gd -- --seed 2026 --parcels 4200 --out monde.json
+##   godot --headless --path . --script res://tools/world_stats.gd -- --seed 2026 --out monde.json
 
 
 func _initialize() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
 	var seed_value: int = int(_opt(args, "--seed", "2026"))
-	var total: int = int(_opt(args, "--parcels", "4200"))
 	var out: String = _opt(args, "--out", "")
-	var rs: Ruleset = Ruleset.load_from_dir()
-	var world: Dictionary = WorldGenerator.generate(rs, seed_value, total)
+	var world := ParcelAtlas.world(seed_value)
 	var rarity: Dictionary = {}
 	var family: Dictionary = {}
 	var mixed: int = 0

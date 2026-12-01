@@ -36,7 +36,6 @@ class Layer extends Control:
 
 
 const RIVER_WIDTH: Dictionary = {1: 3.4, 2: 2.8, 3: 2.3, 4: 1.9, 5: 1.5, 6: 1.2}
-const SEA_COLOR: Color = Color("#1b3a5c")
 const MAX_ZOOM: float = 260.0
 const ENTER_ZOOM: float = 210.0          # au-delà, la parcelle sous le centre s'ouvre en vue détaillée
 const REGION_ENTER_RATIO: float = 0.8   # fraction du zoom qui cadre toute la région
@@ -47,19 +46,14 @@ const DOUBLE_TAP_MS: int = 350
 var _index: WorldIndex = WorldIndex.new()
 var _rules: Ruleset
 var _region_bounds: Array[Rect2] = []
-var _map_tex: ImageTexture = null
-var _white_tex: ImageTexture = null
-var _land_mesh: ArrayMesh = null
-var _lake_mesh: ArrayMesh = null
-var _coast_lines: Array[PackedVector2Array] = []
-var _lake_lines: Array[PackedVector2Array] = []
-var _land_layer: Layer = null
-var _detail_layer: Layer = null
-var _ov: Layer = null
-var _bm: BiomeMap = null
-var _rivers: Array = []       # [{rank, rect, line}]
-var _decor: Dictionary = {}   # région -> ArrayMesh
-var _map_rect: Rect2 = Rect2(-180, -84, 360, 142)   # en unités carte (x = lon, y = -lat)
+const OCEAN_SHADER := preload("res://empire/features/world_map/atlas_ocean.gdshader")
+const LAND_SHADER := preload("res://empire/features/world_map/atlas_land.gdshader")
+const OVERVIEW := preload("res://empire/atlas/monde.webp")
+var _ocean := ShaderMaterial.new()
+var _ink: AtlasInk
+var _land_layer: Layer
+var _ov: Layer
+var _map_rect: Rect2 = Rect2(-180, -84, 360, 144)   # en unités carte (x = lon, y = -lat)
 var _camera: Vector2 = Vector2.ZERO
 var _zoom: float = 4.0
 var _min_zoom: float = 2.0
@@ -98,8 +92,12 @@ func _ready() -> void:
 	clip_contents = true
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	set_process(false)
+	_ocean.shader = OCEAN_SHADER
+	material = _ocean
 	_land_layer = _make_layer(_paint_land)
-	_detail_layer = _make_layer(_paint_detail)
+	var land := ShaderMaterial.new()
+	land.shader = LAND_SHADER
+	_land_layer.material = land
 	_ov = _make_layer(_paint_overlay)
 
 
@@ -113,24 +111,18 @@ func _make_layer(painter: Callable) -> Layer:
 
 
 func set_world(world: Dictionary, rs: Ruleset) -> void:
-	_index = WorldIndex.from_world(world)
+	var display := world.duplicate(false)
+	display.parcels = []
+	for original: Dictionary in world.parcels:
+		var plot := original.duplicate()
+		plot.x = plot.get("display_x", plot.x)
+		plot.y = plot.get("display_y", plot.y)
+		display.parcels.append(plot)
+	_index = WorldIndex.from_world(display)
 	_rules = rs
 	_region_bounds.clear()
 	for i in _index.regions.size():
 		_region_bounds.append(_index.region_bounds(i))
-	var bm: BiomeMap = BiomeMap.load_default()
-	_bm = bm
-	_decor.clear()
-	_map_tex = ImageTexture.create_from_image(bm.to_id_image())
-	var mat := ShaderMaterial.new()
-	mat.shader = load("res://empire/features/world_map/biome_land.gdshader")
-	mat.set_shader_parameter("ids", _map_tex)
-	mat.set_shader_parameter("palette", ImageTexture.create_from_image(BiomeMap.palette_image(rs.biome_palette())))
-	mat.set_shader_parameter("grid_size", Vector2(bm.width, bm.height))
-	_land_layer.material = mat
-	_load_rivers()
-	_map_rect = Rect2(bm.lon_min, -bm.lat_max, bm.lon_max - bm.lon_min, bm.lat_max - bm.lat_min)
-	_build_coast(CoastGeometry.load_default())
 	_selected = -1
 	_open_region = -1
 	_fitted = false
@@ -138,67 +130,6 @@ func set_world(world: Dictionary, rs: Ruleset) -> void:
 	queue_redraw()
 
 
-func _load_rivers() -> void:
-	_rivers.clear()
-	var data: Dictionary = DataLoader.load_json("res://empire/data/rivers.json")
-	for entry in data.get("rivers", []):
-		var pts: Array = (entry as Dictionary)["pts"]
-		var line := PackedVector2Array()
-		for k in range(0, pts.size() - 1, 2):
-			line.append(Vector2(float(pts[k]) / 100.0, -float(pts[k + 1]) / 100.0))
-		if line.size() < 2:
-			continue
-		var minp: Vector2 = line[0]
-		var maxp: Vector2 = line[0]
-		for v in line:
-			minp = minp.min(v)
-			maxp = maxp.max(v)
-		_rivers.append({"rank": int((entry as Dictionary)["rank"]), "rect": Rect2(minp, maxp - minp).grow(0.5), "line": line})
-
-
-func _build_coast(coast: CoastGeometry) -> void:
-	var white: Image = Image.create(2, 2, false, Image.FORMAT_RGBA8)
-	white.fill(Color.WHITE)
-	_white_tex = ImageTexture.create_from_image(white)
-
-	var uvs := PackedVector2Array()
-	for v in coast.land_vertices:
-		uvs.append(Vector2((v.x - _map_rect.position.x) / _map_rect.size.x, (v.y - _map_rect.position.y) / _map_rect.size.y))
-	var land_arrays: Array = []
-	land_arrays.resize(Mesh.ARRAY_MAX)
-	land_arrays[Mesh.ARRAY_VERTEX] = coast.land_vertices
-	land_arrays[Mesh.ARRAY_TEX_UV] = uvs
-	land_arrays[Mesh.ARRAY_INDEX] = coast.land_indices
-	_land_mesh = ArrayMesh.new()
-	if not coast.land_indices.is_empty():
-		_land_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, land_arrays)
-
-	var colors := PackedColorArray()
-	colors.resize(coast.lake_vertices.size())
-	colors.fill(SEA_COLOR)
-	var lake_arrays: Array = []
-	lake_arrays.resize(Mesh.ARRAY_MAX)
-	lake_arrays[Mesh.ARRAY_VERTEX] = coast.lake_vertices
-	lake_arrays[Mesh.ARRAY_COLOR] = colors
-	lake_arrays[Mesh.ARRAY_INDEX] = coast.lake_indices
-	_lake_mesh = ArrayMesh.new()
-	if not coast.lake_indices.is_empty():
-		_lake_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, lake_arrays)
-
-	_coast_lines = _closed(coast.land_rings)
-	_lake_lines = _closed(coast.lake_rings)
-
-
-func _closed(rings: Array[PackedVector2Array]) -> Array[PackedVector2Array]:
-	var result: Array[PackedVector2Array] = []
-	for ring in rings:
-		var c: PackedVector2Array = ring.duplicate()
-		c.append(ring[0])
-		result.append(c)
-	return result
-
-
-# Les vitesses de glissé sont en pixels écran et de signe opposé au mouvement de la caméra.
 func _bounded_camera(point: Vector2, zoom: float) -> Vector2:
 	if zoom <= 0.0 or not _map_rect.has_area():
 		return point
@@ -224,9 +155,9 @@ func fit_to_world(animated: bool = false) -> void:
 	_zoom_pointer = Vector2.INF
 	if size.x < 10.0 or size.y < 10.0:
 		return
-	var z: float = minf(size.x / _map_rect.size.x, size.y / _map_rect.size.y) * 0.98
+	var z: float = minf(size.x / _map_rect.size.x, size.y / _map_rect.size.y)
 	_fit_zoom = z
-	_min_zoom = z * 0.95
+	_min_zoom = z
 	_fitted = true
 	var center: Vector2 = _map_rect.get_center()
 	if animated:
@@ -249,8 +180,6 @@ func _show_region(index: int) -> void:
 	_hover_parcel = -1
 	_hover_bubble = -1
 	_auto_latched = false
-	if not _decor.has(index) and _bm != null:
-		_decor[index] = MapDecor.build(_bm, _region_bounds[index].grow(4.0), index * 7 + 3)
 	queue_redraw()
 	region_opened.emit(_index.regions[index])
 
@@ -288,7 +217,7 @@ func _region_at_focus(screen_pos: Vector2, world_pos: Vector2) -> int:
 	var bubble: int = _bubble_at(screen_pos)
 	if bubble >= 0:
 		return bubble
-	if _bm == null or not _bm.is_land(world_pos.x, -world_pos.y):
+	if not BiomeMap.load_default().is_land(world_pos.x, -world_pos.y):
 		return -1
 	var index: int = WorldGenerator.region_for_block(_rules, world_pos.x, -world_pos.y)
 	return index if _index.by_region.has(index) else -1
@@ -460,7 +389,11 @@ func _parcel_radius_px() -> float:
 
 func _parcel_at_screen(pos: Vector2) -> int:
 	var reach: float = (_parcel_radius_px() + 16.0) / _zoom
-	return _index.parcel_at(_screen_to_world(pos), reach, _open_region)
+	var point := _screen_to_world(pos)
+	var marker := _index.parcel_at(point, reach, _open_region)
+	if marker >= 0 or _open_region < 0 or _zoom < 14:
+		return marker
+	return _detail_ink().cell_at(point, _index.parcels, _index.by_region[_open_region])
 
 
 func _touch_input(event: InputEvent) -> void:
@@ -609,76 +542,36 @@ func _check_auto_enter() -> void:
 
 func _draw() -> void:
 	_check_auto_enter.call_deferred()
-	draw_rect(Rect2(Vector2.ZERO, size), SEA_COLOR)
-	# profondeur de l'océan : bandes de plus en plus sombres vers le haut et le bas
-	for gi in 10:
-		var ga: float = 0.04 * float(10 - gi) / 10.0 * 2.0
-		var gh: float = size.y * 0.3 * float(10 - gi) / 10.0
-		draw_rect(Rect2(0, 0, size.x, gh), Color(0.02, 0.06, 0.16, ga))
-		draw_rect(Rect2(0, size.y - gh, size.x, gh), Color(0.02, 0.06, 0.16, ga))
-	if _map_tex == null:
-		return
-	# Halo d'eau peu profonde autour des côtes (sous les terres).
-	draw_set_transform(size / 2.0 - _camera * _zoom, 0.0, Vector2(_zoom, _zoom))
-	var px: float = 1.0 / _zoom
-	for line in _coast_lines:
-		draw_polyline(line, Color(0.4, 0.75, 0.9, 0.1), 11.0 * px, true)
-		draw_polyline(line, Color(0.5, 0.82, 0.95, 0.2), 5.0 * px, true)
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	_land_layer.queue_redraw()
-	_detail_layer.queue_redraw()
-	_ov.queue_redraw()
+	_ocean.set_shader_parameter("northwest", _screen_to_world(Vector2.ZERO))
+	_ocean.set_shader_parameter("extent", size / _zoom)
+	_ocean.set_shader_parameter("grid_degrees", 15.0 if _zoom < 14 else pow(2.0, floorf(log(92.0 / _zoom) / log(2.0))))
+	_ocean.set_shader_parameter("overview", _zoom < 14.0)
+	draw_texture_rect(OVERVIEW, Rect2(Vector2.ZERO, size), false)
+	if _land_layer:
+		_land_layer.queue_redraw()
+		_ov.queue_redraw()
 
 
-func _layer_transform(l: Layer) -> void:
-	l.draw_set_transform(size / 2.0 - _camera * _zoom, 0.0, Vector2(_zoom, _zoom))
+func _detail_ink() -> AtlasInk:
+	if _ink == null:
+		_ink = AtlasInk.new()
+	return _ink
 
 
-## Terres : triangles vectoriels (côtes lissées) colorés par le shader de biomes.
 func _paint_land(l: Layer) -> void:
-	if _map_tex == null or _land_mesh == null or _land_mesh.get_surface_count() == 0:
+	if _index.regions.is_empty() or _zoom < 14.0:
 		return
-	_layer_transform(l)
-	l.draw_mesh(_land_mesh, _white_tex)
-
-
-## Lacs, décors, fleuves et trait de côte.
-func _paint_detail(l: Layer) -> void:
-	if _map_tex == null:
-		return
-	_layer_transform(l)
-	var px: float = 1.0 / _zoom
-	if _lake_mesh != null and _lake_mesh.get_surface_count() > 0:
-		l.draw_mesh(_lake_mesh, _white_tex)
-	for line in _lake_lines:
-		l.draw_polyline(line, Color(0.06, 0.14, 0.2, 0.5), 1.1 * px, true)
-	if _open_region >= 0 and _decor.has(_open_region):
-		var mesh: ArrayMesh = _decor[_open_region]
-		if mesh.get_surface_count() > 0:
-			l.draw_mesh(mesh, _white_tex)
-	_draw_rivers(l, px)
-	for line in _coast_lines:
-		l.draw_polyline(line, Color(0.05, 0.12, 0.18, 0.75), 1.6 * px, true)
-
-
-func _draw_rivers(l: Layer, px: float) -> void:
-	var max_rank: int = 2 if _zoom < 7.0 else (4 if _zoom < 14.0 else 6)
-	var scale_w: float = clampf(_zoom / 30.0, 0.65, 1.5)
-	var view := Rect2(_screen_to_world(Vector2.ZERO), Vector2.ZERO)
-	view.end = _screen_to_world(size)
-	for rv in _rivers:
-		var r: Dictionary = rv
-		var rank: int = int(r["rank"])
-		if rank > max_rank or not view.intersects(r["rect"]):
-			continue
-		var w: float = float(RIVER_WIDTH.get(rank, 1.2)) * scale_w * px
-		l.draw_polyline(r["line"], Color("#2b6f9e", 0.85), w + 1.6 * px, true)
-		l.draw_polyline(r["line"], Color("#79c4ee"), w, true)
+	l.draw_set_transform(size / 2.0 - _camera * _zoom, 0.0, Vector2.ONE * _zoom)
+	var view := Rect2(_screen_to_world(Vector2.ZERO), size / _zoom)
+	var ink := _detail_ink()
+	ink.paint(l, view, _zoom)
+	if _open_region >= 0:
+		ink.boundaries(l, _index.parcels, _index.by_region[_open_region], view, _zoom, _selected)
 
 
 ## Surcouche : bulles de régions et parcelles.
 func _paint_overlay(_l: Layer) -> void:
-	if _map_tex == null:
+	if _index.regions.is_empty():
 		return
 	var font: Font = ThemeDB.fallback_font
 	if _open_region < 0:
@@ -780,11 +673,38 @@ func _draw_parcels(font: Font) -> void:
 			_ov.draw_circle(bp, br + 1.5, Color("#0a1226", dim))
 			_ov.draw_circle(bp, br, Color(RARITY_COLORS[rarity], dim))
 			_ov.draw_string(bold, bp + Vector2(-br, br * 0.38), rarity, HORIZONTAL_ALIGNMENT_CENTER, br * 2.0, int(br * 1.25), Color("#0a1226", dim))
+	if _zoom >= 52:
+		_draw_names(list, font, rad)
 	if _hover_parcel >= 0 and _hover_parcel != _selected:
 		_ring(_hover_parcel, rad + 9.0, Color(1, 1, 1, 0.7), 2.0)
 	if _selected >= 0:
 		_ring(_selected, rad + 10.0, Color.WHITE, 3.5)
 	_draw_legend()
+
+
+## Les libellés proches restent en pixels écran et laissent de la place au repère sélectionné.
+func _draw_names(indices: PackedInt32Array, font: Font, radius: float) -> void:
+	var occupied: Array[Rect2] = []
+	var viewport := Rect2(Vector2.ZERO, size)
+	var font_size := UiTheme.fs(16, 11)
+	for index in indices:
+		if index == _selected or index == _hover_parcel:
+			continue
+		var plot: Dictionary = _index.parcels[index]
+		if not plot.has("name"):
+			continue
+		var center := _world_to_screen(Vector2(plot.x, plot.y)) + Vector2.DOWN * (radius + 4)
+		if not viewport.has_point(center):
+			continue
+		var text := str(plot.name)
+		var extent := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
+		var box := Rect2(center - Vector2(extent.x * 0.5, 0), extent).grow(2)
+		if occupied.any(func(other: Rect2) -> bool: return other.intersects(box)):
+			continue
+		occupied.append(box)
+		var baseline := box.position + Vector2(2, font.get_ascent(font_size))
+		_ov.draw_string_outline(font, baseline, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 3, Color("#f3ead4"))
+		_ov.draw_string(font, baseline, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, UiTheme.NAVY_DARK)
 
 
 ## Pictogramme du métier (blanc, contour sombre), centré sur c, d'échelle s.
@@ -852,3 +772,9 @@ func _ring(index: int, radius: float, color: Color, width: float) -> void:
 	var d: Dictionary = _index.parcels[index]
 	var c: Vector2 = _world_to_screen(Vector2(float(d["x"]), float(d["y"])))
 	_ov.draw_arc(c, radius, 0.0, TAU, 32, color, width, true)
+	var label := ParcelAtlas.title(d)
+	var font := UiTheme.bold_font()
+	var label_width := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x
+	var pos := Vector2(clampf(c.x - label_width * 0.5, 6, maxf(6, size.x - label_width - 6)), c.y - radius - 7)
+	_ov.draw_string_outline(font, pos, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 19, 5, UiTheme.NAVY_DARK)
+	_ov.draw_string(font, pos, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 19, UiTheme.TEXT)

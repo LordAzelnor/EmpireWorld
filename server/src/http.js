@@ -1,4 +1,5 @@
 // API HTTPS (derrière Caddy) : sessions, commandes idempotentes, synchronisation d'état, marché public.
+import { atlasCount, atlasVersion } from './atlas.js';
 import express from 'express';
 import { attachAccountRoutes } from './account_routes.js';
 import { attachChat } from './chat.js';
@@ -53,7 +54,7 @@ export function createApp({ world, auth, config, log }) {
 
   app.get('/healthz', (_req, res) => res.json({ ok: true, tick: world.tick, godot: world.link.up, ...VERSION }));
 
-  app.get('/v1/world', (_req, res) => res.json({ protocol: PROTOCOL, code: config.worldCode, seed: config.worldSeed, tick: world.tick, ...VERSION, ...world.clock() }));
+  app.get('/v1/world', (_req, res) => res.json({ protocol: PROTOCOL, code: config.worldCode, atlas_version: atlasVersion, parcel_count: atlasCount, seed: config.worldSeed, tick: world.tick, ...VERSION, ...world.clock() }));
 
   app.post('/v1/auth/register', async (req, res) => { limitAuth(req); res.set('Cache-Control','no-store').status(201).json(await auth.register(req.body || {})); auth.wakeMailer(); });
   app.post('/v1/auth/login', async (req, res) => { limitAuth(req); res.set('Cache-Control','no-store').json(await auth.login(req.body?.username, req.body?.password, req.body?.timezone)); });

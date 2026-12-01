@@ -1,0 +1,93 @@
+extends SceneTree
+var failures := PackedStringArray()
+
+func check(ok: bool, label: String) -> void:
+	if not ok:
+		failures.append(label)
+		printerr(label)
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+func _run() -> void:
+	var authority := root.get_node("Authority")
+	authority.online_default = false
+	var game := load("res://main.tscn").instantiate() as Node
+	root.add_child(game)
+	while not game.is_ready:
+		await process_frame
+	var engine: LocalAuthority = authority.current
+	var world := engine.world()
+	var p: Dictionary = world.parcels[569]
+	var ids := {}
+	var names := DataLoader.load_json(ParcelAtlas.ROOT + "noms.json")
+	var shapes := DataLoader.load_json(ParcelAtlas.ROOT + "parcelles.json")
+	for plot: Dictionary in world.parcels:
+		ids[plot.id] = true
+		check(plot.name != "" and names.has(str(plot.id)) and shapes.has(str(plot.id)), "données de la parcelle %d" % plot.id)
+	check(ids.size() == 5250 and names.size() == 5250 and shapes.size() == 5250 and world.regions.size() == 32, "compte atlas client")
+	check(p.id == 570 and p.name == "Fonte Boa · Forêt du nord-ouest" and world.regions[p.region].id == "amazonie", "jointure Fonte Boa")
+	var rs: Ruleset = root.get_node("DataRegistry").ruleset
+	var index := SearchRules.build_parcel_index(rs, world)
+	for query in ["570", "fonte boa", "Amazonie", "1", "5250"]:
+		var results: Array = SearchRules.run(rs, engine.state, index, [], query).groups.parcels.items
+		check(not results.is_empty(), "recherche " + query)
+		if query.is_valid_int():
+			check(results.size() == 1 and int(results[0].id) == int(query), "numéro exact " + query)
+	engine.submit(GameCommand.make("FoundSociety", {"name":"Recette", "family":"agriculture"}))
+	var info: Dictionary = game._parcel_view_info(engine.state, 570)
+	var view := ParcelScene.new()
+	root.add_child(view)
+	view.configure(info, 0, "field_wheat")
+	check(not view._built and view._model != null and not engine.state.owners.has(570), "aperçu sans achat")
+	check(engine.submit(GameCommand.make("AcquireParcel", {"parcel_id":570})).accepted, "achat 570")
+	check(engine.submit(GameCommand.make("BuildBuilding", {"parcel_id":570, "building_id":"field_wheat"})).accepted, "construction 570")
+	info = game._parcel_view_info(engine.state, 570)
+	view.configure(info, 0)
+	check(not view.is_processing() and view._workers == 0, "arrêt sans employé")
+	var building: Dictionary = engine.state.building_on(570)
+	check(engine.submit(GameCommand.make("AssignEmployee", {"employee_id":LocalAuthority.STARTER_ID,"building_id":building.id})).accepted, "affectation")
+	check(engine.submit(GameCommand.make("StartProduction", {"parcel_id":570,"line":0,"recipe":0,"count":200})).accepted, "commande de blé")
+	var stages := {}
+	for tick in 80:
+		info = game._parcel_view_info(engine.state, 570)
+		view.configure(info, 0)
+		if not view._active:
+			if engine.state.stock("wheat") >= 200:
+				break
+		else:
+			check(view._workers == 1 and not view._smoke.is_finite(), "activité agricole")
+			stages[int(view._frame.position.x / 384)] = true
+		engine.advance(1)
+	check(stages.size() == 4 and engine.state.stock("wheat") >= 200, "quatre stades de la commande livrée en stock")
+	var before := view._level_frame(1)
+	# Préconditions de progression d'une société établie, puis vraie commande et durée de chantier.
+	engine.state.society.level = 10
+	engine.state.society.cash = 900000000
+	check(engine.submit(GameCommand.make("UpgradeBuilding", {"parcel_id":570})).accepted, "amélioration")
+	engine.advance(rs.upgrade_hours(2))
+	view.configure(game._parcel_view_info(engine.state, 570), 0)
+	check(int(building.level) == 2 and view._frame != before, "nouvelle silhouette après travaux")
+	# Mêmes données de présentation que le serveur ; changer de ligne ne touche pas à la file.
+	info.building.type = "brickworks"
+	info.building.upgrading = false
+	info.building.lines = [{"staff": [{"suspended":false}], "running":true, "queue":[]}, {"staff":[], "running":false, "queue":[]}]
+	view.configure(info, 0)
+	check(view.is_processing() and view._smoke.is_finite(), "cheminée active")
+	view.hide()
+	check(not view.is_processing(), "effets hors écran")
+	view.show()
+	view._set_motion(true)
+	check(not view.is_processing(), "mouvement réduit")
+	view._set_motion(false)
+	view.configure(info, 1)
+	check(not view.is_processing() and view._workers == 0, "ligne affichée à l'arrêt")
+	for level in range(1,11):
+		info.building.level = level
+		info.hq_pads = [{"kind":"management","level":level},{"kind":"warehouse","level":level},{"kind":"logistics","level":level}]
+		view.configure(info, 0)
+		check(view._model != null and view._frame == view._level_frame(level), "silhouette industrielle %d" % level)
+		for pad: Dictionary in view._pads:
+			check(pad.tex != null and pad.frame == view._level_frame(level), "bâtiment d'entreprise niveau %d" % level)
+	print("ATLAS 5250 · 32 régions · 570 · stades ", stages.keys(), " · ", failures.size(), " échec(s)")
+	quit(0 if failures.is_empty() else 1)

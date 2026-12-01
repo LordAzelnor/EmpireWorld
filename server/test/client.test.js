@@ -4,12 +4,12 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
-import { startDb, startGodot, startNode, GODOT_BIN, PROJECT } from './helpers/stack.js';
+import { freePort, startDb, startGodot, startNode, GODOT_BIN, PROJECT } from './helpers/stack.js';
 
 let db, godot, svc;
 before(async () => {
   db = await startDb();
-  godot = await startGodot(47900 + Math.floor(Math.random() * 90));
+  godot = await startGodot(await freePort());
   svc = await startNode(db.url, godot.port);
 });
 after(async () => { await svc?.stop(); await godot?.stop(); await db?.stop(); });

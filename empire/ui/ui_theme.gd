@@ -5,19 +5,19 @@ extends RefCounted
 
 # Direction « Atlas de terrain » appliquée à tout le jeu : fonds sombres verts-bleus, texte crème, action vert lime,
 # boutons rectangulaires (rayon 4, bord 1, relief bas 2). Les noms de constantes sont conservés pour ne rien casser.
-const NAVY_DARK: Color = Color("#122629")
-const NAVY: Color = Color("#173338")
-const NAVY_LIGHT: Color = Color("#2b5157")
-const OUTLINE: Color = Color("#39595D")
-const TEXT: Color = Color("#F4F5E9")
-const TEXT_SOFT: Color = Color("#B0C2BD")
+const NAVY_DARK: Color = Color("#102921")
+const NAVY: Color = Color("#183d32")
+const NAVY_LIGHT: Color = Color("#365b49")
+const OUTLINE: Color = Color("#88794d")
+const TEXT: Color = Color("#f4eedc")
+const TEXT_SOFT: Color = Color("#c9cbb4")
 
-const GREEN: Color = Color("#CEF071")
+const GREEN: Color = Color("#dcc18c")
 const BLUE: Color = Color("#6fb7d6")
 const ORANGE: Color = Color("#e8a04a")
 const RED: Color = Color("#d9554a")
 const PURPLE: Color = Color("#9c8ad6")
-const GOLD: Color = Color("#f2d15c")
+const GOLD: Color = Color("#eaca8a")
 const TEAL: Color = Color("#5fc9b0")
 const PINK: Color = Color("#d98aa8")
 const GREY: Color = Color("#5e7478")
@@ -130,8 +130,8 @@ const A_BORDER: Color = OUTLINE
 const A_TEXT: Color = TEXT
 const A_SOFT: Color = TEXT_SOFT
 const A_ACTION: Color = GREEN
-const A_FOCUS: Color = Color("#A4DBEE")
-const A_LOCKED: Color = Color("#44585C")
+const A_FOCUS: Color = Color("#ffd687")
+const A_LOCKED: Color = Color("#475d51")
 const A_WARN: Color = Color("#F2B866")
 
 ## Cible minimale de toucher : 44 unités à l'écran (converties en unités de conception quand l'écran est réduit).

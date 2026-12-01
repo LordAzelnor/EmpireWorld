@@ -23,6 +23,8 @@ const NAV: Array = [
 	["ranking", "Social", UiIcon.Kind.TROPHY, "#ffd32a"],
 ]
 
+const NAV_ART := {"map":"world", "companies":"firms", "market":"market", "employees":"staff", "finance":"finance", "ranking":"social"}
+
 var _unread_badge: Label
 var _level_label: Label
 var _avatar_slot: Control
@@ -547,6 +549,9 @@ func _build_top_bar() -> void:
 	add_child(bar)
 	bar.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE, Control.PRESET_MODE_MINSIZE, 16)
 
+	var resources := HBoxContainer.new()
+	resources.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	resources.add_theme_constant_override("separation", 10)
 	var player := PanelContainer.new()
 	player.set_meta("tut", "hud_profile")
 	player.add_theme_stylebox_override("panel", UiTheme.panel(UiTheme.NAVY, 24))
@@ -557,7 +562,7 @@ func _build_top_bar() -> void:
 	prow.add_theme_constant_override("separation", 12)
 	prow.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_avatar_slot = Control.new()
-	_avatar_slot.custom_minimum_size = Vector2(UiTheme.sp(56), UiTheme.sp(56))
+	_avatar_slot.custom_minimum_size = Vector2(UiTheme.fs(56,36), UiTheme.fs(56,36))
 	_avatar_slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_avatar_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	prow.add_child(_avatar_slot)
@@ -565,18 +570,18 @@ func _build_top_bar() -> void:
 	pcol.add_theme_constant_override("separation", 4)
 	pcol.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pcol.alignment = BoxContainer.ALIGNMENT_CENTER
-	_name_label = UiTheme.label("Joueur", 22)
-	_name_label.custom_minimum_size = Vector2(190, 0)
+	_name_label = UiTheme.label("Joueur", UiTheme.fs(22,12))
+	_name_label.custom_minimum_size = Vector2(UiTheme.fs(190,57), 0)
 	_name_label.clip_text = true
 	_name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	pcol.add_child(_name_label)
 	var lrow := HBoxContainer.new()
 	lrow.add_theme_constant_override("separation", 8)
 	lrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_level_label = UiTheme.label("Niv. 1", 16, UiTheme.TEXT_SOFT)
+	_level_label = UiTheme.label("Niv. 1", UiTheme.fs(16,10), UiTheme.TEXT_SOFT)
 	lrow.add_child(_level_label)
 	_xp_bar = ProgressBar.new()
-	_xp_bar.custom_minimum_size = Vector2(100, 14)
+	_xp_bar.custom_minimum_size = Vector2(UiTheme.fs(100,24), UiTheme.fs(14,4))
 	_xp_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_xp_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_xp_bar.show_percentage = false
@@ -603,7 +608,7 @@ func _build_top_bar() -> void:
 	spacer2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bar.add_child(spacer2)
 
-	_energy_label = UiTheme.label("—", 24, UiTheme.A_ACTION, 6)
+	_energy_label = UiTheme.label("—", UiTheme.fs(24,11), UiTheme.A_ACTION, 6)
 	_energy_label.name = "EnergyLabel"
 	var epill: PanelContainer = _pill_text("⚡", _energy_label)
 	epill.name = "EnergyPill"
@@ -613,15 +618,16 @@ func _build_top_bar() -> void:
 	epill.gui_input.connect(func(ev: InputEvent) -> void:
 		if ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
 			energy_pressed.emit())
-	bar.add_child(epill)
-	_parcels_label = UiTheme.label("0/3", 24)
-	bar.add_child(_pill(UiIcon.Kind.PIN, _parcels_label))
-	_money_label = UiTheme.label("—", 26, UiTheme.GOLD, 6)
-	bar.add_child(_pill(UiIcon.Kind.COINS, _money_label))
-	_time_label = UiTheme.label("", 22)
-	bar.add_child(_pill(UiIcon.Kind.CLOCK, _time_label))
+	bar.add_child(resources)
+	resources.add_child(epill)
+	_parcels_label = UiTheme.label("0/3", UiTheme.fs(24,11))
+	resources.add_child(_pill(UiIcon.Kind.PIN, _parcels_label))
+	_money_label = UiTheme.label("—", UiTheme.fs(26,12), UiTheme.GOLD, 6)
+	resources.add_child(_pill(UiIcon.Kind.COINS, _money_label))
+	_time_label = UiTheme.label("", UiTheme.fs(22,10))
+	resources.add_child(_pill(UiIcon.Kind.CLOCK, _time_label))
 	var mail_size := maxf(70, UiTheme.tap())
-	var mail := _icon_button(UiIcon.Kind.MAIL, UiTheme.BLUE, mail_size, 42)
+	var mail := _icon_button(UiIcon.Kind.MAIL, UiTheme.BLUE, mail_size, UiTheme.fs(42,22))
 	mail.name = "MailButton"
 	mail.tooltip_text = "Messagerie"
 	mail.accessibility_name = "Messagerie"
@@ -635,11 +641,28 @@ func _build_top_bar() -> void:
 	_unread_badge.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_unread_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_unread_badge.hide()
-	var gear: Button = _icon_button(UiIcon.Kind.GEAR, UiTheme.BLUE, 70, 44)
+	var gear: Button = _icon_button(UiIcon.Kind.GEAR, UiTheme.BLUE, mail_size, UiTheme.fs(44,22))
 	gear.tooltip_text = "Paramètres"
 	gear.accessibility_name = "Paramètres"
 	gear.pressed.connect(func() -> void: nav_pressed.emit("settings"))
 	bar.add_child(gear)
+	var arrange := _layout_resources.bind(bar, resources, mail)
+	resized.connect(arrange)
+	arrange.call_deferred()
+
+
+func _layout_resources(bar: HBoxContainer, resources: HBoxContainer, mail: Button) -> void:
+	var portrait := size.y > size.x
+	if portrait and resources.get_parent() == bar:
+		resources.reparent(self, false)
+	elif not portrait and resources.get_parent() == self:
+		resources.reparent(bar, false)
+		bar.move_child(resources, mail.get_index())
+	if portrait:
+		resources.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+		resources.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+		resources.offset_right = -UiTheme.sp(5)
+		resources.offset_top = bar.position.y + bar.get_combined_minimum_size().y + UiTheme.sp(3)
 
 
 func set_unread(count: int) -> void:
@@ -654,7 +677,7 @@ func _pill_text(glyph: String, label: Label) -> PanelContainer:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var g: Label = UiTheme.label(glyph, 34, UiTheme.GOLD, 4)
+	var g: Label = UiTheme.label(glyph, UiTheme.fs(34,12), UiTheme.GOLD, 4)
 	g.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	g.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(g)
@@ -671,7 +694,7 @@ func _pill(kind: UiIcon.Kind, label: Label) -> PanelContainer:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(UiIcon.make(kind, 44))
+	row.add_child(UiIcon.make(kind, UiTheme.fs(44,13)))
 	label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(label)
 	p.add_child(row)
@@ -709,7 +732,7 @@ func set_nav(items: Array, active: String = "") -> void:
 		var id: String = str((spec as Array)[0])
 		var accent := Color(str((spec as Array)[3]))
 		var b := Button.new()
-		b.custom_minimum_size = Vector2(132, 136)
+		b.custom_minimum_size = Vector2(UiTheme.fs(132,48), UiTheme.fs(136,47))
 		UiTheme.style_button(b, accent.darkened(0.2) if id == active else UiTheme.NAVY_LIGHT, 24, accent)
 		var col := VBoxContainer.new()
 		col.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 8)
@@ -717,10 +740,20 @@ func set_nav(items: Array, active: String = "") -> void:
 		col.alignment = BoxContainer.ALIGNMENT_CENTER
 		col.add_theme_constant_override("separation", 2)
 		col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var icon: UiIcon = UiIcon.make((spec as Array)[2], 66)
+		var icon: Control
+		if NAV_ART.has(id):
+			var illustration := TextureRect.new()
+			illustration.texture = load("res://empire/atlas/navigation/%s.webp" % NAV_ART[id])
+			illustration.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			illustration.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			illustration.custom_minimum_size = Vector2(UiTheme.fs(102,32),UiTheme.fs(66,22))
+			illustration.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			icon = illustration
+		else:
+			icon = UiIcon.make((spec as Array)[2], UiTheme.fs(66,22))
 		icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		col.add_child(icon)
-		var name_label: Label = UiTheme.label(str((spec as Array)[1]), 18, UiTheme.TEXT, 4)
+		var name_label: Label = UiTheme.label(str((spec as Array)[1]), UiTheme.fs(18,9), UiTheme.TEXT, 4)
 		name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		col.add_child(name_label)
 		b.add_child(col)
@@ -801,6 +834,8 @@ func toggle_legend() -> void:
 	v.add_child(_legend_row("halo", UiTheme.GREEN, "Libre : tu peux l'acheter"))
 	v.add_child(_legend_row("ring", UiTheme.ORANGE, "Enchère système"))
 	v.add_child(_legend_row("dim", UiTheme.GREY, "Pas encore accessible (niveau)"))
+	v.add_child(UiTheme.label("5 250 parcelles · 32 régions", 17, UiTheme.TEXT))
+	v.add_child(UiTheme.label("Noms adaptés de GeoNames (CC BY 4.0) · Natural Earth", 15, UiTheme.TEXT_SOFT))
 	v.add_child(_legend_row("ring", Color.WHITE, "Parcelle sélectionnée"))
 	v.add_child(_legend_row("dim", UiTheme.BLUE, "Parcelles d'autres joueurs : bientôt"))
 	_legend.anchor_left = 0.0

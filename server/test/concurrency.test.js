@@ -1,12 +1,12 @@
 // Scénario « Concurrence » : deux acheteurs visent en même temps le dernier lot d'un troisième compte.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { startDb, startGodot, startNode, pickParcels, Player, waitFor, rawQuery, setupProducer, assertOk } from './helpers/stack.js';
+import { freePort, startDb, startGodot, startNode, pickParcels, Player, waitFor, rawQuery, setupProducer, assertOk } from './helpers/stack.js';
 
 let db, godot, svc, parcels;
 before(async () => {
   db = await startDb();
-  godot = await startGodot(47600 + Math.floor(Math.random() * 300));
+  godot = await startGodot(await freePort());
   parcels = await pickParcels(godot.port, 'agriculture', 6);
   svc = await startNode(db.url, godot.port);
 });

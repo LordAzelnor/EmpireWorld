@@ -1,5 +1,5 @@
 extends SceneTree
-## Le mode solo n'a pas bougé : une sauvegarde v3 écrite par l'autorité locale se recharge à l'identique, le parcours local continue
+## Le mode solo n'a pas bougé : une sauvegarde historique reprise par l'autorité locale se recharge à l'identique, le parcours local continue
 ## (annonce, annulation avec retour au bon entrepôt), et rien du monde partagé (world_owners, foreign_listings) n'entre dans la sauvegarde.
 ##   godot --headless --path . --script res://empire/tests/run_solo_reload_tests.gd
 
@@ -26,7 +26,7 @@ func _initialize() -> void:
 	var rs: Ruleset = Ruleset.load_from_dir()
 	if FileAccess.file_exists(SAVE):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
-	var world: Dictionary = WorldGenerator.generate(rs, 2026, int(rs.world.get("mvp_parcel_count", 4200)))
+	var world: Dictionary = ParcelAtlas.world(2026)
 	var a := LocalAuthority.new()
 	a.setup(rs, 2026, SAVE, world)
 	check(a.submit(GameCommand.make("FoundSociety", {"name": "Solo SA", "family": "agriculture"})).accepted, "solo : fondation")
@@ -52,10 +52,19 @@ func _initialize() -> void:
 	# --- Rechargement de la sauvegarde ---------------------------------------------------------
 	var txt: String = FileAccess.get_file_as_string(SAVE)
 	var parsed: Dictionary = JSON.parse_string(txt)
-	check(int(parsed["version"]) == LocalAuthority.SAVE_VERSION and LocalAuthority.SAVE_VERSION == 3, "sauvegarde au format v3")
+	check(int(parsed["version"]) == LocalAuthority.SAVE_VERSION and LocalAuthority.SAVE_VERSION == 4, "sauvegarde au format v4")
 	check(not txt.contains("world_owners") and not txt.contains("foreign_listings"), "aucune donnée du monde partagé dans la sauvegarde solo")
+	# Copie du format historique : seul le registre géographique était implicite dans la graine.
+	parsed.version = 3
+	var writer := FileAccess.open(SAVE, FileAccess.WRITE)
+	writer.store_string(JSON.stringify(parsed))
+	writer.close()
 	var b := LocalAuthority.new()
 	b.setup(rs, 2026, SAVE, world)
+	check(b.load_error == "" and int(JSON.parse_string(FileAccess.get_file_as_string(SAVE)).version) == 4, "migration v3 vers v4 persistée")
+	var again := LocalAuthority.new()
+	again.start(rs, 2026, SAVE)
+	check(_norm(again.state) == _norm(b.state), "second démarrage idempotent")
 	var after: Dictionary = _norm(b.state)
 	check(JSON.stringify(after) == JSON.stringify(before), "la sauvegarde rechargée est identique à l'état d'avant")
 	check(b.state.world_owners.is_empty() and b.state.foreign_listings.is_empty(), "solo : aucun propriétaire ni annonce « d'un autre joueur »")
@@ -75,10 +84,19 @@ func _initialize() -> void:
 	b.advance(3)
 	check(b.state.tick == tick_before + 3, "le temps avance en local")
 
+	parsed.world_seed = 2027
+	writer = FileAccess.open(SAVE, FileAccess.WRITE)
+	writer.store_string(JSON.stringify(parsed))
+	writer.close()
+	var incompatible := FileAccess.get_file_as_string(SAVE)
+	var refused := LocalAuthority.new()
+	refused.start(rs, 2027, SAVE)
+	refused.touch(1.0e9)
+	check(refused.load_error.contains("Collision") and incompatible == FileAccess.get_file_as_string(SAVE), "collision signalée sans écraser la sauvegarde")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
 	print("--------------------------------")
 	if _failures.is_empty():
-		print("OK : %d vérifications (solo, sauvegarde v3)" % _checks)
+		print("OK : %d vérifications (solo, migration v3 → v4)" % _checks)
 		quit(0)
 	else:
 		for f in _failures:
