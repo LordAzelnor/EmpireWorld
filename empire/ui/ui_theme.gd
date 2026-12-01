@@ -25,7 +25,25 @@ const GREY: Color = Color("#5e7478")
 static var _bold: FontVariation = null
 
 
+static var _symbols_ready: bool = false
+
+
+## Police de secours (sous-ensemble DejaVu, licence libre : empire/fonts) pour les flèches, ✓, ★, ⚡… que la police par défaut du moteur
+## n'a pas : sans elle, ces signes n'apparaissent que si l'appareil en possède (absents sur le Web et certains mobiles).
+static func install_symbol_font() -> void:
+	if _symbols_ready:
+		return
+	_symbols_ready = true
+	var symbols: Font = load("res://empire/fonts/symboles.ttf") as Font
+	if symbols == null:
+		return
+	var chain: Array[Font] = ThemeDB.fallback_font.fallbacks.duplicate()
+	chain.append(symbols)
+	ThemeDB.fallback_font.fallbacks = chain
+
+
 static func bold_font() -> Font:
+	install_symbol_font()
 	if _bold == null:
 		_bold = FontVariation.new()
 		_bold.base_font = ThemeDB.fallback_font
@@ -211,6 +229,7 @@ static func atlas_button(b: Button, role: String = "primary", min_h: float = 44.
 
 ## Texte sans cerne, casse normale (style Atlas).
 static func a_label(text: String, size: int = 22, color: Color = A_TEXT, bold: bool = false) -> Label:
+	install_symbol_font()
 	var l := Label.new()
 	l.text = text
 	if bold:

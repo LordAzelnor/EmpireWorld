@@ -55,6 +55,7 @@ var _ranking_player := -1
 
 
 func _ready() -> void:
+	UiTheme.install_symbol_font()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	GameSettings.apply_ui_scale(get_window())
 	var back := ColorRect.new()
@@ -295,6 +296,7 @@ func _process(_dt: float) -> void:
 	var world_view: bool = _open_region_index < 0 and not (_parcel_view != null and is_instance_valid(_parcel_view)) \
 		and not (_panel != null and is_instance_valid(_panel)) and not (_info_panel != null and is_instance_valid(_info_panel)) \
 		and not (_market_panel != null and is_instance_valid(_market_panel)) and not (_emp_panel != null and is_instance_valid(_emp_panel))
+	_missions_dock.place(_hud.top_inset() - _missions_dock.global_position.y)
 	_missions_dock.set_shown(world_view and not _hud.is_card_open())
 
 

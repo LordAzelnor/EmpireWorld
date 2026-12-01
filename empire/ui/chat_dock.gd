@@ -33,6 +33,7 @@ var _inbox_error := ""
 var _layout_key := Rect2()
 var _layout_in := 0.0
 var _unread_total := 0
+var _arrow: UiIcon
 
 func setup(authority: RemoteAuthority) -> void:
 	remote = authority
@@ -53,9 +54,16 @@ func setup(authority: RemoteAuthority) -> void:
 	_tab.custom_minimum_size.x = maxf(70, UiTheme.sp(50)) * 1.25
 	_tab.tooltip_text = "Tchat global"
 	_tab.accessibility_name = "Tchat global"
-	_tab.text = "▸"
 	UiTheme.atlas_button(_tab, "secondary", UiTheme.tap(), UiTheme.fs(22, 15))
-	_tab.alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_tab.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var arrow_size: float = glyph_size * 0.62
+	_arrow = UiIcon.make(UiIcon.Kind.NEXT, arrow_size)   # flèche dessinée (pas de glyphe de police)
+	_tab.add_child(_arrow)
+	_arrow.set_anchors_and_offsets_preset(PRESET_CENTER_RIGHT)
+	_arrow.offset_left = -arrow_size - UiTheme.sp(6)
+	_arrow.offset_right = -UiTheme.sp(6)
+	_arrow.offset_top = -arrow_size * 0.5
+	_arrow.offset_bottom = arrow_size * 0.5
 	_mention_badge = UiTheme.a_label("@", UiTheme.fs(20, 13), UiTheme.A_BG, true)
 	_mention_badge.name = "MentionBadge"
 	_mention_badge.mouse_filter = MOUSE_FILTER_IGNORE
@@ -126,9 +134,9 @@ func _event(event: Dictionary) -> void:
 	refresh_inbox()
 
 func _update_tab() -> void:
-	_tab.text = "◀" if _open else "▸"
-	if not _open and _global_last > _global_seen:
-		_tab.text += " •"
+	_arrow.kind = UiIcon.Kind.BACK if _open else UiIcon.Kind.NEXT
+	_arrow.queue_redraw()
+	_tab.text = "•" if not _open and _global_last > _global_seen else ""
 	if _tab_general != null:
 		var fresh: bool = _page != "general" and _global_last > _global_seen
 		_tab_general.text = "Général" + (" •" if fresh else "")

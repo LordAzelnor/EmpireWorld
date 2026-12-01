@@ -26,6 +26,8 @@ const NAV: Array = [
 const NAV_ART := {"map":"world", "companies":"firms", "market":"market", "employees":"staff", "finance":"finance", "ranking":"social"}
 
 var _unread_badge: Label
+var _top_bar: HBoxContainer
+var _top_resources: HBoxContainer
 var _level_label: Label
 var _avatar_slot: Control
 var _name_label: Label
@@ -50,7 +52,7 @@ var _card_tween: Tween
 var _nav_row: HBoxContainer
 var _nav_buttons: Dictionary = {}
 var _nav_badges: Dictionary = {}
-var _zoom_col: VBoxContainer
+var _zoom_col: GridContainer
 var _help_slot: VBoxContainer = null
 var _parcel_card: bool = false
 var _k: float = 1.0          # facteur d'unités : 1 sur grand écran, 1/échelle sur écran compact (pour garder des cibles de 44 px)
@@ -306,11 +308,14 @@ func show_parcel(info: Dictionary) -> void:
 	cl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	top.add_child(cl)
 	var close: Button = Button.new()
-	close.text = "✕"
+	close.accessibility_name = "Fermer la fiche"
 	close.tooltip_text = "Fermer la fiche"
 	close.custom_minimum_size = Vector2(UiTheme.min_target(1.0 / k if _compact else 1.0), UiTheme.min_target(1.0 / k if _compact else 1.0))
 	UiTheme.atlas_button(close, "secondary", close.custom_minimum_size.y, _s(14 if _compact else 22))
 	close.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var close_icon: UiIcon = UiIcon.make(UiIcon.Kind.CLOSE, 20)
+	close_icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, int(close.custom_minimum_size.y * 0.28))
+	close.add_child(close_icon)
 	close.pressed.connect(hide_card)
 	close.visible = not _compact   # écran compact : on referme par la carte, le menu ou Retour
 	top.add_child(close)
@@ -548,11 +553,13 @@ func _build_top_bar() -> void:
 	UiTheme.ignore_mouse(bar)
 	bar.add_theme_constant_override("separation", 14)
 	add_child(bar)
+	_top_bar = bar
 	bar.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE, Control.PRESET_MODE_MINSIZE, 16)
 
 	var resources := HBoxContainer.new()
 	resources.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	resources.add_theme_constant_override("separation", 10)
+	_top_resources = resources
 	var player := PanelContainer.new()
 	player.set_meta("tut", "hud_profile")
 	player.add_theme_stylebox_override("panel", UiTheme.panel(UiTheme.NAVY, 24))
@@ -611,7 +618,7 @@ func _build_top_bar() -> void:
 
 	_energy_label = UiTheme.label("—", UiTheme.fs(24,11), UiTheme.A_ACTION, 6)
 	_energy_label.name = "EnergyLabel"
-	var epill: PanelContainer = _pill_text("⚡", _energy_label)
+	var epill: PanelContainer = _pill(UiIcon.Kind.BOLT, _energy_label)
 	epill.name = "EnergyPill"
 	epill.set_meta("tut", "hud_energy")
 	epill.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -640,6 +647,8 @@ func _build_top_bar() -> void:
 	mail.add_child(_unread_badge)
 	_unread_badge.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	_unread_badge.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_unread_badge.offset_top = UiTheme.sp(4)
+	_unread_badge.offset_right = -UiTheme.sp(4)
 	_unread_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_unread_badge.hide()
 	var gear: Button = _icon_button(UiIcon.Kind.GEAR, UiTheme.BLUE, mail_size, UiTheme.fs(44,22))
@@ -664,6 +673,30 @@ func _layout_resources(bar: HBoxContainer, resources: HBoxContainer, mail: Butto
 		resources.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 		resources.offset_right = -UiTheme.sp(5)
 		resources.offset_top = bar.position.y + bar.get_combined_minimum_size().y + UiTheme.sp(3)
+	_place_back.call_deferred()
+	if _zoom_col != null:
+		_zoom_col.columns = 2 if UiTheme.compact_mode() else 1
+		var lift: float = maxf(24.0, UiTheme.sp(12))
+		if portrait and _nav_row != null:   # le menu du bas occupe toute la largeur : la colonne se place au-dessus
+			lift += _nav_row.get_combined_minimum_size().y + UiTheme.sp(8)
+		_zoom_col.offset_top = -lift
+		_zoom_col.offset_bottom = -lift
+
+
+## Bas (coordonnées écran) de la barre du haut, avec la rangée de ressources quand elle passe dessous (portrait) :
+## les éléments flottants (Missions, retour) se placent juste en dessous au lieu de recouvrir les boutons.
+func top_inset() -> float:
+	var bottom: float = 0.0
+	if _top_bar != null and _top_bar.is_inside_tree():
+		bottom = _top_bar.get_global_rect().end.y
+	if _top_resources != null and _top_resources.is_inside_tree() and _top_resources.get_parent() == self:
+		bottom = maxf(bottom, _top_resources.get_global_rect().end.y)
+	return bottom
+
+
+func _place_back() -> void:
+	if _back_button != null:
+		_back_button.position = Vector2(UiTheme.sp(18), top_inset() - global_position.y + UiTheme.sp(10))
 
 
 ## Total de notifications non lues, sur la cloche.
@@ -700,28 +733,10 @@ func _apply_nav_badge(id: String) -> void:
 		b.add_child(badge)
 		badge.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 		badge.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-		badge.offset_top = -6.0
-		badge.offset_right = 6.0
+		badge.offset_top = UiTheme.sp(3)
+		badge.offset_right = -UiTheme.sp(3)
 	badge.text = str(count) if count < 100 else "99+"
 	badge.show()
-
-
-## Pastille dont l'icône est un glyphe texte (énergie).
-func _pill_text(glyph: String, label: Label) -> PanelContainer:
-	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", UiTheme.panel(UiTheme.NAVY, 26))
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var g: Label = UiTheme.label(glyph, UiTheme.fs(34,12), UiTheme.GOLD, 4)
-	g.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	g.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(g)
-	label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(label)
-	p.add_child(row)
-	return p
 
 
 func _pill(kind: UiIcon.Kind, label: Label) -> PanelContainer:
@@ -811,22 +826,26 @@ func set_parcel_mode(on: bool) -> void:
 
 
 func _build_zoom() -> void:
-	var col := VBoxContainer.new()
+	var col := GridContainer.new()   # 1 colonne sur grand écran, 2×2 en compact (ne masque ni le tchat ni le menu)
+	col.columns = 2 if UiTheme.compact_mode() else 1
 	_zoom_col = col
 	UiTheme.ignore_mouse(col)
-	col.add_theme_constant_override("separation", 12)
 	add_child(col)
-	var plus: Button = _icon_button(UiIcon.Kind.PLUS, UiTheme.BLUE, 70)
+	var zs: float = maxf(70.0, UiTheme.tap())   # au moins une cible tactile (44 px réels en compact)
+	col.add_theme_constant_override("h_separation", maxi(12, UiTheme.sp(8)))
+	col.add_theme_constant_override("v_separation", maxi(12, UiTheme.sp(8)))
+	var plus: Button = _icon_button(UiIcon.Kind.PLUS, UiTheme.BLUE, zs)
 	plus.pressed.connect(func() -> void: zoom_pressed.emit(1.5))
-	var minus: Button = _icon_button(UiIcon.Kind.MINUS, UiTheme.BLUE, 70)
+	var minus: Button = _icon_button(UiIcon.Kind.MINUS, UiTheme.BLUE, zs)
 	minus.pressed.connect(func() -> void: zoom_pressed.emit(1.0 / 1.5))
-	var home: Button = _icon_button(UiIcon.Kind.HOME, UiTheme.GREEN, 70)
+	var home: Button = _icon_button(UiIcon.Kind.HOME, UiTheme.GREEN, zs)
 	home.pressed.connect(func() -> void: home_pressed.emit())
 	var legend_btn := Button.new()
-	legend_btn.custom_minimum_size = Vector2(70, 70)
+	legend_btn.custom_minimum_size = Vector2(zs, zs)
 	UiTheme.style_button(legend_btn, UiTheme.PURPLE, 20)
 	legend_btn.text = "?"
-	legend_btn.add_theme_font_size_override("font_size", 34)
+	legend_btn.accessibility_name = "Légende de la carte"
+	legend_btn.add_theme_font_size_override("font_size", maxi(34, int(zs * 0.5)))
 	legend_btn.pressed.connect(toggle_legend)
 	col.add_child(plus)
 	col.add_child(minus)
@@ -838,10 +857,10 @@ func _build_zoom() -> void:
 	col.anchor_bottom = 1.0
 	col.grow_horizontal = Control.GROW_DIRECTION_END
 	col.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	col.offset_left = 24.0
-	col.offset_right = 24.0
-	col.offset_top = -24.0
-	col.offset_bottom = -24.0
+	col.offset_left = maxf(24.0, UiTheme.sp(12))
+	col.offset_right = col.offset_left
+	col.offset_top = -maxf(24.0, UiTheme.sp(12))
+	col.offset_bottom = col.offset_top
 
 
 var _legend: PanelContainer = null
@@ -928,12 +947,19 @@ func _draw_swatch(sw: Control, kind: String, color: Color) -> void:
 
 func _build_back() -> void:
 	_back_button = Button.new()
-	_back_button.custom_minimum_size = Vector2(190, 66)
+	var bh: float = maxf(66.0, UiTheme.tap())
+	_back_button.custom_minimum_size = Vector2(maxf(190.0, bh * 2.8), bh)
 	UiTheme.style_button(_back_button, UiTheme.ORANGE, 22)
-	_back_button.text = "      Monde"
-	_back_button.add_theme_font_size_override("font_size", 26)
-	var icon: UiIcon = UiIcon.make(UiIcon.Kind.BACK, 38)
-	icon.position = Vector2(16, 12)
+	_back_button.text = "Monde"
+	_back_button.accessibility_name = "Retour au monde"
+	_back_button.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_back_button.add_theme_font_size_override("font_size", maxi(26, int(bh * 0.4)))
+	var icon: UiIcon = UiIcon.make(UiIcon.Kind.BACK, bh * 0.58)
+	icon.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
+	icon.offset_left = bh * 0.2
+	icon.offset_right = bh * 0.2 + bh * 0.58
+	icon.offset_top = -bh * 0.29
+	icon.offset_bottom = bh * 0.29
 	_back_button.add_child(icon)
 	_back_button.position = Vector2(18, 130)
 	_back_button.visible = false
