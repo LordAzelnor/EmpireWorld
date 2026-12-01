@@ -36,7 +36,6 @@ class Layer extends Control:
 
 
 const RIVER_WIDTH: Dictionary = {1: 3.4, 2: 2.8, 3: 2.3, 4: 1.9, 5: 1.5, 6: 1.2}
-const SEA_COLOR: Color = Color("#24494c")
 const MAX_ZOOM: float = 260.0
 const ENTER_ZOOM: float = 210.0          # au-delà, la parcelle sous le centre s'ouvre en vue détaillée
 const REGION_ENTER_RATIO: float = 0.8   # fraction du zoom qui cadre toute la région
@@ -47,7 +46,10 @@ const DOUBLE_TAP_MS: int = 350
 var _index: WorldIndex = WorldIndex.new()
 var _rules: Ruleset
 var _region_bounds: Array[Rect2] = []
+const OCEAN_SHADER := preload("res://empire/features/world_map/atlas_ocean.gdshader")
+const LAND_SHADER := preload("res://empire/features/world_map/atlas_land.gdshader")
 const OVERVIEW := preload("res://empire/atlas/monde.webp")
+var _ocean := ShaderMaterial.new()
 var _ink: AtlasInk
 var _land_layer: Layer
 var _ov: Layer
@@ -90,7 +92,12 @@ func _ready() -> void:
 	clip_contents = true
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	set_process(false)
+	_ocean.shader = OCEAN_SHADER
+	material = _ocean
 	_land_layer = _make_layer(_paint_land)
+	var land := ShaderMaterial.new()
+	land.shader = LAND_SHADER
+	_land_layer.material = land
 	_ov = _make_layer(_paint_overlay)
 
 
@@ -116,7 +123,6 @@ func set_world(world: Dictionary, rs: Ruleset) -> void:
 	_region_bounds.clear()
 	for i in _index.regions.size():
 		_region_bounds.append(_index.region_bounds(i))
-	_ink = AtlasInk.new()
 	_selected = -1
 	_open_region = -1
 	_fitted = false
@@ -149,9 +155,9 @@ func fit_to_world(animated: bool = false) -> void:
 	_zoom_pointer = Vector2.INF
 	if size.x < 10.0 or size.y < 10.0:
 		return
-	var z: float = minf(size.x / _map_rect.size.x, size.y / _map_rect.size.y) * 0.98
+	var z: float = minf(size.x / _map_rect.size.x, size.y / _map_rect.size.y)
 	_fit_zoom = z
-	_min_zoom = z * 0.95
+	_min_zoom = z
 	_fitted = true
 	var center: Vector2 = _map_rect.get_center()
 	if animated:
@@ -387,7 +393,7 @@ func _parcel_at_screen(pos: Vector2) -> int:
 	var marker := _index.parcel_at(point, reach, _open_region)
 	if marker >= 0 or _open_region < 0 or _zoom < 14:
 		return marker
-	return _ink.cell_at(point, _index.parcels, _index.by_region[_open_region])
+	return _detail_ink().cell_at(point, _index.parcels, _index.by_region[_open_region])
 
 
 func _touch_input(event: InputEvent) -> void:
@@ -536,28 +542,36 @@ func _check_auto_enter() -> void:
 
 func _draw() -> void:
 	_check_auto_enter.call_deferred()
-	draw_rect(Rect2(Vector2.ZERO, size), SEA_COLOR)
-	if _ink:
+	_ocean.set_shader_parameter("northwest", _screen_to_world(Vector2.ZERO))
+	_ocean.set_shader_parameter("extent", size / _zoom)
+	_ocean.set_shader_parameter("grid_degrees", 15.0 if _zoom < 14 else pow(2.0, floorf(log(92.0 / _zoom) / log(2.0))))
+	_ocean.set_shader_parameter("overview", _zoom < 14.0)
+	draw_texture_rect(OVERVIEW, Rect2(Vector2.ZERO, size), false)
+	if _land_layer:
 		_land_layer.queue_redraw()
 		_ov.queue_redraw()
 
 
+func _detail_ink() -> AtlasInk:
+	if _ink == null:
+		_ink = AtlasInk.new()
+	return _ink
+
+
 func _paint_land(l: Layer) -> void:
-	if not _ink:
+	if _index.regions.is_empty() or _zoom < 14.0:
 		return
 	l.draw_set_transform(size / 2.0 - _camera * _zoom, 0.0, Vector2.ONE * _zoom)
-	if _zoom < 14:
-		l.draw_texture_rect(OVERVIEW, _map_rect, false)
-		return
 	var view := Rect2(_screen_to_world(Vector2.ZERO), size / _zoom)
-	_ink.paint(l, view, _zoom)
+	var ink := _detail_ink()
+	ink.paint(l, view, _zoom)
 	if _open_region >= 0:
-		_ink.boundaries(l, _index.parcels, _index.by_region[_open_region], view, _zoom, _selected)
+		ink.boundaries(l, _index.parcels, _index.by_region[_open_region], view, _zoom, _selected)
 
 
 ## Surcouche : bulles de régions et parcelles.
 func _paint_overlay(_l: Layer) -> void:
-	if not _ink:
+	if _index.regions.is_empty():
 		return
 	var font: Font = ThemeDB.fallback_font
 	if _open_region < 0:

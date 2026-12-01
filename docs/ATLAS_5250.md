@@ -30,6 +30,8 @@ L’option `--android-compatibility` choisit OpenGL ES pour un émulateur dont l
 
 | Vue | Capture du client Godot |
 | --- | --- |
+| Vue mondiale, même fenêtre | [Premier rendu de la branche](../captures/atlas-5250/monde-avant.webp) · [Palette réchauffée et océan prolongé](../captures/atlas-5250/monde.webp) |
+| Fenêtre panoramique, 1 920 × 650 | [Cadrage mondial et raccord au détroit de Béring](../captures/atlas-5250/panoramique.webp) |
 | Cadastre en Amazonie | [Carte et fiche de la 570](../captures/atlas-5250/cadastre.webp) |
 | Ordinateur, 1 440 × 900 | [Champ de blé en production](../captures/atlas-5250/pc.webp) |
 | Téléphone, 390 × 844 et 844 × 390 | [Portrait](../captures/atlas-5250/telephone.webp) · [Paysage](../captures/atlas-5250/telephone-large.webp) |
