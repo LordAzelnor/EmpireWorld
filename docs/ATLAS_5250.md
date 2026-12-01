@@ -33,8 +33,13 @@ L’option `--android-compatibility` choisit OpenGL ES pour un émulateur dont l
 | Vue mondiale, même fenêtre | [Premier rendu de la branche](../captures/atlas-5250/monde-avant.webp) · [Palette réchauffée et océan prolongé](../captures/atlas-5250/monde.webp) |
 | Fenêtre panoramique, 1 920 × 650 | [Cadrage mondial et raccord au détroit de Béring](../captures/atlas-5250/panoramique.webp) |
 | Cadastre en Amazonie | [Carte et fiche de la 570](../captures/atlas-5250/cadastre.webp) |
+| Coupes de sol, de gauche à droite | [Youbou n° 5 · racines, Fonte Boa n° 570 · alluvions, Shasta n° 1 · roche fracturée](../captures/atlas-5250/sols.webp) |
 | Ordinateur, 1 440 × 900 | [Champ de blé en production](../captures/atlas-5250/pc.webp) |
 | Téléphone, 390 × 844 et 844 × 390 | [Portrait](../captures/atlas-5250/telephone.webp) · [Paysage](../captures/atlas-5250/telephone-large.webp) |
+
+La forêt tropicale utilise la terrasse alluviale (40 unités SVG). La forêt tempérée, la taïga, la savane et la steppe utilisent le sol racinaire (34). Les autres biomes terrestres utilisent le socle fracturé (43). Chaque parcelle reprend le plateau et le premier plan de son biome. Le bâtiment, les cultures et les employés sont dessinés par le jeu.
+
+Pour régénérer uniquement les terrains, lancer `python3 tools/import_atlas_art.py /chemin/du/kit --terrain-only`. Les dessins des coupes et des détails de surface sont dans `tools/illustrations/sols`.
 
 ## Parties existantes et multijoueur
 

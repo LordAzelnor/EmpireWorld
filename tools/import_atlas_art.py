@@ -6,32 +6,67 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+from xml.etree import ElementTree as ET
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "empire/atlas"
 W, H = 384, 288
+SOIL_STYLE = {
+    "taiga": "sol-racinaire", "temperate": "sol-racinaire",
+    "savanna": "sol-racinaire", "steppe": "sol-racinaire",
+    "rainforest": "terrasse-alluviale",
+    "mountain": "socle-fracture", "mediterranean": "socle-fracture",
+    "desert": "socle-fracture", "semiarid": "socle-fracture",
+    "tundra": "socle-fracture", "ice": "socle-fracture",
+}
 
 
-def render(path, width):
-    svg = subprocess.run(["rsvg-convert", "-w", str(width), str(path)], capture_output=True, check=True)
-    return Image.open(BytesIO(svg.stdout)).convert("RGBA")
+def render(svg, width):
+    png = subprocess.run(["rsvg-convert", "-w", str(width)], input=svg, capture_output=True, check=True)
+    return Image.open(BytesIO(png.stdout)).convert("RGBA")
+
+
+def bake_terrain(parcels):
+    svg_tag = "{http://www.w3.org/2000/svg}"
+    terrain = OUT / "terrain"
+    terrain.mkdir(parents=True, exist_ok=True)
+    layers_by_biome = json.loads((parcels / "terrains.json").read_text())["biomes"]
+    for biome, layers in layers_by_biome.items():
+        ground = ET.parse(parcels / layers["sol"]).getroot()
+        # Le losange du plateau marque la fin des deux anciennes faces verticales.
+        surface = ground.find(f"{svg_tag}path[@d='M400 55L745 224L400 393L55 224Z']")
+        if surface is None or ground[0].tag != svg_tag + "defs":
+            raise ValueError(f"Plateau isométrique non reconnu pour {biome}")
+        style = ROOT / "tools/illustrations/sols" / SOIL_STYLE[biome]
+        cut = ET.parse(style / "tranche.svg").getroot()
+        details = ET.parse(style / "details_surface.svg").getroot()
+        plateau = list(ground).index(surface)
+        ground[:] = [ground[0], *cut, *ground[plateau:], *details]
+        render(ET.tostring(ground), 1000).save(terrain / (biome + "-sol.webp"), lossless=True)
+        foreground = (parcels / layers["premier_plan"]).read_bytes()
+        render(foreground, 1000).save(terrain / (biome + "-premier_plan.webp"), lossless=True)
 
 
 def bake(job):
     path, files, columns = job
     sheet = Image.new("RGBA", (W * columns, H * ((len(files) + columns - 1) // columns)))
     for i, file in enumerate(files):
-        sheet.paste(render(file, W), (i % columns * W, i // columns * H))
+        sheet.paste(render(file.read_bytes(), W), (i % columns * W, i // columns * H))
     sheet.save(path, lossless=True, method=3)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("kit", type=Path)
-    kit = parser.parse_args().kit
+    parser.add_argument("--terrain-only", action="store_true", help="Rebuild only the terrain and foreground layers")
+    args = parser.parse_args()
+    kit = args.kit
     parcels = kit / "parcelles"
-    for folder in ("terrain", "buildings", "crops"):
+    bake_terrain(parcels)
+    if args.terrain_only:
+        return
+    for folder in ("buildings", "crops"):
         (OUT / folder).mkdir(parents=True, exist_ok=True)
     manifest = json.loads((parcels / "manifest.json").read_text())
     recipes = json.loads((parcels / "productions.json").read_text())["batiments"]
@@ -47,9 +82,6 @@ def main():
             jobs.append((OUT / "crops" / (building + "-" + product + ".webp"), files, 4))
     with ThreadPoolExecutor(max_workers=4) as pool:
         list(pool.map(bake, jobs))
-    for biome, layers in json.loads((parcels / "terrains.json").read_text())["biomes"].items():
-        for key in ("sol", "premier_plan"):
-            render(parcels / layers[key], 1000).save(OUT / "terrain" / (biome + "-" + key + ".webp"), lossless=True)
     for name in ("monde.json", "noms.json", "parcelles.json", "tuiles.json", "monde.webp"):
         shutil.copyfile(kit / "carte" / name, OUT / name)
     for name in ("ancrages.json", "marche.svg"):
