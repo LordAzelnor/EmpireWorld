@@ -753,11 +753,17 @@ func set_nav(items: Array, active: String = "") -> void:
 	for c in _nav_row.get_children():
 		c.queue_free()
 	_nav_buttons.clear()
+	# Téléphone : tous les boutons s'élargissent juste assez pour que le plus long libellé tienne dans sa boîte.
+	var nav_w: float = float(UiTheme.fs(132, 48))
+	if UiTheme.compact_mode():
+		for spec in items:
+			var tw: float = UiTheme.bold_font().get_string_size(str((spec as Array)[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, UiTheme.fs(18, 9)).x
+			nav_w = maxf(nav_w, tw + 28.0)
 	for spec in items:
 		var id: String = str((spec as Array)[0])
 		var accent := Color(str((spec as Array)[3]))
 		var b := Button.new()
-		b.custom_minimum_size = Vector2(UiTheme.fs(132,48), UiTheme.fs(136,47))
+		b.custom_minimum_size = Vector2(nav_w, UiTheme.fs(136,47))
 		UiTheme.style_button(b, accent.darkened(0.2) if id == active else UiTheme.NAVY_LIGHT, 24, accent)
 		var col := VBoxContainer.new()
 		col.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 8)
