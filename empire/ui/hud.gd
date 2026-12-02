@@ -47,6 +47,7 @@ var _toast_tween: Tween
 var _conn: PanelContainer = null     # bandeau de connexion (monde en ligne) : « Reconnexion… », actions en attente
 var _conn_label: Label = null
 var _version_label: Label = null     # numéro de version (client et serveur), bas à droite
+var _shop_tab: Button = null         # onglet « Boutique », coin inférieur droit (encore vide)
 var _card_tween: Tween
 var _nav_row: HBoxContainer
 var _nav_buttons: Dictionary = {}
@@ -70,6 +71,7 @@ func _ready() -> void:
 	_build_toast()
 	_build_connection_banner()
 	_build_version_label()
+	_build_shop_tab()
 
 
 # --- API ---------------------------------------------------------------------
@@ -792,6 +794,8 @@ func set_parcel_mode(on: bool) -> void:
 	_parcel_mode = on
 	_update_filter()
 	_zoom_col.visible = not on
+	if _shop_tab != null:
+		_shop_tab.visible = not on   # la fiche de parcelle occupe le bas de l'écran
 	if on and _legend != null and is_instance_valid(_legend):
 		toggle_legend()
 	if on:
@@ -1044,6 +1048,44 @@ func _build_version_label() -> void:
 	_version_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_version_label.text = AppVersion.label()
 	add_child(_version_label)
+
+
+## Onglet « Boutique » : coin inférieur droit, un peu plus gros que les autres onglets. Il n'a pas encore de contenu :
+## main.gd répond « Bientôt disponible » (comme Finance) tant que la boutique n'existe pas.
+func _build_shop_tab() -> void:
+	var w: float = float(UiTheme.fs(164, 60))
+	var h: float = float(UiTheme.fs(164, 58))
+	_shop_tab = Button.new()
+	_shop_tab.custom_minimum_size = Vector2(w, h)
+	UiTheme.style_button(_shop_tab, UiTheme.NAVY_LIGHT, 24, UiTheme.GOLD)
+	_shop_tab.anchor_left = 1.0
+	_shop_tab.anchor_right = 1.0
+	_shop_tab.anchor_top = 1.0
+	_shop_tab.anchor_bottom = 1.0
+	_shop_tab.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_shop_tab.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_shop_tab.offset_right = -24.0
+	_shop_tab.offset_left = -24.0 - w
+	_shop_tab.offset_bottom = -36.0
+	_shop_tab.offset_top = -36.0 - h
+	var col := VBoxContainer.new()
+	col.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 8)
+	col.offset_bottom -= 6.0
+	col.alignment = BoxContainer.ALIGNMENT_CENTER
+	col.add_theme_constant_override("separation", 2)
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var icon: UiIcon = UiIcon.make(UiIcon.Kind.SHOP, UiTheme.fs(80, 28))
+	icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	col.add_child(icon)
+	var name_label: Label = UiTheme.label("Boutique", UiTheme.fs(22, 10), UiTheme.TEXT, 4)
+	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(name_label)
+	_shop_tab.add_child(col)
+	_shop_tab.accessibility_name = "Boutique"
+	_shop_tab.tooltip_text = "Boutique"
+	_shop_tab.set_meta("tut", "shop_tab")
+	_shop_tab.pressed.connect(func() -> void: nav_pressed.emit("shop"))
+	add_child(_shop_tab)
 
 
 func set_version_text(text: String) -> void:

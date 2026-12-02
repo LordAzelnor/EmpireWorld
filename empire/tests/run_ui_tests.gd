@@ -335,6 +335,26 @@ func _mobile_panels(tag: String) -> void:
 		panel.queue_free()
 
 
+## Onglet « Boutique » : coin inférieur droit, plus gros que les onglets du bas, sans contenu (message « Bientôt disponible »).
+func _shop_tab(scene: Node, hud: Control, chat: Node, tag: String) -> void:
+	var shop: Button = hud.get("_shop_tab")
+	check(shop != null and shop.is_visible_in_tree() and shop.text == "" and "Boutique" in _texts(shop), tag + "onglet Boutique présent")
+	var view: Rect2 = scene.get_viewport().get_visible_rect()
+	var r: Rect2 = shop.get_global_rect()
+	check(view.end.x - r.end.x < 60.0 and view.end.y - r.end.y < 120.0 and view.encloses(r), tag + "onglet Boutique dans le coin inférieur droit")
+	var nav: Button = (hud.get("_nav_buttons") as Dictionary).values()[0]
+	check(r.size.x * r.size.y > nav.size.x * nav.size.y, tag + "onglet Boutique plus gros que les onglets du bas")
+	shop.pressed.emit()
+	check((hud.get("_toast_label") as Label).text == "Bientôt disponible", tag + "boutique vide : « Bientôt disponible »")
+	hud.call("set_parcel_mode", true)
+	check(not shop.visible, tag + "onglet Boutique masqué dans la vue parcelle")
+	hud.call("set_parcel_mode", false)
+	check(shop.visible, tag + "onglet Boutique de retour sur la carte")
+	var unit: float = float(chat.call("_canvas_units_per_pixel"))
+	var base: float = 1.0 / maxf(0.1, minf(UiTheme.window_size().x / 1920.0, UiTheme.window_size().y / 1080.0))
+	check(is_equal_approx(unit, base * (1.2 if UiTheme.compact_mode() else 1.0)), tag + "tchat : agrandi de 20 % sur téléphone, inchangé sur grand écran")
+
+
 func _modal_card(n: Node) -> Control:
 	if n is ModalBackdrop:
 		return (n as ModalBackdrop).panel
@@ -429,6 +449,7 @@ func _run(size: Vector2i) -> void:
 	check(ThemeDB.fallback_font.has_char(0x26A1) and ThemeDB.fallback_font.has_char(0x2192) and ThemeDB.fallback_font.has_char(0x2605), tag + "police de symboles intégrée (⚡ → ★ sans dépendre de l'appareil)")
 	await _notifications(scene, hud, mail, tag)
 	await _mobile_panels(tag)
+	_shop_tab(scene, hud, chat, tag)
 	chat.open_inbox()
 	check(" ".join(_texts(chat)).contains("La messagerie nécessite le mode en ligne."), tag + "messagerie solo")
 	scene.call("_go_back")
