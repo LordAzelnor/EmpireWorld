@@ -74,9 +74,19 @@ func parcels_of(enterprise_id: int) -> Array:
 	return ids
 
 
-func building_on(parcel_id: int) -> Dictionary:
+const ACTIVITY_SLOTS := 3
+
+
+func building_on(parcel_id: int, slot: int = -1) -> Dictionary:
 	for b in buildings:
-		if int((b as Dictionary)["parcel_id"]) == parcel_id:
+		if int(b["parcel_id"]) == parcel_id and (slot < 0 or int(b.get("slot", 0)) == slot):
+			return b
+	return {}
+
+
+func building_by_id(id: int) -> Dictionary:
+	for b: Dictionary in buildings:
+		if int(b.id) == id:
 			return b
 	return {}
 
@@ -234,6 +244,7 @@ static func from_dict(d: Dictionary) -> GameState:
 		if lines.is_empty():   # ancienne sauvegarde : une seule ligne en continu
 			lines.append({"queue": [{"recipe": int(bd.get("recipe_idx", 0)), "left": -1, "made": 0, "qty0": 0}], "acc": 0, "legacy_progress": int(bd.get("progress", 0)), "running": bool(bd.get("running", false))})
 		s.buildings.append({"id": int(bd["id"]), "parcel_id": int(bd["parcel_id"]), "enterprise_id": int(bd["enterprise_id"]),
+			"slot": int(bd.get("slot", 0)), "favored": bool(bd.get("favored", false)),
 			"type": str(bd["type"]), "level": int(bd.get("level", 1)), "progress": int(bd.get("progress", 0)), "running": bool(bd.get("running", false)),
 			"lines": lines, "upgrade_to": int(bd.get("upgrade_to", 0)), "upgrade_left": int(bd.get("upgrade_left", 0)), "cycles": int(bd.get("cycles", 0))})
 	var inv: Dictionary = d.get("inventory", {})   # ancienne sauvegarde : inventaire global

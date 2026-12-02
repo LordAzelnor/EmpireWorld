@@ -257,7 +257,9 @@ func test_revert() -> void:
 	var before: String = JSON.stringify(GameState.from_dict(st.to_dict()).to_dict())
 	var cash0: int = _cash(1)
 	var pa: int = _pick(["E", "F", "G", "H"], "agriculture", _host.owners_all.keys())
-	var out: Dictionary = _host.process_command(1, {"command_id": "x", "type": "AcquireParcel", "payload": {"parcel_id": pa}})
+	var engine: LocalAuthority = _host.engines[1]
+	var quote := engine._rs.purchase_price(engine._parcels[pa].rarity, engine.state.owned_count())
+	var out: Dictionary = _host.process_command(1, {"command_id": "x", "type": "AcquireParcel", "payload": {"parcel_id": pa, "price_cents": quote}})
 	check(_ok(out), "acquisition avant annulation")
 	check(_cash(1) < cash0, "argent débité en mémoire")
 	check(_host.owners_all.has(pa), "registre mis à jour")
@@ -265,7 +267,7 @@ func test_revert() -> void:
 	check_eq(JSON.stringify((_host.engines[1] as LocalAuthority).state.to_dict()), before, "état de A restitué à l'identique")
 	check(not _host.owners_all.has(pa), "registre des parcelles restitué")
 	check_eq(_cash(1), cash0, "argent restitué")
-	var again: Dictionary = _do(1, "AcquireParcel", {"parcel_id": pa})
+	var again: Dictionary = _do(1, "AcquireParcel", {"parcel_id": pa, "price_cents": quote})
 	check(_ok(again), "la même commande, rejouée après annulation, s'applique (pas de résultat périmé en mémoire)")
 	# une transaction à la fois
 	var open: Dictionary = _host.process_command(1, {"command_id": "y", "type": "Ping", "payload": {}})

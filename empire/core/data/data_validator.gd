@@ -66,26 +66,18 @@ static func _check_families(families: Array, errs: PackedStringArray) -> void:
 
 
 static func _check_levels(levels: Dictionary, errs: PackedStringArray) -> void:
-	var caps: Array = levels.get("parcel_caps", [])
-	if caps.is_empty():
-		errs.append("levels : parcel_caps vide")
-		return
-	var prev_level: int = 0
-	var prev_cap: int = 0
-	for entry in caps:
-		var c: Dictionary = entry
-		var lvl: int = int(c.get("min_level", 0))
-		var cap: int = int(c.get("max_parcels", 0))
-		if lvl <= prev_level:
-			errs.append("levels : min_level doit être strictement croissant")
-		if cap <= prev_cap:
-			errs.append("levels : max_parcels doit être strictement croissant")
-		prev_level = lvl
-		prev_cap = cap
-	if int(caps[0].get("min_level", 0)) != 1:
-		errs.append("levels : le premier palier de parcel_caps doit commencer au niveau 1")
-	if int(levels.get("max_level", 0)) < prev_level:
-		errs.append("levels : max_level inférieur au dernier palier")
+	var slots: Array = levels.get("activity_slot_levels", [])
+	if slots.size() != 3 or int(slots[0]) != 1:
+		errs.append("levels : trois emplacements requis, le premier au niveau 1")
+	else:
+		for i in range(1, slots.size()):
+			if int(slots[i]) <= int(slots[i-1]) or int(slots[i]) > int(levels.max_level):
+				errs.append("levels : palier d’activité invalide")
+	var rate := int(levels.get("land_growth_bps", -1))
+	if rate < 0 or rate > 10000:
+		errs.append("levels : taux foncier invalide")
+	if int(levels.get("terrain_bonus_permille", -1)) < 0:
+		errs.append("levels : bonus de terrain invalide")
 
 
 static func _check_world(world: Dictionary, rarity_ids: Array, errs: PackedStringArray) -> void:

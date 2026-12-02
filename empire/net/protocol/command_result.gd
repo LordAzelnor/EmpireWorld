@@ -2,7 +2,7 @@ class_name CommandResult
 extends RefCounted
 ## Réponse de l'autorité à une commande : acceptée (avec ses événements) ou rejetée
 ## avec un code explicite, traduit ensuite en message d'interface
-## (ex. "insufficient_funds", "parcel_cap_reached", "level_too_low").
+## (ex. "insufficient_funds", "land_price_changed", "level_too_low").
 
 var accepted: bool = false
 var reason_code: String = ""

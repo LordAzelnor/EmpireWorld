@@ -53,6 +53,7 @@ func load_holding(rows: Dictionary) -> void:
 	var hid: int = int(rows["holding_id"])
 	var a: LocalAuthority = ensure_holding(hid)
 	a.state = HoldingCodec.from_rows(rows)
+	a.restore_activity_sites()
 	a.purge_npc_employees()
 	a.state.world_owners = owners_all
 	if not a.state.has_society():

@@ -5,6 +5,7 @@ extends Control
 ## Production · Employés · Améliorations · Entreprise (stats) · Parcelles · (Construire / Terrain).
 ## Affichage pur : main.gd fournit les données (refresh, voir `_parcel_view_info`) et traite les signaux.
 
+signal activity_picked(slot: int)
 signal build_pressed(building_id: String)
 signal upgrade_pressed()
 signal assign_pressed(employee_id: int, line: int)
@@ -13,16 +14,17 @@ signal queue_pressed(line: int, recipe: int, count: int)
 signal remove_order_pressed(line: int, index: int)
 signal parcel_picked(parcel_id: int)
 signal market_pressed()
-signal action_pressed(kind: String)   # acquire / bid (parcelle libre)
+signal action_pressed(kind: String)
+signal purchase_requested(parcel_id: int, price_cents: int)
 signal section_changed()
 signal hq_build_pressed(slot: int, kind: String)
 signal hq_upgrade_pressed(kind: String)
 signal publish_pressed(product: String, qty: int, unit_cents: int)
-signal shelve_pressed(product: String, parcel_id: int, line: int, qty: int, unit_cents: int)
+signal shelve_pressed(product: String, parcel_id: int, building_id: int, line: int, qty: int, unit_cents: int)
 signal cancel_listing_pressed(listing_id: int)
 signal relist_pressed(listing_id: int)
-signal cancel_sale_pressed(parcel_id: int, line: int)
-signal open_shelf_pressed(parcel_id: int, line: int)
+signal cancel_sale_pressed(parcel_id: int, building_id: int, line: int)
+signal open_shelf_pressed(parcel_id: int, building_id: int, line: int)
 signal return_pressed()
 
 var section: String = "production"
@@ -182,6 +184,9 @@ func refresh(info: Dictionary) -> void:
 
 
 func _on_spot(id: String) -> void:
+	if id.begins_with("activity:"):
+		activity_picked.emit(int(id.get_slice(":", 1)))
+		return
 	if id.begins_with("hq:"):
 		hq_slot = int(id.substr(3))
 		var pads: Array = _info.get("hq_pads", [])
@@ -260,6 +265,8 @@ func _render() -> void:
 		allowed = ["zone", "parcels"]
 	elif not built:
 		allowed = ["build", "stats", "parcels"]
+		if i.has("hq_pads"):
+			allowed.append_array(["hq", "hqbuild"])
 	else:
 		allowed = ["production", "team", "upgrade", "stats", "parcels", "hq", "hqbuild"]
 	if not allowed.has(section):
@@ -281,6 +288,18 @@ func _render() -> void:
 	tags.add_child(UiTheme.chip(str(i["biome"]), i["biome_color"], UiTheme.fs(18,9)))
 	tags.add_child(UiTheme.chip(str(i["region"]), UiTheme.NAVY_LIGHT, UiTheme.fs(18,9)))
 	_push_scene()
+	if owned and i.has("sites"):
+		var sites := HBoxContainer.new()
+		_status_box.add_child(sites)
+		for index in GameState.ACTIVITY_SLOTS:
+			var site: Dictionary = i.sites[index]
+			var btn := _abtn("Activité %d" % (index + 1), "primary" if index == i.activity_slot else "secondary", func() -> void: activity_picked.emit(index))
+			btn.tooltip_text = str(site.get("name", "Construire")) if site.open else "Niveau %d requis" % int(site.unlock)
+			if not site.open:
+				btn.text = "Niv. %d" % int(site.unlock)
+			sites.add_child(btn)
+		if i.sites[i.activity_slot].get("favored", false):
+			_status_box.add_child(_lbl("Spécialité du terrain · cadence +%d %%" % int(_info.bonus_pct), 20, 12, UiTheme.GREEN))
 	# état sous le terrain
 	if built:
 		var b: Dictionary = i["building"]
@@ -291,7 +310,7 @@ func _render() -> void:
 		_status_box.add_child(UiTheme.label("⚡ %s" % str(i.get("energy_text", "")), UiTheme.fs(18,10), UiTheme.TEXT_SOFT, 3))
 		_status_box.add_child(_bar(float(i.get("energy_ratio", 0.0)), UiTheme.TEAL, 10.0))
 	elif owned:
-		_status_box.add_child(UiTheme.label("Terrain nu · %s" % str(i["owner_text"]), 22, UiTheme.TEXT_SOFT, 3))
+		_status_box.add_child(UiTheme.label("Emplacement %d libre · %s" % [int(i.get("activity_slot", 0)) + 1, str(i["owner_text"])], 22, UiTheme.TEXT_SOFT, 3))
 	else:
 		_status_box.add_child(UiTheme.label("Terrain libre · aucune entreprise", 22, UiTheme.TEXT_SOFT, 3))
 	if section == "production" or section == "team":
@@ -696,7 +715,7 @@ func _open_sale_dialog(li: int) -> void:
 				continue
 			for t in (ch as Dictionary).get("targets", []):
 				var td: Dictionary = t
-				if int(td["parcel_id"]) == int(_info["id"]) and int(td["line"]) == li and bool(td["free"]):
+				if int(td.building_id) == int(_info.building.building_id) and int(td["line"]) == li and bool(td["free"]):
 					var mq: int = mini(int(sh["stock"]), int(td["capacity_free"]))
 					if mq > 0:
 						items.append({"id": str(sh["id"]), "name": str(sh["name"]), "stock": int(sh["stock"]), "max_qty": mq, "ref_cents": int(sh["ref_cents"]), "max_unit": int(sh["max_unit"]),
@@ -704,7 +723,7 @@ func _open_sale_dialog(li: int) -> void:
 	var dlg := OrderDialog.new()
 	_show_dialog(dlg)
 	var pid: int = int(_info["id"])
-	dlg.confirmed.connect(func(id: Variant, qty: int, unit: int) -> void: shelve_pressed.emit(str(id), pid, li, qty, unit))
+	dlg.confirmed.connect(func(id: Variant, qty: int, unit: int) -> void: shelve_pressed.emit(str(id), pid, int(_info.building.building_id), li, qty, unit))
 	dlg.open({"kind": "sale", "title": "Démarrer une vente", "go_text": "Lancer la vente", "tick_s": float(_info.get("tick_s", 150.0)), "max_hours": int(_info.get("max_hours", 24)),
 		"speed_steps": steps, "items": items, "empty_text": "Aucun produit en stock pour cet emplacement."})
 
@@ -731,7 +750,7 @@ func _view_racks(b: Dictionary) -> void:
 				v.add_child(_lbl("Reste : %s" % OrderDialog.real_text((int(ed["left"]) * 1000000 + rate - 1) / rate, tick_s), 22, 12, UiTheme.A_SOFT))
 			else:
 				v.add_child(_lbl("Plus personne n'achète à ce prix", 21, 12, UiTheme.A_WARN, true))
-			v.add_child(_abtn("Arrêter", "secondary", func() -> void: cancel_sale_pressed.emit(int(_info["id"]), li)))
+			v.add_child(_abtn("Arrêter", "secondary", func() -> void: cancel_sale_pressed.emit(int(_info["id"]), int(_info.building.building_id), li)))
 		else:
 			v.add_child(_lbl("Emplacement %d · libre" % (li + 1), 24, 13, UiTheme.A_TEXT, true))
 			if sellable.is_empty():
@@ -808,11 +827,11 @@ func _view_sale() -> void:
 
 func _wire_sheet(sh: ProductSheet) -> void:
 	sh.publish_pressed.connect(func(p: String, q: int, u: int) -> void: publish_pressed.emit(p, q, u))
-	sh.shelve_pressed.connect(func(p: String, pa: int, l: int, q: int, u: int) -> void: shelve_pressed.emit(p, pa, l, q, u))
+	sh.shelve_pressed.connect(func(p: String, pa: int, bid: int, l: int, q: int, u: int) -> void: shelve_pressed.emit(p, pa, bid, l, q, u))
 	sh.cancel_listing_pressed.connect(func(i: int) -> void: cancel_listing_pressed.emit(i))
 	sh.relist_pressed.connect(func(i: int) -> void: relist_pressed.emit(i))
-	sh.cancel_sale_pressed.connect(func(pa: int, l: int) -> void: cancel_sale_pressed.emit(pa, l))
-	sh.open_shelf_pressed.connect(func(pa: int, l: int) -> void: open_shelf_pressed.emit(pa, l))
+	sh.cancel_sale_pressed.connect(func(pa: int, bid: int, l: int) -> void: cancel_sale_pressed.emit(pa, bid, l))
+	sh.open_shelf_pressed.connect(func(pa: int, bid: int, l: int) -> void: open_shelf_pressed.emit(pa, bid, l))
 
 
 # --- Vue des flux ----------------------------------------------------------------------------------
@@ -969,7 +988,7 @@ func _sec_zone() -> void:
 	_right.add_child(c)
 	var act: String = str(i.get("action", "blocked"))
 	if act == "acquire":
-		_right.add_child(_btn("Acheter · %s" % str(i["price_text"]), UiTheme.GREEN, 0, 64, func() -> void: action_pressed.emit("acquire"), 22))
+		_right.add_child(_btn("Acheter · %s" % str(i["price_text"]), UiTheme.GREEN, 0, 64, func() -> void: purchase_requested.emit(int(i.id), int(i.price)), 22))
 	elif act == "bid":
 		_right.add_child(_btn("Enchérir · %s" % str(i["price_text"]), UiTheme.ORANGE, 0, 64, func() -> void: action_pressed.emit("bid"), 22))
 	else:
@@ -1000,6 +1019,8 @@ func _sec_build() -> void:
 		h.add_child(v)
 		v.add_child(_preview_button(str(d.id), str(d.name)))
 		_line(v, str(d["recipe_text"]), 18)
+		if d.get("favored", false):
+			_line(v, "Spécialité du terrain · cadence +%d %%" % int(_info.bonus_pct), 18, UiTheme.GREEN)
 		var bid: String = str(d["id"])
 		var can: bool = bool(d["available"]) and bool(d["level_ok"]) and bool(d["affordable"])
 		var label: String

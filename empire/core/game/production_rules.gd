@@ -110,7 +110,16 @@ static func line_mult_permille(rs: Ruleset, st: GameState, b: Dictionary, li: in
 	var eid: int = int(b["enterprise_id"])
 	var y: int = EmployeeRules.team_yield_permille(rs, team, str(rs.building(str(b["type"]))["family"]))
 	y = y * (1000 + EmployeeRules.manager_bonus_permille(rs, st.manager_of(eid), "production") + rs.hq_bonus("management", "production_permille_per_level", st.hq_level(eid, "management"))) / 1000
+	y = y * site_multiplier(rs, b) / 1000
 	return maxi(y * rs.building_output_permille(int(b["level"])) / 1000, 1)
+
+
+static func site_multiplier(rs: Ruleset, b: Dictionary) -> int:
+	return 1000 + (int(rs.levels.terrain_bonus_permille) if b.get("favored", false) else 0)
+
+
+static func shelf_quality(rs: Ruleset, st: GameState, b: Dictionary) -> int:
+	return sales_quality(rs, st, int(b.enterprise_id)) * site_multiplier(rs, b) / 1000
 
 
 ## Qualité de vente d'une entreprise en ‰ : manager de vente et bureau d'entreprise. Accélère l'écoulement (rayons et annonces).

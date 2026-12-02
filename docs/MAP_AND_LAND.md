@@ -29,13 +29,8 @@ Monde de jeu
 Monde **inspiré de la géographie réelle sans en reprendre les pays** : continents reconnaissables, noms fictifs, climats variés. Avantages : lisibilité immédiate (« ici, c'est tempéré, là, c'est aride »), pas de contraintes de représentation politique ou de marque.
 
 ### 2.3 Taille du monde
-**[DÉCISION D-08 révisée, D-35]** Le nombre de parcelles est dimensionné pour que le **plafond par joueur (D-29) suffise à empêcher tout accaparement** : un joueur ne peut pas tout prendre, et il reste toujours des parcelles disponibles.
-- **Règle de dimensionnement** : au moins **40 parcelles par joueur** du monde (joueurs maximum). Même si tous les joueurs atteignaient le plafond de 20 parcelles, **au plus 50 % des parcelles seraient occupées**. En pratique (moyenne de 6 à 10 parcelles par joueur), l'occupation reste autour de 15 à 25 %.
-- **MVP / alpha** : 1 continent, **6 régions**, **≈ 4 200 parcelles** (≈ 700 par région), pour 100 joueurs au plus.
-- **Cible** : monde de 300 à 500 joueurs, 12 puis 24 régions, **12 000 à 25 000 parcelles**.
-- **Parcelles petites** : la surface d'une parcelle est faible (quelques hectares) pour en loger beaucoup ; les raretés élevées sont plutôt « meilleures » que « plus grandes ».
-- **Extension du monde** : quand l'occupation moyenne d'une région dépasse **50 %**, une nouvelle région est ouverte (par vagues, sans toucher aux parcelles existantes). Surplus de parcelles libres visé : **au moins 50 %** en permanence.
-- **Anti-contournement** : le plafond est vérifié par le serveur à chaque achat et chaque enchère, et s'applique à l'ensemble des comptes liés (`ECONOMY.md` §10, détection de collusion).
+L’atlas du monde comprend 5 250 parcelles dans 32 régions. L’achat au prix du jeu suit la règle D-29. Le serveur fixe le prix selon le nombre de parcelles que le joueur possède dans ce monde. La cible d’équilibrage est de 30 à 40 terrains pour un joueur régulier bien installé et de 100 ou plus pour un joueur très investi.
+
 - **Conséquences techniques** : charger les parcelles **par région et à la demande** (`MAP_AND_LAND.md` §12), données statiques compactes, générateur de monde capable de produire plusieurs milliers de parcelles par région.
 
 ---
@@ -105,7 +100,7 @@ Régions trop grandes (peu d'échanges) ou trop petites (peu de parcelles) ; ré
 - L'**entreprise est créée par le joueur dès le début du jeu** (avec sa société). **Les parcelles qu'il achète appartiennent à l'entreprise** à laquelle il les rattache. **Il n'y a pas de location.**
 - Une entreprise peut posséder **plusieurs parcelles** ; une parcelle appartient à **une seule** entreprise (ou à personne si elle est libre).
 - **Vente** : vendre, c'est mettre la parcelle aux enchères (§7). La parcelle et ce qui s'y trouve changent de propriétaire (§7.4) ; l'entreprise vendeuse continue d'exister, même sans parcelle.
-- **Plafonds** : nombre de parcelles (D-29) dépend du niveau de la société ; le nombre d'entreprises est limité par le nombre de parcelles (D-25) (`PROGRESSION.md` §7).
+- **Possessions** : le prix des parcelles suit la règle D-29. Le nombre d'entreprises est limité par le nombre de parcelles (D-25) (`PROGRESSION.md` §7).
 
 ### 4.5 Types de parcelle et d'entreprise (D-28)
 Les **types de parcelle** reprennent les **six familles** d'activité, plus les parcelles **mixtes** :
@@ -189,7 +184,7 @@ indice_demande = f(ventes récentes dans la région, revenus moyens, crédit dis
   - **« Acquérir »** au **prix d'achat** pour les raretés B à H, **à condition que le niveau du joueur le permette** (D-30) ; sinon le bouton est grisé et indique le niveau requis.
   - **« Enchérir »** pour les raretés **S et A**, vendues par **enchère système** (validé).
 - **Parcelle mise aux enchères par un joueur** : bloc d'enchère avec **mise actuelle**, meneur (« Vous » si c'est vous), **temps restant**, bouton unique **« Enchérir +X »** (nouvelle mise totale et liquidités restantes affichées) et historique des dernières mises.
-- **Conditions d'acquisition** (achat ou enchère), vérifiées et expliquées à l'écran : niveau requis (D-30), **type compatible** avec au moins une de mes entreprises (D-28, je choisis laquelle la reçoit), plafond de parcelles non atteint (D-29), liquidités suffisantes.
+- **Conditions d'acquisition** (achat ou enchère), vérifiées et expliquées à l'écran : niveau requis (D-30), **type compatible** avec au moins une de mes entreprises (D-28, je choisis laquelle la reçoit), liquidités suffisantes au prix annoncé (D-29).
 
 ### 7.3 Règles des enchères (D-27, validées)
 - **Pas prédéfini** : X = max(1 % de la mise courante, plancher régional), arrondi. Un seul bouton sur mobile ; sur PC, un montant libre ≥ X est possible par confort.
@@ -251,7 +246,7 @@ indice_demande = f(ventes récentes dans la région, revenus moyens, crédit dis
 | Économie | Fertilité/gisement → rendements ; prix foncier → capital ; taxes |
 | Employés | Population → renouvellement du pool PNJ ; indice de coût régional (prix du pool) |
 | Finance | Parcelles comme garantie de crédit ; valeur d'actif pour la notation et la bourse |
-| Progression | Caps de parcelles, régions débloquées, parcelles premium accessibles par niveau |
+| Progression | Prix progressif du foncier, régions débloquées, parcelles premium accessibles par niveau |
 | Multijoueur | Registre foncier autoritaire, enchères, séquestres ; zone protégée des débutants |
 | Temps | Épuisement, fertilité, saisons, taxes périodiques |
 
@@ -299,7 +294,7 @@ Les parcelles n'apparaissent qu'à partir de Z2, pour la lisibilité et la perfo
 
 | Risque | Parade |
 |--------|--------|
-| Accaparement de la meilleure terre | Caps par niveau, taxe progressive, taxe de vacance |
+| Accaparement de la meilleure terre | Prix foncier progressif, taxe progressive, taxe de vacance |
 | Spéculation pure (flip) | Taxe anti-flip, plafond de variation de prix, délai de revente |
 | Bulle foncière alimentée par le crédit | Plafond de LTV (crédit/valeur) sur les parcelles |
 | Région vide/surpeuplée | Déblocage par vagues, parcelles supplémentaires, incitations de relocalisation |

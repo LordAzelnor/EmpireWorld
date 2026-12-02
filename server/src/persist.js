@@ -122,6 +122,19 @@ export async function commitBatch(pool, batch) {
       if (r.rows[0].version !== batch.versions.get(hid)) throw new StaleState(`société ${hid} : version ${r.rows[0].version} en base, ${batch.versions.get(hid)} en mémoire`);
       locked.set(hid, r.rows[0]);
     }
+    if (batch.command?.accepted && batch.command.type === 'AcquireParcel') {
+      const hid = batch.command.holdingId;
+      const after = batch.rows[String(hid)];
+      const event = batch.command.result.events.find(e => e.type === 'ParcelAcquired');
+      if (!event || !after || !locked.has(hid)) throw new Desync('acquisition incomplète');
+      const { count } = (await c.query('SELECT count(*)::int AS count FROM parcel_owners WHERE world_id=$1 AND holding_id=$2', [worldId, hid])).rows[0];
+      if (count + 1 !== after.owners.length) throw new GuardFailed('land_price_changed', 'le nombre de parcelles a changé');
+      const price = event.payload.price;
+      const cash = locked.get(hid).cash_cents;
+      if (!Number.isSafeInteger(price) || price < 0 || !Number.isSafeInteger(cash)) throw new Desync('montant foncier invalide');
+      if (cash < price) throw new GuardFailed('insufficient_funds', 'fonds insuffisants à la validation');
+      if (cash - price !== after.holding.cash_cents) throw new Desync('débit foncier incohérent');
+    }
     let expectedAfter = null;
     if (batch.trade) {
       expectedAfter = await guardTrade(c, worldId, batch.trade);

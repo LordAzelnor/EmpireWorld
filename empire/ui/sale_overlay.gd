@@ -5,11 +5,11 @@ extends Control
 
 signal closed()
 signal publish_pressed(product: String, qty: int, unit_cents: int)
-signal shelve_pressed(product: String, parcel_id: int, line: int, qty: int, unit_cents: int)
+signal shelve_pressed(product: String, parcel_id: int, building_id: int, line: int, qty: int, unit_cents: int)
 signal cancel_listing_pressed(listing_id: int)
 signal relist_pressed(listing_id: int)
-signal cancel_sale_pressed(parcel_id: int, line: int)
-signal open_shelf_pressed(parcel_id: int, line: int)
+signal cancel_sale_pressed(parcel_id: int, building_id: int, line: int)
+signal open_shelf_pressed(parcel_id: int, building_id: int, line: int)
 
 var _pid: String = ""
 var _drafts: Dictionary = {}
@@ -97,9 +97,9 @@ func refresh(info: Dictionary) -> void:
 	_sheet.show_flow = false
 	_sheet.setup(info, draft)
 	_sheet.publish_pressed.connect(func(p: String, q: int, u: int) -> void: publish_pressed.emit(p, q, u))
-	_sheet.shelve_pressed.connect(func(p: String, pa: int, l: int, q: int, u: int) -> void: shelve_pressed.emit(p, pa, l, q, u))
+	_sheet.shelve_pressed.connect(func(p: String, pa: int, bid: int, l: int, q: int, u: int) -> void: shelve_pressed.emit(p, pa, bid, l, q, u))
 	_sheet.cancel_listing_pressed.connect(func(i: int) -> void: cancel_listing_pressed.emit(i))
 	_sheet.relist_pressed.connect(func(i: int) -> void: relist_pressed.emit(i))
-	_sheet.cancel_sale_pressed.connect(func(pa: int, l: int) -> void: cancel_sale_pressed.emit(pa, l))
-	_sheet.open_shelf_pressed.connect(func(pa: int, l: int) -> void: open_shelf_pressed.emit(pa, l))
+	_sheet.cancel_sale_pressed.connect(func(pa: int, bid: int, l: int) -> void: cancel_sale_pressed.emit(pa, bid, l))
+	_sheet.open_shelf_pressed.connect(func(pa: int, bid: int, l: int) -> void: open_shelf_pressed.emit(pa, bid, l))
 	_scroll.set_deferred("scroll_vertical", sv)
