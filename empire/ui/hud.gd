@@ -227,11 +227,11 @@ func _layout_card(docked: bool) -> void:
 		_card.grow_vertical = Control.GROW_DIRECTION_BOTH
 		_card.offset_right = -16.0
 		_card.offset_left = -16.0 - w
-		_card.offset_top = 104.0 if _compact else 112.0
+		_card.offset_top = float(UiTheme.sp(60)) if _compact else 112.0   # téléphone : sous la barre du haut
 		_card.offset_bottom = -150.0 if _compact else -160.0
 	else:
 		_card.add_theme_stylebox_override("panel", UiTheme.panel(UiTheme.NAVY, 28))
-		_card.custom_minimum_size = Vector2(480, 0)
+		_card.custom_minimum_size = Vector2(UiTheme.sp(215) if UiTheme.compact_mode() else 480, 0)
 		_card.anchor_left = 1.0
 		_card.anchor_right = 1.0
 		_card.anchor_top = 0.5
@@ -794,8 +794,7 @@ func set_parcel_mode(on: bool) -> void:
 	_parcel_mode = on
 	_update_filter()
 	_zoom_col.visible = not on
-	if _shop_tab != null:
-		_shop_tab.visible = not on   # la fiche de parcelle occupe le bas de l'écran
+	_update_shop_tab()
 	if on and _legend != null and is_instance_valid(_legend):
 		toggle_legend()
 	if on:
@@ -809,17 +808,18 @@ func _build_zoom() -> void:
 	UiTheme.ignore_mouse(col)
 	col.add_theme_constant_override("separation", 12)
 	add_child(col)
-	var plus: Button = _icon_button(UiIcon.Kind.PLUS, UiTheme.BLUE, 70)
+	var zp: float = float(UiTheme.fs(70, 32))   # téléphone : boutons de zoom plus gros
+	var plus: Button = _icon_button(UiIcon.Kind.PLUS, UiTheme.BLUE, zp)
 	plus.pressed.connect(func() -> void: zoom_pressed.emit(1.5))
-	var minus: Button = _icon_button(UiIcon.Kind.MINUS, UiTheme.BLUE, 70)
+	var minus: Button = _icon_button(UiIcon.Kind.MINUS, UiTheme.BLUE, zp)
 	minus.pressed.connect(func() -> void: zoom_pressed.emit(1.0 / 1.5))
-	var home: Button = _icon_button(UiIcon.Kind.HOME, UiTheme.GREEN, 70)
+	var home: Button = _icon_button(UiIcon.Kind.HOME, UiTheme.GREEN, zp)
 	home.pressed.connect(func() -> void: home_pressed.emit())
 	var legend_btn := Button.new()
-	legend_btn.custom_minimum_size = Vector2(70, 70)
+	legend_btn.custom_minimum_size = Vector2(zp, zp)
 	UiTheme.style_button(legend_btn, UiTheme.PURPLE, 20)
 	legend_btn.text = "?"
-	legend_btn.add_theme_font_size_override("font_size", 34)
+	legend_btn.add_theme_font_size_override("font_size", UiTheme.fs(34, 16))
 	legend_btn.pressed.connect(toggle_legend)
 	col.add_child(plus)
 	col.add_child(minus)
@@ -974,14 +974,15 @@ func close_filter() -> bool:
 
 func _build_back() -> void:
 	_back_button = Button.new()
-	_back_button.custom_minimum_size = Vector2(190, 66)
+	var comp: bool = UiTheme.compact_mode()
+	_back_button.custom_minimum_size = Vector2(UiTheme.sp(92), UiTheme.sp(40)) if comp else Vector2(190, 66)
 	UiTheme.style_button(_back_button, UiTheme.ORANGE, 22)
-	_back_button.text = "      Monde"
-	_back_button.add_theme_font_size_override("font_size", 26)
-	var icon: UiIcon = UiIcon.make(UiIcon.Kind.BACK, 38)
-	icon.position = Vector2(16, 12)
+	_back_button.text = "      Monde" if not comp else "         Monde"
+	_back_button.add_theme_font_size_override("font_size", UiTheme.fs(26, 13))
+	var icon: UiIcon = UiIcon.make(UiIcon.Kind.BACK, UiTheme.fs(38, 18))
+	icon.position = Vector2(UiTheme.sp(7), UiTheme.sp(10)) if comp else Vector2(16, 12)
 	_back_button.add_child(icon)
-	_back_button.position = Vector2(18, 130)
+	_back_button.position = Vector2(18, UiTheme.sp(62)) if comp else Vector2(18, 130)   # téléphone : sous la barre du haut
 	_back_button.visible = false
 	_back_button.pressed.connect(func() -> void: back_pressed.emit())
 	add_child(_back_button)
@@ -990,7 +991,7 @@ func _build_back() -> void:
 func _build_card() -> void:
 	_card = PanelContainer.new()
 	_card.add_theme_stylebox_override("panel", UiTheme.panel(UiTheme.NAVY, 28))
-	_card.custom_minimum_size = Vector2(480, 0)
+	_card.custom_minimum_size = Vector2(UiTheme.sp(215) if UiTheme.compact_mode() else 480, 0)
 	_card.anchor_left = 1.0
 	_card.anchor_right = 1.0
 	_card.anchor_top = 0.5
@@ -1003,6 +1004,7 @@ func _build_card() -> void:
 	_card.offset_bottom = 20.0
 	_card.visible = false
 	add_child(_card)
+	UiTheme.mobile_fit(_card)   # téléphone : textes lisibles (les lignes ajoutées ensuite aussi)
 
 
 func _build_toast() -> void:
@@ -1086,6 +1088,13 @@ func _build_shop_tab() -> void:
 	_shop_tab.set_meta("tut", "shop_tab")
 	_shop_tab.pressed.connect(func() -> void: nav_pressed.emit("shop"))
 	add_child(_shop_tab)
+	card_changed.connect(_update_shop_tab)
+
+
+## Masqué dans la vue parcelle et quand la fiche de parcelle est ancrée à droite : ils occupent le coin inférieur droit.
+func _update_shop_tab() -> void:
+	if _shop_tab != null:
+		_shop_tab.visible = not _parcel_mode and not (_card.visible and _parcel_card)
 
 
 func set_version_text(text: String) -> void:

@@ -372,7 +372,7 @@ func set_below_legend(on: bool) -> void:
 
 
 func _place() -> void:
-	var top: float = TOP if below_legend else 0.0
+	var top: float = (UiTheme.legend_bottom() + 8.0) if below_legend else 0.0
 	if top_provider.is_valid():
 		top = maxf(top, float(top_provider.call()) - global_position.y + UiTheme.sp(6))
 	if is_equal_approx(top, _top):

@@ -264,9 +264,26 @@ static func design_k() -> float:
 	return 1.0 / maxf(minf(w.x / 1920.0, w.y / 1080.0), 0.1)
 
 
+## Agrandissement général des textes et boutons en mode compact (téléphone), appliqué à toutes les tailles passées à `fs`.
+const MOBILE_BOOST: float = 1.15
+
+
+## Légende de la carte (région ouverte) : haut, agrandissement et bas en unités de conception. Sur grand écran : y 116, 640 × 46.
+static func legend_top() -> float:
+	return float(sp(58)) if compact_mode() else 116.0
+
+
+static func legend_scale() -> float:
+	return float(fs(19, 11)) / 19.0 if compact_mode() else 1.0
+
+
+static func legend_bottom() -> float:
+	return legend_top() + 46.0 * legend_scale()
+
+
 ## Taille de police : `desktop` en unités de conception sur grand écran, `compact` en pixels réels en compact.
 static func fs(desktop: int, compact: int) -> int:
-	return int(round(float(compact) * design_k())) if compact_mode() else desktop
+	return int(round(float(compact) * MOBILE_BOOST * design_k())) if compact_mode() else desktop
 
 
 ## Espacement en pixels réels (converti en unités de conception).
@@ -356,11 +373,11 @@ static func _fit_node(n: Node, scale: float) -> void:
 		var t: float = tap()
 		c.custom_minimum_size = Vector2(maxf(m.x, t) if m.x > 0.0 else 0.0, maxf(m.y, t))
 		for child in c.get_children():   # pictogramme posé à la main dans un bouton (croix de fermeture) : agrandi et recentré
-			if child is UiIcon:
+			if child is UiIcon and (child as Control).anchor_right == 0.0 and (child as Control).anchor_bottom == 0.0:   # (les icônes ancrées suivent déjà le bouton)
 				var ic := child as Control
 				ic.set_meta("mfit", true)
 				ic.custom_minimum_size *= 1.25
 				ic.size = ic.custom_minimum_size
 				ic.position = (c.custom_minimum_size - ic.custom_minimum_size) / 2.0
-	elif n is UiIcon and scale > 1.0:
+	elif n is UiIcon and scale > 1.0 and not n.get_parent() is Button:
 		c.custom_minimum_size *= 1.25
