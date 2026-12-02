@@ -356,11 +356,9 @@ func _process(delta: float) -> void:
 		_layout_key = rect
 		_layout(rect)
 
-## Tout le papier du tchat est composé en pixels de référence. Sur téléphone (mode compact) chaque pixel de référence mesure 1,08 pixel réel :
-## textes, boutons et saisie sont 8 % plus gros ; la mise en page (largeur, hauteur) se recalcule sur la zone de référence réduite.
 func _canvas_units_per_pixel() -> float:
 	var window := UiTheme.window_size()
-	return 1.0 / maxf(0.1, minf(window.x / 1920.0, window.y / 1080.0)) * (1.08 if UiTheme.compact_mode() else 1.0)
+	return 1.0 / maxf(0.1, minf(window.x / 1920.0, window.y / 1080.0))
 
 
 func _layout(rect: Rect2) -> void:
@@ -382,7 +380,7 @@ func _layout(rect: Rect2) -> void:
 		if UiTheme.compact_mode():
 			width = area.x / 3.0   # téléphone : le tchat ne prend jamais plus d'un tiers de la largeur de l'écran
 	if low and UiTheme.compact_mode():
-		top = 45.0   # téléphone : on regagne de la hauteur sous la barre du haut
+		top = 2.0   # téléphone : le tchat prend toute la hauteur (il recouvre la barre du haut tant qu'il est ouvert)
 	# Quand le clavier réduit la zone, la priorité revient au canal et à sa saisie.
 	if area.y < 275:
 		top = 2.0
