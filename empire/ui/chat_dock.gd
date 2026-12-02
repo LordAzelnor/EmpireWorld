@@ -299,7 +299,7 @@ func _style_tabs() -> void:
 	_tab_private.accessibility_name = "Messages privés" + (", %d non lus" % _unread_total if _unread_total > 0 else "")
 	for button: Button in [_tab_general, _tab_private]:
 		var active := (button == _tab_general) == (_page == "general")
-		ChatSkin.button(button, ChatSkin.BAND, ChatSkin.GREEN if active else ChatSkin.MUTED, 44, 0)
+		ChatSkin.button(button, ChatSkin.BAND, ChatSkin.GREEN if active else ChatSkin.MUTED, 38 if UiTheme.compact_mode() else 44, 0)
 		if active:
 			for state: String in ["normal", "hover", "pressed"]:
 				var style := button.get_theme_stylebox(state) as StyleBoxFlat
@@ -356,11 +356,11 @@ func _process(delta: float) -> void:
 		_layout_key = rect
 		_layout(rect)
 
-## Tout le papier du tchat est composé en pixels de référence. Sur téléphone (mode compact) chaque pixel de référence mesure 1,2 pixel réel :
-## textes, boutons et saisie sont un cinquième plus gros ; la mise en page (largeur, hauteur) se recalcule sur la zone de référence réduite.
+## Tout le papier du tchat est composé en pixels de référence. Sur téléphone (mode compact) chaque pixel de référence mesure 1,08 pixel réel :
+## textes, boutons et saisie sont 8 % plus gros ; la mise en page (largeur, hauteur) se recalcule sur la zone de référence réduite.
 func _canvas_units_per_pixel() -> float:
 	var window := UiTheme.window_size()
-	return 1.0 / maxf(0.1, minf(window.x / 1920.0, window.y / 1080.0)) * (1.2 if UiTheme.compact_mode() else 1.0)
+	return 1.0 / maxf(0.1, minf(window.x / 1920.0, window.y / 1080.0)) * (1.08 if UiTheme.compact_mode() else 1.0)
 
 
 func _layout(rect: Rect2) -> void:
@@ -380,12 +380,12 @@ func _layout(rect: Rect2) -> void:
 	elif low:
 		width = minf(385.0, area.x * 0.53)
 	if low and UiTheme.compact_mode():
-		top = 41.0   # téléphone : le papier est agrandi, on regagne de la hauteur sous la barre du haut
+		top = 45.0   # téléphone : on regagne de la hauteur sous la barre du haut
 	# Quand le clavier réduit la zone, la priorité revient au canal et à sa saisie.
 	if area.y < 275:
 		top = 2.0
 	_header.visible = area.y >= 240
-	_header.custom_minimum_size.y = (44 if UiTheme.compact_mode() else 52) if low else 85
+	_header.custom_minimum_size.y = (40 if UiTheme.compact_mode() else 52) if low else 85
 	_heading.add_theme_font_size_override("font_size", 20 if low else 25)
 	_drawer.scale = Vector2.ONE * unit
 	_drawer.size = Vector2(width, minf(845, maxf(1, area.y - top - bottom)))
