@@ -24,13 +24,14 @@ func _init(title: String = "") -> void:
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	center.offset_top = UiTheme.modal_top()   # téléphone : sous la barre du haut
 	add_child(center)
 	var card := PanelContainer.new()
 	dim.panel = card
 	card.add_theme_stylebox_override("panel", UiTheme.panel(UiTheme.NAVY, 30))
 	center.add_child(card)
 	var outer := VBoxContainer.new()
-	outer.custom_minimum_size = Vector2(900, 0)
+	outer.custom_minimum_size = Vector2(UiTheme.modal_w(900), 0)
 	if title == "Classement":
 		resized.connect(_size_ranking.bind(outer))
 		_size_ranking(outer)
@@ -53,7 +54,7 @@ func _init(title: String = "") -> void:
 	top.add_child(close)
 	var scroll := ScrollContainer.new()
 	UiTheme.touch_scroll(scroll)
-	scroll.custom_minimum_size = Vector2(0, 520)
+	scroll.custom_minimum_size = Vector2(0, UiTheme.modal_h(520, 215))
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	outer.add_child(scroll)
 	_scroll = scroll
@@ -61,6 +62,7 @@ func _init(title: String = "") -> void:
 	_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_box.add_theme_constant_override("separation", 12)
 	scroll.add_child(_box)
+	UiTheme.mobile_fit(card)   # téléphone en paysage : texte lisible, boutons au format du doigt (sans effet sur grand écran)
 
 
 func _initials(company: String) -> String:
@@ -150,7 +152,7 @@ func show_sections(sections: Array) -> void:
 			bar.add_theme_stylebox_override("fill", fg)
 			v.add_child(bar)
 		if sd.has("timeline"):
-			_scroll.custom_minimum_size.y = 680.0
+			_scroll.custom_minimum_size.y = UiTheme.modal_h(680, 215)
 			_add_timeline(v, sd["timeline"])
 		for r in sd.get("rows", []):
 			var row := HBoxContainer.new()
@@ -321,6 +323,7 @@ func show_ranking(metrics: Array, current: String, rows: Array) -> void:
 			banner.accessibility_description = "%s · %s\n%s" % [rd["metric_label"], rd["value_text"], rd["sub_text"]]
 			banner.tooltip_text += "\n" + banner.accessibility_description
 			banner.pressed.connect(action_pressed.emit.bind("player:%d" % int(rd["id"])))
+			banner.set_meta("mfit_skip", true)
 			_box.add_child(banner)
 			continue
 		var card := PanelContainer.new()

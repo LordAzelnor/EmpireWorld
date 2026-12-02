@@ -65,13 +65,14 @@ func _init() -> void:
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	center.offset_top = UiTheme.modal_top()   # téléphone : sous la barre du haut
 	add_child(center)
 	var card := PanelContainer.new()
 	dim.panel = card
 	card.add_theme_stylebox_override("panel", UiTheme.panel(UiTheme.NAVY, 30))
 	center.add_child(card)
 	var outer := VBoxContainer.new()
-	outer.custom_minimum_size = Vector2(1240, 0)
+	outer.custom_minimum_size = Vector2(UiTheme.modal_w(1240), 0)
 	outer.add_theme_constant_override("separation", 12)
 	card.add_child(outer)
 
@@ -137,7 +138,7 @@ func _init() -> void:
 	head.add_child(_sort_btn)
 	var ls := ScrollContainer.new()
 	UiTheme.touch_scroll(ls)
-	ls.custom_minimum_size = Vector2(0, 500)
+	ls.custom_minimum_size = Vector2(0, UiTheme.modal_h(500, 480))
 	ls.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	lv.add_child(ls)
 	_left = VBoxContainer.new()
@@ -147,13 +148,14 @@ func _init() -> void:
 
 	var rs := ScrollContainer.new()
 	UiTheme.touch_scroll(rs)
-	rs.custom_minimum_size = Vector2(500, 530)
+	rs.custom_minimum_size = Vector2(760 if UiTheme.compact_mode() else 500, UiTheme.modal_h(530, 350))
 	rs.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	cols.add_child(rs)
 	_right = VBoxContainer.new()
 	_right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_right.add_theme_constant_override("separation", 10)
 	rs.add_child(_right)
+	UiTheme.mobile_fit(card)   # téléphone en paysage : texte lisible, boutons au format du doigt (sans effet sur grand écran)
 
 
 func _tab_button(text: String, id: String) -> Button:

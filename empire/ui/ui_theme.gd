@@ -299,3 +299,68 @@ static func available_rect(size: Vector2) -> Rect2:
 			var ratio := size.y / maxf(1, float(win.innerHeight))
 			rect = rect.intersection(Rect2(0, float(vp.offsetTop)*ratio, size.x, float(vp.height)*ratio))
 	return rect
+
+
+## Taille de la fenêtre en unités de conception (≈ 2336 × 1080 sur un téléphone en paysage).
+static func view_size() -> Vector2:
+	var w: Vector2 = window_size()
+	if w.x <= 0.0 or w.y <= 0.0:
+		return Vector2(1920, 1080)
+	return w / maxf(minf(w.x / 1920.0, w.y / 1080.0), 0.1)
+
+
+## Largeur d'une fenêtre modale : `desktop` sur grand écran, presque toute la largeur visible en compact.
+static func modal_w(desktop: float) -> float:
+	return view_size().x * 0.84 if compact_mode() else desktop
+
+
+## Hauteur d'une zone défilante : `desktop` sur grand écran ; en compact, la hauteur visible moins `reserve`
+## (titre, marges et bords de la fenêtre, en unités de conception).
+static func modal_h(desktop: float, reserve: float) -> float:
+	return maxf(view_size().y - float(modal_top()) - float(sp(8)) - reserve, 120.0) if compact_mode() else desktop
+
+
+## Marge haute des fenêtres modales : en compact, elles commencent sous la barre du haut (recherche, ressources, réglages).
+static func modal_top() -> int:
+	return sp(52) if compact_mode() else 0
+
+
+## Retouche mobile (téléphone en paysage) d'un panneau : polices lisibles (≥ 12 px réels), boutons, champs et puces à la taille
+## du doigt, icônes un peu plus grandes. Aucun effet sur grand écran. Les lignes ajoutées plus tard sont adaptées aussi.
+## `scale` : agrandissement des polices (1,0 = seulement le plancher de lisibilité, pour les écrans déjà pensés en compact).
+static func mobile_fit(node: Node, scale: float = 1.2) -> void:
+	if not compact_mode() or node.has_meta("mfit_skip"):   # « mfit_skip » : composant dessiné sur mesure (bandeaux du classement), laissé tel quel
+		return
+	if not node.has_meta("mfit_watch"):
+		node.set_meta("mfit_watch", true)
+		node.child_entered_tree.connect(mobile_fit.bind(scale))
+	_fit_node(node, scale)
+	for child in node.get_children():
+		mobile_fit(child, scale)
+
+
+static func _fit_node(n: Node, scale: float) -> void:
+	if n.has_meta("mfit") or not n is Control:
+		return
+	n.set_meta("mfit", true)
+	var c := n as Control
+	if n is Label and scale > 1.0 and c.custom_minimum_size.x > 0.0:   # colonnes de texte à largeur fixe : suivent la police
+		c.custom_minimum_size.x *= 1.4
+	if n is Label or n is Button or n is LineEdit:
+		var cur: int = c.get_theme_font_size("font_size")
+		var nxt: int = maxi(int(round(float(cur) * scale)), sp(12))
+		if nxt > cur:
+			c.add_theme_font_size_override("font_size", nxt)
+	if n is Button or n is LineEdit:
+		var m: Vector2 = c.custom_minimum_size
+		var t: float = tap()
+		c.custom_minimum_size = Vector2(maxf(m.x, t) if m.x > 0.0 else 0.0, maxf(m.y, t))
+		for child in c.get_children():   # pictogramme posé à la main dans un bouton (croix de fermeture) : agrandi et recentré
+			if child is UiIcon:
+				var ic := child as Control
+				ic.set_meta("mfit", true)
+				ic.custom_minimum_size *= 1.25
+				ic.size = ic.custom_minimum_size
+				ic.position = (c.custom_minimum_size - ic.custom_minimum_size) / 2.0
+	elif n is UiIcon and scale > 1.0:
+		c.custom_minimum_size *= 1.25

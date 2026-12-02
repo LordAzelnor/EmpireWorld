@@ -199,6 +199,10 @@ func _press(b: Button) -> void:
 
 func _initialize() -> void:
 	var tut_before: Variant = _gs().get_value("show_tutorial")
+	root.size = Vector2i(1280, 720)   # X11 applique la taille de la fenêtre après _initialize : les fenêtres ci-dessous doivent être mesurées en grand écran
+	await process_frame
+	root.size = Vector2i(1280, 720)
+	await process_frame
 	await _ranking_banners()
 	await _avatar_picker()
 	for size in [Vector2i(1920, 1080), Vector2i(844, 390)]:
@@ -309,6 +313,48 @@ func _notifications(scene: Node, hud: Control, bell: Button, tag: String) -> voi
 	_chat_bbcode(tag)
 
 
+## Téléphone en paysage : texte ≥ 12 px réels, boutons ≥ 44 px, fenêtres larges et sous la barre du haut. Bureau : tailles d'origine.
+func _mobile_panels(tag: String) -> void:
+	if not UiTheme.compact_mode():
+		check(UiTheme.modal_w(1100) == 1100.0 and UiTheme.modal_top() == 0 and UiTheme.modal_h(560, 300) == 560.0, tag + "fenêtres modales : bureau inchangé")
+		return
+	var companies := CompaniesPanel.new()
+	root.add_child(companies)
+	companies.refresh({"cash_text": "1 $", "enterprises": [], "stock": [{"id": "wheat", "name": "Blé", "qty": 3, "price_text": "1 $", "value_text": "3 $"}]})
+	var info := InfoPanel.new("Essai")
+	root.add_child(info)
+	info.show_sections([{"title": "A", "rows": [["a", "b"]], "buttons": [["x", "Bouton", UiTheme.GREEN]]}])
+	await process_frame
+	await process_frame
+	for panel: Control in [companies, info]:
+		var small: Array = []
+		_mobile_scan(panel, small)
+		check(small.is_empty(), tag + "mobile : texte lisible et boutons au format du doigt " + str(small))
+		var card: Control = _modal_card(panel)
+		check(card != null and card.get_global_rect().position.y >= UiTheme.modal_top() - 1 and card.get_global_rect().end.y <= UiTheme.view_size().y + 1.0, tag + "mobile : fenêtre sous la barre du haut et dans l'écran")
+		panel.queue_free()
+
+
+func _modal_card(n: Node) -> Control:
+	if n is ModalBackdrop:
+		return (n as ModalBackdrop).panel
+	for c in n.get_children():
+		var r: Control = _modal_card(c)
+		if r != null:
+			return r
+	return null
+
+
+func _mobile_scan(n: Node, out: Array) -> void:
+	if n is Control and (n as Control).is_visible_in_tree():
+		if (n is Label or n is Button) and (n as Control).get_theme_font_size("font_size") < UiTheme.sp(12) and not str(n.get("text")).is_empty():
+			out.append("police " + str(n.get("text")))
+		if n is Button and (n as Button).size.y < UiTheme.tap() - 1.0:
+			out.append("bouton " + (n as Button).text)
+	for c in n.get_children():
+		_mobile_scan(c, out)
+
+
 func _chat_bbcode(tag: String) -> void:
 	check(ChatThread.mention_bbcode("Salut @Anna et [b]toi[/b]") == "Salut [b]@Anna[/b] et [lb]b]toi[lb]/b]", tag + "mentions en gras, crochets neutralisés")
 	check(not ChatThread.mention_bbcode("à @anna, vite").contains("[color=") and ChatThread.mention_bbcode("à @anna, vite", "Anna").contains("[b][color="), tag + "ma mention est mise en couleur")
@@ -382,6 +428,7 @@ func _run(size: Vector2i) -> void:
 	check(not (hud.get("_nav_buttons") as Dictionary).has("messages"), tag + "messagerie déplacée en haut")
 	check(ThemeDB.fallback_font.has_char(0x26A1) and ThemeDB.fallback_font.has_char(0x2192) and ThemeDB.fallback_font.has_char(0x2605), tag + "police de symboles intégrée (⚡ → ★ sans dépendre de l'appareil)")
 	await _notifications(scene, hud, mail, tag)
+	await _mobile_panels(tag)
 	chat.open_inbox()
 	check(" ".join(_texts(chat)).contains("La messagerie nécessite le mode en ligne."), tag + "messagerie solo")
 	scene.call("_go_back")
