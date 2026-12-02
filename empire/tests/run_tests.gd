@@ -176,10 +176,9 @@ func test_rarity_distribution(rs: Ruleset) -> void:
 
 
 func test_caps_and_acquisition(rs: Ruleset) -> void:
-	for pair in [[0, 150000], [29, 406782], [39, 573806], [99, 4520494], [100, 4678711]]:
-		check_eq(rs.purchase_price("F", pair[0]), pair[1], "achat F après %d terrains" % pair[0])
-	check_eq(rs.purchase_price("F", 5250), -1, "grand exposant : prix hors capacité")
-	check_eq(Ruleset.land_price(100, 1, 50), 101, "demi-centime arrondi en fin de calcul")
+	for pair in [[0, 70000], [9, 450000], [19, 1900000], [29, 5800000]]:
+		check_eq(rs.purchase_price({"rarity":"H"}, pair[0]), pair[1], "achat H après %d terrains" % pair[0])
+	check_eq(rs.purchase_price({"rarity":"F"}, 5250), -1, "grand rang hors capacité")
 	check_eq(rs.min_level_for_rarity("S"), 32, "niveau requis S")
 	check_eq(rs.min_level_for_rarity("H"), 1, "niveau requis H")
 	check_eq(rs.acquisition_mode("S"), "system_auction", "S = enchère système")
@@ -354,7 +353,7 @@ func _new_authority(rs: Ruleset, world: Dictionary, save_path: String = "") -> L
 
 
 func _buy(a: LocalAuthority, parcel_id: int) -> CommandResult:
-	return a.submit(GameCommand.make("AcquireParcel", {"parcel_id": parcel_id, "price_cents": a._rs.purchase_price(a._parcels.get(parcel_id, {}).get("rarity", "H"), a.state.owned_count())}))
+	return a.submit(GameCommand.make("AcquireParcel", {"parcel_id": parcel_id, "price_cents": a._rs.purchase_price(a._parcels.get(parcel_id, {}), a.state.owned_count())}))
 
 
 func test_game(rs: Ruleset) -> void:
@@ -381,10 +380,10 @@ func test_game(rs: Ruleset) -> void:
 	check_eq(str(a.state.enterprises[0]["name"]), "Ferme Dupont", "nom de l'entreprise")
 	check_eq(a.submit(GameCommand.make("FoundSociety", {"name": "Autre", "family": "commerce"})).reason_code, "society_exists", "une seule société")
 
-	var cmd: GameCommand = GameCommand.make("AcquireParcel", {"parcel_id": int(first["id"])})
+	var cmd: GameCommand = GameCommand.make("AcquireParcel", {"parcel_id": int(first["id"]), "price_cents":rs.purchase_price(first,0)})
 	var bought: CommandResult = a.submit(cmd)
 	check(bought.accepted, "achat d'une parcelle agricole")
-	check_eq(a.state.cash(), 1000000 - rs.parcel_price_cents(str(first["rarity"])), "argent débité")
+	check_eq(a.state.cash(), 1000000 - rs.purchase_price(first,0), "argent débité")
 	check_eq(a.state.owned_count(), 1, "parcelle possédée")
 	check(a.submit(cmd) == bought, "achat rejoué : même résultat")
 	check_eq(a.state.owned_count(), 1, "achat rejoué : pas de double débit")
@@ -491,7 +490,7 @@ func test_production(rs: Ruleset) -> void:
 	check_eq(a.state.stock("wheat"), 0, "affecter un employé ne lance aucune production")
 	var y: int = EmployeeRules.team_yield_permille(rs, [a.state.employee(STARTER)], "agriculture")
 	check(y > 600 and y < 900, "rendement de l'employé de départ ≈ 0,75")
-	y = y * (1000 + int(rs.levels.terrain_bonus_permille)) / 1000
+	y = y * (1000 + int(a.state.building_on(int(farm.id)).effects.get("speed", 0))) / 1000
 	check_eq(a.production_mult(a.state.building_on(int(farm["id"])), 0), y, "niveau 1 : multiplicateur de production = équipe et terrain")
 	# production unité par unité : 100 blés / 4 h = 1 blé toutes les 2,4 min de jeu à rendement 1 ; le rendement accélère le travail
 	var wheat_w: int = ProductionRules.unit_work(rs.recipe_at(rs.building("field_wheat"), 0))
@@ -544,7 +543,7 @@ func test_production(rs: Ruleset) -> void:
 	a.advance(4)
 	check(a.state.stock("flour") > 0, "farine produite après un cycle")
 	check_eq(_assign(a, 424242, mill_id).reason_code, "unknown_employee", "employé inconnu")
-	check_eq(_assign(a, hire_id, 777).reason_code, "unknown_building", "bâtiment inconnu")
+	check_eq(_assign(a, hire_id, 777).reason_code, "employee_producing", "pendant la production, toute réaffectation est refusée")
 
 	var path: String = "user://test_save2.json"
 	var b: LocalAuthority = _new_authority(rs, world, path)
@@ -755,7 +754,7 @@ func test_listings(rs: Ruleset) -> void:
 	var cash3: int = a.state.cash()
 	check(a.submit(GameCommand.make("BuyListing", {"listing_id": int(lot["id"]), "qty": 10})).accepted, "achat de 10 unités")
 	check_eq(a.state.stock(str(lot["product"])), stock_before + 10, "stock augmenté")
-	check_eq(a.state.cash(), cash3 - 10 * int(lot["unit_cents"]), "achat débité")
+	check_eq(a.state.cash(), cash3 - int(TradeRules.settlement(rs,10 * int(lot["unit_cents"])).debit), "achat débité")
 	# renouvellement quotidien
 	var first_npc_ids: Array = []
 	for l in a.state.listings:
@@ -814,7 +813,7 @@ func test_upgrade(rs: Ruleset) -> void:
 	a.advance(2)
 	var gained: int = a.state.stock("wheat") - before
 	var yield_pm: int = EmployeeRules.team_yield_permille(rs, a.state.team_of(int(b["id"])), "agriculture")
-	var mult_max: int = (yield_pm * (1000 + int(rs.levels.terrain_bonus_permille)) / 1000) * rs.building_output_permille(rs.building_max_level()) / 1000
+	var mult_max: int = (yield_pm * (1000 + int(b.effects.get("speed", 0))) / 1000) * rs.building_output_permille(rs.building_max_level()) / 1000
 	check_eq(a.production_mult(b, 0), mult_max, "niveau maximal : le niveau accélère la production")
 	check(absi(gained - 2 * mult_max * 1000 / 40000) <= 1, "production au niveau maximal (2 h × multiplicateur, ± 1 unité d'arrondi)")
 	var back: GameState = GameState.from_dict(JSON.parse_string(JSON.stringify(a.state.to_dict())))
@@ -1345,12 +1344,9 @@ func test_production_sales(rs: Ruleset) -> void:
 	check(a.state.stock("wheat") > wheat0, "la production démarrée avance")
 	# --- 2. pauses, arrêt, affectation qui ne relance rien
 	var emp_id: int = int(a.state.employees[0]["id"])
-	check(a.submit(GameCommand.make("AssignEmployee", {"employee_id": emp_id, "building_id": 0})).accepted, "employé libéré")
-	var prog: int = int(((b["lines"] as Array)[0] as Dictionary)["acc"])
-	a.advance(3)
-	check_eq(int(((b["lines"] as Array)[0] as Dictionary)["acc"]), prog, "sans équipe la ligne est en pause")
-	check(a.submit(GameCommand.make("AssignEmployee", {"employee_id": emp_id, "building_id": int(b["id"]), "line": 0})).accepted, "affectation à la ligne 1")
-	check(a.submit(GameCommand.make("RemoveOrder", {"parcel_id": pid, "line": 0, "index": 0})).accepted, "arrêt de la production")
+	check_eq(a.submit(GameCommand.make("AssignEmployee", {"employee_id":emp_id,"building_id":0})).reason_code,"employee_producing","la commande protège son équipe")
+	check(a.submit(GameCommand.make("RemoveOrder", {"parcel_id":pid,"line":0,"index":0})).accepted,"arrêt explicite")
+	check(a.submit(GameCommand.make("AssignEmployee", {"employee_id":emp_id,"building_id":0})).accepted,"employé libéré après arrêt")
 	check_eq(q0.size(), 0, "ligne libre après l'arrêt")
 	var w_stop: int = a.state.stock("wheat")
 	check(a.submit(GameCommand.make("AssignEmployee", {"employee_id": emp_id, "building_id": int(b["id"]), "line": 0})).accepted, "ré-affectation")
@@ -1384,7 +1380,7 @@ func test_production_sales(rs: Ruleset) -> void:
 		if int(mine["sold"]) > 0:
 			break
 	check(int(mine["sold"]) > 0, "un acheteur PNJ a pris une partie de l'annonce")
-	check_eq(int(mine["earned"]), int(mine["sold"]) * unit, "encaissé = unités vendues × prix")
+	check_eq(int(mine["earned"]), TradeRules.settlement(rs,int(mine["sold"])*unit).credit, "encaissement net du premier lot")
 	check_eq(m.state.cash() - cash0, int(mine["earned"]), "la trésorerie n'a été créditée qu'une fois")
 	check_eq(int(mine["qty"]) + int(mine["sold"]), 50, "quantité proposée + vendue = quantité publiée")
 	var remaining: int = int(mine["qty"])
@@ -1552,6 +1548,8 @@ func test_training(rs: Ruleset) -> void:
 	check(int(prev["from"]) == 62 and int(prev["to"]) == 63, "aperçu 62 → 63")
 	check(int(prev["yield_after"]) >= int(prev["yield_before"]), "aperçu du rendement du poste")
 	var cash0: int = a.state.cash()
+	check_eq(a.submit(GameCommand.make("TrainEmployee", {"employee_id":STARTER,"skill":"agriculture"})).reason_code,"employee_producing","formation bloquée pendant la production")
+	check(a.submit(GameCommand.make("RemoveOrder",{"parcel_id":int(setup[1]),"line":0,"index":0})).accepted,"arrêt avant formation")
 	var cmd: CommandResult = a.submit(GameCommand.make("TrainEmployee", {"employee_id": STARTER, "skill": "agriculture"}))
 	check(cmd.accepted, "formation lancée")
 	check_eq(a.state.cash(), cash0 - cost1, "coût encaissé une fois")
@@ -1800,6 +1798,7 @@ func test_unit_production(rs: Ruleset) -> void:
 	check(made > 0 and made < 40, "la farine arrive unité par unité, dès la première heure (%d)" % made)
 	check_eq(int(order["made"]), made, "la commande compte les unités terminées")
 	check_eq(int(order["left"]), 40 - made, "…et les unités restantes")
+	mill_rec = ProductionRules.recipe_at(rs,mill,0)
 	var spent: int = int((ProductionRules.inputs_for(mill_rec, made + 1)[0] as Dictionary)["qty"])
 	check_eq(a.state.stock("wheat"), 1000 - spent, "intrants consommés proportionnellement aux unités démarrées")
 	check(a.production_mult(mill, 0) > 0 and a.line_progress_permille(mill, 0) >= 0, "avancement de l'unité en cours lisible")
@@ -1906,13 +1905,15 @@ func test_market_flow(rs: Ruleset) -> void:
 	check_eq(rs.market_flow_milli("wheat"), 25000, "blé : débit nominal = débit de fabrication (100 / 4 h)")
 	check(rs.market_flow_milli("phones") < rs.market_flow_milli("wheat"), "un téléphone s'écoule plus lentement qu'un blé")
 	var prev: int = 0
+	var expected_net := 0
 	for h in 8:
 		a.advance(1)
 		var now: int = int(mine["sold"])
 		check(now - prev > 0 and now - prev <= 2 * rate / 1000 + 2, "chaque heure écoule des unités, pas de gros lots (+%d, débit %d)" % [now - prev, rate / 1000])
+		expected_net += int(TradeRules.settlement(rs,(now-prev)*unit).credit)
 		prev = now
 	check(int(mine["sold"]) > 8 * rate / 2000 and int(mine["sold"]) < 8 * rate / 500, "total écoulé de l'ordre de 8 h × débit (%d)" % int(mine["sold"]))
-	check_eq(int(mine["earned"]), int(mine["sold"]) * unit, "encaissé = unités × prix (niveau 1 : pas de bonus)")
+	check_eq(int(mine["earned"]), expected_net, "encaissement net arrondi par exécution")
 	check_eq(int(mine["qty"]) + int(mine["sold"]), 400, "quantité proposée + vendue = publiée")
 	# prix trop haut : écoulement nul ; prix bas : plus rapide
 	var hi: Dictionary = mine.duplicate()

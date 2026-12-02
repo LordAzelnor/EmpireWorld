@@ -373,6 +373,29 @@ func _run(size: Vector2i) -> void:
 	var hud: Control = scene.get("_hud")
 	var parcels: Dictionary = scene.get("_parcels_by_id")
 	var tag: String = "[%dx%d] " % [size.x, size.y]
+	var shortcuts: Dictionary = hud.get("_nav_buttons")
+	check(shortcuts.my_parcels.accessibility_name == "Trouver ma première parcelle", tag+"première action visible")
+	await _press(shortcuts.my_parcels)
+	var filter: ParcelFilter = hud.call("parcel_filter")
+	check(filter.hidden().state.has("auction") and not filter.hidden().state.has("buyable"), tag+"filtre Achetables")
+	var player: GameState = scene.call("_state")
+	var starting_balance := player.cash()
+	player.society.cash = 0
+	scene.call("_update_region_counts",player)
+	check(filter._button.accessibility_name.contains("Effacer"), tag+"aucune parcelle finançable")
+	await _press(filter._button)
+	check(filter.hidden_count() == 0, tag+"la recherche vide peut être effacée")
+	player.society.cash = starting_balance
+	filter.only_buyable()
+	var map_view: WorldMapView = scene.get("_map")
+	map_view.open_region(0,false)
+	check(filter.hidden().state.has("locked"),tag+"filtre conservé en région")
+	map_view.go_home()
+	check(filter.hidden().state.has("owned"),tag+"filtre conservé au retour")
+	filter.show_all()
+	await _press(shortcuts.my_stocks)
+	check(" ".join(_texts(scene.get("_panel"))).contains("Ferme Test"),tag+"stock attribué à sa société")
+	scene.call("_close_panel")
 	var mail: Button = hud.find_child("NotificationsButton", true, false)
 	var chat: ChatDock = scene.get("_chat")
 	check(chat._tab.size.x >= 1.25 * maxf(70, UiTheme.sp(50)) and chat._tab.size.y >= 1.25 * UiTheme.tap(), tag + "languette agrandie sur toute sa cible tactile")
@@ -447,7 +470,7 @@ func _run(size: Vector2i) -> void:
 	await process_frame
 	var st: GameState = scene.call("_state")
 	check(st.owners.has(pid), tag + "parcelle acquise par un vrai clic")
-	check(int(st.cash()) == cash0 - 150000, tag + "un seul débit au prix affiché")
+	check(int(st.cash()) == cash0 - int(auth.current._rs.purchase_price(parcels[pid],0)), tag + "un seul débit au prix affiché")
 	var n_owned: int = st.owners.size()
 	_click(center)   # le bouton a disparu : un second clic ne doit rien acheter
 	await process_frame
@@ -476,19 +499,34 @@ func _run(size: Vector2i) -> void:
 	var bld: Dictionary = scene.call("_state").building_on(pid)
 	auth.submit(GameCommand.make("AssignEmployee", {"employee_id": 1000000, "building_id": int(bld["id"]), "line": 0}))
 	await process_frame
-	scene.call("_open_parcel_view", pid)
+	scene.call("_close_parcel_view")
+	await process_frame
+	await _press(hud.get("_nav_buttons").my_parcels)
+	check(scene.get("_parcel_view").section == "parcels",tag+"Mes parcelles en un geste")
+	await _press(_btn(scene.get("_parcel_view"),"Ici"))
+	check(scene.get("_parcel_view_id") == pid,tag+"Ici ouvre la bonne exploitation")
 	await process_frame
 	await process_frame
 	var pv: Control = scene.get("_parcel_view")
 	check(pv != null, tag + "vue parcelle ouverte")
 	if pv != null:
+		scene.call("_open_land_project", pid, "orchard")
+		var details: InfoPanel = scene.get("_info_panel")
+		var selector := details.find_children("*","OptionButton",true,false)[0] as OptionButton
+		var target := details.find_children("*","SpinBox",true,false)[0] as SpinBox
+		target.value = 10
+		var summary := " ".join(_texts(details))
+		check(selector.get_item_metadata(selector.selected) == "orchard" and summary.contains(Money.format(11638000)),tag+"devis du verger du niveau 1 à 10")
+		check(summary.contains("Foncier · " + Money.format_short(0)),tag+"devis sans refacturation du terrain")
+		scene.call("_close_info")
+		await process_frame
 		var tx: String = " ".join(_texts(pv))
-		for want in ["Production", "Stock et ventes", "Vue des flux", "Ligne 1 · Libre", "Démarrer une production"]:
+		for want in ["Production", "Stock et ventes", "Vue des flux", "Ligne 1 · Libre", "Lancer la production"]:
 			check(tx.contains(want), tag + "production : « %s » affiché" % want)
 		check(not tx.contains("En production"), tag + "l'affectation d'un employé ne démarre aucune production")
 		check((((scene.call("_state").building_on(pid)["lines"] as Array)[0] as Dictionary)["queue"] as Array).is_empty(), tag + "file vide après l'affectation")
 		# démarrer une production : modale (produit, quantité, durée en direct), clics réels
-		await _press(_btn(pv, "Démarrer une production"))
+		await _press(_btn(pv, "Lancer la production"))
 		var dlg: Node = _find_dialog(root)
 		check(dlg != null, tag + "la modale de production s'ouvre")
 		if dlg != null:
@@ -529,21 +567,10 @@ func _run(size: Vector2i) -> void:
 			check(_find_dialog(root) == null, tag + "la modale se ferme au lancement")
 		tx = " ".join(_texts(pv))
 		check(tx.contains("Ligne 1 · En production") and tx.contains("Arrêter"), tag + "ligne en production avec « Arrêter »")
-		check(_btn(pv, "Démarrer une production") == null, tag + "ligne occupée : pas de second démarrage")
-		# ligne sans équipe : cause concrète + action utile, retour à la ligne après l'affectation
-		auth.submit(GameCommand.make("AssignEmployee", {"employee_id": 1000000, "building_id": 0}))
-		await process_frame
-		await process_frame
-		tx = " ".join(_texts(pv))
-		check(tx.contains("Ligne 1 · En pause · aucun employé"), tag + "ligne sans équipe : état lisible")
-		check(_btn(pv, "Affecter un employé") != null, tag + "ligne sans équipe : action utile proposée")
-		await _press(_btn(pv, "Affecter un employé"))
-		check(str(pv.get("section")) == "team", tag + "l'action ouvre l'affectation")
-		check(" ".join(_texts(pv)).contains("Affecte un employé à la ligne 1"), tag + "le contexte de la ligne est rappelé")
-		await _press(_btn(pv, "Affecter"))
-		await process_frame
-		check(str(pv.get("section")) == "production", tag + "après l'affectation on revient à la ligne concernée")
-		check(" ".join(_texts(pv)).contains("Ligne 1 · En production"), tag + "la ligne 1 produit à nouveau")
+		check(_btn(pv, "Lancer la production") == null, tag + "ligne occupée : pas de second démarrage")
+		var employee_result: CommandResult = auth.submit(GameCommand.make("AssignEmployee", {"employee_id":1000000,"building_id":0}))
+		check(employee_result.reason_code == "employee_producing" and not employee_result.detail.is_empty(),tag + "ordre en cours protégé")
+		check(" ".join(_texts(pv)).contains("En production"),tag + "production intacte après refus")
 		# intrant manquant (donnée synthétisée) : message concret, « Voir le stock » ouvre le produit puis le retour revient à la ligne
 		var info: Dictionary = scene.call("_parcel_view_info", scene.call("_state"), pid)
 		var inf: Dictionary = info.duplicate(true)
@@ -645,6 +672,7 @@ func _run(size: Vector2i) -> void:
 	scene.call("_go_back")
 	await process_frame
 	check(int(scene.call("_state").cash()) == cash1, tag + "retour sans commande économique")
+	auth.submit(GameCommand.make("RemoveOrder", {"parcel_id":pid,"line":0,"index":0}))
 	await _run_training_and_search(scene, tag, auth)
 	scene.queue_free()
 	await process_frame

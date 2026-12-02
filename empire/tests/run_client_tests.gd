@@ -110,9 +110,9 @@ func _run() -> void:
 	_check(not again.accepted and again.reason_code == "society_exists", "refus avec motif : society_exists")
 
 	var p1: int = _free_parcel(A, rs, [])
-	var ra: CommandResult = await _cmd(A, "AcquireParcel", {"parcel_id": p1})
+	var ra: CommandResult = await _cmd(A, "AcquireParcel", {"parcel_id": p1,"price_cents":rs.purchase_price(A.world().parcels[p1-1],0)})
 	_check(ra.accepted and _st(A).owners.has(p1), "A acquiert la parcelle %d et la voit à lui" % p1)
-	var rb_taken: CommandResult = await _cmd(B, "AcquireParcel", {"parcel_id": p1})
+	var rb_taken: CommandResult = await _cmd(B, "AcquireParcel", {"parcel_id": p1,"price_cents":rs.purchase_price(A.world().parcels[p1-1],0)})
 	_check(not rb_taken.accepted and rb_taken.reason_code == "parcel_taken", "B ne peut pas prendre la parcelle de A : parcel_taken")
 	_check(await _wait(func() -> bool: return _st(B).taken_by_other(p1), 15.0), "B voit la parcelle de A comme occupée (monde partagé)")
 	_check(await _wait(func() -> bool: return _st(B).world_players.size() == 1, 15.0), "B voit le profil public de A (classement des vrais joueurs)")
@@ -120,7 +120,7 @@ func _run() -> void:
 	_check(str(pa_entry["name"]) == "Alpha" and int(pa_entry["parcels"]) == 1 and not bool(pa_entry["simulated"]), "profil de A : nom, 1 parcelle, joueur réel")
 	_check(_st(A).world_players.size() == 1 and str(_st(A).world_players[0]["name"]) == "Beta", "A voit B, et pas lui-même")
 	var p2: int = _free_parcel(B, rs, [p1])
-	_check((await _cmd(B, "AcquireParcel", {"parcel_id": p2})).accepted, "B acquiert sa parcelle")
+	_check((await _cmd(B, "AcquireParcel", {"parcel_id": p2,"price_cents":rs.purchase_price(B.world().parcels[p2-1],0)})).accepted, "B acquiert sa parcelle")
 
 	# --- Production, annonce, achat --------------------------------------------------------------
 	_check((await _cmd(A, "BuildBuilding", {"parcel_id": p1, "building_id": "field_wheat"})).accepted, "A construit un champ de blé")
@@ -140,15 +140,15 @@ func _run() -> void:
 	var buy := GameCommand.make("BuyListing", {"listing_id": int(offer["id"]), "qty": 10})
 	var rbuy: CommandResult = await _send(B, buy)
 	_check(rbuy.accepted, "B achète les 10 blés (motif %s)" % rbuy.reason_code)
-	_check(_st(B).stock("wheat") == 10 and _st(B).cash() == b_cash0 - 1200, "B : 10 blés en stock, débité de 12,00 € (avant %d, après %d)" % [b_cash0, _st(B).cash()])
-	_check(await _wait(func() -> bool: return _st(A).cash() == a_cash0 + 1200, 15.0), "A voit son solde augmenter de 12,00 € sans rien demander (avant %d, après %d)" % [a_cash0, _st(A).cash()])
+	_check(_st(B).stock("wheat") == 10 and _st(B).cash() == b_cash0 - 1212, "B : 10 blés en stock, débité de 12,00 € (avant %d, après %d)" % [b_cash0, _st(B).cash()])
+	_check(await _wait(func() -> bool: return _st(A).cash() == a_cash0 + 1188, 15.0), "A voit son solde augmenter de 12,00 € sans rien demander (avant %d, après %d)" % [a_cash0, _st(A).cash()])
 	_check(a_events.has("ListingSold"), "A reçoit l'événement de vente")
 	_check(await _wait(func() -> bool: return _st(B).foreign_listings.is_empty(), 15.0), "l'annonce disparaît de l'écran de B")
 	var rgone: CommandResult = await _cmd(B, "BuyListing", {"listing_id": int(offer["id"]), "qty": 10})
 	_check(not rgone.accepted and rgone.reason_code == "listing_gone", "racheter une annonce épuisée : refus listing_gone (reçu %s)" % rgone.reason_code)
 	var replay: CommandResult = await _send(B, buy)   # même command_id, même contenu
 	_check(replay.accepted and replay.replayed, "même command_id rejoué : résultat d'origine restitué (replayed)")
-	_check(_st(B).cash() == b_cash0 - 1200 and _st(B).stock("wheat") == 10, "rejeu : toujours un seul débit et une seule livraison")
+	_check(_st(B).cash() == b_cash0 - 1212 and _st(B).stock("wheat") == 10, "rejeu : toujours un seul débit et une seule livraison")
 	var conflict := GameCommand.make("BuyListing", {"listing_id": int(offer["id"]), "qty": 3})
 	conflict.command_id = buy.command_id
 	var rconf: CommandResult = await _send(B, conflict)

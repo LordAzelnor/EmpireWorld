@@ -61,7 +61,7 @@ Chaque système est détaillé dans son document. Ici, leur rôle et leurs inter
 - **Structure de propriété (validée)** : `Joueur → Société → Entreprise(s) → Parcelles → Bâtiments`.
   - La **société** est la personne morale du joueur : elle porte les **liquidités** (un total unique, toutes entreprises confondues, que le joueur utilise librement), la notation de crédit, le niveau d'empire, la direction, les parts émises en bourse et les contrats.
   - L'**entreprise** est **créée par le joueur dès le début du jeu**. Elle a un **type** (l'une des six familles d'activité) qui détermine les parcelles sur lesquelles elle peut s'installer et les bâtiments de production qu'elle peut construire (D-28). Elle **possède les parcelles que le joueur achète**, ses bâtiments, ses stocks et ses employés, et a **ses propres statistiques** (production, chiffre d'affaires, charges, marge). **Il n'y a pas de location.**
-  - **Pas de plafond d'entreprises propre** (D-25) : un joueur peut avoir **autant d'entreprises que de parcelles** ; c'est le plafond de **parcelles** (D-29, selon le niveau) qui limite. L'**intégration verticale** passe par plusieurs entreprises de familles différentes.
+  - **Pas de plafond d'entreprises propre** (D-25) : un joueur peut avoir **autant d'entreprises que de parcelles**. Le prix de la prochaine parcelle suit le barème de rang D-29. L'**intégration verticale** passe par plusieurs entreprises de familles différentes.
   - Chaque parcelle achetée est rattachée à une entreprise du joueur dont le **type est compatible** avec celui de la parcelle (D-28).
   - **Vendre = mettre une parcelle aux enchères** (construite ou non) : la parcelle, ses bâtiments et les stocks de ces bâtiments changent de propriétaire ; **les employés restent au joueur** et deviennent disponibles ; l'entreprise continue d'exister (D-23 et D-26). Voir `MAP_AND_LAND.md` §7.
   - **Les employés appartiennent au joueur**, pas à l'entreprise ni à la parcelle : ils s'**achètent** (à un autre joueur ou au pool PNJ) et s'affectent aux bâtiments de n'importe laquelle de ses entreprises (D-07, `EMPLOYEES.md`).
@@ -70,7 +70,7 @@ Chaque système est détaillé dans son document. Ici, leur rôle et leurs inter
 - **Règles** : un bâtiment a un niveau, une capacité, des slots d'employés (opérationnels, cadre), une consommation d'énergie, un coût d'entretien.
 - **Interactions** : parcelle (bonus), employés (productivité), économie (recettes), finance (entretien, amortissement), progression (déblocage).
 - **Données** : `BuildingDef` (statique), `BuildingState` (dynamique : niveau, état d'usure, recette active, stocks locaux).
-- **Limites** : nombre de slots plafonné par la surface ; nombre de parcelles plafonné par niveau (D-29), nombre d'entreprises ≤ nombre de parcelles.
+- **Limites** : nombre de slots plafonné par la surface ; prix des parcelles croissant par rang d'achat (D-29), nombre d'entreprises ≤ nombre de parcelles.
 - **Risques d'équilibrage** : bâtiments « obligatoires » écrasant la diversité ; rendement du niveau supérieur trop rentable (pas de rendements décroissants).
 - **Évolutions** : fusions, filiales, améliorations spécialisées, usure et maintenance.
 
@@ -246,7 +246,7 @@ Principe : **les définitions (produits, recettes, bâtiments, raretés, courbes
 | D-26 | Vente d'une parcelle construite | **Validée (révisée)** : vendre = enchère de la parcelle ; sont cédés les bâtiments et les stocks de ces bâtiments ; **les employés restent au joueur** ; l'entreprise subsiste | MAP, ECO |
 | D-27 | Règles des enchères | **Validée** : durée 6/12/24/48 h réelles (défaut 24 h), un seul bouton « Enchérir +X » (pas prédéfini), prolongation anti-sniping de 10 min, séquestre de la mise, prix de départ ≥ 50 % de la valeur estimée ; raretés S et A vendues par enchère système, les autres au prix d'achat | MAP |
 | D-28 | Types de parcelle | **Validée (révisée)** : type de parcelle = type d'entreprise (6 familles) ; une entreprise ne construit que sur une parcelle de son type ; les parcelles **mixtes** (2 types) sont plus rares, rareté C ou supérieure | MAP |
-| D-29 | Prix du foncier | Prix de base × 1,035^N, arrondi au centime. N compte les terrains détenus dans ce monde par toutes les entreprises du joueur. | PROG, MAP |
+| D-29 | Prix du foncier | Plancher H du rang N + 1 × (coefficient de rareté + gain industriel / marge étalon). N compte les terrains actuellement détenus dans le monde. [Atelier foncier](ATELIER_FONCIER.md) | PROG, MAP |
 | D-30 | Niveau requis par rareté | H/G/F : 1 ; E : 3 ; D : 6 ; C : 10 ; B : 16 ; A : 24 ; S : 32 (S et A uniquement par enchère système) | PROG, MAP |
 | D-31 | Direction artistique | **Validée** : graphismes et menus type Clash of Clans, carte du monde type Grepolis ; **style simple, il suffit que ça ressemble** ; aucun asset repris | GDD, TECH |
 | D-32 | Pool de candidats PNJ | Achetables à la valeur estimée × 1,15, rareté plafonnée à B ; S et A mis aux enchères système | EMP |

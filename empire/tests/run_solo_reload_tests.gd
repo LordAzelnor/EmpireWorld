@@ -36,7 +36,7 @@ func _initialize() -> void:
 		if str(d["family"]) == "agriculture" and str(d["family2"]) == "" and ["E", "F", "G", "H"].has(str(d["rarity"])):
 			pid = int(d["id"])
 			break
-	check(a.submit(GameCommand.make("AcquireParcel", {"parcel_id": pid})).accepted, "solo : parcelle")
+	check(a.submit(GameCommand.make("AcquireParcel", {"parcel_id": pid,"price_cents":rs.purchase_price(a._parcels[pid],0)})).accepted, "solo : parcelle")
 	check(a.submit(GameCommand.make("BuildBuilding", {"parcel_id": pid, "building_id": "field_wheat"})).accepted, "solo : champ de blé")
 	var bid: int = int(a.state.building_on(pid)["id"])
 	check(a.submit(GameCommand.make("AssignEmployee", {"employee_id": LocalAuthority.STARTER_ID, "building_id": bid})).accepted, "solo : employé affecté")

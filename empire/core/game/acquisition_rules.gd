@@ -5,9 +5,9 @@ extends RefCounted
 ## Ordre des vérifications = ordre des messages affichés au joueur.
 
 ## Résultat : { ok, reason, price, enterprise_id (-1 = en créer une), creates_enterprise }
-static func check(rs: Ruleset, state: GameState, parcel: Dictionary) -> Dictionary:
+static func check(rs: Ruleset, state: GameState, parcel: Dictionary, auction: bool = false, escrow: int = 0) -> Dictionary:
 	var rarity: String = str(parcel["rarity"])
-	var out: Dictionary = {"ok": false, "reason": "", "price": rs.purchase_price(rarity, state.owned_count()),
+	var out: Dictionary = {"ok": false, "reason": "", "price": rs.purchase_price(parcel, state.owned_count()),
 		"enterprise_id": -1, "creates_enterprise": false, "family": ""}
 	if not state.has_society():
 		out["reason"] = "no_society"
@@ -15,7 +15,7 @@ static func check(rs: Ruleset, state: GameState, parcel: Dictionary) -> Dictiona
 	if state.owners.has(int(parcel["id"])) or state.world_owners.has(int(parcel["id"])):
 		out["reason"] = "parcel_taken"
 		return out
-	if rs.acquisition_mode(rarity) == "system_auction":
+	if auction != (rs.acquisition_mode(rarity) == "system_auction"):
 		out["reason"] = "auction_only"
 		return out
 	if not rs.can_acquire_rarity(state.level(), rarity):
@@ -41,7 +41,7 @@ static func check(rs: Ruleset, state: GameState, parcel: Dictionary) -> Dictiona
 			return out
 		out["creates_enterprise"] = true
 	out["enterprise_id"] = eid
-	if state.cash() < int(out["price"]):
+	if state.cash() + escrow < int(out["price"]):
 		out["reason"] = "insufficient_funds"
 		return out
 	out["ok"] = true

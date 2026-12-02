@@ -8,6 +8,9 @@ import { startDb } from './helpers/stack.js';
 test('registre historique : collision sans écriture, reprise et second passage', async () => {
   const db = await startDb();
   const pool = new pg.Pool({ connectionString: db.url });
+  // pg-pool peut terminer avant la fermeture effective de ses deux sockets inactives.
+  const closed = [];
+  pool.on('connect', client => closed.push(new Promise(resolve => client.once('end',resolve))));
   try {
     await migrate(db.url);
     await pool.query("INSERT INTO worlds (id,code,seed,epoch_ms,tick_ms) VALUES (9,'atlas',2026,0,1000)");
@@ -32,6 +35,7 @@ test('registre historique : collision sans écriture, reprise et second passage'
     assert.deepEqual((await pool.query('TABLE holdings')).rows, original);
   } finally {
     await pool.end();
+    await Promise.all(closed);
     await db.stop();
   }
 });

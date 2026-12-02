@@ -30,11 +30,16 @@ func _run() -> void:
 	a.save_path = ""  # jeu de test en mémoire
 	action(a, "ResetGame", {})
 	action(a, "FoundSociety", {"name":"Fonte Boa", "family":"agriculture"})
-	action(a, "AcquireParcel", {"parcel_id":570})
+	action(a, "AcquireParcel", {"parcel_id":570, "price_cents":a._rs.purchase_price(a._parcels[570],0)})
 	check(a.submit(GameCommand.make("BuildBuilding", {"parcel_id":570, "building_id":"field_wheat", "slot":1})).reason_code == "slot_locked", "deuxième site verrouillé")
 	a.state.society.level = 15
 	a.state.society.cash = 100000000
 	a.state.employees.append(EmployeeRules.starter(a._rs, "commerce", 1000001, "Camille"))
+	var fonte_boa: Dictionary = a._parcels[570]
+	var land_price := a._rs.purchase_price(fonte_boa,39)
+	check(a._rs.works_quote("orchard",0,10).total == 11638000,"devis verger du niveau 1 à 10")
+	check(is_equal_approx(a._rs.project_gain(fonte_boa,a._rs.building("orchard")),160.0) and a._rs.project_gain(fonte_boa,a._rs.building("supermarket")) == 0.0,"projet spécialisé ou hors spécialité")
+	check(a._rs.purchase_price(fonte_boa,39) == land_price,"foncier indépendant du projet")
 	_check_three_sites(a)
 	action(a, "BuildBuilding", {"parcel_id":570, "slot":0, "building_id":"orchard"})
 	action(a, "BuildBuilding", {"parcel_id":570, "slot":1, "building_id":"supermarket"})
@@ -55,14 +60,14 @@ func _run() -> void:
 			other = int(plot.id)
 			break
 	check(other > 0, "parcelle de comparaison")
-	action(a, "AcquireParcel", {"parcel_id":other, "price_cents":a._rs.purchase_price(a._parcels[other].rarity, 1)})
+	action(a, "AcquireParcel", {"parcel_id":other, "price_cents":a._rs.purchase_price(a._parcels[other], 1)})
 	action(a, "BuildBuilding", {"parcel_id":other, "building_id":"orchard", "slot":0})
 	var neutral := a.state.building_on(other,0)
 	var favored_rate := a.production_mult(orchard,0)
-	action(a, "AssignEmployee", {"employee_id":LocalAuthority.STARTER_ID, "building_id":neutral.id})
-	var normal_rate := a.production_mult(neutral,0)
-	check(not neutral.favored and orchard.favored and favored_rate == normal_rate * (1000 + int(a._rs.levels.terrain_bonus_permille)) / 1000, "bonus agricole mesuré")
-	action(a, "AssignEmployee", {"employee_id":LocalAuthority.STARTER_ID, "building_id":orchard.id})
+	var move := a.submit(GameCommand.make("AssignEmployee", {"employee_id":LocalAuthority.STARTER_ID, "building_id":neutral.id}))
+	check(not move.accepted and move.detail.contains("Fonte Boa"), "réaffectation refusée avec parcelle")
+	var normal_rate := EmployeeRules.team_yield_permille(a._rs, [a.state.employee(LocalAuthority.STARTER_ID)], "agriculture")
+	check(not neutral.favored and orchard.favored and favored_rate == normal_rate * 1100 / 1000, "cadence agricole +10 %")
 	game._open_parcel_view(570, 0)
 	await create_timer(0.25).timeout
 	for slot in [1, 2, 0]:

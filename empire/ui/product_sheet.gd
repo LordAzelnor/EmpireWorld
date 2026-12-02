@@ -342,7 +342,8 @@ func _update() -> void:
 			pm0 = int(r["unit"]) * 1000 / maxi(int(_info["ref_cents"]), 1)
 			rate = int(_info["market_flow_milli"]) * int(_info["market_quality"]) / 1000 * _speed_pm(pm0) / 1000
 			rev_pm = int(_info["market_revenue"])
-		_total.text = Money.format_short(int(r["qty"]) * int(r["unit"]) * rev_pm / 1000)
+		var gross := int(r["qty"]) * int(r["unit"])
+		_total.text = Money.format_short(gross * rev_pm / 1000) if is_shelf else TradeRules.quote_text(TradeRules.settlement(get_node("/root/DataRegistry").ruleset, gross), false)
 		if rate > 0:
 			var mh: int = int(ceil(float(int(r["qty"])) * 1000.0 * 1000.0 / float(rate)))   # millièmes d'heure de jeu pour tout écouler
 			var real_t: String = ProductionRules.real_text(ProductionRules.real_seconds(mh, float(_info.get("tick_s", 150.0)))).replace(".", ",")

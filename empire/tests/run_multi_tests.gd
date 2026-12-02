@@ -48,6 +48,9 @@ func _pick(rarities: Array, family: String, skip: Array = []) -> int:
 
 
 func _do(hid: int, type: String, payload: Dictionary = {}) -> Dictionary:
+	if type == "AcquireParcel" and not payload.has("price_cents"):
+		var a: LocalAuthority = _host.engines[hid]
+		payload.price_cents = a._rs.purchase_price(a._parcels[int(payload.parcel_id)], a.state.owned_count())
 	var out: Dictionary = _host.process_command(hid, {"command_id": "t", "type": type, "payload": payload})
 	_host.confirm(int(out["token"]))
 	return out
@@ -158,8 +161,8 @@ func test_shared_world() -> void:
 	var a_cash: int = _cash(1)
 	var buy: Dictionary = _do(2, "BuyListing", {"listing_id": lid, "qty": 10})
 	check(_ok(buy), "B achète le lot de A")
-	check_eq(_cash(2), b_cash - 10 * unit, "B débité de 10 × prix")
-	check_eq(_cash(1), a_cash + 10 * unit, "A crédité du prix plein (aucun frais dans les règles)")
+	check_eq(_cash(2), b_cash - 1212, "B débité de 10 × prix")
+	check_eq(_cash(1), a_cash + 1188, "A crédité du net après commission")
 	check_eq(_stock(2, "wheat"), 10, "B reçoit 10 blés dans son entrepôt")
 	check_eq(int((_host.engines[1] as LocalAuthority).state.society["sales_total"]), 10 * unit, "chiffre d'affaires de A")
 	check_eq(_events(buy, "ListingSold", 1).size(), 1, "A reçoit « ListingSold » (privé)")
@@ -180,7 +183,7 @@ func test_shared_world() -> void:
 	check(_ok(rb) != _ok(rc), "une seule des deux ventes aboutit")
 	check_eq(_reason(rc), "listing_gone", "le perdant reçoit un motif explicite")
 	check_eq(_cash(3), c0, "le perdant conserve son argent")
-	check_eq(_cash(2), b0 - 5 * unit, "le gagnant est débité une seule fois")
+	check_eq(_cash(2), b0 - 606, "le gagnant est débité une seule fois")
 	check_eq(_stock(3, "wheat"), 0, "le perdant ne reçoit rien")
 
 	# Annulation : le reliquat retourne dans l'entrepôt d'origine
@@ -258,7 +261,7 @@ func test_revert() -> void:
 	var cash0: int = _cash(1)
 	var pa: int = _pick(["E", "F", "G", "H"], "agriculture", _host.owners_all.keys())
 	var engine: LocalAuthority = _host.engines[1]
-	var quote := engine._rs.purchase_price(engine._parcels[pa].rarity, engine.state.owned_count())
+	var quote := engine._rs.purchase_price(engine._parcels[pa], engine.state.owned_count())
 	var out: Dictionary = _host.process_command(1, {"command_id": "x", "type": "AcquireParcel", "payload": {"parcel_id": pa, "price_cents": quote}})
 	check(_ok(out), "acquisition avant annulation")
 	check(_cash(1) < cash0, "argent débité en mémoire")

@@ -1,4 +1,6 @@
 {
+	"buyer_fee_bps": 100,
+	"seller_fee_bps": 100,
 	"max_order_hours": 24,
 	"price_speed_permille": [
 		[

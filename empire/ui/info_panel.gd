@@ -31,7 +31,7 @@ func _init(title: String = "") -> void:
 	center.add_child(card)
 	var outer := VBoxContainer.new()
 	outer.custom_minimum_size = Vector2(900, 0)
-	if title == "Classement":
+	if title in ["Classement","Devis de travaux","Enchère foncière","Céder ce terrain nu"]:
 		resized.connect(_size_ranking.bind(outer))
 		_size_ranking(outer)
 	outer.add_theme_constant_override("separation", 14)
@@ -77,6 +77,11 @@ func _size_ranking(outer: Control) -> void:
 		outer.custom_minimum_size.x = UiTheme.sp(minf(660.0, UiTheme.window_size().x * 0.84))
 	else:
 		outer.custom_minimum_size.x = 900.0
+
+
+func form_card(title: String) -> VBoxContainer:
+	_clear()
+	return _card(title)
 
 
 func title_text() -> String:

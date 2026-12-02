@@ -80,7 +80,7 @@ export class World {
     });
     const { holdings, versions } = await loadWorldRows(this.pool, this.worldId);
     this.versions = versions;
-    const r = await this.link.request('reset', { tick: this.tick, holdings });
+    const r = await this.link.request('reset', { tick: this.tick, tick_ms: this.tickMs, holdings });
     if (!r.ok) throw new Error('chargement du monde refusé par le serveur de jeu');
     this.log('monde chargé', `tick ${this.tick}, ${holdings.length} société(s)`);
   }
@@ -160,6 +160,12 @@ export class World {
     if (typeof commandId !== 'string' || !COMMAND_ID.test(commandId)) throw new HttpError(400, 'bad_command_id', 'command_id invalide (8 à 64 caractères : lettres, chiffres, _ -)');
     if (typeof type !== 'string' || !COMMAND_TYPE.test(type)) throw new HttpError(400, 'bad_type', 'type de commande invalide');
     if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) throw new HttpError(400, 'bad_payload', 'payload invalide');
+    if (['AcquireParcel', 'CedeParcel', 'PlaceLandBid'].includes(type)) {
+      for (const key of ['parcel_id', 'rank', 'price_cents', 'bid_cents', 'last_bid_cents']) {
+        if (key in payload && (!Number.isSafeInteger(payload[key]) || payload[key] < 0))
+          throw new HttpError(400, 'bad_payload', 'Le devis doit contenir des montants et identifiants entiers valides.');
+      }
+    }
     if (type === 'RenameSociety') companyName(payload.name);
     const requestHash = crypto.createHash('sha256').update(canonical({ type, payload })).digest('hex');
     this.checkRate(account.accountId);
@@ -173,10 +179,10 @@ export class World {
         if (prev.request_hash !== requestHash) throw new HttpError(409, 'command_conflict', 'ce command_id a déjà servi pour une autre commande');
         return { ...prev.result, command_id: commandId, type: prev.type, replayed: true };
       }
-      const out = await this.link.request('command', { holding_id: account.holdingId, command: { command_id: commandId, type, payload } });
+      const out = await this.link.request('command', { holding_id: account.holdingId, elapsed_ms: Date.now() - this.epochMs, command: { command_id: commandId, type, payload } });
       if (!out.ok) throw new HttpError(503, 'game_error', out.error || 'erreur du serveur de jeu');
       const result = out.result;
-      const cmd = { accountId: account.accountId, commandId, holdingId: account.holdingId, type, requestHash, accepted: result.accepted, reason: result.reason || '', result: { accepted: result.accepted, reason: result.reason || '', events: result.events, tick: out.tick }, tick: out.tick };
+      const cmd = { accountId: account.accountId, commandId, holdingId: account.holdingId, type, requestHash, accepted: result.accepted, reason: result.reason || '', result: { accepted: result.accepted, reason: result.reason || '', detail: result.detail || '', events: result.events, tick: out.tick }, tick: out.tick };
       let res;
       try {
         res = await commitBatch(this.pool, { worldId: this.worldId, rows: out.rows, versions: this.versions, events: out.events, deadlines: out.deadlines, tick: out.tick, command: cmd, trade: out.trade, hooks: this.hooks });

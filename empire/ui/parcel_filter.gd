@@ -20,6 +20,7 @@ const TOP: float = 170.0   # juste sous la légende dessinée par la carte (y 11
 var _hidden: Dictionary = {"state": {}, "family": {}, "rarity": {}}
 var _families: Array = []   # [[id, libellé, couleur]] fourni par main.gd (types de parcelle du jeu)
 var _tab: String = "state"
+var _empty_results := false
 var _button: Button
 var _catcher: Control
 var _panel: PanelContainer
@@ -106,7 +107,11 @@ func _init() -> void:
 	_button.offset_left = -_w * 0.5
 	_button.offset_right = _w * 0.5
 	_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_button.pressed.connect(toggle)
+	_button.pressed.connect(func() -> void:
+		if _empty_results:
+			show_all()
+		else:
+			toggle())
 	add_child(_button)
 	var chevron: UiIcon = UiIcon.make(UiIcon.Kind.DOWN, _h * 0.5)   # pictogramme dessiné, pas un glyphe de police
 	chevron.name = "Chevron"
@@ -166,6 +171,11 @@ func _init() -> void:
 		_add_row("state", str(s[0]), str(s[1]), s[2], "")
 	for r: String in RARITIES:
 		_add_row("rarity", r, "Rareté %s" % r, WorldMapView.RARITY_COLORS.get(r, Color.GRAY), r)
+	var buyable := Button.new()
+	buyable.text = "Achetables"
+	UiTheme.atlas_button(buyable, "primary", _h, UiTheme.fs(22, 14))
+	buyable.pressed.connect(only_buyable)
+	box.add_child(buyable)
 	_all = Button.new()
 	_all.text = "Tout afficher"
 	UiTheme.atlas_button(_all, "primary", _h, UiTheme.fs(22, 14))
@@ -245,6 +255,11 @@ func _toggle(tab: String, id: String) -> void:
 	changed.emit(hidden())
 
 
+func only_buyable() -> void:
+	set_hidden({"state": ["owned", "auction", "locked"]})
+	close()
+
+
 func show_all() -> void:
 	if hidden_count() == 0:
 		return
@@ -318,10 +333,23 @@ func _refresh() -> void:
 		tb.text = str(t[1]) if off == 0 else "%s · %d/%d" % [str(t[1]), total - off, total]
 		UiTheme.atlas_button(tb, "primary" if tab == _tab else "secondary", _h, UiTheme.fs(22, 14))
 		tb.accessibility_name = "Filtrer par %s" % str(t[1]).to_lower() + ("" if off == 0 else ", %d masqués" % off)
+	_refresh_caption()
+
+
+func show_empty_results(empty: bool) -> void:
+	if empty != _empty_results:
+		_empty_results = empty
+		_refresh_caption()
+
+
+func _refresh_caption() -> void:
 	var n: int = hidden_count()
 	_button.text = "Filtrer les parcelles" if n == 0 else "Filtre actif · %d masqué%s" % [n, "s" if n > 1 else ""]
 	_button.add_theme_color_override("font_color", UiTheme.A_TEXT if n == 0 else UiTheme.A_FOCUS)
 	_button.accessibility_name = "Filtrer les parcelles" + ("" if n == 0 else ", filtre actif")
+	if n > 0 and _empty_results:
+		_button.text = "Aucun résultat · Effacer"
+		_button.accessibility_name = "Aucun résultat. Effacer le filtre"
 	_all.disabled = n == 0
 
 

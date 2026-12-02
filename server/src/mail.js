@@ -2,8 +2,9 @@ import crypto from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import nodemailer from 'nodemailer';
 import { tx } from './db.js';
+import { RESET_MINUTES } from './recovery.js';
 import { digest } from './account.js';
-import { confirmationEmail } from './confirmation_email.js';
+import { confirmationEmail, CONFIRM_HOURS } from './confirmation_email.js';
 
 export function mailTransport(config) {
   if (config.mailTransport) return config.mailTransport;
@@ -35,7 +36,23 @@ export function startMail(auth, config, log) {
           WHERE NOT confirmed AND send_due<=$1 ORDER BY send_due FOR UPDATE SKIP LOCKED LIMIT 1`,
           [now],
         );
-        if (!row) return false;
+        if (!row) {
+          const { rows: [reset] } = await c.query('SELECT * FROM password_resets WHERE send_due<=$1 ORDER BY send_due FOR UPDATE SKIP LOCKED LIMIT 1',[now]);
+          if (!reset) return false;
+          const secret = crypto.randomBytes(32).toString('base64url');
+          const url = link(config, 'reset', secret);
+          try {
+            await transport.sendMail({ from: config.mailFrom, to: reset.address, subject: 'Réinitialise ton mot de passe Empire World',
+              text: `Choisis un nouveau mot de passe dans les ${RESET_MINUTES} minutes. Ce lien est à usage unique.\n\n${url}\n\nSi tu n’as pas demandé ce changement, ignore ce message.` });
+          } catch {
+            await c.query('UPDATE password_resets SET attempts=attempts+1,send_due=$2 WHERE address=$1',
+              [reset.address, new Date(+now+60000*Math.min(60,2**Math.min(6,reset.attempts)))]);
+            return true;
+          }
+          await c.query('UPDATE password_resets SET token_hash=$2,expires_at=$3,send_due=NULL WHERE address=$1',
+            [reset.address,digest(secret),new Date(+now+RESET_MINUTES*60000)]);
+          return true;
+        }
         const token = crypto.randomBytes(32).toString('base64url');
         try {
           await transport.sendMail({
@@ -54,7 +71,7 @@ export function startMail(auth, config, log) {
         }
         await c.query(
           'UPDATE account_emails SET token_hash=$2,token_expires_at=$3,send_due=NULL WHERE address=$1',
-          [row.address, digest(token), new Date(+now + 86400000)],
+          [row.address, digest(token), new Date(+now + CONFIRM_HOURS * 3600000)],
         );
         return true;
       });

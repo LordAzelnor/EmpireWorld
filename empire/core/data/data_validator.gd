@@ -73,11 +73,6 @@ static func _check_levels(levels: Dictionary, errs: PackedStringArray) -> void:
 		for i in range(1, slots.size()):
 			if int(slots[i]) <= int(slots[i-1]) or int(slots[i]) > int(levels.max_level):
 				errs.append("levels : palier d’activité invalide")
-	var rate := int(levels.get("land_growth_bps", -1))
-	if rate < 0 or rate > 10000:
-		errs.append("levels : taux foncier invalide")
-	if int(levels.get("terrain_bonus_permille", -1)) < 0:
-		errs.append("levels : bonus de terrain invalide")
 
 
 static func _check_world(world: Dictionary, rarity_ids: Array, errs: PackedStringArray) -> void:

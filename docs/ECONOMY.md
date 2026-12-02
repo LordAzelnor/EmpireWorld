@@ -68,7 +68,7 @@ Parcelle fertile → Blé ─► Moulin → Farine ─► Boulangerie → Pain �
                                    ▲                          ▲
                               Énergie (centrale)       Main-d'œuvre (marché employés)
 ```
-Chaque maillon peut être détenu par un joueur différent : c'est l'intégration verticale (gain de marge, perte de flexibilité) contre la spécialisation (échanges, contrats). Un même joueur intègre verticalement en possédant plusieurs entreprises de familles différentes (autant d'entreprises que de parcelles, plafond D-29), chacune sur des parcelles de son type (D-28).
+Chaque maillon peut être détenu par un joueur différent : c'est l'intégration verticale (gain de marge, perte de flexibilité) contre la spécialisation (échanges, contrats). Un même joueur intègre verticalement en possédant plusieurs entreprises de familles différentes (autant d'entreprises que de parcelles, D-25), chacune sur des parcelles de son type (D-28).
 
 ### 3.4 Règles de production
 - Un bâtiment exécute **une recette active** (changement possible, avec coût d'arrêt et délai).

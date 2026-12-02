@@ -97,6 +97,7 @@ func _handle(line: String) -> void:
 		"reset":   # Node recharge tout le monde (démarrage du service, reconnexion)
 			var rs: Ruleset = _host.rs
 			_host = WorldHost.new(rs, _seed, _host.world)
+			_host.tick_milliseconds = maxi(1, int(req.get("tick_ms", 150000)))
 			_host.set_tick(int(req.get("tick", 0)))
 			for rows in req.get("holdings", []):
 				_host.load_holding(rows)
@@ -105,7 +106,7 @@ func _handle(line: String) -> void:
 			_host.ensure_holding(int(req["holding_id"]))
 			_reply(rid, {"ok": true})
 		"command":
-			var out: Dictionary = _host.process_command(int(req["holding_id"]), req.get("command", {}))
+			var out: Dictionary = _host.process_command(int(req["holding_id"]), req.get("command", {}), int(req.get("elapsed_ms", -1)))
 			out["ok"] = not out.has("error")
 			_reply(rid, out)
 		"advance":
@@ -131,9 +132,9 @@ func _handle(line: String) -> void:
 				var d: Dictionary = p
 				if ids.size() >= int(req.get("count", 1)):
 					break
-				if ["E", "F", "G", "H"].has(str(d["rarity"])) and str(d["family"]) == str(req.get("family", "agriculture")) and str(d["family2"]) == "" and not skip.has(int(d["id"])):
+				if ["G", "H"].has(str(d["rarity"])) and str(d["family"]) == str(req.get("family", "agriculture")) and str(d["family2"]) == "" and not skip.has(int(d["id"])):
 					ids.append(int(d["id"]))
-					prices.append(_host.rs.purchase_price(d.rarity, clampi(int(req.get("owned", 0)), 0, 5250)))
+					prices.append(_host.rs.purchase_price(d, clampi(int(req.get("owned", 0)), 0, 5250)))
 			_reply(rid, {"ok": true, "ids": ids, "prices": prices})
 		"shutdown":
 			_reply(rid, {"ok": true})

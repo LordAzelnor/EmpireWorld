@@ -337,7 +337,7 @@ func _deliver(command: GameCommand) -> CommandResult:
 			if st == 200 and j.has("accepted"):
 				if _ws_ready:
 					_set_status("online")
-				if int(j.get("cursor", 0)) > cursor or str(j.get("reason", "")) == "land_price_changed":
+				if int(j.get("cursor", 0)) > cursor or str(j.get("reason", "")) in ["land_price_changed", "parcel_taken", "bid_changed"]:
 					await _sync(cursor, true)   # l'écran reflète le dernier état validé avant d'annoncer le résultat
 				return _result_from(j)
 			if st == 403:
@@ -359,6 +359,7 @@ func _result_from(j: Dictionary) -> CommandResult:
 	var res := CommandResult.new()
 	res.accepted = bool(j.get("accepted", false))
 	res.reason_code = str(j.get("reason", ""))
+	res.detail = str(j.get("detail", ""))
 	res.replayed = bool(j.get("replayed", false))
 	for e in j.get("events", []):
 		var ed: Dictionary = e

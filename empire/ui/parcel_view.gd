@@ -15,7 +15,7 @@ signal remove_order_pressed(line: int, index: int)
 signal parcel_picked(parcel_id: int)
 signal market_pressed()
 signal action_pressed(kind: String)
-signal purchase_requested(parcel_id: int, price_cents: int)
+signal purchase_requested(parcel_id: int, price_cents: int, rank: int)
 signal section_changed()
 signal hq_build_pressed(slot: int, kind: String)
 signal hq_upgrade_pressed(kind: String)
@@ -299,7 +299,7 @@ func _render() -> void:
 				btn.text = "Niv. %d" % int(site.unlock)
 			sites.add_child(btn)
 		if i.sites[i.activity_slot].get("favored", false):
-			_status_box.add_child(_lbl("Spécialité du terrain · cadence +%d %%" % int(_info.bonus_pct), 20, 12, UiTheme.GREEN))
+			_status_box.add_child(_lbl(str(i.sites[i.activity_slot].bonus_text), 20, 12, UiTheme.GREEN))
 	# état sous le terrain
 	if built:
 		var b: Dictionary = i["building"]
@@ -562,7 +562,7 @@ func _view_prod(b: Dictionary) -> void:
 		_line_card(b, ln)
 
 
-## Une ligne : libre (bouton « Démarrer une production »), ou en cours (produit, avancement, reste, « Arrêter »).
+## Une ligne : libre (bouton « Lancer la production »), ou en cours (produit, avancement, reste, « Arrêter »).
 ## Rien ne démarre tout seul : ni la construction, ni l'affectation d'un employé.
 func _line_card(b: Dictionary, d: Dictionary) -> void:
 	var li: int = int(d["index"])
@@ -590,7 +590,7 @@ func _line_card(b: Dictionary, d: Dictionary) -> void:
 			go_team.set_meta("tut", "goto_team")
 			v.add_child(go_team)
 		else:
-			var start_btn: Button = _abtn("Démarrer une production", "primary", func() -> void: _open_production_dialog(b, d))
+			var start_btn: Button = _abtn("Lancer la production", "primary", func() -> void: _open_production_dialog(b, d))
 			start_btn.set_meta("tut", "add_order")
 			v.add_child(start_btn)
 		return
@@ -696,7 +696,7 @@ func _open_production_dialog(b: Dictionary, d: Dictionary) -> void:
 	dlg.confirmed.connect(func(id: Variant, qty: int, _unit: int) -> void:
 		_add_recipe = int(id)
 		queue_pressed.emit(li, int(id), qty))
-	dlg.open({"kind": "production", "title": "Démarrer une production", "go_text": "Lancer la production", "tick_s": float(_info.get("tick_s", 150.0)),
+	dlg.open({"kind": "production", "title": "Lancer la production", "go_text": "Lancer la production", "tick_s": float(_info.get("tick_s", 150.0)),
 		"max_hours": int(_info.get("max_hours", 24)), "items": items, "select": select, "energy_milli": int(_info.get("energy_now_milli", 0))})
 
 
@@ -890,6 +890,7 @@ func _on_flow_step(kind: String, data: Dictionary) -> void:
 # --- Améliorations -----------------------------------------------------------------------------
 
 func _sec_upgrade(b: Dictionary) -> void:
+	_right.add_child(_abtn("Devis de travaux", "secondary", func() -> void: action_pressed.emit("quote")))
 	if bool(b["upgrading"]):
 		var wc: PanelContainer = _card(Color(0.3, 0.24, 0.08))
 		var wv := VBoxContainer.new()
@@ -932,6 +933,7 @@ func _sec_upgrade(b: Dictionary) -> void:
 # --- Entreprise (stats) ------------------------------------------------------------------------
 
 func _sec_stats() -> void:
+	_right.add_child(_abtn("Devis de travaux", "secondary", func() -> void: action_pressed.emit("quote")))
 	for sec in _info.get("stats", []):
 		var d: Dictionary = sec
 		var card: PanelContainer = _card()
@@ -964,12 +966,9 @@ func _sec_parcels() -> void:
 		v.add_child(UiTheme.label(str(d["title"]), 24, UiTheme.TEXT, 5))
 		_line(v, "%s · %s" % [str(d["region"]), str(d["summary"])], 17)
 		var pid: int = int(d["id"])
-		if bool(d["current"]):
-			h.add_child(UiTheme.chip("ICI", UiTheme.GOLD, 20))
-		else:
-			var ob: Button = _btn("Ouvrir", UiTheme.BLUE, 150, 52, func() -> void: parcel_picked.emit(pid), 19)
-			ob.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			h.add_child(ob)
+		var ob := _btn("Ici" if d.current else "Ouvrir", UiTheme.BLUE, 150, 52, func() -> void: parcel_picked.emit(pid), 19)
+		ob.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		h.add_child(ob)
 		_right.add_child(card)
 	if (_info.get("parcels", []) as Array).is_empty():
 		_right.add_child(UiTheme.label("Tu ne possèdes aucune parcelle.", 20, UiTheme.TEXT_SOFT, 3))
@@ -978,17 +977,18 @@ func _sec_parcels() -> void:
 # --- Terrain nu / libre ------------------------------------------------------------------------
 
 func _sec_zone() -> void:
+	_right.add_child(_abtn("Devis de travaux", "secondary", func() -> void: action_pressed.emit("quote")))
 	var i: Dictionary = _info
 	var c: PanelContainer = _card()
 	var v := VBoxContainer.new()
 	c.add_child(v)
-	v.add_child(UiTheme.label("Terrain libre", 26, UiTheme.GOLD, 5))
+	v.add_child(UiTheme.label("Terrain occupé" if i.get("foreign_owner",false) else "Terrain libre", 26, UiTheme.GOLD, 5))
 	for r in i.get("rows", []):
 		_line(v, "%s : %s" % [str((r as Array)[1]), str((r as Array)[2])], 20, UiTheme.TEXT)
 	_right.add_child(c)
 	var act: String = str(i.get("action", "blocked"))
 	if act == "acquire":
-		_right.add_child(_btn("Acheter · %s" % str(i["price_text"]), UiTheme.GREEN, 0, 64, func() -> void: purchase_requested.emit(int(i.id), int(i.price)), 22))
+		_right.add_child(_btn("Acheter · %s" % str(i["price_text"]), UiTheme.GREEN, 0, 64, func() -> void: purchase_requested.emit(int(i.id), int(i.price), int(i.rank)), 22))
 	elif act == "bid":
 		_right.add_child(_btn("Enchérir · %s" % str(i["price_text"]), UiTheme.ORANGE, 0, 64, func() -> void: action_pressed.emit("bid"), 22))
 	else:
@@ -1005,6 +1005,9 @@ func _sec_zone() -> void:
 
 
 func _sec_build() -> void:
+	_right.add_child(_abtn("Devis de travaux", "secondary", func() -> void: action_pressed.emit("quote")))
+	if not _info.get("has_activity",false):
+		_right.add_child(_abtn("Céder le terrain nu", "secondary", func() -> void: action_pressed.emit("cede")))
 	var list: Array = _info["buildable"]
 	if list.is_empty():
 		_right.add_child(UiTheme.label("Aucun bâtiment constructible ici.", 22, UiTheme.TEXT_SOFT, 3))
@@ -1020,7 +1023,7 @@ func _sec_build() -> void:
 		v.add_child(_preview_button(str(d.id), str(d.name)))
 		_line(v, str(d["recipe_text"]), 18)
 		if d.get("favored", false):
-			_line(v, "Spécialité du terrain · cadence +%d %%" % int(_info.bonus_pct), 18, UiTheme.GREEN)
+			_line(v, str(d.bonus_text), 18, UiTheme.GREEN)
 		var bid: String = str(d["id"])
 		var can: bool = bool(d["available"]) and bool(d["level_ok"]) and bool(d["affordable"])
 		var label: String

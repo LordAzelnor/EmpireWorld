@@ -24,6 +24,7 @@ var energy_ready: bool = false     # la réserve a-t-elle été initialisée ? (
 var legacy_energy: Dictionary = {} # ancienne énergie par parcelle (migration)
 var tick: int = 0                  # heures de jeu écoulées (temps autoritaire)
 ## Monde partagé (multijoueur) — jamais sauvegardé ici : fourni par le serveur dans la copie envoyée au client. Vides en solo.
+var world_bids: Dictionary = {}
 var world_owners: Dictionary = {}     # id de parcelle -> { holding, name } pour TOUTES les sociétés du monde
 var world_players: Array = []         # profils publics des AUTRES joueurs du monde en ligne (voir RankingRules.world_entry) ; jamais sauvegardé
 var foreign_listings: Array = []      # annonces de produits publiées par les AUTRES joueurs (voir TradeRules.public_listing)
@@ -244,7 +245,7 @@ static func from_dict(d: Dictionary) -> GameState:
 		if lines.is_empty():   # ancienne sauvegarde : une seule ligne en continu
 			lines.append({"queue": [{"recipe": int(bd.get("recipe_idx", 0)), "left": -1, "made": 0, "qty0": 0}], "acc": 0, "legacy_progress": int(bd.get("progress", 0)), "running": bool(bd.get("running", false))})
 		s.buildings.append({"id": int(bd["id"]), "parcel_id": int(bd["parcel_id"]), "enterprise_id": int(bd["enterprise_id"]),
-			"slot": int(bd.get("slot", 0)), "favored": bool(bd.get("favored", false)),
+			"slot": int(bd.get("slot", 0)), "effects": bd.get("effects", {}), "favored": bool(bd.get("favored", false)),
 			"type": str(bd["type"]), "level": int(bd.get("level", 1)), "progress": int(bd.get("progress", 0)), "running": bool(bd.get("running", false)),
 			"lines": lines, "upgrade_to": int(bd.get("upgrade_to", 0)), "upgrade_left": int(bd.get("upgrade_left", 0)), "cycles": int(bd.get("cycles", 0))})
 	var inv: Dictionary = d.get("inventory", {})   # ancienne sauvegarde : inventaire global
@@ -273,6 +274,7 @@ static func from_dict(d: Dictionary) -> GameState:
 			"qty0": int(ld.get("qty0", ld.get("qty", 1))), "sold": int(ld.get("sold", 0)), "earned": int(ld.get("earned", 0)), "acc": int(ld.get("acc", 0)), "src": _src_from(ld.get("src", []))})
 	for h in d.get("hired_candidates", []):
 		s.hired_candidates.append(int(h))
+	s.world_bids = d.get("world_bids", {})
 	var wo: Dictionary = d.get("world_owners", {})
 	for k in wo:
 		s.world_owners[int(k)] = {"holding": int((wo[k] as Dictionary)["holding"]), "name": str((wo[k] as Dictionary).get("name", ""))}

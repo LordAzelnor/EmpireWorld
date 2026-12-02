@@ -16,7 +16,10 @@ var _focus: Dictionary = {}          # {eid, product} : entrepôt et produit à 
 var _focus_nodes: Dictionary = {}    # eid -> carte de l'entrepôt
 
 
-func _init() -> void:
+var _stocks_only: bool
+
+func _init(stocks_only: bool = false) -> void:
+	_stocks_only = stocks_only
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var dim := ModalBackdrop.new()
 	dim.dismissed.connect(closed.emit)
@@ -40,18 +43,18 @@ func _init() -> void:
 	top.add_theme_constant_override("separation", 12)
 	outer.add_child(top)
 	top.add_child(UiIcon.make(UiIcon.Kind.FACTORY, 52))
-	var title: Label = UiTheme.label("Entreprises et parcelles", 38, UiTheme.GOLD, 8)
+	var title: Label = UiTheme.label("Mes stocks" if _stocks_only else "Entreprises et parcelles", UiTheme.fs(38, 18), UiTheme.GOLD, 8)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	top.add_child(title)
-	_cash_label = UiTheme.label("", 30, UiTheme.GOLD, 6)
+	_cash_label = UiTheme.label("", UiTheme.fs(30, 15), UiTheme.GOLD, 6)
 	_cash_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	top.add_child(_cash_label)
 	var close := Button.new()
-	close.custom_minimum_size = Vector2(64, 64)
+	close.custom_minimum_size = Vector2.ONE * maxf(64, UiTheme.tap())
 	UiTheme.style_button(close, UiTheme.RED, 20)
 	var x: UiIcon = UiIcon.make(UiIcon.Kind.CLOSE, 36)
-	x.position = Vector2(14, 12)
+	x.position = (close.custom_minimum_size - x.custom_minimum_size) * 0.5
 	close.add_child(x)
 	close.set_meta("tut", "panel_close")
 	close.pressed.connect(func() -> void: closed.emit())
@@ -77,8 +80,9 @@ func refresh(info: Dictionary) -> void:
 		c.queue_free()
 	_focus_nodes.clear()
 	for e in info.get("enterprises", []):
-		_box.add_child(_enterprise_card(e))
-	_box.add_child(_stock_card(info.get("stock", [])))
+		_box.add_child(_enterprise_stock(e) if _stocks_only else _enterprise_card(e))
+	if not _stocks_only:
+		_box.add_child(_stock_card(info.get("stock", [])))
 
 
 ## Ouvre l'entrepôt d'une entreprise : défile jusqu'à lui et met le produit en évidence (recherche « Ouvrir l'entrepôt »).
@@ -151,9 +155,9 @@ func _enterprise_stock(e: Dictionary) -> Control:
 	v.add_theme_constant_override("separation", 6)
 	box.add_child(v)
 	var stock: Array = e.get("stock", [])
-	v.add_child(UiTheme.label("Entrepôt de l'entreprise · capacité %d par produit" % int(e.get("capacity", 0)), 20, UiTheme.GOLD, 4))
+	v.add_child(UiTheme.label("%s · capacité %d par produit" % [str(e.name), int(e.get("capacity", 0))], UiTheme.fs(20, 14), UiTheme.GOLD, 4))
 	if stock.is_empty():
-		v.add_child(UiTheme.label("Vide : la production de cette entreprise y arrive unité par unité.", 18, UiTheme.TEXT_SOFT, 3))
+		v.add_child(UiTheme.label("Vide : la production de cette entreprise y arrive unité par unité.", UiTheme.fs(18, 12), UiTheme.TEXT_SOFT, 3))
 	for sv in stock:
 		var sd: Dictionary = sv
 		var hl: bool = int(_focus.get("eid", -1)) == eid and str(_focus.get("product", "")) == str(sd["id"])
@@ -167,15 +171,15 @@ func _enterprise_stock(e: Dictionary) -> Control:
 			pc.add_child(row)
 			holder = pc
 		v.add_child(holder)
-		var nl: Label = UiTheme.label("%s × %d" % [str(sd["name"]), int(sd["qty"])], 22, UiTheme.GOLD if hl else UiTheme.TEXT, 4)
+		var nl: Label = UiTheme.label("%s × %d" % [str(sd["name"]), int(sd["qty"])], UiTheme.fs(22, 14), UiTheme.GOLD if hl else UiTheme.TEXT, 4)
 		nl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(nl)
-		row.add_child(UiTheme.label("%s l'unité" % str(sd["price_text"]), 18, UiTheme.TEXT_SOFT, 3))
+		row.add_child(UiTheme.label("%s l'unité" % str(sd["price_text"]), UiTheme.fs(18, 12), UiTheme.TEXT_SOFT, 3))
 		var sell := Button.new()
-		sell.custom_minimum_size = Vector2(160, 48)
+		sell.custom_minimum_size = Vector2(160, maxf(48, UiTheme.tap()))
 		UiTheme.style_button(sell, UiTheme.GREEN, 14)
 		sell.text = "Vendre"
-		sell.add_theme_font_size_override("font_size", 20)
+		sell.add_theme_font_size_override("font_size", UiTheme.fs(20, 14))
 		var spid: String = str(sd["id"])
 		sell.pressed.connect(func() -> void: sell_from_pressed.emit(eid, spid))
 		sell.set_meta("tut", "sell_product")

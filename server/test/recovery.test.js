@@ -41,16 +41,16 @@ test('réseau coupé après validation : le rejeu du même command_id restitue l
     await assert.rejects(() => B.http('POST', '/v1/commands', { command_id: id, type: 'BuyListing', payload: { listing_id: lid, qty: 10 } }), 'la réponse n\'arrive jamais');
     // Côté base : l'achat est bien validé, une seule fois
     assert.equal(await count("SELECT count(*)::int AS n FROM events WHERE kind='ListingBought'"), 1);
-    assert.equal((await rawQuery(db.url, "SELECT cash_cents FROM holdings WHERE name = 'Soc-bastien'"))[0].cash_cents, bCash0 - 1200);
+    assert.equal((await rawQuery(db.url, "SELECT cash_cents FROM holdings WHERE name = 'Soc-bastien'"))[0].cash_cents, bCash0 - 1212);
     // Même command_id rejoué
     const again = await B.http('POST', '/v1/commands', { command_id: id, type: 'BuyListing', payload: { listing_id: lid, qty: 10 } });
     assert.equal(again.accepted, true); assert.equal(again.replayed, true);
     const stored = (await rawQuery(db.url, "SELECT result FROM commands WHERE command_id = $1", [id]))[0].result;
     assert.deepEqual(again.events, stored.events, 'résultat d\'origine restitué à l\'identique');
     assert.equal(await count("SELECT count(*)::int AS n FROM events WHERE kind='ListingBought'"), 1, 'une seule livraison');
-    assert.equal((await rawQuery(db.url, "SELECT cash_cents FROM holdings WHERE name = 'Soc-bastien'"))[0].cash_cents, bCash0 - 1200, 'un seul débit');
+    assert.equal((await rawQuery(db.url, "SELECT cash_cents FROM holdings WHERE name = 'Soc-bastien'"))[0].cash_cents, bCash0 - 1212, 'un seul débit');
     await S.sync();
-    assert.equal(S.cash, sCash0 + 1200, 'un seul crédit');
+    assert.equal(S.cash, sCash0 + 1188, 'un seul crédit');
     // Même identifiant, contenu différent : conflit
     const conflict = await B.http('POST', '/v1/commands', { command_id: id, type: 'BuyListing', payload: { listing_id: lid, qty: 9 } });
     assert.equal(conflict.status, 409); assert.equal(conflict.error, 'command_conflict');
@@ -89,13 +89,13 @@ test('panne entre la validation SQL et la diffusion WSS, puis redémarrage COMPL
     const upd = B2.updates[0];
     assert.ok(upd.events.some((e) => e.type === 'ListingBought'), 'événement manqué restitué à la reconnexion');
     assert.equal(B2.stock('wheat'), 10, 'livraison présente dans l\'état restitué');
-    assert.equal(B2.cash, bCash0 - 1200);
+    assert.equal(B2.cash, bCash0 - 1212);
     const again = await B2.http('POST', '/v1/commands', { command_id: id, type: 'BuyListing', payload: { listing_id: lid, qty: 10 } });
     assert.equal(again.replayed, true); assert.equal(again.accepted, true, 'résultat d\'origine, même après redémarrage');
     await B2.sync();
-    assert.equal(B2.cash, bCash0 - 1200, 'un seul débit'); assert.equal(B2.stock('wheat'), 10, 'une seule livraison');
+    assert.equal(B2.cash, bCash0 - 1212, 'un seul débit'); assert.equal(B2.stock('wheat'), 10, 'une seule livraison');
     const S2 = new Player(svc.base, 'serge'); await S2.login(); await S2.sync();
-    assert.equal(S2.cash, sCash + 1200, 'un seul crédit');
+    assert.equal(S2.cash, sCash + 1188, 'un seul crédit');
     assert.equal(await count("SELECT count(*)::int AS n FROM events WHERE kind='ListingBought'"), 2, 'deux achats au total dans ce fichier de tests (un par scénario), jamais deux pour la même commande');
     assert.equal(await count("SELECT count(*)::int AS n FROM commands WHERE command_id = $1", [id]), 1);
     B2.closeWs();

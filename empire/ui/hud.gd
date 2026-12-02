@@ -10,7 +10,7 @@ signal back_pressed()
 signal zoom_pressed(factor: float)
 signal home_pressed()
 signal action_pressed(kind: String, parcel_id: int)
-signal purchase_requested(parcel_id: int, price_cents: int)
+signal purchase_requested(parcel_id: int, price_cents: int, rank: int)
 signal modal_choice(id: String)
 signal card_changed()
 signal energy_pressed()
@@ -18,6 +18,8 @@ signal parcel_filter_changed(hidden: Dictionary)   # états de parcelles masqué
 
 const NAV: Array = [
 	["map", "Monde", UiIcon.Kind.MAP, "#3d9bff"],
+	["my_parcels", "Mes parcelles", UiIcon.Kind.PIN, "#b0d676"],
+	["my_stocks", "Mes stocks", UiIcon.Kind.FACTORY, "#ffbd68"],
 	["companies", "Entreprises", UiIcon.Kind.FACTORY, "#ff9f1c"],
 	["market", "Marché", UiIcon.Kind.COINS, "#4cd137"],
 	["employees", "Employés", UiIcon.Kind.PERSON, "#1dd1a1"],
@@ -137,6 +139,12 @@ func set_money_text(text: String) -> void:
 
 func set_parcels_text(text: String) -> void:
 	_parcels_label.text = text
+	if _nav_buttons.has("my_parcels"):
+		var btn: Button = _nav_buttons.my_parcels
+		var lbl: Label = btn.get_meta("nav_label")
+		lbl.text = "Trouver ma\npremière parcelle" if text == "0" else "Mes parcelles"
+		btn.accessibility_name = lbl.text.replace("\n", " ")
+		btn.custom_minimum_size.x = maxf(UiTheme.fs(132, 48), lbl.get_minimum_size().x + 16)
 
 
 func set_time_text(text: String) -> void:
@@ -327,6 +335,9 @@ func show_parcel(info: Dictionary) -> void:
 	if owned_here:
 		st_kind = UiIcon.Kind.STAR
 		st_text = "À toi"
+	elif info.get("foreign_owner", false):
+		st_kind = UiIcon.Kind.LOCK
+		st_text = "Occupée · %s" % str(info.owner_text)
 	elif action == "blocked":
 		st_kind = UiIcon.Kind.LOCK
 		st_text = "Libre · verrouillée"
@@ -375,7 +386,7 @@ func show_parcel(info: Dictionary) -> void:
 	body.add_child(details)
 	details.add_child(_a_row("Région", str(info.get("region", ""))))
 	details.add_child(_a_row("Rareté", "Rareté " + str(info["rarity"])))
-	details.add_child(_a_row("Propriétaire", str(info.get("owner_text", "")) if owned_here else "Aucun"))
+	details.add_child(_a_row("Propriétaire", str(info.get("owner_text", "")) if owned_here or info.get("foreign_owner",false) else "Aucun"))
 	details.add_child(_a_row("Niveau requis", str(info.get("required_level", 1))))
 	if buildings.size() > 1:
 		details.add_child(UiTheme.a_label("Constructions possibles", _s(12 if _compact else 20), UiTheme.A_SOFT, true))
@@ -412,7 +423,7 @@ func show_parcel(info: Dictionary) -> void:
 		actions.add_child(_a_action("Voir la parcelle", "", UiIcon.Kind.PIN, "secondary", min_h, func() -> void: action_pressed.emit("view", pid), "view"))
 		match action:
 			"acquire":
-				actions.add_child(_a_action("Acquérir", str(info["price_text"]), UiIcon.Kind.COINS, "primary", min_h, func() -> void: purchase_requested.emit(pid, int(info.price)), "acquire"))
+				actions.add_child(_a_action("Acquérir", str(info["price_text"]), UiIcon.Kind.COINS, "primary", min_h, func() -> void: purchase_requested.emit(pid, int(info.price), int(info.rank)), "acquire"))
 			"bid":
 				actions.add_child(_a_action("Enchérir", "", UiIcon.Kind.HAMMER, "primary", min_h, func() -> void: action_pressed.emit("bid", pid), "bid"))
 			_:
@@ -780,12 +791,15 @@ func set_nav(items: Array, active: String = "") -> void:
 		var name_label: Label = UiTheme.label(str((spec as Array)[1]), UiTheme.fs(18,9), UiTheme.TEXT, 4)
 		name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		col.add_child(name_label)
+		b.set_meta("nav_label", name_label)
 		b.add_child(col)
 		b.pressed.connect(func() -> void: nav_pressed.emit(id))
 		b.set_meta("tut", "nav_" + id)   # cible du tutoriel
 		_nav_row.add_child(b)
 		_nav_buttons[id] = b
 		_apply_nav_badge(id)
+	if _parcels_label != null:
+		set_parcels_text(_parcels_label.text)
 
 
 ## Mode « vue parcelle » : la carte n'est plus visible, donc ni zoom, ni retour, ni fiche flottante.

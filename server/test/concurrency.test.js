@@ -41,7 +41,7 @@ test('deux acheteurs, un seul lot : une vente aboutit, le perdant garde son arge
   const [winner, loser] = rb.accepted ? [B, C] : [C, B];
   assert.equal(loser.cash, loser === B ? b0 : c0, 'le perdant conserve son argent');
   assert.equal(loser.stock('wheat'), 0, 'le perdant ne reçoit rien');
-  assert.equal(winner.cash, (winner === B ? b0 : c0) - 600, 'le gagnant est débité une fois');
+  assert.equal(winner.cash, (winner === B ? b0 : c0) - 606, 'le gagnant est débité une fois');
   assert.equal(winner.stock('wheat'), 5);
   const debits = await rawQuery(db.url, "SELECT count(*)::int AS n FROM events WHERE kind='ListingBought'");
   assert.equal(debits[0].n, 1, 'une seule livraison dans le journal');

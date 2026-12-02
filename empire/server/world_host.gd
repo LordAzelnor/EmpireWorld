@@ -21,6 +21,7 @@ var owners_all: Dictionary = {}    # id de parcelle -> { holding, name } : parta
 
 var _sink: Array = []              # événements collectés pendant l'opération courante
 var _open: Dictionary = {}         # jeton ouvert : { token, pre: { holding -> état }, tick }
+var tick_milliseconds: int = 150000
 var _next_token: int = 1
 var _seq: int = 0
 var _trade: Dictionary = {}        # dernier échange entre joueurs de la commande en cours (décrit à la base pour ses gardes SQL)
@@ -42,6 +43,7 @@ func ensure_holding(hid: int) -> LocalAuthority:
 	a.dedupe_commands = false   # l'idempotence durable est celle de la base (par monde et par compte) ; une commande annulée peut être rejouée
 	a.setup(rs, seed_value, "", world)
 	a.state.tick = tick
+	a.tick_milliseconds = tick_milliseconds
 	a.state.world_owners = owners_all
 	a.event_emitted.connect(func(e: GameEvent) -> void: _sink.append({"holding_id": hid, "type": e.type, "payload": e.payload, "tick": e.tick}))
 	engines[hid] = a
@@ -125,7 +127,7 @@ func revert(token: int) -> bool:
 
 # --- Commandes -------------------------------------------------------------------------------
 
-func process_command(hid: int, cmd: Dictionary) -> Dictionary:
+func process_command(hid: int, cmd: Dictionary, elapsed_ms: int = -1) -> Dictionary:
 	if not _open.is_empty():
 		return {"error": "transaction_open"}
 	var a: LocalAuthority = ensure_holding(hid)
@@ -138,11 +140,28 @@ func process_command(hid: int, cmd: Dictionary) -> Dictionary:
 		seller = TradeRules.holding_of(view_lid)
 		if engines.has(seller) and seller != hid:
 			touched.append(seller)
+	var incumbent: Dictionary = {}
+	if type == "PlaceLandBid":
+		var pid := int(payload.get("parcel_id",0))
+		for other in engines:
+			incumbent = (engines[other] as LocalAuthority).own_bid(pid)
+			if not incumbent.is_empty():
+				seller = int(other)
+				if seller != hid:
+					touched.append(seller)
+				break
 	var before_public: Dictionary = _public_snapshot(touched)
 	var token: int = _begin(touched)
 	_trade = {}
 	var result: CommandResult
-	if type == "ResetGame":
+	if type == "PlaceLandBid":
+		result = a.place_bid(payload, incumbent, elapsed_ms)
+		if result.accepted:
+			for ev in result.events:
+				a.event_emitted.emit(ev)
+			if seller != 0 and seller != hid:
+				(engines[seller] as LocalAuthority).release_bid(int(payload.parcel_id))
+	elif type == "ResetGame":
 		result = CommandResult.rejected("unsupported_online")   # on n'efface pas une société d'un monde partagé
 	elif type == "BuyListing" and TradeRules.is_view_id(view_lid):
 		result = _buy_player_listing(hid, seller, payload)
@@ -167,7 +186,7 @@ func process_command(hid: int, cmd: Dictionary) -> Dictionary:
 	var res_events: Array = []
 	for e in result.events:
 		res_events.append({"type": (e as GameEvent).type, "payload": (e as GameEvent).payload, "tick": (e as GameEvent).tick})
-	var out: Dictionary = {"token": token, "result": {"accepted": result.accepted, "reason": result.reason_code, "events": res_events}, "rows": rows, "events": events, "tick": tick,
+	var out: Dictionary = {"token": token, "result": {"accepted": result.accepted, "reason": result.reason_code, "detail": result.detail, "events": res_events}, "rows": rows, "events": events, "tick": tick,
 		"deadlines": _deadlines_of(rows.keys())}
 	if result.accepted and not _trade.is_empty():
 		out["trade"] = _trade
@@ -200,8 +219,10 @@ func _buy_player_listing(buyer: int, seller: int, payload: Dictionary) -> Comman
 	var qty: int = int(chk["qty"])
 	var cost: int = int(chk["cost"])
 	_trade = {"seller": seller, "buyer": buyer, "listing_id": int(l["id"]), "product": pid, "qty": qty, "cost": cost, "unit_cents": int(chk["unit_cents"]), "dest": int(chk["dest"])}
-	var sale_events: Array = s.apply_player_sale(int(l["id"]), qty, cost)
-	var buy_events: Array = b.apply_player_purchase(view_id, pid, qty, cost, int(chk["dest"]))
+	var amounts := TradeRules.settlement(rs, cost)
+	_trade.merge(amounts)
+	var sale_events: Array = s.apply_player_sale(int(l["id"]), qty, int(amounts.credit), cost)
+	var buy_events: Array = b.apply_player_purchase(view_id, pid, qty, int(amounts.debit), int(chk["dest"]))
 	for e in sale_events:
 		_sink.append({"holding_id": seller, "type": (e as GameEvent).type, "payload": (e as GameEvent).payload, "tick": (e as GameEvent).tick})
 	for e in buy_events:
@@ -274,6 +295,7 @@ func view(hid: int) -> Dictionary:
 	var wo: Dictionary = {}
 	for pid in owners_all:
 		wo[str(pid)] = owners_all[pid]
+	d["world_bids"] = public_bids()
 	d["world_owners"] = wo
 	d["foreign_listings"] = public_listings(hid)
 	d["world_players"] = public_players(hid)
@@ -281,12 +303,21 @@ func view(hid: int) -> Dictionary:
 	return d
 
 
+func public_bids() -> Dictionary:
+	var bids := {}
+	for hid in engines:
+		var active: Dictionary = (engines[hid] as LocalAuthority).state.society.get("land_bids",{})
+		for key in active:
+			bids[key] = {"bid":int(active[key].bid), "end_ms":int(active[key].end_ms)}
+	return bids
+
+
 func _public_snapshot(hids: Array) -> Dictionary:
 	var listings: Dictionary = {}
 	for l in public_listings(0):
 		listings[int((l as Dictionary)["id"])] = l
 	var owners: Dictionary = owners_all.duplicate(true)
-	return {"listings": listings, "owners": owners}
+	return {"listings": listings, "owners": owners, "bids":public_bids()}
 
 
 ## Événements publics (journal sans propriétaire) : différences d'annonces et de propriétaires de parcelles.
@@ -307,7 +338,12 @@ func _public_events(_hids: Array, before: Dictionary) -> Array:
 	for id in gone:
 		if not after_l.has(id):
 			out.append({"holding_id": 0, "type": "PublicListingRemoved", "payload": {"listing_id": int(id), "holding_id": TradeRules.holding_of(int(id))}, "tick": tick})
+	if before.bids != public_bids():
+		out.append({"holding_id":0, "type":"LandAuctionsChanged", "payload":{}, "tick":tick})
 	var before_o: Dictionary = before["owners"]
+	for pid in before_o:
+		if not owners_all.has(pid):
+			out.append({"holding_id":0,"type":"ParcelOwnerChanged","payload":{"parcel_id":int(pid),"holding_id":0,"name":""},"tick":tick})
 	var pids: Array = owners_all.keys()
 	pids.sort()
 	for pid in pids:
@@ -338,7 +374,7 @@ func deadlines_of(hid: int) -> Array:
 			var mult: int = a.production_mult(b, li)
 			if mult <= 0:
 				continue
-			var recipe: Dictionary = rs.recipe_at(rs.building(str(b["type"])), int(((line["queue"] as Array)[0] as Dictionary)["recipe"]))
+			var recipe: Dictionary = ProductionRules.recipe_at(rs, b, int(((line["queue"] as Array)[0] as Dictionary)["recipe"]))
 			var left: int = maxi(ProductionRules.unit_work(recipe) - int(line.get("acc", 0)), 0)
 			var budget: int = maxi(ProductionRules.hour_budget(mult), 1)
 			out.append({"kind": "production_unit", "ref": "b%d:l%d" % [int(b["id"]), li], "due_tick": st.tick + maxi((left + budget - 1) / budget, 1)})

@@ -52,7 +52,7 @@ tools/         Générateur de monde, simulateur d'économie (à venir)
 ## Monde et carte
 
 Le monde reprend la géographie réelle : `empire/data/biome_map.json` (terre/mer et biome tous les 0,25°, projection équirectangulaire) est produit par `tools/build_biome_map.py` à partir de Natural Earth (domaine public). Le climat est une approximation (latitude + zones sèches/humides + déserts et massifs réels).
-Les achats au prix du jeu coûtent le prix de base du terrain multiplié par 1,035 à la puissance du nombre de parcelles actuellement détenues dans le monde, avec un seul arrondi au centime. Un métier favorisé par la parcelle bénéficie de 15 % de cadence supplémentaire. Les trois emplacements du siège restent réservés aux bâtiments d’entreprise.
+Le prix du terrain dépend du rang d’achat dans le monde, de la rareté et de la marge supplémentaire des activités favorisées. Le devis de travaux utilise le bâtiment et le niveau choisis. Les trois emplacements du siège accueillent les bâtiments d’entreprise. [Barème, simulation et vérifications](docs/ATELIER_FONCIER.md)
 
 Le registre `empire/atlas/monde.json` fixe la géographie des 5 250 parcelles nommées dans 32 régions. La parcelle 570 est « Fonte Boa · Forêt du nord-ouest », en Amazonie. L’ancien générateur sert à comparer les emplacements lors de la reprise des sauvegardes. Les propriétaires et l’économie restent sous le contrôle de l’autorité de jeu.
 Sur la carte, dézoomé : une bulle par région avec le nombre de parcelles disponibles ; un clic ouvre la région et fait apparaître les parcelles (des ronds).

@@ -68,6 +68,8 @@ export async function requestLink(c, id, rawAddress, now, resend = false) {
   const pending = rows.find((e) => !e.confirmed)?.address;
   const address = resend ? pending : emailAddress(rawAddress);
   if (!address) throw bad('bad_email', 'Indique d’abord ton adresse e-mail.');
+  if (!resend && rows.some(e => e.address === address)) return;
+  if (resend && rawAddress && address !== rawAddress) return;
   if (rows.some((e) => e.confirmed && e.address === address))
     throw bad('already_confirmed', 'Cette adresse est déjà confirmée.');
   if (account.last_email_request && +now - +account.last_email_request < 60000)
@@ -117,6 +119,8 @@ export async function confirmAddress(auth, token) {
       ?.account_id;
     if (id) {
       await c.query('SELECT id FROM accounts WHERE id=$1 FOR UPDATE', [id]);
+      if ((await c.query('SELECT 1 FROM account_emails WHERE account_id=$1 AND confirmed AND token_hash=$2', [id,hash])).rowCount)
+        throw bad('already_confirmed', 'Cette adresse est déjà confirmée.');
       const row = await c.query(
         'SELECT address FROM account_emails WHERE account_id=$1 AND token_hash=$2 AND token_expires_at>$3 AND NOT confirmed FOR UPDATE',
         [id, hash, auth.now()],
@@ -124,7 +128,7 @@ export async function confirmAddress(auth, token) {
       if (row.rowCount) {
         await c.query('DELETE FROM account_emails WHERE account_id=$1 AND confirmed', [id]);
         await c.query(
-          'UPDATE account_emails SET confirmed=true,token_hash=NULL,token_expires_at=NULL,send_due=NULL WHERE address=$1',
+          'UPDATE account_emails SET confirmed=true,token_expires_at=NULL,send_due=NULL WHERE address=$1',
           [row.rows[0].address],
         );
         return id;

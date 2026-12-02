@@ -17,6 +17,8 @@ func _run() -> void:
 	while not game.is_ready:
 		await process_frame
 	var engine: LocalAuthority = authority.current
+	engine.save_path = ""
+	engine.submit(GameCommand.make("ResetGame", {}))
 	var world := engine.world()
 	var p: Dictionary = world.parcels[569]
 	var ids := {}
@@ -40,7 +42,7 @@ func _run() -> void:
 	root.add_child(view)
 	view.configure(info, 0, "field_wheat")
 	check(not view._built and view._model != null and not engine.state.owners.has(570), "aperçu sans achat")
-	check(engine.submit(GameCommand.make("AcquireParcel", {"parcel_id":570})).accepted, "achat 570")
+	check(engine.submit(GameCommand.make("AcquireParcel", {"parcel_id":570,"price_cents":rs.purchase_price(engine._parcels[570],0)})).accepted, "achat 570")
 	check(engine.submit(GameCommand.make("BuildBuilding", {"parcel_id":570, "building_id":"field_wheat"})).accepted, "construction 570")
 	info = game._parcel_view_info(engine.state, 570)
 	view.configure(info, 0)

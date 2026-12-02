@@ -123,7 +123,7 @@ Tous paramétrés par table de données (`LevelCapsDef`).
 
 **[DÉCISION D-25 — validée, révisée]** **Pas de plafond d'entreprises propre** : un joueur peut avoir **autant d'entreprises que de parcelles**. Règles : l'entreprise de départ est créée à la fondation ; on ne peut pas créer une nouvelle entreprise si le nombre d'entreprises atteint le nombre de parcelles possédées ; une entreprise qui a vendu sa dernière parcelle subsiste mais ne peut plus produire. Chaque entreprise a un type (D-28) : multiplier les entreprises de familles différentes rend l'intégration verticale possible.
 
-**[DÉCISION D-29 révisée]** Le coût d’un terrain acheté au prix du jeu est son prix de base multiplié par `1,035^N`, arrondi une fois au centime. N compte les terrains actuellement détenus dans le monde, toutes entreprises confondues. Les paliers 1, 5 et 15 ouvrent les trois emplacements d’activité de chaque parcelle.
+**[DÉCISION D-29 révisée]** Le plancher du rang N + 1 est multiplié par la somme du coefficient de rareté et du gain industriel divisé par la marge étalon. Le prix payable est arrondi au centime. N compte les terrains actuellement détenus dans le monde, toutes entreprises confondues. Les paliers 1, 5 et 15 ouvrent les trois emplacements d’activité de chaque parcelle. [Barème détaillé](ATELIER_FONCIER.md)
 
 **[DÉCISION D-30]** **Niveau requis pour acquérir une parcelle, selon sa rareté** (proposition de départ) :
 

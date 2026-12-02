@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { tx } from './db.js';
 import { accountView, updateAccount, confirmAddress, digest, recordChoice } from './account.js';
 import { HttpError } from './world.js';
+import { requestMail, resetPassword } from './recovery.js';
 import { privacyNotice } from './privacy.js';
 
 const formsDir = fileURLToPath(new URL('../account-web/', import.meta.url));
@@ -37,9 +38,21 @@ export function attachAccountRoutes(app, { auth, world, config, needAuth, gameAc
     }),
   );
   app.get('/v1/privacy', (_req, res) => res.json({ sections: privacyNotice(config) }));
-  app.get(['/v1/email/confirm', '/v1/email/unsubscribe'], (req, res) =>
+  app.get(['/v1/email/confirm', '/v1/email/unsubscribe','/v1/email/reset'], (req, res) =>
     res.redirect(303, '/v1/account/ui/?action=' + req.path.split('/').pop()),
   );
+  for (const [path, reset] of [['forgot',true],['resend',false]]) {
+    app.post('/v1/email/'+path, async (req,res) => {
+      limitAuth(req);
+      await requestMail(auth,req.body?.email,reset);
+      res.json({ok:true});
+    });
+  }
+  app.post('/v1/email/reset', async (req,res) => {
+    limitAuth(req);
+    await resetPassword(auth,req.body?.token,req.body?.password);
+    res.json({ok:true});
+  });
   app.post('/v1/email/confirm', async (req, res) => {
     limitAuth(req);
     await confirmAddress(auth, req.body?.token);

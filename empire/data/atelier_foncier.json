@@ -1,0 +1,12 @@
+{
+  "r95_overrides_daily_cents": {},
+  "anchors_dollars": {"1":700,"10":4500,"20":19000,"30":58000},
+  "exceptional_rank":40, "savings_days":60, "growth_bps":800, "standard_margin_dollars_hour":15,
+  "retail_margin_bps":2500, "bid_hours":24, "bid_extension_minutes":10, "bid_max_extension_hours":6,
+  "bid_increment_bps":100, "bid_min_cents":100, "regional_bid_min_cents":{},
+  "reference_buildings":{"agriculture":"orchard","extraction":"oil_well","transformation":"bakery","manufacturing":"car_plant","commerce":"supermarket","services_tech":"datacenter"},
+  "effect_by_sector":{"agriculture":"speed","extraction":"yield","transformation":"saving","manufacturing":"saving","commerce":"retail","services_tech":"speed"},
+  "grade_rate_permille":{"H":0,"G":0,"F":100,"E":100,"D":150,"C":150,"B":150,"A":150,"S":150},
+  "secondary_from_grades":["C","B","A","S"], "compound_grades":["A","S"],
+  "simulation":{"game_hours_per_real_day":576,"sample_game_days":7,"sales_cents":47930,"wages_cents":2800,"regular_active_percent":35,"optimized_active_percent":80,"regular_active_limit":12,"optimized_active_limit":75,"initial_cash_dollars":10000}
+}
