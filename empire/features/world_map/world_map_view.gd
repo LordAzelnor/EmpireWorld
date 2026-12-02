@@ -287,6 +287,7 @@ func set_status(status: Dictionary) -> void:
 ## La parcelle sélectionnée reste visible.
 func set_filter(filters: Dictionary) -> void:
 	_filters = filters
+	_pies.clear()   # le camembert des bulles suit le filtre (type, rareté)
 	if _hover_parcel >= 0 and _is_hidden(_hover_parcel):
 		_hover_parcel = -1
 	queue_redraw()
@@ -297,13 +298,7 @@ func _is_hidden(index: int) -> bool:
 		return false
 	var d: Dictionary = _index.parcels[index]
 	var pid: int = int(d["id"])
-	if (_filters.get("state", {}) as Dictionary).has("owned" if _owned.has(pid) else str(_status.get(pid, ""))):
-		return true
-	if (_filters.get("rarity", {}) as Dictionary).has(str(d["rarity"])):
-		return true
-	var fam: Dictionary = _filters.get("family", {})
-	var second: String = str(d.get("family2", ""))
-	return fam.has(str(d["family"])) and (second == "" or fam.has(second))
+	return ParcelFilter.hides(_filters, "owned" if _owned.has(pid) else str(_status.get(pid, "")), str(d["rarity"]), str(d["family"]), str(d.get("family2", "")))
 
 
 ## Centre la carte sur une parcelle (indice), ouvre sa région, la sélectionne et émet le signal.
@@ -387,6 +382,9 @@ func _pie_of(region_index: int) -> Array:
 	var counts: Dictionary = {}
 	var total: int = 0
 	for i in _index.by_region.get(region_index, PackedInt32Array()):
+		var pd: Dictionary = _index.parcels[i]
+		if ParcelFilter.hides(_filters, "", str(pd["rarity"]), str(pd["family"]), str(pd.get("family2", ""))):
+			continue   # type / rareté masqués : ces parcelles ne comptent plus dans le camembert
 		var fam: String = str((_index.parcels[i] as Dictionary)["family"])
 		counts[fam] = int(counts.get(fam, 0)) + 1
 		total += 1

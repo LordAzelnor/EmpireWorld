@@ -254,7 +254,8 @@ func show_region(region_name: String, available: int, biomes: Array) -> void:
 	var count_row := HBoxContainer.new()
 	count_row.add_theme_constant_override("separation", 12)
 	count_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	count_row.add_child(UiTheme.label(str(available), 56, UiTheme.GOLD, 8))
+	_region_count = UiTheme.label(str(available), 56, UiTheme.GOLD, 8)
+	count_row.add_child(_region_count)
 	var tail: Label = UiTheme.label("parcelles\ndisponibles", 22, UiTheme.TEXT, 5)
 	tail.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	count_row.add_child(tail)
@@ -915,6 +916,7 @@ func _draw_swatch(sw: Control, kind: String, color: Color) -> void:
 
 
 var _parcel_filter: ParcelFilter
+var _region_count: Label   # nombre de parcelles disponibles de la fiche de région (suit le filtre)
 var _top_bar: HBoxContainer
 var _top_resources: HBoxContainer
 var _filter_region: bool = false
@@ -924,19 +926,22 @@ var _parcel_mode: bool = false
 func _build_parcel_filter() -> void:
 	_parcel_filter = ParcelFilter.new()
 	_parcel_filter.top_provider = top_inset
+	_parcel_filter.set_available(true)
 	_parcel_filter.changed.connect(func(hidden: Dictionary) -> void: parcel_filter_changed.emit(hidden))
 	add_child(_parcel_filter)
 
 
-## Le filtre de parcelles n'existe que quand les parcelles d'une région sont visibles (région ouverte, hors vue parcelle).
+## Le filtre de parcelles est disponible sur la carte du monde et en vue région (pas dans la vue parcelle).
 func set_region_filter(on: bool) -> void:
 	_filter_region = on
+	if _parcel_filter != null:
+		_parcel_filter.set_below_legend(on)   # vue région : sous la légende ; vue monde : sous la barre du haut
 	_update_filter()
 
 
 func _update_filter() -> void:
 	if _parcel_filter != null:
-		_parcel_filter.set_available(_filter_region and not _parcel_mode)
+		_parcel_filter.set_available(not _parcel_mode)
 
 
 ## Bas de la barre du haut (et de la rangée de ressources quand elle passe dessous, en portrait), en pixels écran.
@@ -954,6 +959,11 @@ func parcel_filter() -> ParcelFilter:
 
 
 ## Referme la liste de filtres si elle est ouverte (Retour / Échap) ; vrai si elle l'était.
+func set_region_count(n: int) -> void:
+	if _region_count != null and is_instance_valid(_region_count) and _region_count.is_inside_tree():
+		_region_count.text = str(n)
+
+
 func close_filter() -> bool:
 	return _parcel_filter != null and _parcel_filter.close()
 

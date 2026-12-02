@@ -30,7 +30,39 @@ var _all: Button
 var _h: float = 52.0
 var _w: float = 300.0
 var _top: float = -1.0
+var below_legend: bool = false   # vrai en vue région : le bouton se place sous la légende dessinée par la carte
 var top_provider: Callable = Callable()   # → bas (px écran) de la barre du haut du HUD : le bouton ne passe jamais dessous
+
+
+## Une parcelle est-elle masquée par ces filtres ? Règle unique, partagée par la carte (dessin, toucher) et main.gd (compteurs).
+## `state` : "owned" | "buyable" | "auction" | "locked" | "" (inconnu : jamais masqué par l'état).
+## Masquée si son état ou sa rareté est masqué, ou si tous ses types (famille, et seconde famille s'il y en a une) le sont.
+static func hides(filters: Dictionary, state: String, rarity: String, family: String, family2: String) -> bool:
+	if filters.is_empty():
+		return false
+	if state != "" and (filters.get("state", {}) as Dictionary).has(state):
+		return true
+	if (filters.get("rarity", {}) as Dictionary).has(rarity):
+		return true
+	var fam: Dictionary = filters.get("family", {})
+	return fam.has(family) and (family2 == "" or fam.has(family2))
+
+
+## Case à cocher dessinée : carré plein (couleur d'accent) avec une coche quand l'élément est affiché, carré vide sinon.
+class Box extends Control:
+	var on: bool = true
+
+	func _draw() -> void:
+		var s: float = minf(size.x, size.y)
+		var rect := Rect2((size - Vector2(s, s)) * 0.5, Vector2(s, s))
+		if on:
+			draw_style_box(UiTheme.a_box(UiTheme.A_ACTION, UiTheme.A_ACTION.darkened(0.35), 0, 4, 0), rect)
+			var a: Vector2 = rect.position + Vector2(s * 0.24, s * 0.52)
+			var b: Vector2 = rect.position + Vector2(s * 0.43, s * 0.70)
+			var c: Vector2 = rect.position + Vector2(s * 0.78, s * 0.30)
+			draw_polyline(PackedVector2Array([a, b, c]), UiTheme.A_BG, maxf(3.0, s * 0.14), true)
+		else:
+			draw_style_box(UiTheme.a_box(Color(UiTheme.A_BG, 0.0), UiTheme.A_SOFT, 0, 4, 0), rect)
 
 
 ## Repère d'une ligne : disque + anneau (état, type) ou badge de rareté ; plein quand l'élément est affiché, estompé sinon.
@@ -102,7 +134,7 @@ func _init() -> void:
 	_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	_panel.anchor_left = 0.5
 	_panel.anchor_right = 0.5
-	var pw: float = 2.0 * UiTheme.fs(300, 128) + UiTheme.sp(12) if compact else 680.0
+	var pw: float = 2.0 * UiTheme.fs(300, 128) + UiTheme.sp(12) if compact else 780.0
 	_panel.offset_left = -pw * 0.5
 	_panel.offset_right = pw * 0.5
 	_panel.grow_vertical = Control.GROW_DIRECTION_END
@@ -181,13 +213,19 @@ func _add_row(tab: String, id: String, text: String, color: Color, letter: Strin
 	label.clip_text = true
 	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	row.add_child(label)
-	if letter != "":   # le badge porte déjà la lettre : cellule centrée, sans texte
+	var box := Box.new()
+	box.custom_minimum_size = Vector2(_h * 0.42, _h * 0.42)
+	box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(box)
+	if letter != "":   # le badge porte déjà la lettre : cellule centrée, sans texte ni case (le fond et le badge disent l'état)
 		label.visible = false
+		box.visible = false
 		row.alignment = BoxContainer.ALIGNMENT_CENTER
 	b.add_child(row)
 	b.pressed.connect(func() -> void: _toggle(tab, id))
 	(_pages[tab] as GridContainer).add_child(b)
-	_rows["%s:%s" % [tab, id]] = {"button": b, "mark": mark, "label": label, "text": text}
+	_rows["%s:%s" % [tab, id]] = {"button": b, "mark": mark, "label": label, "box": box, "text": text, "letter": letter}
 
 
 func _show_tab(tab: String) -> void:
@@ -257,7 +295,19 @@ func _refresh() -> void:
 		var on: bool = not (_hidden[parts[0]] as Dictionary).has(parts[1])
 		(r["mark"] as Mark).on = on
 		(r["mark"] as Mark).queue_redraw()
-		(r["label"] as Label).add_theme_color_override("font_color", UiTheme.A_TEXT if on else UiTheme.A_SOFT)
+		(r["box"] as Box).on = on
+		(r["box"] as Box).queue_redraw()
+		(r["label"] as Label).add_theme_color_override("font_color", Color.WHITE if on else Color(UiTheme.A_SOFT, 0.6))
+		# Affiché : fond teinté d'accent + liseré d'accent + coche pleine. Masqué : fond sombre, texte grisé, case vide.
+		var rb: Button = r["button"]
+		var on_fill: StyleBoxFlat = UiTheme.a_box(Color(UiTheme.A_ACTION, 0.24), UiTheme.A_ACTION, 0, 4, 0)
+		on_fill.set_border_width_all(2)
+		var off_fill: StyleBoxFlat = UiTheme.a_box(Color(UiTheme.A_BG, 0.55), Color(UiTheme.A_BORDER, 0.6), 0, 4, 0)
+		for sname in ["normal", "pressed"]:
+			rb.add_theme_stylebox_override(sname, on_fill if on else off_fill)
+		var hv: StyleBoxFlat = (on_fill if on else off_fill).duplicate()
+		hv.bg_color = hv.bg_color.lightened(0.12)
+		rb.add_theme_stylebox_override("hover", hv)
 		(r["button"] as Button).accessibility_name = "%s : %s" % [str(r["text"]), "affiché" if on else "masqué"]
 		(r["button"] as Button).tooltip_text = "Cliquer pour %s" % ("masquer" if on else "afficher")
 	for t: Array in TABS:
@@ -314,8 +364,15 @@ func _process(_dt: float) -> void:
 	_place()
 
 
+## Vue région : sous la légende de la carte ; vue monde : juste sous la barre du haut.
+func set_below_legend(on: bool) -> void:
+	below_legend = on
+	_top = -1.0
+	_place()
+
+
 func _place() -> void:
-	var top: float = TOP
+	var top: float = TOP if below_legend else 0.0
 	if top_provider.is_valid():
 		top = maxf(top, float(top_provider.call()) - global_position.y + UiTheme.sp(6))
 	if is_equal_approx(top, _top):

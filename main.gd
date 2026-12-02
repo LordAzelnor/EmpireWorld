@@ -387,7 +387,7 @@ func _start() -> void:
 	_hud.energy_pressed.connect(_show_energy_detail)
 	_hud.zoom_pressed.connect(func(f: float) -> void: _map.zoom_by(f))
 	_hud.home_pressed.connect(_map.go_home)
-	_hud.parcel_filter_changed.connect(_map.set_filter)
+	_hud.parcel_filter_changed.connect(_on_parcel_filter_changed)
 	var family_options: Array = []
 	for fam in DataRegistry.ruleset.families:
 		family_options.append([str((fam as Dictionary)["id"]), str((fam as Dictionary)["name"]), WorldMapView.FAMILY_COLORS.get(str((fam as Dictionary)["id"]), Color.GRAY)])
@@ -632,16 +632,7 @@ func _refresh_all() -> void:
 		_hud.set_energy_text("Énergie —")
 		_hud.set_level(1, 0.0)
 		_hud.set_parcels_text("0/%d" % rs.max_parcels(1))
-	var taken_by_region: Dictionary = {}
-	var taken_all: Dictionary = st.owners.duplicate()
-	for pid in st.world_owners:   # monde en ligne : les parcelles des autres sociétés ne sont plus disponibles
-		taken_all[pid] = true
-	for pid in taken_all:
-		var region_index: int = int((_parcels_by_id[int(pid)] as Dictionary)["region"])
-		taken_by_region[region_index] = int(taken_by_region.get(region_index, 0)) + 1
-	for r in _world["regions"]:
-		var region: Dictionary = r
-		region["available_count"] = int(region["parcel_count"]) - int(taken_by_region.get(int(region["index"]), 0))
+	_update_region_counts(st)
 	_map.set_owned(st.owners)
 	_update_map_status(st)
 	_refresh_panels(st)
@@ -764,6 +755,63 @@ func _family_color(id: String) -> Color:
 
 
 ## Pour la région ouverte : quelles parcelles le joueur peut acheter, enchérir, ou pas encore.
+## Filtre de parcelles du HUD (états / types / raretés masqués) : la carte cache les parcelles et les compteurs suivent.
+var _parcel_filters: Dictionary = {}
+
+
+func _on_parcel_filter_changed(filters: Dictionary) -> void:
+	_parcel_filters = filters
+	_map.set_filter(filters)
+	_update_region_counts(_state())
+	if _open_region_index >= 0:
+		_hud.set_region_count(int((_world["regions"][_open_region_index] as Dictionary)["available_count"]))
+	_map.queue_redraw()
+
+
+## Parcelles disponibles par région (bulles de la carte du monde, fiche de région) : celles que personne ne possède
+## et qui passent le filtre (état, type, rareté). Sans filtre : toutes les parcelles libres.
+func _update_region_counts(st: GameState) -> void:
+	var taken_all: Dictionary = st.owners.duplicate()
+	for pid in st.world_owners:   # monde en ligne : les parcelles des autres sociétés ne sont plus disponibles
+		taken_all[pid] = true
+	var filtered: bool = false
+	for t in _parcel_filters:
+		filtered = filtered or not (_parcel_filters[t] as Dictionary).is_empty()
+	var counts: Dictionary = {}
+	if not filtered:
+		for pid in taken_all:
+			var ri: int = int((_parcels_by_id[int(pid)] as Dictionary)["region"])
+			counts[ri] = int(counts.get(ri, 0)) + 1
+		for r in _world["regions"]:
+			var region: Dictionary = r
+			region["available_count"] = int(region["parcel_count"]) - int(counts.get(int(region["index"]), 0))
+		return
+	var rs: Ruleset = DataRegistry.ruleset
+	var by_state: bool = not (_parcel_filters.get("state", {}) as Dictionary).is_empty() and st.has_society()
+	for p in _world["parcels"]:
+		var d: Dictionary = p
+		if taken_all.has(int(d["id"])):
+			continue
+		var state: String = _acquisition_state(rs, st, d) if by_state else ""
+		if ParcelFilter.hides(_parcel_filters, state, str(d["rarity"]), str(d["family"]), str(d["family2"])):
+			continue
+		var ri: int = int(d["region"])
+		counts[ri] = int(counts.get(ri, 0)) + 1
+	for r in _world["regions"]:
+		var region: Dictionary = r
+		region["available_count"] = int(counts.get(int(region["index"]), 0))
+
+
+## État d'acquisition d'une parcelle libre pour ce joueur : « buyable » | « auction » | « locked ».
+func _acquisition_state(rs: Ruleset, st: GameState, d: Dictionary) -> String:
+	var check: Dictionary = AcquisitionRules.check(rs, st, d)
+	if bool(check["ok"]):
+		return "buyable"
+	if str(check["reason"]) == "auction_only" and rs.can_acquire_rarity(st.level(), str(d["rarity"])):
+		return "auction"
+	return "locked"
+
+
 func _update_map_status(st: GameState) -> void:
 	var status: Dictionary = {}
 	if _open_region_index >= 0 and st.has_society():
@@ -772,13 +820,7 @@ func _update_map_status(st: GameState) -> void:
 			var d: Dictionary = p
 			if int(d["region"]) != _open_region_index or st.owners.has(int(d["id"])):
 				continue
-			var check: Dictionary = AcquisitionRules.check(rs, st, d)
-			if bool(check["ok"]):
-				status[int(d["id"])] = "buyable"
-			elif str(check["reason"]) == "auction_only" and rs.can_acquire_rarity(st.level(), str(d["rarity"])):
-				status[int(d["id"])] = "auction"
-			else:
-				status[int(d["id"])] = "locked"
+			status[int(d["id"])] = _acquisition_state(rs, st, d)
 	_map.set_status(status)
 
 

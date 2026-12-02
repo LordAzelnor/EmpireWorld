@@ -56,7 +56,7 @@ func _map_zoom(scene: Node, tag: String) -> void:
 			break
 	check(scene.get("_open_region_index") == region["index"], tag + "molette : les parcelles de Russie occidentale apparaissent")
 	var pf: ParcelFilter = scene.get("_hud").call("parcel_filter")
-	check(pf.visible, tag + "filtre de parcelles : le bouton apparaît avec les parcelles")
+	check(pf.visible and pf.below_legend, tag + "filtre de parcelles : en vue région, sous la légende")
 	var pidx: int = (map._index.by_region[region["index"]] as PackedInt32Array)[0]
 	var ppid: int = int(map._index.parcels[pidx]["id"])
 	map._selected = -1
@@ -72,13 +72,17 @@ func _map_zoom(scene: Node, tag: String) -> void:
 	var prar: String = str(map._index.parcels[pidx]["rarity"])
 	var pfam: String = str(map._index.parcels[pidx]["family"])
 	var pfam2: String = str(map._index.parcels[pidx].get("family2", ""))
+	var ridx: int = int(region["index"])
+	var count0: int = int((scene.get("_world")["regions"][ridx] as Dictionary)["available_count"])
 	pf._toggle("rarity", prar)
 	check(map._is_hidden(pidx) and pf.hidden()["rarity"].has(prar), tag + "filtre : masquer une rareté cache ses parcelles")
+	check(int((scene.get("_world")["regions"][ridx] as Dictionary)["available_count"]) < count0, tag + "filtre : le nombre de parcelles disponibles de la région diminue")
 	pf.show_all()
 	pf._toggle("family", pfam)
 	check(map._is_hidden(pidx) == (pfam2 == ""), tag + "filtre : masquer un type cache ses parcelles (sauf si leur second type reste affiché)")
 	pf.show_all()
 	check(pf.hidden_count() == 0 and not map._is_hidden(pidx), tag + "filtre : rareté et type rétablis")
+	check(int((scene.get("_world")["regions"][ridx] as Dictionary)["available_count"]) == count0, tag + "filtre : le nombre de parcelles disponibles revient à sa valeur")
 	pf.toggle()
 	check(pf.is_open(), tag + "filtre : la liste se déroule")
 	check(scene.call("_go_back") and not pf.is_open(), tag + "filtre : Retour referme la liste d'abord")
@@ -90,7 +94,7 @@ func _map_zoom(scene: Node, tag: String) -> void:
 		if map._open_region < 0:
 			break
 	check(scene.get("_open_region_index") == -1 and not map._anim, tag + "dézoom : retour aux bulles sans recentrage")
-	check(not pf.visible, tag + "filtre de parcelles : masqué sur la carte du monde")
+	check(pf.visible and not pf.below_legend, tag + "filtre de parcelles : aussi présent sur la carte du monde (sous la barre du haut)")
 	var anchored := world - (anchor - map.size / 2.0) / map._zoom
 	check(map._camera.distance_to(map._bounded_camera(anchored, map._zoom)) < 0.01, tag + "la molette conserve le point visé dans les limites de la carte")
 	map.fit_to_world()
