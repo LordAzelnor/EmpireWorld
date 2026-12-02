@@ -299,7 +299,7 @@ func _style_tabs() -> void:
 	_tab_private.accessibility_name = "Messages privés" + (", %d non lus" % _unread_total if _unread_total > 0 else "")
 	for button: Button in [_tab_general, _tab_private]:
 		var active := (button == _tab_general) == (_page == "general")
-		ChatSkin.button(button, ChatSkin.BAND, ChatSkin.GREEN if active else ChatSkin.MUTED, 38 if UiTheme.compact_mode() else 44, 0)
+		ChatSkin.button(button, ChatSkin.BAND, ChatSkin.GREEN if active else ChatSkin.MUTED, 34 if UiTheme.compact_mode() else 44, 0)
 		if active:
 			for state: String in ["normal", "hover", "pressed"]:
 				var style := button.get_theme_stylebox(state) as StyleBoxFlat
@@ -379,14 +379,18 @@ func _layout(rect: Rect2) -> void:
 		width = minf(430.0, area.x - 2 * inset)
 	elif low:
 		width = minf(385.0, area.x * 0.53)
+		if UiTheme.compact_mode():
+			width = area.x / 3.0   # téléphone : le tchat ne prend jamais plus d'un tiers de la largeur de l'écran
 	if low and UiTheme.compact_mode():
 		top = 45.0   # téléphone : on regagne de la hauteur sous la barre du haut
 	# Quand le clavier réduit la zone, la priorité revient au canal et à sa saisie.
 	if area.y < 275:
 		top = 2.0
 	_header.visible = area.y >= 240
-	_header.custom_minimum_size.y = (40 if UiTheme.compact_mode() else 52) if low else 85
-	_heading.add_theme_font_size_override("font_size", 20 if low else 25)
+	var phone: bool = low and UiTheme.compact_mode()
+	_header.custom_minimum_size.y = (34 if phone else 52) if low else 85
+	_heading.add_theme_font_size_override("font_size", 15 if phone else (20 if low else 25))
+	_heading.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS   # étroit (1/3 d'écran) : le titre ne force pas la largeur
 	_drawer.scale = Vector2.ONE * unit
 	_drawer.size = Vector2(width, minf(845, maxf(1, area.y - top - bottom)))
 	_drawer.position = rect.position + Vector2(lerpf(-width - 10, inset, _slide), top) * unit

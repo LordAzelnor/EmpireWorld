@@ -352,6 +352,8 @@ func _shop_tab(scene: Node, hud: Control, chat: Node, tag: String) -> void:
 	check(shop.visible, tag + "onglet Boutique de retour sur la carte")
 	var unit: float = float(chat.call("_canvas_units_per_pixel"))
 	var base: float = 1.0 / maxf(0.1, minf(UiTheme.window_size().x / 1920.0, UiTheme.window_size().y / 1080.0))
+	if UiTheme.compact_mode():
+		check(chat._drawer.size.x * chat._drawer.scale.x <= UiTheme.view_size().x / 3.0 + 2.0, tag + "tchat : un tiers de l'écran au plus sur téléphone")
 	check(is_equal_approx(unit, base * (1.08 if UiTheme.compact_mode() else 1.0)), tag + "tchat : agrandi de 8 % sur téléphone, inchangé sur grand écran")
 
 
