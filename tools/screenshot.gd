@@ -371,6 +371,14 @@ func _initialize() -> void:
 	if view != null and args.has("--click"):
 		view.get_viewport().push_input(_click(view.global_position + view.size / 2.0))
 		view.get_viewport().push_input(_click(view.global_position + view.size / 2.0, false))
+	var pf: int = args.find("--filter")   # --filter états[:open] : états de parcelles masqués (ex. locked,auction) ; « :open » déroule la liste
+	if pf >= 0:
+		var spec: PackedStringArray = args[pf + 1].split(":")
+		var filt: ParcelFilter = scene.get("_hud").parcel_filter()
+		filt.set_hidden(Array(spec[0].split(",")) if spec[0] != "" else [])
+		if spec.size() > 1 and spec[1] == "open":
+			filt.toggle()
+		await process_frame
 	for k in 5:
 		await process_frame
 	var img: Image = root.get_texture().get_image()

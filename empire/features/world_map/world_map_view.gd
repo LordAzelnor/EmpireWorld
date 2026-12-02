@@ -104,6 +104,7 @@ var _hover_bubble: int = -1
 var _owned: Dictionary = {}
 var _pies: Dictionary = {}   # région -> [[couleur, part], …] : répartition des parcelles par métier
 var _status: Dictionary = {}   # id de parcelle -> "buyable" | "auction" | "locked"
+var _hidden_states: Dictionary = {}   # états masqués par le filtre du HUD ("owned", "buyable", "auction", "locked")
 var _anim: bool = false
 var _target_camera: Vector2 = Vector2.ZERO
 var _target_zoom: float = 4.0
@@ -281,6 +282,22 @@ func set_status(status: Dictionary) -> void:
 	queue_redraw()
 
 
+## Filtre de la vue région : les parcelles dont l'état est dans `hidden` disparaissent (ni dessinées, ni touchables).
+## La parcelle sélectionnée reste visible tant qu'elle l'est.
+func set_state_filter(hidden: Dictionary) -> void:
+	_hidden_states = hidden
+	if _hover_parcel >= 0 and _is_hidden(_hover_parcel):
+		_hover_parcel = -1
+	queue_redraw()
+
+
+func _is_hidden(index: int) -> bool:
+	if _hidden_states.is_empty() or index == _selected:
+		return false
+	var pid: int = int((_index.parcels[index] as Dictionary)["id"])
+	return _hidden_states.has("owned" if _owned.has(pid) else str(_status.get(pid, "")))
+
+
 ## Centre la carte sur une parcelle (indice), ouvre sa région, la sélectionne et émet le signal.
 func focus_parcel(index: int, zoom: float = 90.0) -> void:
 	_zoom_pointer = Vector2.INF
@@ -409,6 +426,11 @@ func _parcel_radius_px() -> float:
 
 
 func _parcel_at_screen(pos: Vector2) -> int:
+	var found: int = _parcel_at_screen_any(pos)
+	return -1 if found >= 0 and _is_hidden(found) else found
+
+
+func _parcel_at_screen_any(pos: Vector2) -> int:
 	var reach: float = (_parcel_radius_px() + 16.0) / _zoom
 	var point := _screen_to_world(pos)
 	var marker := _index.parcel_at(point, reach, _open_region)
@@ -648,7 +670,7 @@ func _draw_parcels(font: Font) -> void:
 	for i in list:
 		var d: Dictionary = _index.parcels[i]
 		var wp := Vector2(float(d["x"]), float(d["y"]))
-		if not view_rect.has_point(wp):
+		if not view_rect.has_point(wp) or _is_hidden(i):
 			continue
 		var c: Vector2 = _world_to_screen(wp)
 		var pid: int = int(d["id"])
@@ -712,7 +734,7 @@ func _draw_names(indices: PackedInt32Array, font: Font, radius: float) -> void:
 	var viewport := Rect2(Vector2.ZERO, size)
 	var font_size := UiTheme.fs(16, 11)
 	for index in indices:
-		if index == _selected or index == _hover_parcel:
+		if index == _selected or index == _hover_parcel or _is_hidden(index):
 			continue
 		var plot: Dictionary = _index.parcels[index]
 		if not plot.has("name"):

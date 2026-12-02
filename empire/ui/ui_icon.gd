@@ -3,7 +3,7 @@ extends Control
 ## Icônes vectorielles dessinées par code (aucune image) : formes pleines, couleurs vives,
 ## contour sombre. Taille libre : tout est calculé à partir de custom_minimum_size.
 
-enum Kind { MAP, FACTORY, PIN, COINS, PERSON, CHART, TROPHY, MAIL, GEAR, STAR, CLOCK, LOCK, CLOSE, BACK, HOME, PLUS, MINUS, BADGE, HAMMER, LEAF, PICKAXE, FLASK, SHOP, CHIP, CHAT, BELL, BOLT, NEXT }
+enum Kind { MAP, FACTORY, PIN, COINS, PERSON, CHART, TROPHY, MAIL, GEAR, STAR, CLOCK, LOCK, CLOSE, BACK, HOME, PLUS, MINUS, BADGE, HAMMER, LEAF, PICKAXE, FLASK, SHOP, CHIP, CHAT, BELL, BOLT, NEXT, DOWN }
 
 var kind: Kind = Kind.STAR
 var badge_text: String = ""
@@ -109,7 +109,7 @@ const ATLAS_ICONS := {
 	Kind.MAP: "map", Kind.FACTORY: "building", Kind.PIN: "pin", Kind.COINS: "coin", Kind.PERSON: "people",
 	Kind.CHART: "chart", Kind.TROPHY: "trophy", Kind.MAIL: "mail", Kind.GEAR: "gear", Kind.CLOCK: "clock",
 	Kind.LOCK: "lock", Kind.CLOSE: "x", Kind.BACK: "left", Kind.HOME: "home", Kind.PLUS: "plus",
-	Kind.MINUS: "minus", Kind.LEAF: "leaf", Kind.PICKAXE: "pick", Kind.SHOP: "market", Kind.CHAT: "chat", Kind.BELL: "bell", Kind.BOLT: "bolt", Kind.NEXT: "right"}
+	Kind.MINUS: "minus", Kind.LEAF: "leaf", Kind.PICKAXE: "pick", Kind.SHOP: "market", Kind.CHAT: "chat", Kind.BELL: "bell", Kind.BOLT: "bolt", Kind.NEXT: "right", Kind.DOWN: "down"}
 static var _icons: Dictionary = {}
 func _draw() -> void:
 	_s = minf(size.x, size.y)

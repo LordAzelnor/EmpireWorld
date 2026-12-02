@@ -13,6 +13,7 @@ signal action_pressed(kind: String, parcel_id: int)
 signal modal_choice(id: String)
 signal card_changed()
 signal energy_pressed()
+signal parcel_filter_changed(hidden: Dictionary)   # états de parcelles masqués (« owned », « buyable », « auction », « locked »)
 
 const NAV: Array = [
 	["map", "Monde", UiIcon.Kind.MAP, "#3d9bff"],
@@ -64,6 +65,7 @@ func _ready() -> void:
 	_build_nav()
 	_build_zoom()
 	_build_back()
+	_build_parcel_filter()
 	_build_card()
 	_build_toast()
 	_build_connection_banner()
@@ -548,11 +550,13 @@ func _build_top_bar() -> void:
 	UiTheme.ignore_mouse(bar)
 	bar.add_theme_constant_override("separation", 14)
 	add_child(bar)
+	_top_bar = bar
 	bar.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE, Control.PRESET_MODE_MINSIZE, 16)
 
 	var resources := HBoxContainer.new()
 	resources.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	resources.add_theme_constant_override("separation", 10)
+	_top_resources = resources
 	var player := PanelContainer.new()
 	player.set_meta("tut", "hud_profile")
 	player.add_theme_stylebox_override("panel", UiTheme.panel(UiTheme.NAVY, 24))
@@ -784,6 +788,8 @@ func set_nav(items: Array, active: String = "") -> void:
 
 ## Mode « vue parcelle » : la carte n'est plus visible, donc ni zoom, ni retour, ni fiche flottante.
 func set_parcel_mode(on: bool) -> void:
+	_parcel_mode = on
+	_update_filter()
 	_zoom_col.visible = not on
 	if on and _legend != null and is_instance_valid(_legend):
 		toggle_legend()
@@ -906,6 +912,50 @@ func _draw_swatch(sw: Control, kind: String, color: Color) -> void:
 		sw.draw_arc(c, 10.0, 0.0, TAU, 24, color, 3.5, true)
 	else:
 		sw.draw_circle(c, 10.0, Color(color, 0.4))
+
+
+var _parcel_filter: ParcelFilter
+var _top_bar: HBoxContainer
+var _top_resources: HBoxContainer
+var _filter_region: bool = false
+var _parcel_mode: bool = false
+
+
+func _build_parcel_filter() -> void:
+	_parcel_filter = ParcelFilter.new()
+	_parcel_filter.top_provider = top_inset
+	_parcel_filter.changed.connect(func(hidden: Dictionary) -> void: parcel_filter_changed.emit(hidden))
+	add_child(_parcel_filter)
+
+
+## Le filtre de parcelles n'existe que quand les parcelles d'une région sont visibles (région ouverte, hors vue parcelle).
+func set_region_filter(on: bool) -> void:
+	_filter_region = on
+	_update_filter()
+
+
+func _update_filter() -> void:
+	if _parcel_filter != null:
+		_parcel_filter.set_available(_filter_region and not _parcel_mode)
+
+
+## Bas de la barre du haut (et de la rangée de ressources quand elle passe dessous, en portrait), en pixels écran.
+func top_inset() -> float:
+	var bottom: float = 0.0
+	if _top_bar != null and _top_bar.is_inside_tree():
+		bottom = _top_bar.get_global_rect().end.y
+	if _top_resources != null and _top_resources.is_inside_tree() and _top_resources.get_parent() == self:
+		bottom = maxf(bottom, _top_resources.get_global_rect().end.y)
+	return bottom
+
+
+func parcel_filter() -> ParcelFilter:
+	return _parcel_filter
+
+
+## Referme la liste de filtres si elle est ouverte (Retour / Échap) ; vrai si elle l'était.
+func close_filter() -> bool:
+	return _parcel_filter != null and _parcel_filter.close()
 
 
 func _build_back() -> void:

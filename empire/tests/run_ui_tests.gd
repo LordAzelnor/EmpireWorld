@@ -55,6 +55,24 @@ func _map_zoom(scene: Node, tag: String) -> void:
 		if map._open_region >= 0:
 			break
 	check(scene.get("_open_region_index") == region["index"], tag + "molette : les parcelles de Russie occidentale apparaissent")
+	var pf: ParcelFilter = scene.get("_hud").call("parcel_filter")
+	check(pf.visible, tag + "filtre de parcelles : le bouton apparaît avec les parcelles")
+	var pidx: int = (map._index.by_region[region["index"]] as PackedInt32Array)[0]
+	var ppid: int = int(map._index.parcels[pidx]["id"])
+	map._selected = -1
+	map.set_status({ppid: "buyable"})
+	check(not map._is_hidden(pidx), tag + "filtre : tout est affiché par défaut")
+	pf._toggle_state("buyable")
+	check(map._is_hidden(pidx) and pf.hidden().has("buyable") and not pf.hidden().has("owned"), tag + "filtre : masquer « Achetable » cache ces parcelles")
+	map._selected = pidx
+	check(not map._is_hidden(pidx), tag + "filtre : la parcelle sélectionnée reste visible")
+	map._selected = -1
+	pf.show_all()
+	check(not map._is_hidden(pidx) and pf.hidden().is_empty(), tag + "filtre : « Tout afficher » rétablit les parcelles")
+	pf.toggle()
+	check(pf.is_open(), tag + "filtre : la liste se déroule")
+	check(scene.call("_go_back") and not pf.is_open(), tag + "filtre : Retour referme la liste d'abord")
+	map.set_status({})
 	_click(window_pos, MOUSE_BUTTON_WHEEL_DOWN)
 	check(map._open_region == region["index"], tag + "un cran inverse garde les parcelles")
 	for step in 32:
@@ -62,6 +80,7 @@ func _map_zoom(scene: Node, tag: String) -> void:
 		if map._open_region < 0:
 			break
 	check(scene.get("_open_region_index") == -1 and not map._anim, tag + "dézoom : retour aux bulles sans recentrage")
+	check(not pf.visible, tag + "filtre de parcelles : masqué sur la carte du monde")
 	var anchored := world - (anchor - map.size / 2.0) / map._zoom
 	check(map._camera.distance_to(map._bounded_camera(anchored, map._zoom)) < 0.01, tag + "la molette conserve le point visé dans les limites de la carte")
 	map.fit_to_world()

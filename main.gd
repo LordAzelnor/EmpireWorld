@@ -250,6 +250,8 @@ func _on_session_lost() -> void:
 func _go_back() -> bool:
 	if _relogin_open:
 		return true
+	if _hud != null and _hud.close_filter():
+		return true
 	if _chat and _chat.visible and _chat.close_top():
 		return true
 	if _search != null and is_instance_valid(_search) and _search.close_top():
@@ -385,6 +387,7 @@ func _start() -> void:
 	_hud.energy_pressed.connect(_show_energy_detail)
 	_hud.zoom_pressed.connect(func(f: float) -> void: _map.zoom_by(f))
 	_hud.home_pressed.connect(_map.go_home)
+	_hud.parcel_filter_changed.connect(_map.set_state_filter)
 	_hud.back_pressed.connect(_map.go_home)
 	_hud.nav_pressed.connect(_on_nav_pressed)
 	_hud.action_pressed.connect(_on_action_pressed)
@@ -793,11 +796,13 @@ func _on_region_opened(region: Dictionary) -> void:
 	_open_region_index = int(region["index"])
 	_update_map_status(_state())
 	_hud.set_back_visible(true)
+	_hud.set_region_filter(true)
 	_hud.show_region(str(region["name"]), int(region["available_count"]), top)
 
 
 func _on_region_closed() -> void:
 	_open_region_index = -1
+	_hud.set_region_filter(false)
 	_map.set_status({})
 	_selected_parcel = -1
 	_hud.set_back_visible(false)
