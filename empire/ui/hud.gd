@@ -201,7 +201,7 @@ func ui_k() -> float:
 
 
 func _measure() -> void:
-	var win: Vector2 = Vector2(get_window().size)
+	var win: Vector2 = UiTheme.window_size()
 	var sc: float = maxf(minf(win.x / 1920.0, win.y / 1080.0), 0.1)
 	_compact = win.x < 1100.0
 	_k = (1.0 / sc) if _compact else 1.0

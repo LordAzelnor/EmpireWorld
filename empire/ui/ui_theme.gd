@@ -244,10 +244,29 @@ static func a_label(text: String, size: int = 22, color: Color = A_TEXT, bold: b
 
 ## Taille réelle de la fenêtre principale (celle que lit aussi le HUD ; fonctionne aussi sans écran, pour les tests).
 static func window_size() -> Vector2:
+	return physical_window_size() / pixel_ratio()
+
+
+## Taille de la fenêtre en pixels physiques (celle du canvas ; ×2 à ×3 la taille CSS sur un téléphone).
+static func physical_window_size() -> Vector2:
 	var tree: SceneTree = Engine.get_main_loop() as SceneTree
 	if tree != null and tree.root != null:
 		return Vector2(tree.root.size)
 	return Vector2(DisplayServer.window_get_size())
+
+
+static var _pixel_ratio: float = 0.0
+
+## Pixels physiques par pixel CSS (navigateur) : le canvas Web est rendu en pixels physiques, donc un téléphone
+## paysage de 844 px CSS mesure ≈ 2500 px. 1 hors navigateur. Sert à reconnaître le mode téléphone.
+static func pixel_ratio() -> float:
+	if _pixel_ratio <= 0.0:
+		_pixel_ratio = 1.0
+		if OS.has_feature("web"):
+			var r: Variant = JavaScriptBridge.eval("window.devicePixelRatio || 1", true)
+			if (r is float or r is int) and float(r) >= 1.0:
+				_pixel_ratio = minf(float(r), 4.0)
+	return _pixel_ratio
 
 
 ## Écran compact : fenêtre de moins de 1100 px de large (téléphone en paysage).
@@ -299,7 +318,7 @@ static func tap() -> float:
 ## alors que le navigateur réduit seulement visualViewport.
 static func available_rect(size: Vector2) -> Rect2:
 	var rect := Rect2(Vector2.ZERO, size)
-	var pixels := window_size()
+	var pixels := physical_window_size()
 	if pixels.x <= 0 or pixels.y <= 0:
 		return rect
 	var scale := size / pixels

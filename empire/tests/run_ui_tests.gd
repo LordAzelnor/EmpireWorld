@@ -320,6 +320,7 @@ func _mobile_panels(tag: String) -> void:
 		check(UiTheme.fs(20, 10) == 20 and UiTheme.legend_top() == 116.0 and UiTheme.legend_bottom() == 162.0, tag + "textes et légende : bureau inchangé")
 		return
 	check(UiTheme.fs(20, 10) == int(round(10.0 * UiTheme.MOBILE_BOOST * UiTheme.design_k())) and UiTheme.MOBILE_BOOST > 1.0, tag + "téléphone : textes et boutons agrandis")
+	check(UiTheme.pixel_ratio() == 1.0 and UiTheme.window_size() == UiTheme.physical_window_size(), tag + "hors navigateur : ratio de pixels 1, fenêtre = pixels physiques")
 	check(UiTheme.legend_scale() > 1.0 and UiTheme.legend_top() >= float(UiTheme.sp(55)), tag + "téléphone : légende de la carte agrandie, sous la barre du haut")
 	var companies := CompaniesPanel.new()
 	root.add_child(companies)
