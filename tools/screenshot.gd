@@ -371,12 +371,22 @@ func _initialize() -> void:
 	if view != null and args.has("--click"):
 		view.get_viewport().push_input(_click(view.global_position + view.size / 2.0))
 		view.get_viewport().push_input(_click(view.global_position + view.size / 2.0, false))
-	var pf: int = args.find("--filter")   # --filter états[:open] : états de parcelles masqués (ex. locked,auction) ; « :open » déroule la liste
+	var pf: int = args.find("--filter")   # --filter "state=locked,auction;family=commerce;rarity=G,H[;open=type]" : éléments masqués du filtre de parcelles
 	if pf >= 0:
-		var spec: PackedStringArray = args[pf + 1].split(":")
 		var filt: ParcelFilter = scene.get("_hud").parcel_filter()
-		filt.set_hidden(Array(spec[0].split(",")) if spec[0] != "" else [])
-		if spec.size() > 1 and spec[1] == "open":
+		var hide_spec: Dictionary = {}
+		var open_tab: String = ""
+		for part in args[pf + 1].split(";"):
+			var kv: PackedStringArray = part.split("=")
+			if kv.size() < 2:
+				continue
+			if kv[0] == "open":
+				open_tab = kv[1]
+			else:
+				hide_spec[kv[0]] = Array(kv[1].split(","))
+		filt.set_hidden(hide_spec)
+		if open_tab != "":
+			filt.open_tab(open_tab)
 			filt.toggle()
 		await process_frame
 	for k in 5:

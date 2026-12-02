@@ -1,24 +1,31 @@
 class_name ParcelFilter
 extends Control
-## Bouton « Filtrer » sous la légende de la vue région : liste déroulante qui choisit quels états de parcelles sont affichés
-## (À toi, Achetable, Enchère, Verrouillé). Ne décide de rien : émet `changed` avec les états masqués, la carte les cache.
+## Bouton « Filtrer » sous la légende de la vue région : liste déroulante à trois onglets (État, Type, Rareté) qui choisit
+## ce qui reste affiché sur la carte. Ne décide de rien : émet `changed` avec ce qui est masqué, la carte le cache.
+## filtres = {"state": {id: true}, "family": {id: true}, "rarity": {id: true}} (seuls les éléments masqués sont présents).
 
-signal changed(hidden: Dictionary)
+signal changed(filters: Dictionary)
 
 ## [id d'état (celui de la carte), libellé, couleur du repère] — mêmes couleurs que la légende de la carte.
-const OPTIONS: Array = [
+const STATES: Array = [
 	["owned", "À toi", UiTheme.GOLD],
 	["buyable", "Achetable", UiTheme.GREEN],
 	["auction", "Enchère", UiTheme.ORANGE],
 	["locked", "Verrouillé", Color("#6b7785")],
 ]
-const TOP: float = 170.0   # juste sous la légende dessinée par la carte (y 116 + 46) 
+const RARITIES: Array = ["S", "A", "B", "C", "D", "E", "F", "G", "H"]
+const TABS: Array = [["state", "État"], ["family", "Type"], ["rarity", "Rareté"]]
+const TOP: float = 170.0   # juste sous la légende dessinée par la carte (y 116 + 46)
 
-var _hidden: Dictionary = {}
+var _hidden: Dictionary = {"state": {}, "family": {}, "rarity": {}}
+var _families: Array = []   # [[id, libellé, couleur]] fourni par main.gd (types de parcelle du jeu)
+var _tab: String = "state"
 var _button: Button
 var _catcher: Control
 var _panel: PanelContainer
-var _rows: Dictionary = {}   # état -> {"button": Button, "dot": Control, "label": Label}
+var _tab_buttons: Dictionary = {}   # onglet -> Button
+var _pages: Dictionary = {}         # onglet -> GridContainer
+var _rows: Dictionary = {}          # "onglet:id" -> {"button", "mark", "label", "text"}
 var _all: Button
 var _h: float = 52.0
 var _w: float = 300.0
@@ -26,12 +33,23 @@ var _top: float = -1.0
 var top_provider: Callable = Callable()   # → bas (px écran) de la barre du haut du HUD : le bouton ne passe jamais dessous
 
 
-## Repère d'état : disque + anneau comme dans la légende ; plein quand l'état est affiché, creux quand il est masqué.
-class Dot extends Control:
+## Repère d'une ligne : disque + anneau (état, type) ou badge de rareté ; plein quand l'élément est affiché, estompé sinon.
+class Mark extends Control:
 	var color: Color = Color.WHITE
+	var letter: String = ""   # non vide : badge de rareté
 	var on: bool = true
 
 	func _draw() -> void:
+		if letter != "":
+			var bs: float = minf(size.x, size.y)
+			var rect := Rect2((size - Vector2(bs, bs)) * 0.5, Vector2(bs, bs))
+			draw_style_box(WorldMapView.rarity_box(letter, 1.0 if on else 0.3), rect)
+			var font: Font = UiTheme.bold_font()
+			var fs: int = int(bs * 0.62)
+			var pos := Vector2(rect.position.x, rect.position.y + bs * 0.5 + fs * 0.35)
+			draw_string_outline(font, pos, letter, HORIZONTAL_ALIGNMENT_CENTER, bs, fs, 4, Color("#0a1226", 1.0 if on else 0.3))
+			draw_string(font, pos, letter, HORIZONTAL_ALIGNMENT_CENTER, bs, fs, Color(1, 1, 1, 1.0 if on else 0.4))
+			return
 		var r: float = minf(size.x, size.y) * 0.5 - 2.0
 		var c: Vector2 = size * 0.5
 		draw_circle(c, r, Color(color, 0.35 if on else 0.0))
@@ -42,32 +60,29 @@ func _init() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	visible = false
-	var h: float = maxf(52.0, UiTheme.tap())
-	var w: float = maxf(300.0, UiTheme.fs(300, 150))
-	_h = h
-	_w = w
+	var compact: bool = UiTheme.compact_mode()
+	_h = maxf(52.0, UiTheme.tap())
+	_w = maxf(300.0, UiTheme.fs(300, 190))
 	_button = Button.new()
 	_button.name = "ParcelFilterButton"
 	_button.focus_mode = Control.FOCUS_ALL
-	_button.custom_minimum_size = Vector2(w, h)
-	UiTheme.atlas_button(_button, "secondary", h, UiTheme.fs(22, 14))
+	_button.custom_minimum_size = Vector2(_w, _h)
+	UiTheme.atlas_button(_button, "secondary", _h, UiTheme.fs(22, 14))
 	_button.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	_button.anchor_left = 0.5
 	_button.anchor_right = 0.5
-	_button.offset_left = -w * 0.5
-	_button.offset_right = w * 0.5
-	_button.offset_top = TOP + 8.0
-	_button.offset_bottom = TOP + 8.0 + h
+	_button.offset_left = -_w * 0.5
+	_button.offset_right = _w * 0.5
 	_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_button.pressed.connect(toggle)
 	add_child(_button)
-	var chevron: UiIcon = UiIcon.make(UiIcon.Kind.DOWN, h * 0.5)   # pictogramme dessiné, pas un glyphe de police
+	var chevron: UiIcon = UiIcon.make(UiIcon.Kind.DOWN, _h * 0.5)   # pictogramme dessiné, pas un glyphe de police
 	chevron.name = "Chevron"
 	chevron.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
-	chevron.offset_left = -h * 0.5 - 12.0
+	chevron.offset_left = -_h * 0.5 - 12.0
 	chevron.offset_right = -12.0
-	chevron.offset_top = -h * 0.25
-	chevron.offset_bottom = h * 0.25
+	chevron.offset_top = -_h * 0.25
+	chevron.offset_bottom = _h * 0.25
 	_button.add_child(chevron)
 	# Fond transparent : un appui à côté de la liste la ferme sans rien faire d'autre.
 	_catcher = Control.new()
@@ -87,7 +102,7 @@ func _init() -> void:
 	_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	_panel.anchor_left = 0.5
 	_panel.anchor_right = 0.5
-	var pw: float = 2.0 * UiTheme.fs(300, 128) + UiTheme.sp(12) if UiTheme.compact_mode() else w   # compact : deux colonnes, plus basse, pour ne pas toucher le menu du bas
+	var pw: float = 2.0 * UiTheme.fs(300, 128) + UiTheme.sp(12) if compact else 680.0
 	_panel.offset_left = -pw * 0.5
 	_panel.offset_right = pw * 0.5
 	_panel.grow_vertical = Control.GROW_DIRECTION_END
@@ -96,92 +111,168 @@ func _init() -> void:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", UiTheme.sp(4))
 	_panel.add_child(box)
-	var grid := GridContainer.new()
-	grid.columns = 2 if UiTheme.compact_mode() else 1
-	grid.add_theme_constant_override("h_separation", UiTheme.sp(4))
-	grid.add_theme_constant_override("v_separation", UiTheme.sp(4))
-	box.add_child(grid)
-	for opt: Array in OPTIONS:
-		var row: Button = _make_row(str(opt[0]), str(opt[1]), opt[2], h)
-		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		grid.add_child(row)
+	var tabs := HBoxContainer.new()
+	tabs.add_theme_constant_override("separation", UiTheme.sp(4))
+	box.add_child(tabs)
+	for t: Array in TABS:
+		var tb := Button.new()
+		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tb.custom_minimum_size = Vector2(0, _h)
+		tb.clip_text = true
+		var tab_id: String = str(t[0])
+		tb.pressed.connect(func() -> void: _show_tab(tab_id))
+		tabs.add_child(tb)
+		_tab_buttons[tab_id] = tb
+	for t: Array in TABS:
+		var grid := GridContainer.new()
+		grid.columns = 5 if str(t[0]) == "rarity" else 2   # raretés : simples badges (S…H) sur deux rangées
+		grid.add_theme_constant_override("h_separation", UiTheme.sp(4))
+		grid.add_theme_constant_override("v_separation", UiTheme.sp(4))
+		box.add_child(grid)
+		_pages[str(t[0])] = grid
+	for s: Array in STATES:
+		_add_row("state", str(s[0]), str(s[1]), s[2], "")
+	for r: String in RARITIES:
+		_add_row("rarity", r, "Rareté %s" % r, WorldMapView.RARITY_COLORS.get(r, Color.GRAY), r)
 	_all = Button.new()
 	_all.text = "Tout afficher"
-	UiTheme.atlas_button(_all, "primary", h, UiTheme.fs(22, 14))
+	UiTheme.atlas_button(_all, "primary", _h, UiTheme.fs(22, 14))
 	_all.pressed.connect(show_all)
 	box.add_child(_all)
+	_show_tab("state")
 	_refresh()
 
 
-func _make_row(id: String, text: String, color: Color, h: float) -> Button:
+## Types de parcelle proposés (onglet Type) : [[id, libellé, couleur], …]. Appelé une fois par main.gd (données du jeu).
+func set_families(list: Array) -> void:
+	_families = list
+	var grid: GridContainer = _pages["family"]
+	for c in grid.get_children():
+		grid.remove_child(c)
+		c.queue_free()
+	for k in _rows.keys():
+		if str(k).begins_with("family:"):
+			_rows.erase(k)
+	for f: Array in list:
+		_add_row("family", str(f[0]), str(f[1]), f[2], "")
+	_refresh()
+
+
+func _add_row(tab: String, id: String, text: String, color: Color, letter: String) -> void:
 	var b := Button.new()
-	b.custom_minimum_size = Vector2(0, h)
+	b.custom_minimum_size = Vector2(0, _h)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	UiTheme.atlas_button(b, "secondary", h, UiTheme.fs(22, 14))
+	UiTheme.atlas_button(b, "secondary", _h, UiTheme.fs(22, 14))
 	var row := HBoxContainer.new()
 	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 12)
-	row.add_theme_constant_override("separation", 14)
+	row.add_theme_constant_override("separation", 12)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var dot := Dot.new()
-	dot.color = color
-	dot.custom_minimum_size = Vector2(h * 0.46, h * 0.46)
-	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(dot)
-	var label: Label = UiTheme.a_label(text, UiTheme.fs(22, 14), UiTheme.A_TEXT)
+	var mark := Mark.new()
+	mark.color = color
+	mark.letter = letter
+	mark.custom_minimum_size = Vector2(_h * (0.62 if letter != "" else 0.46), _h * (0.62 if letter != "" else 0.46))
+	mark.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(mark)
+	var label: Label = UiTheme.a_label(letter if letter != "" else text, UiTheme.fs(22, 14), UiTheme.A_TEXT)
 	label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	label.clip_text = true
+	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	row.add_child(label)
+	if letter != "":   # le badge porte déjà la lettre : cellule centrée, sans texte
+		label.visible = false
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
 	b.add_child(row)
-	b.pressed.connect(func() -> void: _toggle_state(id))
-	_rows[id] = {"button": b, "dot": dot, "label": label, "text": text}
-	return b
+	b.pressed.connect(func() -> void: _toggle(tab, id))
+	(_pages[tab] as GridContainer).add_child(b)
+	_rows["%s:%s" % [tab, id]] = {"button": b, "mark": mark, "label": label, "text": text}
 
 
-func _toggle_state(id: String) -> void:
-	if _hidden.has(id):
-		_hidden.erase(id)
-	else:
-		_hidden[id] = true
+func _show_tab(tab: String) -> void:
+	_tab = tab
+	for t: String in _pages:
+		(_pages[t] as GridContainer).visible = t == tab
 	_refresh()
-	changed.emit(_hidden.duplicate())
+
+
+func _toggle(tab: String, id: String) -> void:
+	var set: Dictionary = _hidden[tab]
+	if set.has(id):
+		set.erase(id)
+	else:
+		set[id] = true
+	_refresh()
+	changed.emit(hidden())
 
 
 func show_all() -> void:
-	if _hidden.is_empty():
+	if hidden_count() == 0:
 		return
-	_hidden.clear()
+	for t: String in _hidden:
+		(_hidden[t] as Dictionary).clear()
 	_refresh()
-	changed.emit(_hidden.duplicate())
+	changed.emit(hidden())
 
 
-## Masque exactement ces états (outils de capture, tests).
-func set_hidden(states: Array) -> void:
-	_hidden.clear()
-	for s in states:
-		_hidden[str(s)] = true
+## Masque exactement ces éléments : {"state": […], "family": […], "rarity": […]} (outils de capture, tests).
+func set_hidden(spec: Dictionary) -> void:
+	for t: String in _hidden:
+		var set: Dictionary = _hidden[t]
+		set.clear()
+		for id in spec.get(t, []):
+			set[str(id)] = true
 	_refresh()
-	changed.emit(_hidden.duplicate())
+	changed.emit(hidden())
 
 
 func hidden() -> Dictionary:
-	return _hidden.duplicate()
+	var out: Dictionary = {}
+	for t: String in _hidden:
+		out[t] = (_hidden[t] as Dictionary).duplicate()
+	return out
+
+
+func hidden_count() -> int:
+	var n: int = 0
+	for t: String in _hidden:
+		n += (_hidden[t] as Dictionary).size()
+	return n
+
+
+func _total(tab: String) -> int:
+	match tab:
+		"state":
+			return STATES.size()
+		"family":
+			return _families.size()
+	return RARITIES.size()
 
 
 func _refresh() -> void:
-	for id: String in _rows:
-		var r: Dictionary = _rows[id]
-		var on: bool = not _hidden.has(id)
-		(r["dot"] as Dot).on = on
-		(r["dot"] as Dot).queue_redraw()
+	for key: String in _rows:
+		var r: Dictionary = _rows[key]
+		var parts: PackedStringArray = key.split(":")
+		var on: bool = not (_hidden[parts[0]] as Dictionary).has(parts[1])
+		(r["mark"] as Mark).on = on
+		(r["mark"] as Mark).queue_redraw()
 		(r["label"] as Label).add_theme_color_override("font_color", UiTheme.A_TEXT if on else UiTheme.A_SOFT)
-		(r["button"] as Button).accessibility_name = "%s : %s" % [str(r["text"]), "affichées" if on else "masquées"]
+		(r["button"] as Button).accessibility_name = "%s : %s" % [str(r["text"]), "affiché" if on else "masqué"]
 		(r["button"] as Button).tooltip_text = "Cliquer pour %s" % ("masquer" if on else "afficher")
-	var shown: int = OPTIONS.size() - _hidden.size()
-	_button.text = "Filtrer les parcelles" if _hidden.is_empty() else "Filtre actif · %d/%d" % [shown, OPTIONS.size()]
-	_button.add_theme_color_override("font_color", UiTheme.A_TEXT if _hidden.is_empty() else UiTheme.A_FOCUS)
-	_button.accessibility_name = "Filtrer les parcelles" + ("" if _hidden.is_empty() else ", filtre actif")
-	_all.disabled = _hidden.is_empty()
+	for t: Array in TABS:
+		var tab: String = str(t[0])
+		var tb: Button = _tab_buttons[tab]
+		var off: int = (_hidden[tab] as Dictionary).size()
+		var total: int = _total(tab)
+		tb.text = str(t[1]) if off == 0 else "%s · %d/%d" % [str(t[1]), total - off, total]
+		UiTheme.atlas_button(tb, "primary" if tab == _tab else "secondary", _h, UiTheme.fs(22, 14))
+		tb.accessibility_name = "Filtrer par %s" % str(t[1]).to_lower() + ("" if off == 0 else ", %d masqués" % off)
+	var n: int = hidden_count()
+	_button.text = "Filtrer les parcelles" if n == 0 else "Filtre actif · %d masqué%s" % [n, "s" if n > 1 else ""]
+	_button.add_theme_color_override("font_color", UiTheme.A_TEXT if n == 0 else UiTheme.A_FOCUS)
+	_button.accessibility_name = "Filtrer les parcelles" + ("" if n == 0 else ", filtre actif")
+	_all.disabled = n == 0
 
 
 func is_open() -> bool:
@@ -194,6 +285,11 @@ func toggle() -> void:
 	else:
 		_panel.show()
 		_catcher.show()
+
+
+func open_tab(tab: String) -> void:
+	if _pages.has(tab):
+		_show_tab(tab)
 
 
 func close() -> bool:

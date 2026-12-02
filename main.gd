@@ -387,7 +387,11 @@ func _start() -> void:
 	_hud.energy_pressed.connect(_show_energy_detail)
 	_hud.zoom_pressed.connect(func(f: float) -> void: _map.zoom_by(f))
 	_hud.home_pressed.connect(_map.go_home)
-	_hud.parcel_filter_changed.connect(_map.set_state_filter)
+	_hud.parcel_filter_changed.connect(_map.set_filter)
+	var family_options: Array = []
+	for fam in DataRegistry.ruleset.families:
+		family_options.append([str((fam as Dictionary)["id"]), str((fam as Dictionary)["name"]), WorldMapView.FAMILY_COLORS.get(str((fam as Dictionary)["id"]), Color.GRAY)])
+	_hud.parcel_filter().set_families(family_options)
 	_hud.back_pressed.connect(_map.go_home)
 	_hud.nav_pressed.connect(_on_nav_pressed)
 	_hud.action_pressed.connect(_on_action_pressed)
