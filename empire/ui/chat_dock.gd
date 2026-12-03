@@ -361,12 +361,26 @@ func _canvas_units_per_pixel() -> float:
 	return 1.0 / maxf(0.1, minf(window.x / 1920.0, window.y / 1080.0))
 
 
+## Facteur de réduction du tchat selon la fenêtre (en pixels réels) : 1 dès 1100 px de large, jusqu'à 0,6 en dessous ;
+## 1 aussi en portrait (< 566 px) et sur téléphone en paysage (compact et bas), dont la mise en page est propre.
+static func shrink_for(area: Vector2, compact: bool) -> float:
+	if area.x < 566.0 or (area.y < 566.0 and compact):
+		return 1.0
+	return clampf(area.x / 1100.0, 0.6, 1.0)
+
+
 func _layout(rect: Rect2) -> void:
 	if rect.size.x <= 0:
 		return
 	# Le papier est composé en pixels de référence, puis converti dans le canevas du jeu.
 	var unit := _canvas_units_per_pixel()
 	var area := rect.size / unit
+	# Fenêtre réduite (navigateur PC) : sous 1100 px de large le tchat rétrécit avec la fenêtre (jusqu'à 60 %), au lieu de garder sa taille fixe.
+	# Sur téléphone (paysage bas) et en portrait, la mise en page reste celle d'avant ; à partir de 1100 px elle est inchangée.
+	var shrink := shrink_for(area, UiTheme.compact_mode())
+	if shrink < 1.0:
+		unit *= shrink
+		area = rect.size / unit
 	var low := area.y < 566
 	var portrait := area.x < 566
 	var inset := 8.0 if low or portrait else 19.0

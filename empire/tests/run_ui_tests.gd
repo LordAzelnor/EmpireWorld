@@ -354,6 +354,8 @@ func _shop_tab(scene: Node, hud: Control, chat: Node, tag: String) -> void:
 	check(not shop.visible, tag + "onglet Boutique masqué dans la vue parcelle")
 	hud.call("set_parcel_mode", false)
 	check(shop.visible, tag + "onglet Boutique de retour sur la carte")
+	check(ChatDock.shrink_for(Vector2(1280, 720), false) == 1.0 and ChatDock.shrink_for(Vector2(1920, 1080), false) == 1.0 and ChatDock.shrink_for(Vector2(1100, 700), true) == 1.0, tag + "tchat : taille inchangée dès 1100 px de large")
+	check(is_equal_approx(ChatDock.shrink_for(Vector2(800, 600), true), 800.0 / 1100.0) and ChatDock.shrink_for(Vector2(620, 700), true) == 0.6 and ChatDock.shrink_for(Vector2(500, 700), true) == 1.0 and ChatDock.shrink_for(Vector2(844, 390), true) == 1.0, tag + "tchat : rétrécit avec la fenêtre étroite, pas sur téléphone ni en portrait")
 	if UiTheme.compact_mode():
 		chat.call("_layout", UiTheme.available_rect(chat.size))
 		check(chat._drawer.size.x * chat._drawer.scale.x <= UiTheme.view_size().x / 3.0 + 2.0, tag + "tchat : un tiers de l'écran au plus sur téléphone")
