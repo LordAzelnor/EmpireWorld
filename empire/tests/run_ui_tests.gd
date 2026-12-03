@@ -448,7 +448,7 @@ func _run(size: Vector2i) -> void:
 	var tag: String = "[%dx%d] " % [size.x, size.y]
 	var shortcuts: Dictionary = hud.get("_nav_buttons")
 	check(shortcuts.keys() == ["map","companies","market","finance","ranking"], tag+"les cinq commandes principales")
-	await _press(hud.find_child("EnergyPill",true,false))
+	await _press(hud.find_child("ParcelPill",true,false))
 	var empty_list: PropertyPanel = scene._info_panel
 	check(empty_list != null and "Tu ne possèdes pas encore de parcelle" in _texts(empty_list), tag+"message sans titre de propriété")
 	await _press(_btn(empty_list, "Trouver ma première parcelle"))
@@ -581,7 +581,7 @@ func _run(size: Vector2i) -> void:
 	await process_frame
 	scene.call("_close_parcel_view")
 	await process_frame
-	await _press(hud.find_child("EnergyPill",true,false))
+	await _press(hud.find_child("ParcelPill",true,false))
 	var properties: PropertyPanel = scene._info_panel
 	check(properties != null,tag+"Mes parcelles en un geste")
 	for group_key: String in [str(parcels[pid].continent), str(parcels[pid].continent) + "/" + rs.family_name(parcels[pid].family)]:

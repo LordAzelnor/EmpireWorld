@@ -58,10 +58,10 @@ func _run() -> void:
 	await settle()
 	await search_plot("570")
 	await search_plot("Fonte Boa")
-	var pill: Control = game._hud.find_child("EnergyPill", true, false)
+	var pill: Control = game._hud.find_child("ParcelPill", true, false)
 	await press(pill)
 	var panel: PropertyPanel = game._info_panel
-	check(panel != null, "éclair vers la liste")
+	check(panel != null, "pointeur vers la liste")
 	if panel == null:
 		quit(1)
 		return

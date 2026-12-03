@@ -106,4 +106,23 @@ test('EW-002 : seuils locaux, travaux, devis et reprise PostgreSQL', async t => 
   assert.ok(saved.lines[0].queue.length);
   assert.equal((await build(A,2)).reason,'parcel_built');
   await checkLock(B,1);
+
+  // EW-006 : la seconde activité et le chantier de gestion partagent un terrain,
+  // tandis que la production du troisième bâtiment reste un ordre ordinaire.
+  hours = await upgrade(second);
+  assertOk(await a.cmd('UpgradeHq', { enterprise_id: a.state.owners[A], kind: 'warehouse', parcel_id: A, slot: 0 }), 'entrepôt sur A');
+  const session = new Player(svc.base, 'DeuxParcelles');
+  await session.login();
+  await session.sync();
+  const hq = session.state.enterprises.find(e => e.id === session.state.owners[A]).hq;
+  assert.equal(hq.place.warehouse.parcel, A);
+  assert.equal(hq.upgrade_kind, 'warehouse');
+  assert.equal(session.state.buildings.find(b => b.id === second).upgrade_left, hours);
+  assert.equal((await session.http('POST', '/v1/auth/logout')).status, 200);
+  await advance(Math.max(hours, hq.upgrade_left));
+  await reload();
+  await session.login();
+  await session.sync(-1);
+  assert.equal(session.state.buildings.find(b => b.id === second).upgrade_to, 0);
+  assert.equal(session.state.enterprises.find(e => e.id === session.state.owners[A]).hq.upgrade_to, 0);
 });

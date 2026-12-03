@@ -395,7 +395,8 @@ func _start() -> void:
 	_map.parcel_zoomed.connect(func(parcel: Dictionary) -> void:
 		if _parcel_view == null or not is_instance_valid(_parcel_view):
 			_open_parcel_view(int(parcel["id"])))
-	_hud.energy_pressed.connect(_open_properties)
+	_hud.energy_pressed.connect(_open_properties.bind({}, true))
+	_hud.properties_pressed.connect(_open_properties)
 	_hud.zoom_pressed.connect(func(f: float) -> void: _map.zoom_by(f))
 	_hud.home_pressed.connect(_map.go_home)
 	_hud.parcel_filter_changed.connect(_on_parcel_filter_changed)
@@ -1019,13 +1020,13 @@ func _energy_detail(st: GameState) -> String:
 	return "\n".join(lines)
 
 
-func _open_properties(saved: Dictionary = {}) -> void:
-	_tut_flag("energy")
+func _open_properties(saved: Dictionary = {}, energy: bool = false) -> void:
 	_close_info()
 	var panel := PropertyPanel.new()
 	_info_panel = panel
 	add_child(panel)
 	panel.closed.connect(_close_info)
+	panel.energy_shown.connect(_tut_flag.bind("energy"))
 	panel.first_requested.connect(func() -> void:
 		_close_all_screens()
 		_map.go_home()
@@ -1042,15 +1043,53 @@ func _open_properties(saved: Dictionary = {}) -> void:
 		_open_parcel_view(pid)
 		_return_to_properties = restore)
 	_refresh_properties(_state())
-	panel.restore(saved)
+	panel.restore(saved, energy)
 
 
 func _refresh_properties(st: GameState) -> void:
-	if _info_panel is PropertyPanel:
-		var panel := _info_panel as PropertyPanel
-		if panel.owners != st.owners:
-			panel.set_properties(_owned_parcels_list(st, DataRegistry.ruleset, _parcel_view_id), st.owners)
-		panel.set_energy(_energy_detail(st))
+	if not _info_panel is PropertyPanel:
+		return
+	var panel := _info_panel as PropertyPanel
+	var works := _parcel_works(st)
+	if panel.owners != st.owners or works.size() != panel.works.size() or not works.has_all(panel.works.keys()):
+		panel.set_properties(_owned_parcels_list(st, DataRegistry.ruleset, _parcel_view_id), st.owners, works)
+	else:
+		panel.update_works(works)
+	panel.set_energy(_energy_detail(st))
+
+
+## Un chantier est soit une amélioration d'activité, soit le chantier localisé d'un siège.
+## La construction d'une activité de niveau 1 est instantanée dans les règles actuelles.
+func _parcel_works(st: GameState) -> Dictionary:
+	var sites := {}
+	var rs := DataRegistry.ruleset
+	for building: Dictionary in st.buildings:
+		var pid := int(building.parcel_id)
+		var to := int(building.get("upgrade_to", 0))
+		if to > 0 and st.owners.has(pid):
+			if not sites.has(pid):
+				sites[pid] = []
+			sites[pid].append({"name": rs.building(str(building.type)).name, "action": "Amélioration niv. %d" % to,
+				"left": int(building.get("upgrade_left", -1))})
+	for enterprise: Dictionary in st.enterprises:
+		var hq: Dictionary = enterprise.hq
+		var kind := str(hq.get("upgrade_kind", ""))
+		var to := int(hq.get("upgrade_to", 0))
+		var place: Dictionary = hq.get("place", {}).get(kind, {})
+		var pid := int(place.get("parcel", -1))
+		if to <= 0 or int(st.owners.get(pid, -1)) != int(enterprise.id):
+			continue
+		if not sites.has(pid):
+			sites[pid] = []
+		sites[pid].append({"name": rs.hq_kind(kind).get("name", kind),
+			"action": "Construction" if to == 1 else "Amélioration niv. %d" % to,
+			"left": int(hq.get("upgrade_left", -1))})
+	for jobs: Array in sites.values():
+		jobs.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			if a.left == b.left:
+				return str(a.name) < str(b.name)
+			return b.left < 0 or (a.left >= 0 and a.left < b.left))
+	return sites
 
 
 # --- Recherche du HUD ---------------------------------------------------------------------------------

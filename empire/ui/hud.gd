@@ -14,6 +14,7 @@ signal purchase_requested(parcel_id: int, price_cents: int, rank: int)
 signal modal_choice(id: String)
 signal card_changed()
 signal energy_pressed()
+signal properties_pressed()
 signal parcel_filter_changed(hidden: Dictionary)   # états de parcelles masqués (« owned », « buyable », « auction », « locked »)
 
 const NAV: Array = [
@@ -621,22 +622,10 @@ func _build_top_bar() -> void:
 
 	_energy_label = UiTheme.label("—", UiTheme.fs(24,11), UiTheme.A_ACTION, 6)
 	_energy_label.name = "EnergyLabel"
-	var epill: PanelContainer = _pill(UiIcon.Kind.BOLT, _energy_label)
-	epill.name = "EnergyPill"
-	epill.set_meta("tut", "hud_energy")
-	epill.focus_mode = Control.FOCUS_ALL
-	epill.accessibility_name = "Mes parcelles et bilan d’énergie"
-	epill.tooltip_text = epill.accessibility_name
-	epill.mouse_filter = Control.MOUSE_FILTER_STOP
-	epill.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	epill.gui_input.connect(func(ev: InputEvent) -> void:
-		if (ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT) or ev.is_action_pressed("ui_accept"):
-			epill.accept_event()
-			energy_pressed.emit())
 	bar.add_child(resources)
-	resources.add_child(epill)
+	resources.add_child(_resource_button("EnergyPill", "Énergie", "hud_energy", _pill(UiIcon.Kind.BOLT, _energy_label), energy_pressed.emit))
 	_parcels_label = UiTheme.label("0", UiTheme.fs(24,11))
-	resources.add_child(_pill(UiIcon.Kind.PIN, _parcels_label))
+	resources.add_child(_resource_button("ParcelPill", "Mes parcelles", "hud_parcels", _pill(UiIcon.Kind.PIN, _parcels_label), properties_pressed.emit))
 	_money_label = UiTheme.label("—", UiTheme.fs(26,12), UiTheme.GOLD, 6)
 	resources.add_child(_pill(UiIcon.Kind.COINS, _money_label))
 	_time_label = UiTheme.label("", UiTheme.fs(22,10))
@@ -718,6 +707,26 @@ func _apply_nav_badge(id: String) -> void:
 		badge.offset_right = 6.0
 	badge.text = str(count) if count < 100 else "99+"
 	badge.show()
+
+
+## Le bouton natif gère toucher, souris, clavier et accessibilité. Le contenu garde le gabarit d'origine.
+func _resource_button(id: String, caption: String, target: String, pill: PanelContainer, action: Callable) -> Button:
+	var button := Button.new()
+	button.name = id
+	button.flat = true
+	button.accessibility_name = caption
+	button.tooltip_text = caption
+	button.set_meta("tut", target)
+	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	for style in ["normal", "hover", "pressed"]:
+		button.add_theme_stylebox_override(style, StyleBoxEmpty.new())
+	UiTheme.ignore_mouse(pill)
+	button.add_child(pill)
+	pill.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	pill.minimum_size_changed.connect(func() -> void: button.custom_minimum_size = pill.get_combined_minimum_size())
+	button.custom_minimum_size = pill.get_combined_minimum_size()
+	button.pressed.connect(action)
+	return button
 
 
 func _pill(kind: UiIcon.Kind, label: Label) -> PanelContainer:

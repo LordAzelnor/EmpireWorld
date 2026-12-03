@@ -3,8 +3,12 @@ extends InfoPanel
 ## Liste privée des titres du joueur. Les onglets restent accessibles pendant le défilement.
 signal parcel_chosen(id: int)
 signal first_requested()
+signal energy_shown()
 
 var owners: Dictionary = {}
+var works: Dictionary = {}
+var _work_plots: Array = []
+var _work_rows: Dictionary = {}
 var _groups: Dictionary = {}
 var _expanded: Dictionary = {}
 var _energy_tab := false
@@ -63,18 +67,26 @@ func context() -> Dictionary:
 	return {"expanded": _expanded.duplicate(), "scroll": _list_y if _energy_tab else _scroll.scroll_vertical}
 
 
-func restore(saved: Dictionary) -> void:
+func restore(saved: Dictionary, energy: bool = false) -> void:
 	_expanded = saved.get("expanded", {}).duplicate()
-	_render(int(saved.get("scroll", 0)))
+	if energy:
+		_switch(true)
+	else:
+		_render(int(saved.get("scroll", 0)))
 
 
-func set_properties(rows: Array, titles: Dictionary) -> void:
+func set_properties(rows: Array, titles: Dictionary, jobs: Dictionary) -> void:
 	owners = titles.duplicate()
+	works = jobs
+	_work_plots.clear()
 	_groups.clear()
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		var cmp := str(a.name).naturalnocasecmp_to(str(b.name))
 		return a.id < b.id if cmp == 0 else cmp < 0)
 	for plot: Dictionary in rows:
+		if works.has(plot.id):
+			_work_plots.append(plot)
+			continue
 		var continent: String = plot.continent
 		var family: String = plot.family
 		if not _groups.has(continent):
@@ -88,6 +100,28 @@ func set_properties(rows: Array, titles: Dictionary) -> void:
 		_render(_scroll.scroll_vertical)
 
 
+func update_works(jobs: Dictionary) -> void:
+	if works == jobs:
+		return
+	works = jobs
+	for pid: int in _work_rows:
+		var row: Button = _work_rows[pid]
+		_set_work_text(row, str(row.get_meta("plot_title")), works[pid])
+
+
+func _set_work_text(row: Button, title: String, jobs: Array) -> void:
+	var job: Dictionary = jobs[0]
+	var detail := "%s · %s" % [job.name, job.action]
+	if int(job.left) >= 0:
+		detail += " · reste %d h de jeu" % int(job.left)
+	var other := jobs.size() - 1
+	if other > 0:
+		detail += " · +%d autre%s chantier%s" % [other, "s" if other > 1 else "", "s" if other > 1 else ""]
+	row.text = title + "\n" + detail
+	row.tooltip_text = row.text
+	row.accessibility_name = row.text
+
+
 func set_energy(detail: String) -> void:
 	_energy_text = detail
 	if is_instance_valid(_energy_label):
@@ -98,13 +132,16 @@ func _switch(energy: bool) -> void:
 	if not _energy_tab:
 		_list_y = _scroll.scroll_vertical
 	_energy_tab = energy
+	_title.text = "Énergie" if energy else "Mes parcelles"
+	if energy:
+		energy_shown.emit()
 	for index in _tabs.get_child_count():
 		(_tabs.get_child(index) as Button).set_pressed_no_signal(index == int(energy))
 	_render(0 if energy else _list_y)
 
 
-func _group_row(label: String, key: String, count: int) -> void:
-	var open := bool(_expanded.get(key, false))
+func _group_row(label: String, key: String, count: int, initially_open: bool = false) -> void:
+	var open := bool(_expanded.get(key, initially_open))
 	var button := _button("%s %s (%d)" % ["▾" if open else "▸", label, count], "secondary")
 	button.set_meta("group", key)
 	button.pressed.connect(func() -> void:
@@ -115,6 +152,7 @@ func _group_row(label: String, key: String, count: int) -> void:
 
 func _render(y: int = 0) -> void:
 	_revision += 1
+	_work_rows.clear()
 	for child in _box.get_children():
 		_box.remove_child(child)
 		child.queue_free()
@@ -123,7 +161,7 @@ func _render(y: int = 0) -> void:
 		_energy_label = UiTheme.a_label(_energy_text, UiTheme.fs(24, 13))
 		_energy_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_box.add_child(_energy_label)
-	elif _groups.is_empty():
+	elif owners.is_empty():
 		var empty := UiTheme.a_label("Tu ne possèdes pas encore de parcelle", UiTheme.fs(24, 13))
 		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_box.add_child(empty)
@@ -131,6 +169,14 @@ func _render(y: int = 0) -> void:
 		find_first.pressed.connect(first_requested.emit)
 		_box.add_child(find_first)
 	else:
+		if not _work_plots.is_empty():
+			_group_row("En travaux", "works", _work_plots.size(), true)
+			if _expanded.get("works", true):
+				for plot: Dictionary in _work_plots:
+					var row := _parcel_row(plot)
+					row.set_meta("plot_title", row.text)
+					_set_work_text(row, row.text, works[plot.id])
+					_work_rows[plot.id] = row
 		var continents := _groups.keys()
 		continents.sort()
 		for continent: String in continents:
@@ -146,14 +192,19 @@ func _render(y: int = 0) -> void:
 				_group_row("   " + family, key, plots.size())
 				if _expanded.get(key, false):
 					for plot: Dictionary in plots:
-						var row := _button("      %s, n° %d" % [plot.name, plot.id], "secondary")
-						row.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
-						row.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-						row.set_meta("parcel_id", plot.id)
-						row.pressed.connect(parcel_chosen.emit.bind(int(plot.id)))
-						_box.add_child(row)
+						_parcel_row(plot)
 	if is_inside_tree():
 		_restore_scroll.call_deferred(y, _revision)
+
+
+func _parcel_row(plot: Dictionary) -> Button:
+	var row := _button("%s, n° %d" % [plot.name, plot.id], "secondary")
+	row.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+	row.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	row.set_meta("parcel_id", plot.id)
+	row.pressed.connect(parcel_chosen.emit.bind(int(plot.id)))
+	_box.add_child(row)
+	return row
 
 
 func _restore_scroll(y: int, revision: int) -> void:
