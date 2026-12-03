@@ -2300,7 +2300,8 @@ func _activity_sites(rs: Ruleset, st: GameState, pid: int) -> Array:
 	var sites := []
 	for slot in GameState.ACTIVITY_SLOTS:
 		var b := st.building_on(pid, slot)
-		var site := {"unlock": rs.activity_level(slot), "open": st.level() >= rs.activity_level(slot)}
+		var open := slot < st.available_sites(pid)
+		var site := {"open": open, "requirement": "" if open else st.site_requirement(rs, pid, slot)}
 		if not b.is_empty():
 			site.merge({"id": b.id, "type": b.type, "name": rs.building(str(b.type)).name, "level": b.level,
 				"bonus_text": rs.effects_text(b.get("effects",{})), "favored": b.get("favored", false), "active": false, "workers": 0})
@@ -3062,21 +3063,24 @@ func _selected_building_id() -> int:
 	return int(_state().building_on(_parcel_view_id, _activity_slot).get("id", 0))
 
 
-func _open_parcel_view(pid: int, slot: int = 0) -> void:
+func _open_parcel_view(pid: int, slot: int = -1) -> void:
 	var st: GameState = _state()
 	if not _parcels_by_id.has(pid):
 		return
 	_close_parcel_view()
 	_parcel_view_id = pid
-	_activity_slot = slot
+	_activity_slot = maxi(0, slot)
 	_parcel_view = ParcelView.new()
+	if slot < 0 and not st.building_on(pid).is_empty():
+		_parcel_view.section = "stats"
 	add_child(_parcel_view)
 	move_child(_parcel_view, _hud.get_index())   # sous le HUD : barre du haut et menu restent visibles
 	_parcel_view.activity_picked.connect(func(next_slot: int) -> void:
-		if _state().level() >= DataRegistry.ruleset.activity_level(next_slot):
-			_open_parcel_view(pid, next_slot)
-		else:
-			_hud.toast("Emplacement disponible au niveau %d" % DataRegistry.ruleset.activity_level(next_slot)))
+		var current := _state()
+		if next_slot >= current.available_sites(pid):
+			_hud.toast(current.site_requirement(DataRegistry.ruleset, pid, next_slot))
+			return
+		_open_parcel_view(pid, next_slot))
 	_parcel_view.build_pressed.connect(func(bid: String) -> void:
 		Authority.send(GameCommand.make("BuildBuilding", {"parcel_id": _parcel_view_id, "slot": _activity_slot, "building_id": bid}), func(res: CommandResult) -> void:
 			_hud.toast("Bâtiment construit !" if res.accepted else (res.detail if not res.detail.is_empty() else _reason_text(res.reason_code)))))

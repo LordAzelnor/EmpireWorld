@@ -81,7 +81,7 @@ godot --headless --path . --script res://tools/world_stats.gd -- --seed 2026 --o
 
 ## Phase 2b — expérience et niveaux
 - `levels.json` › `xp` : XP pour passer du niveau n au suivant = 100 × n^1,5 (100, 283, 520, 800, 1 118…). Gains : parcelle achetée +20, bâtiment construit +40, cycle de production terminé +10, vente +1 par 10 € encaissés.
-- Le niveau débloque : emplacements d’activité 1, 2 et 3 aux niveaux 1, 5 et 15, bâtiments (`unlock_level`) et raretés de parcelles. Événements `XpGained` / `LevelUp` (fenêtre « NIVEAU X ! » listant les déblocages).
+- Chaque parcelle commence avec un emplacement. Un bâtiment d’activité arrivé au niveau 7 sur le premier ou le deuxième emplacement ouvre le suivant sur cette parcelle. Le niveau du joueur débloque les bâtiments (`unlock_level`) et raretés de parcelles. Événements `XpGained` / `LevelUp` (fenêtre « NIVEAU X ! » listant les déblocages).
 
 ## Phase 2c — marché
 - `MarketRules` : prix = prix de base × fluctuation quotidienne déterministe (±10 % blé, ±8 % farine, ±6 % pain, lissée sur la journée) × facteur de saturation. Vendre sature le marché (prix jusqu'à −40 %), la saturation se résorbe de 1,5 % par heure de jeu. Profondeur et volatilité par produit dans `buildings.json`.

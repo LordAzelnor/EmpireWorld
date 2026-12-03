@@ -19,6 +19,9 @@ test('Fonte Boa : exploitation mixte, reprise, migration et achat de la 101ᵉ p
     WHERE id=$1`, [hid]);
   await svc.world.mutex.run(() => svc.world.reloadAll());
   assertOk(await player.cmd('AcquireParcel', {parcel_id:570,price_cents:157467}), 'achat de Fonte Boa');
+  // Ancienne exploitation à deux activités de niveau 1, conservée pour la simulation de rendement.
+  await sql("UPDATE holdings SET extra=jsonb_set(extra,'{parcel_tiers}','{\"570\":2}'::jsonb) WHERE id=$1",[hid]);
+  await svc.world.mutex.run(() => svc.world.reloadAll());
   for (const [slot, type] of ['orchard','supermarket'].entries())
     assertOk(await player.cmd('BuildBuilding', { parcel_id:570, slot, building_id:type }), type);
   await player.sync();

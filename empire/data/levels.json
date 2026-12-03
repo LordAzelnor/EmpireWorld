@@ -1,7 +1,6 @@
 {
 	"max_level": 50,
 	"protection_end_level": 5,
-	"activity_slot_levels": [1, 5, 15],
 	"xp": {
 		"base": 100,
 		"exponent_permille": 1500,

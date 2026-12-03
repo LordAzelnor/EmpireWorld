@@ -112,7 +112,17 @@ func _init() -> void:
 	_status_box = VBoxContainer.new()
 	_status_box.add_theme_constant_override("separation", 4)
 	_status_margin = MarginContainer.new()
-	_left.add_child(_status_margin)
+	if _compact and win.aspect() > 1:
+		var details := ScrollContainer.new()
+		UiTheme.touch_scroll(details)
+		details.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		details.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		details.size_flags_stretch_ratio = 0.6
+		_left.add_child(details)
+		_status_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		details.add_child(_status_margin)
+	else:
+		_left.add_child(_status_margin)
 	_status_margin.add_child(_status_box)
 	var rpanel := PanelContainer.new()
 	_actions = rpanel
@@ -153,7 +163,7 @@ func _layout() -> void:
 	_columns.vertical = portrait
 	_status_margin.add_theme_constant_override("margin_left", UiTheme.sp(59) if portrait else 0)
 	_scene.custom_minimum_size = Vector2(0, 260 if portrait else 170)
-	_actions.custom_minimum_size.x = 0 if portrait else (360.0 * _k if _compact else 660.0)
+	_actions.custom_minimum_size.x = 0 if portrait else (UiTheme.sp(minf(360.0, UiTheme.window_size().x * 0.46)) if _compact else 660.0)
 	_left.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_actions.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_actions.size_flags_stretch_ratio = 0.83 if portrait else 1.0
@@ -182,6 +192,14 @@ func refresh(info: Dictionary) -> void:
 			go_back()
 			return
 	_render()
+
+
+func _pick_site(slot: int) -> void:
+	var site: Dictionary = _info.sites[slot]
+	if site.has("id"):
+		_scene.select_site(slot)
+	else:
+		activity_picked.emit(slot)
 
 
 func _on_spot(id: String) -> void:
@@ -294,10 +312,10 @@ func _render() -> void:
 		_status_box.add_child(sites)
 		for index in GameState.ACTIVITY_SLOTS:
 			var site: Dictionary = i.sites[index]
-			var btn := _abtn("Activité %d" % (index + 1), "primary" if index == i.activity_slot else "secondary", func() -> void: activity_picked.emit(index))
-			btn.tooltip_text = str(site.get("name", "Construire")) if site.open else "Niveau %d requis" % int(site.unlock)
+			var btn := _abtn("Activité %d" % (index + 1), "primary" if index == i.activity_slot else "secondary", func() -> void: _pick_site(index))
+			btn.tooltip_text = str(site.get("name", "Construire")) if site.open else str(site.requirement)
 			if not site.open:
-				btn.text = "Niv. %d" % int(site.unlock)
+				btn.text = "Act. %d · niv. 7" % (index + 1)
 			sites.add_child(btn)
 		if i.sites[i.activity_slot].get("favored", false):
 			_status_box.add_child(_lbl(str(i.sites[i.activity_slot].bonus_text), 20, 12, UiTheme.GREEN))

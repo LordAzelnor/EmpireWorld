@@ -162,10 +162,6 @@ func works_quote(kind: String, current: int, target: int, discount: int = 0) -> 
 	return {"steps":steps,"total":total}
 
 
-func activity_level(slot: int) -> int:
-	return int(levels.activity_slot_levels[slot])
-
-
 func terrain_favors(parcel: Dictionary, family: String) -> bool:
 	return not site_effects(parcel, family).is_empty()
 
@@ -406,9 +402,6 @@ func xp_for_sale(revenue_cents: int) -> int:
 ## Textes des déblocages obtenus en atteignant `level`.
 func unlocks_at(level: int) -> PackedStringArray:
 	var result := PackedStringArray()
-	for slot in range(1, GameState.ACTIVITY_SLOTS):
-		if level == activity_level(slot):
-			result.append("Emplacement d’activité %d par parcelle" % (slot + 1))
 	for b in buildings:
 		if int((b as Dictionary)["unlock_level"]) == level and level > 1:
 			result.append("Bâtiment : %s%s" % [str((b as Dictionary)["name"]), "" if (b as Dictionary)["recipe"] != null or is_sales(b) else " (bientôt)"])

@@ -76,6 +76,32 @@ func parcels_of(enterprise_id: int) -> Array:
 
 
 const ACTIVITY_SLOTS := 3
+const SITE_UNLOCK_LEVEL := 7
+# Seuls les paliers supérieurs à 1 sont stockés, avec les mêmes clés texte que les sauvegardes JSON.
+var parcel_tiers: Dictionary = {}
+
+
+func available_sites(parcel_id: int) -> int:
+	return int(parcel_tiers.get(str(parcel_id), 1))
+
+
+func record_site_progress(b: Dictionary) -> void:
+	var pid := int(b.parcel_id)
+	if not owners.has(pid):
+		return
+	var slot := int(b.get("slot", 0))
+	var tier := mini(ACTIVITY_SLOTS, slot + 1 + int(int(b.get("level", 1)) >= SITE_UNLOCK_LEVEL))
+	if tier > available_sites(pid):
+		parcel_tiers[str(pid)] = tier
+
+
+func site_requirement(rs: Ruleset, pid: int, slot: int) -> String:
+	var label := "Premier bâtiment" if slot == 1 else "Deuxième bâtiment"
+	var reason := "%s requis au niveau %d" % [label, SITE_UNLOCK_LEVEL]
+	var previous := building_on(pid, slot - 1)
+	if not previous.is_empty():
+		reason += " · %s · niv. %d/%d" % [rs.building(str(previous.type)).name, int(previous.level), SITE_UNLOCK_LEVEL]
+	return reason
 
 
 func building_on(parcel_id: int, slot: int = -1) -> Dictionary:
@@ -184,6 +210,7 @@ func to_dict() -> Dictionary:
 		"society": society.duplicate(true),
 		"enterprises": enterprises.duplicate(true),
 		"owners": o,
+		"parcel_tiers": parcel_tiers.duplicate(),
 		"energy_pool": energy_pool,
 		"energy_ready": energy_ready,
 		"next_enterprise_id": next_enterprise_id,
@@ -220,6 +247,11 @@ static func from_dict(d: Dictionary) -> GameState:
 	var owners_in: Dictionary = d.get("owners", {})
 	for k in owners_in:
 		s.owners[int(k)] = int(owners_in[k])
+	for key in d.get("parcel_tiers", {}):
+		if s.owners.has(int(key)):
+			var tier := clampi(int(d.parcel_tiers[key]), 1, ACTIVITY_SLOTS)
+			if tier > 1:
+				s.parcel_tiers[str(key)] = tier
 	s.next_enterprise_id = int(d.get("next_enterprise_id", s.enterprises.size() + 1))
 	for b in d.get("buildings", []):
 		var bd: Dictionary = b
@@ -248,6 +280,8 @@ static func from_dict(d: Dictionary) -> GameState:
 			"slot": int(bd.get("slot", 0)), "effects": bd.get("effects", {}), "favored": bool(bd.get("favored", false)),
 			"type": str(bd["type"]), "level": int(bd.get("level", 1)), "progress": int(bd.get("progress", 0)), "running": bool(bd.get("running", false)),
 			"lines": lines, "upgrade_to": int(bd.get("upgrade_to", 0)), "upgrade_left": int(bd.get("upgrade_left", 0)), "cycles": int(bd.get("cycles", 0))})
+		# Un bâtiment existant (travaux payés compris) conserve sa place. Seul son niveau terminé ouvre la suivante.
+		s.record_site_progress(bd)
 	var inv: Dictionary = d.get("inventory", {})   # ancienne sauvegarde : inventaire global
 	for k in inv:
 		s.legacy_inventory[str(k)] = int(inv[k])

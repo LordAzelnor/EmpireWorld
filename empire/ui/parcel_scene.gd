@@ -13,7 +13,13 @@ const ACTIVITY_CENTERS := [Vector2(386, 180), Vector2(525, 240), Vector2(348, 28
 const SITE_SCALE := 0.53
 const MODEL_ANCHOR := Vector2(400, 227)
 var _sites: Array = []
-var _selected_slot := 0
+var _inspected_slot := -1
+var _open_button := Button.new()
+var _zoom := 1.0
+var _pan := Vector2.ZERO
+var _contacts := {}
+var _press_origin := Vector2.ZERO
+var _dragging := false
 var _moving := false
 static var _textures: Dictionary = {}
 static var _chimneys: Dictionary = {}
@@ -35,6 +41,15 @@ func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	clip_contents = true
 	set_process(false)
+	_open_button.text = "Ouvrir"
+	_open_button.accessibility_name = "Ouvrir le bâtiment sélectionné"
+	UiTheme.atlas_button(_open_button, "primary", UiTheme.tap(), UiTheme.fs(20, 12))
+	# Le même gestionnaire de relâchement distingue un toucher d'un glissé sur la bulle.
+	_open_button.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_open_button.pressed.connect(_open_selected)
+	add_child(_open_button)
+	_open_button.hide()
+	resized.connect(_view_changed)
 
 func _ready() -> void:
 	visibility_changed.connect(_refresh_motion)
@@ -75,6 +90,9 @@ func _level_frame(level: int) -> Rect2:
 func configure(info: Dictionary, selected: int, preview: String = "") -> void:
 	if _pid != int(info.id):
 		_elapsed = float(int(info.id) % 17)
+		_inspected_slot = -1
+		_zoom = 1.0
+		_pan = Vector2.ZERO
 	_pid = int(info.id)
 	var biome := str(info.get("biome_key", "temperate"))
 	_ground = _texture("terrain/" + biome + "-sol")
@@ -104,21 +122,23 @@ func configure(info: Dictionary, selected: int, preview: String = "") -> void:
 	_model = selected_art.tex
 	_frame = selected_art.frame
 	_smoke = selected_art.smoke
-	_selected_slot = int(info.get("activity_slot", 0))
+	var displayed_slot := int(info.get("activity_slot", 0))
 	_sites.clear()
 	_moving = _active and (_workers > 0 or _smoke.is_finite())
 	if info.get("owned", false):
 		for site: Dictionary in info.get("sites", []):
-			var art := selected_art if _sites.size() == _selected_slot else _activity_art(
+			var art := selected_art if _sites.size() == displayed_slot else _activity_art(
 				str(site.get("type", "")), int(site.get("level", 1)), bool(site.get("active", false)),
 				int(site.get("workers", 0)), str(site.get("crop", "")), float(site.get("ratio", 0.0)))
 			art["open"] = site.open
-			art["unlock"] = site.unlock
+			art["occupied"] = site.has("id")
+			art["name"] = site.get("name", "")
 			_sites.append(art)
 			_moving = _moving or (art.active and (art.workers > 0 or art.smoke.is_finite()))
 	_pads.clear()
 	for pad: Dictionary in info.get("hq_pads", []):
 		_pads.append({"tex": _texture("buildings/" + str(pad.kind)), "frame": _level_frame(int(pad.level))} if pad.has("kind") else {})
+	_view_changed()
 	_refresh_motion()
 
 func _activity_art(kind: String, level: int, active: bool, workers: int, crop: String, ratio: float) -> Dictionary:
@@ -137,10 +157,10 @@ func _activity_art(kind: String, level: int, active: bool, workers: int, crop: S
 
 
 func _scale_factor() -> float:
-	return maxf(0.001, minf(size.x / BOARD.size.x, size.y / BOARD.size.y))
+	return maxf(0.001, minf(size.x / BOARD.size.x, size.y / BOARD.size.y)) * _zoom
 
 func _origin() -> Vector2:
-	return (size - BOARD.size * _scale_factor()) * 0.5
+	return (size - BOARD.size * _scale_factor()) * 0.5 + _pan
 
 func _spot(pos: Vector2) -> String:
 	var p := (pos - _origin()) / _scale_factor()
@@ -165,14 +185,104 @@ func _highlight(spot: String) -> void:
 		mouse_default_cursor_shape = CURSOR_POINTING_HAND if spot != "" else CURSOR_ARROW
 		queue_redraw()
 
+func select_site(slot: int) -> void:
+	_inspected_slot = slot
+	_view_changed()
+
+
+func _open_selected() -> void:
+	if _open_button.visible:
+		spot_pressed.emit("activity:%d" % _inspected_slot)
+
+
+func _view_changed() -> void:
+	var extent := BOARD.size * _scale_factor()
+	var limit := (extent - size).max(Vector2.ZERO) * 0.5 + size * 0.22
+	_pan = _pan.clamp(-limit, limit)
+	_open_button.visible = _inspected_slot >= 0 and _inspected_slot < _sites.size() and _sites[_inspected_slot].occupied
+	if _open_button.visible:
+		_open_button.accessibility_name = "Ouvrir · " + str(_sites[_inspected_slot].name)
+		_open_button.reset_size()
+		var anchor := _origin() + Vector2(ACTIVITY_CENTERS[_inspected_slot]) * _scale_factor()
+		var offset := Vector2(32 * _scale_factor(), -_open_button.size.y - 20 * _scale_factor())
+		_open_button.position = (anchor + offset).clamp(Vector2.ZERO, (size - _open_button.size).max(Vector2.ZERO))
+	queue_redraw()
+
+
+func _tap_at(point: Vector2) -> void:
+	if _open_button.visible and _open_button.get_rect().has_point(point):
+		_open_selected()
+		return
+	var spot := _spot(point)
+	if spot.begins_with("activity:"):
+		var slot := int(spot.get_slice(":", 1))
+		if _sites[slot].occupied:
+			select_site(slot)
+			return
+	select_site(-1)
+	if not spot.is_empty():
+		spot_pressed.emit(spot)
+
+
+func _zoom_at(from: Vector2, to: Vector2, ratio: float) -> void:
+	var world := (from - _origin()) / _scale_factor()
+	_zoom = clampf(_zoom * ratio, 1.0, 4.0)
+	_pan += to - (_origin() + world * _scale_factor())
+	_view_changed()
+
+
+func _contact(id: int, point: Vector2, down: bool, cancelled: bool) -> void:
+	if down:
+		if _contacts.is_empty():
+			_press_origin = point
+			_dragging = false
+		else:
+			_dragging = true
+		_contacts[id] = point
+	elif _contacts.has(id):
+		_contacts.erase(id)
+		if _contacts.is_empty() and not _dragging and not cancelled and point.distance_to(_press_origin) <= UiTheme.sp(6):
+			_tap_at(point)
+
+
+func _move_contact(id: int, point: Vector2) -> void:
+	if not _contacts.has(id):
+		return
+	var previous: Vector2 = _contacts[id]
+	_contacts[id] = point
+	if _contacts.size() == 2:
+		var ids := _contacts.keys()
+		var other: Vector2 = _contacts[ids[1] if ids[0] == id else ids[0]]
+		_zoom_at((previous + other) / 2, (point + other) / 2, point.distance_to(other) / maxf(1, previous.distance_to(other)))
+	elif _contacts.size() == 1:
+		_dragging = _dragging or point.distance_to(_press_origin) > UiTheme.sp(6)
+		if _dragging:
+			_pan += point - previous
+			_view_changed()
+
+
 func _gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseMotion:
+	if event.device == InputEvent.DEVICE_ID_EMULATION:
+		return
+	if event is InputEventScreenTouch:
+		_contact(event.index, event.position, event.pressed, event.canceled)
+	elif event is InputEventScreenDrag:
+		_move_contact(event.index, event.position)
+	elif event is InputEventMouseMotion:
+		_move_contact(-1, event.position)
 		_highlight(_spot(event.position))
-	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		var spot := _spot(event.position)
-		if spot != "":
-			spot_pressed.emit(spot)
-			accept_event()
+	elif event is InputEventMouseButton:
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			_contact(-1, event.position, event.pressed, event.canceled)
+		elif event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			_zoom_at(event.position, event.position, 1.2 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / 1.2)
+		else:
+			return
+	elif event is InputEventMagnifyGesture:
+		_zoom_at(event.position, event.position, event.factor)
+	else:
+		return
+	accept_event()
 
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color("#e8e2ce"))
@@ -206,15 +316,15 @@ func _draw_site(slot: int) -> void:
 	var k := _scale_factor()
 	draw_set_transform(_origin(), 0, Vector2.ONE * k)
 	var points := PackedVector2Array([c + Vector2(-72, 0), c - Vector2(0, 34), c + Vector2(72, 0), c + Vector2(0, 34), c + Vector2(-72, 0)])
-	var selected := slot == _selected_slot or _hover == "activity:%d" % slot
+	var selected := slot == _inspected_slot
 	draw_colored_polygon(points.slice(0, 4), Color("#e6dabb99") if site.open else Color("#81786170"))
 	draw_polyline(points, UiTheme.GOLD if selected else Color("#82764f"), 3 if selected else 1.4, true)
 	if site.tex == null:
-		var mark := "+" if site.open else "Niv. %d" % int(site.unlock)
+		var mark := "+" if site.open else "Verrouillé"
 		draw_string(ThemeDB.fallback_font, c + Vector2(-55, 6), mark, HORIZONTAL_ALIGNMENT_CENTER, 110, 18, UiTheme.NAVY)
 		return
 	draw_set_transform(_origin() + (c - MODEL_ANCHOR * SITE_SCALE) * k, 0, Vector2.ONE * k * SITE_SCALE)
-	draw_texture_rect_region(site.tex, BUILDING, site.frame)
+	draw_texture_rect_region(site.tex, BUILDING, site.frame, Color(1.12, 1.10, 0.88) if selected else Color.WHITE)
 	if site.active:
 		_draw_activity(site.smoke, site.workers)
 

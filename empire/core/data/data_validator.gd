@@ -7,11 +7,10 @@ extends RefCounted
 const ACQUISITION_MODES: Array = ["purchase", "system_auction"]
 
 
-static func validate(rarities: Array, families: Array, levels: Dictionary, world: Dictionary) -> PackedStringArray:
+static func validate(rarities: Array, families: Array, _levels: Dictionary, world: Dictionary) -> PackedStringArray:
 	var errs: PackedStringArray = PackedStringArray()
 	var rarity_ids: Array = _check_rarities(rarities, errs)
 	_check_families(families, errs)
-	_check_levels(levels, errs)
 	_check_world(world, rarity_ids, errs)
 	return errs
 
@@ -63,16 +62,6 @@ static func _check_families(families: Array, errs: PackedStringArray) -> void:
 		elif seen.has(id):
 			errs.append("families : id en double « %s »" % id)
 		seen[id] = true
-
-
-static func _check_levels(levels: Dictionary, errs: PackedStringArray) -> void:
-	var slots: Array = levels.get("activity_slot_levels", [])
-	if slots.size() != 3 or int(slots[0]) != 1:
-		errs.append("levels : trois emplacements requis, le premier au niveau 1")
-	else:
-		for i in range(1, slots.size()):
-			if int(slots[i]) <= int(slots[i-1]) or int(slots[i]) > int(levels.max_level):
-				errs.append("levels : palier d’activité invalide")
 
 
 static func _check_world(world: Dictionary, rarity_ids: Array, errs: PackedStringArray) -> void:

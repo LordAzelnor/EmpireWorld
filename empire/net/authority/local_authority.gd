@@ -208,6 +208,7 @@ func _cede_plot(payload: Dictionary) -> CommandResult:
 	if int(payload.get("price_cents", -1)) != resale:
 		return CommandResult.rejected("land_price_changed")
 	state.owners.erase(pid)
+	state.parcel_tiers.erase(str(pid))
 	state.society.cash = state.cash() + resale
 	_save()
 	return CommandResult.ok([GameEvent.make("ParcelCeded", {"parcel_id":pid,"price":resale}, state.tick)])
@@ -286,8 +287,10 @@ func _build_building(payload: Dictionary) -> CommandResult:
 	if not state.owners.has(pid):
 		return CommandResult.rejected("parcel_not_owned")
 	var slot := int(payload.get("slot", 0))
-	if slot < 0 or slot >= GameState.ACTIVITY_SLOTS or state.level() < _rs.activity_level(slot):
+	if slot < 0 or slot >= GameState.ACTIVITY_SLOTS:
 		return CommandResult.rejected("slot_locked")
+	if slot >= state.available_sites(pid):
+		return CommandResult.rejected("slot_locked", state.site_requirement(_rs, pid, slot))
 	if not state.building_on(pid, slot).is_empty():
 		return CommandResult.rejected("parcel_built")
 	var def: Dictionary = _rs.building(str(payload.get("building_id", "")))
@@ -1454,6 +1457,7 @@ func advance(hours: int) -> void:
 				b["upgrade_left"] = int(b["upgrade_left"]) - 1
 				if int(b["upgrade_left"]) <= 0:
 					b["level"] = int(b["upgrade_to"])
+					state.record_site_progress(b)
 					while (b["lines"] as Array).size() < _rs.lines_for(_rs.building(str(b["type"])), int(b["level"])):
 						(b["lines"] as Array).append({"queue": [], "acc": 0, "running": false, "e_paid": 0, "cyc": 0})
 					b["upgrade_to"] = 0

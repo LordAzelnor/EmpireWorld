@@ -856,6 +856,28 @@ func _build_zoom() -> void:
 	col.offset_right = 24.0
 	col.offset_top = -24.0
 	col.offset_bottom = -24.0
+	var gap := Control.new()
+	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(gap)
+	var arrange := func() -> void:
+		var landscape := UiTheme.compact_mode() and UiTheme.window_size().aspect() > 1
+		var side := UiTheme.fs(70, 35 if landscape else 32)
+		for button in [plus, minus, home, legend_btn]:
+			button.custom_minimum_size = Vector2(side, side)
+		gap.hide()
+		if not landscape:
+			return
+		var sep := col.get_theme_constant("separation")
+		var chat_height := ChatDock.tab_target().y
+		var below := (size.y - chat_height) / 2.0 - 24.0 - UiTheme.sp(3)
+		var count := clampi(floori((below + sep) / (side + sep)), 0, 4)
+		if count < 4:
+			col.move_child(gap, 4 - count)
+			var bottom_group := count * (side + sep)
+			gap.custom_minimum_size.y = maxf(0, size.y / 2 + chat_height / 2 + UiTheme.sp(3) - 24 - bottom_group - sep)
+			gap.show()
+	resized.connect(arrange)
+	arrange.call()
 
 
 var _legend: PanelContainer = null
