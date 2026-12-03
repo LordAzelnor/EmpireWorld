@@ -33,6 +33,7 @@ var _market_panel: MarketPanel = null
 var _parcel_view: ParcelView = null
 var _parcel_view_id: int = -1
 var _activity_slot := 0
+var _return_to_properties: Dictionary = {}
 var _parcel_nav_mode: int = -1
 var _parcel_nav_section: String = ""
 var _price_dialog: Control = null
@@ -140,6 +141,9 @@ func _enter_online(url: String) -> void:
 
 
 func _show_login(remote: RemoteAuthority, prefill: String = "", notice: String = "") -> void:
+	_return_to_properties = {}
+	if _info_panel is PropertyPanel:
+		_close_info()
 	var login_layer := CanvasLayer.new()
 	login_layer.layer = 100
 	add_child(login_layer)
@@ -386,7 +390,7 @@ func _start() -> void:
 	_map.parcel_zoomed.connect(func(parcel: Dictionary) -> void:
 		if _parcel_view == null or not is_instance_valid(_parcel_view):
 			_open_parcel_view(int(parcel["id"])))
-	_hud.energy_pressed.connect(_show_energy_detail)
+	_hud.energy_pressed.connect(_open_properties)
 	_hud.zoom_pressed.connect(func(f: float) -> void: _map.zoom_by(f))
 	_hud.home_pressed.connect(_map.go_home)
 	_hud.parcel_filter_changed.connect(_on_parcel_filter_changed)
@@ -993,18 +997,48 @@ func _on_parcel_selected(parcel: Dictionary) -> void:
 # --- HUD -> commandes -------------------------------------------------------------------
 
 ## Fiche de détail de l'énergie commune : solde, plafond, régénération par heure et contribution de chaque entreprise.
-func _show_energy_detail() -> void:
-	_tut_flag("energy")
+func _energy_detail(st: GameState) -> String:
 	var rs: Ruleset = DataRegistry.ruleset
-	var st: GameState = _state()
-	if not st.has_society():
-		return
 	var lines: PackedStringArray = PackedStringArray()
 	lines.append("Solde : %d / %d" % [EnergyRules.now_milli(rs, st) / 1000, EnergyRules.total_cap_milli(rs, st) / 1000])
 	var regen: float = float(EnergyRules.total_regen_milli(rs, st)) / 1000.0
 	lines.append("Régénération : +%s par heure de jeu" % ("%.1f" % regen).replace(".", ","))
 	lines.append("Une seule réserve alimente toutes tes entreprises.")
-	_hud.show_modal("Énergie", "\n".join(lines), [["close", "Fermer", UiTheme.BLUE]])
+	return "\n".join(lines)
+
+
+func _open_properties(saved: Dictionary = {}) -> void:
+	_tut_flag("energy")
+	_close_info()
+	var panel := PropertyPanel.new()
+	_info_panel = panel
+	add_child(panel)
+	panel.closed.connect(_close_info)
+	panel.first_requested.connect(func() -> void:
+		_close_all_screens()
+		_map.go_home()
+		_hud.parcel_filter().only_buyable()
+		if not _state().has_society():
+			_show_founding())
+	panel.parcel_chosen.connect(func(pid: int) -> void:
+		var st := _state()
+		if not st.owners.has(pid):
+			_refresh_properties(st)
+			return
+		var restore := panel.context()
+		_close_all_screens()
+		_open_parcel_view(pid)
+		_return_to_properties = restore)
+	_refresh_properties(_state())
+	panel.restore(saved)
+
+
+func _refresh_properties(st: GameState) -> void:
+	if _info_panel is PropertyPanel:
+		var panel := _info_panel as PropertyPanel
+		if panel.owners != st.owners:
+			panel.set_properties(_owned_parcels_list(st, DataRegistry.ruleset, _parcel_view_id), st.owners)
+		panel.set_energy(_energy_detail(st))
 
 
 # --- Recherche du HUD ---------------------------------------------------------------------------------
@@ -1045,7 +1079,7 @@ func _on_search_go(group: String, data: Dictionary) -> void:
 			_search.close_all()
 			_close_all_screens()
 			_hud.set_back_visible(true)
-			_map.focus_parcel(pid)   # ouvre la bonne région, centre la parcelle et affiche sa fiche habituelle
+			_map.focus_parcel_by_id(pid)   # ouvre la bonne région, centre la parcelle et affiche sa fiche habituelle
 		"players":
 			var found: bool = false
 			for e in _all_rank_entries(st):
@@ -1097,15 +1131,7 @@ func _on_nav_pressed(id: String) -> void:
 		"map":
 			_map.go_home()
 		"my_parcels":
-			var st := _state()
-			if st.owners.is_empty():
-				_map.go_home()
-				_hud.parcel_filter().only_buyable()
-				if not st.has_society():
-					_show_founding()
-			else:
-				_open_parcel_view(int(st.owners.keys()[0]))
-				_parcel_view.set_section("parcels")
+			_open_properties()
 		"my_stocks":
 			_open_panel(true)
 		"companies":
@@ -2103,6 +2129,7 @@ func _close_panel() -> void:
 
 
 func _refresh_panels(st: GameState) -> void:
+	_refresh_properties(st)
 	if _panel != null and is_instance_valid(_panel):
 		_panel.refresh(_companies_info(st))
 	if _market_panel != null and is_instance_valid(_market_panel):
@@ -3016,7 +3043,8 @@ func _owned_parcels_list(st: GameState, rs: Ruleset, current: int) -> Array:
 		var parcel: Dictionary = _parcels_by_id[pid]
 		var summary := " · ".join(activities[pid]) if activities.has(pid) else "Terrain nu"
 		var rar: String = str(parcel["rarity"])
-		out.append({"id": int(pid), "title": ParcelAtlas.title(parcel), "region": str((_world["regions"][int(parcel["region"])] as Dictionary)["name"]),
+		out.append({"id": int(pid), "name": parcel.name, "continent": parcel.continent, "family": rs.family_name(parcel.family),
+			"title": ParcelAtlas.title(parcel), "region": str((_world["regions"][int(parcel["region"])] as Dictionary)["name"]),
 			"rarity": rar, "rarity_color": WorldMapView.RARITY_COLORS.get(rar, UiTheme.GREY), "summary": summary, "current": int(pid) == current})
 	return out
 
@@ -3067,7 +3095,9 @@ func _open_parcel_view(pid: int, slot: int = -1) -> void:
 	var st: GameState = _state()
 	if not _parcels_by_id.has(pid):
 		return
+	var restore := _return_to_properties if _parcel_view_id == pid else {}
 	_close_parcel_view()
+	_return_to_properties = restore
 	_parcel_view_id = pid
 	_activity_slot = maxi(0, slot)
 	_parcel_view = ParcelView.new()
@@ -3127,6 +3157,8 @@ func _open_parcel_view(pid: int, slot: int = -1) -> void:
 ## Quitte la vue détaillée. `back_to_sheet` : retour à la carte avec la fiche de la parcelle rouverte
 ## (la carte n'a jamais été modifiée : zoom, région et sélection sont conservés).
 func _close_parcel_view(back_to_sheet: bool = false) -> void:
+	var property_context := _return_to_properties
+	_return_to_properties = {}
 	var pid: int = _parcel_view_id
 	if _parcel_view != null and is_instance_valid(_parcel_view):
 		_parcel_view.queue_free()
@@ -3136,6 +3168,9 @@ func _close_parcel_view(back_to_sheet: bool = false) -> void:
 	_parcel_view_id = -1
 	_return_stack.clear()
 	_refresh_tutorial(_state())
+	if back_to_sheet and not property_context.is_empty():
+		_open_properties(property_context)
+		return
 	if back_to_sheet and pid >= 0 and _parcels_by_id.has(pid):
 		_hud.set_back_visible(_open_region_index >= 0)
 		_selected_parcel = pid

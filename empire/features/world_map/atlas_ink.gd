@@ -11,6 +11,8 @@ var _shapes: Dictionary
 var _fills: FileAccess
 var _palette := PackedColorArray()
 var _cache: Dictionary = {}
+# Les commandes de dessin gardent un RID. Une vue large peut dépasser le cache de 96 tuiles.
+var _drawn_tiles: Array[Dictionary] = []
 var _cadastre: Dictionary = {}
 var _biomes := BiomeMap.load_default()
 
@@ -66,20 +68,20 @@ func _tile(key: String, origin: Vector2) -> Dictionary:
 func paint(layer: CanvasItem, view: Rect2, zoom: float) -> void:
 	var start := Vector2i(((view.position - ORIGIN) / STEP).floor()).max(Vector2i.ZERO)
 	var finish := Vector2i(((view.end - ORIGIN) / STEP).floor()).min(Vector2i(44,17))
-	var visible := []
+	_drawn_tiles.clear()
 	for y in range(start.y, finish.y + 1):
 		for x in range(start.x, finish.x + 1):
 			var key := "%d,%d" % [x,y]
 			if _tiles.has(key):
-				visible.append(_tile(key, ORIGIN + Vector2(x,y) * STEP))
-	for tile: Dictionary in visible:
+				_drawn_tiles.append(_tile(key, ORIGIN + Vector2(x,y) * STEP))
+	for tile: Dictionary in _drawn_tiles:
 		for line: PackedVector2Array in tile.coasts:
 			layer.draw_polyline(line, Color("#426566"), 8 / zoom, true)
-	for tile: Dictionary in visible:
+	for tile: Dictionary in _drawn_tiles:
 		if tile.mesh.get_surface_count():
 			layer.draw_mesh(tile.mesh, null)
 	_relief(layer, view, zoom)
-	for tile: Dictionary in visible:
+	for tile: Dictionary in _drawn_tiles:
 		for line: PackedVector2Array in tile.coasts:
 			layer.draw_polyline(line, Color("#536653"), 1.1 / zoom, true)
 		for line: PackedVector2Array in tile.lakeEdges:

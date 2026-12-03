@@ -36,6 +36,13 @@ test('EW-002 : seuils locaux, travaux, devis et reprise PostgreSQL', async t => 
   await buy(B, 1);
   assert.equal((await a.cmd('AcquireParcel', quote(A, 1))).reason, 'land_price_changed');
   await buy(A, 2);
+  const visitor = new Player(svc.base, 'VisiteurAtlas');
+  await visitor.register();
+  assertOk(await visitor.cmd('FoundSociety', {name:'Visiteur Atlas', family:'agriculture'}), 'seconde société');
+  await visitor.sync();
+  assert.ok(a.state.owners[A]);
+  assert.equal(visitor.state.owners[A], undefined);
+  assert.ok(visitor.state.world_owners[A]);
   assertOk(await a.cmd('CedeParcel', {parcel_id:B, price_cents:70000}), 'cession H');
   await buy(B, 2);
 

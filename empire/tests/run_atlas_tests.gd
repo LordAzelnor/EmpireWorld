@@ -22,12 +22,20 @@ func _run() -> void:
 	var world := engine.world()
 	var p: Dictionary = world.parcels[569]
 	var ids := {}
+	var continents := {}
+	var west_russia := {}
 	var names := DataLoader.load_json(ParcelAtlas.ROOT + "noms.json")
 	var shapes := DataLoader.load_json(ParcelAtlas.ROOT + "parcelles.json")
 	for plot: Dictionary in world.parcels:
 		ids[plot.id] = true
+		continents[plot.continent] = true
+		if world.regions[plot.region].id == "russie_ouest":
+			west_russia[plot.continent] = true
 		check(plot.name != "" and names.has(str(plot.id)) and shapes.has(str(plot.id)), "données de la parcelle %d" % plot.id)
 	check(ids.size() == 5250 and names.size() == 5250 and shapes.size() == 5250 and world.regions.size() == 32, "compte atlas client")
+	check(continents.size() == 6 and continents.has_all(["Afrique", "Amérique du Nord", "Amérique du Sud", "Asie", "Europe", "Océanie"]), "les six continents de l’atlas")
+	check(west_russia.size() == 2 and west_russia.has_all(["Europe", "Asie"]), "région à cheval sur deux continents")
+	check(p.continent == "Amérique du Sud" and p.family == "agriculture", "classement géographique de Fonte Boa")
 	check(p.id == 570 and p.name == "Fonte Boa · Forêt du nord-ouest" and world.regions[p.region].id == "amazonie", "jointure Fonte Boa")
 	var rs: Ruleset = root.get_node("DataRegistry").ruleset
 	var index := SearchRules.build_parcel_index(rs, world)

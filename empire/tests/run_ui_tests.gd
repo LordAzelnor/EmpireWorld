@@ -447,8 +447,11 @@ func _run(size: Vector2i) -> void:
 	var parcels: Dictionary = scene.get("_parcels_by_id")
 	var tag: String = "[%dx%d] " % [size.x, size.y]
 	var shortcuts: Dictionary = hud.get("_nav_buttons")
-	check(shortcuts.my_parcels.accessibility_name == "Trouver ma première parcelle", tag+"première action visible")
+	check(shortcuts.my_parcels.accessibility_name == "Mes parcelles", tag+"raccourci des propriétés")
 	await _press(shortcuts.my_parcels)
+	var empty_list: PropertyPanel = scene._info_panel
+	check(empty_list != null and "Tu ne possèdes pas encore de parcelle" in _texts(empty_list), tag+"message sans titre de propriété")
+	await _press(_btn(empty_list, "Trouver ma première parcelle"))
 	var filter: ParcelFilter = hud.call("parcel_filter")
 	check(filter.hidden().state.has("auction") and not filter.hidden().state.has("buyable"), tag+"filtre Achetables")
 	var player: GameState = scene.call("_state")
@@ -577,7 +580,19 @@ func _run(size: Vector2i) -> void:
 	scene.call("_close_parcel_view")
 	await process_frame
 	await _press(hud.get("_nav_buttons").my_parcels)
-	check(scene.get("_parcel_view").section == "parcels",tag+"Mes parcelles en un geste")
+	var properties: PropertyPanel = scene._info_panel
+	check(properties != null,tag+"Mes parcelles en un geste")
+	for group_key: String in [str(parcels[pid].continent), str(parcels[pid].continent) + "/" + rs.family_name(parcels[pid].family)]:
+		for b: Node in properties._box.get_children():
+			if b.get_meta("group", "") == group_key:
+				await _press(b)
+				break
+	for b: Node in properties._box.get_children():
+		if b.get_meta("parcel_id", -1) == pid:
+			properties._scroll.ensure_control_visible(b)
+			await _press(b)
+			break
+	scene.call("_on_nav_pressed","p:parcels")
 	await _press(_btn(scene.get("_parcel_view"),"Ici"))
 	check(scene.get("_parcel_view_id") == pid,tag+"Ici ouvre la bonne exploitation")
 	await process_frame

@@ -141,12 +141,6 @@ func set_money_text(text: String) -> void:
 
 func set_parcels_text(text: String) -> void:
 	_parcels_label.text = text
-	if _nav_buttons.has("my_parcels"):
-		var btn: Button = _nav_buttons.my_parcels
-		var lbl: Label = btn.get_meta("nav_label")
-		lbl.text = "Trouver ma\npremière parcelle" if text == "0" else "Mes parcelles"
-		btn.accessibility_name = lbl.text.replace("\n", " ")
-		btn.custom_minimum_size.x = maxf(UiTheme.fs(132, 48), lbl.get_minimum_size().x + 16)
 
 
 func set_time_text(text: String) -> void:
@@ -633,10 +627,14 @@ func _build_top_bar() -> void:
 	var epill: PanelContainer = _pill(UiIcon.Kind.BOLT, _energy_label)
 	epill.name = "EnergyPill"
 	epill.set_meta("tut", "hud_energy")
+	epill.focus_mode = Control.FOCUS_ALL
+	epill.accessibility_name = "Mes parcelles et bilan d’énergie"
+	epill.tooltip_text = epill.accessibility_name
 	epill.mouse_filter = Control.MOUSE_FILTER_STOP
 	epill.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	epill.gui_input.connect(func(ev: InputEvent) -> void:
-		if ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+		if (ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT) or ev.is_action_pressed("ui_accept"):
+			epill.accept_event()
 			energy_pressed.emit())
 	bar.add_child(resources)
 	resources.add_child(epill)
@@ -799,15 +797,13 @@ func set_nav(items: Array, active: String = "") -> void:
 		var name_label: Label = UiTheme.label(str((spec as Array)[1]), UiTheme.fs(18,9), UiTheme.TEXT, 4)
 		name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		col.add_child(name_label)
-		b.set_meta("nav_label", name_label)
+		b.accessibility_name = name_label.text
 		b.add_child(col)
 		b.pressed.connect(func() -> void: nav_pressed.emit(id))
 		b.set_meta("tut", "nav_" + id)   # cible du tutoriel
 		_nav_row.add_child(b)
 		_nav_buttons[id] = b
 		_apply_nav_badge(id)
-	if _parcels_label != null:
-		set_parcels_text(_parcels_label.text)
 
 
 ## Mode « vue parcelle » : la carte n'est plus visible, donc ni zoom, ni retour, ni fiche flottante.

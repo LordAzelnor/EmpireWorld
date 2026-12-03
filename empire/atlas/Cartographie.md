@@ -13,3 +13,14 @@ Dans les zones peu habitées, il cherche ensuite un cours d’eau à moins de 8 
 - Les cours d’eau et régions naturelles utilisent Natural Earth, couches physiques au 1:10 millions v5.0.0. [Données physiques](https://www.naturalearthdata.com/downloads/10m-physical-vectors/) · [Domaine public](https://www.naturalearthdata.com/about/terms-of-use/)
 
 Les références et les empreintes des données sources figurent dans provenance_noms.json. Les géométries, les noms et la grille utilisés par cette version sont livrés dans le dossier carte.
+
+## Continents des propriétés
+
+Chaque numéro possède un continent dans `continents.json`. Le classement utilise le point affiché dans l’atlas, en longitude et latitude WGS84. Une région transcontinentale peut donc fournir des parcelles à plusieurs groupes. Parmi les 5 250 points, 17 tombent entre le littoral de l’atlas et celui du fond de référence. Ces points sont rattachés au segment côtier le plus proche. La table livrée avec le jeu fixe les résultats pour tous les clients. Les polygones de référence proviennent de la couche [World Continents d’Esri](https://services.arcgis.com/P3ePLMYs2RVChkJx/arcgis/rest/services/World_Continents/FeatureServer/0).
+
+Pour reconstruire la table avec Python et NumPy depuis la racine du dépôt, utiliser le fond GeoJSON suivant. L’empreinte SHA-256 du téléchargement de référence figure dans `continents.json`.
+
+```sh
+curl -fsSL 'https://services.arcgis.com/P3ePLMYs2RVChkJx/arcgis/rest/services/World_Continents/FeatureServer/0/query?where=1%3D1&outFields=CONTINENT&outSR=4326&maxAllowableOffset=0.01&f=geojson' -o /tmp/empire-continents.geojson
+python3 tools/build_parcel_continents.py /tmp/empire-continents.geojson
+```
