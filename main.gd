@@ -1004,14 +1004,6 @@ func _show_energy_detail() -> void:
 	var regen: float = float(EnergyRules.total_regen_milli(rs, st)) / 1000.0
 	lines.append("Régénération : +%s par heure de jeu" % ("%.1f" % regen).replace(".", ","))
 	lines.append("Une seule réserve alimente toutes tes entreprises.")
-	for e in st.enterprises:
-		var cap: int = 0
-		var rg: int = 0
-		for b in st.buildings:
-			if int((b as Dictionary)["enterprise_id"]) == int((e as Dictionary)["id"]):
-				cap += EnergyRules.cap_milli(rs, b)
-				rg += EnergyRules.regen_milli(rs, st, b)
-		lines.append("· %s : plafond %d, +%s/h" % [str((e as Dictionary)["name"]), cap / 1000, ("%.1f" % (float(rg) / 1000.0)).replace(".", ",")])
 	_hud.show_modal("Énergie", "\n".join(lines), [["close", "Fermer", UiTheme.BLUE]])
 
 

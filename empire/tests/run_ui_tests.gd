@@ -199,6 +199,10 @@ func _press(b: Button) -> void:
 
 func _initialize() -> void:
 	var tut_before: Variant = _gs().get_value("show_tutorial")
+	root.size = Vector2i(1280, 720)   # X11 applique la taille de la fenêtre après _initialize : les fenêtres ci-dessous doivent être mesurées en grand écran
+	await process_frame
+	root.size = Vector2i(1280, 720)
+	await process_frame
 	await _ranking_banners()
 	await _avatar_picker()
 	for size in [Vector2i(1920, 1080), Vector2i(844, 390)]:
@@ -309,6 +313,75 @@ func _notifications(scene: Node, hud: Control, bell: Button, tag: String) -> voi
 	_chat_bbcode(tag)
 
 
+## Téléphone en paysage : texte ≥ 12 px réels, boutons ≥ 44 px, fenêtres larges et sous la barre du haut. Bureau : tailles d'origine.
+func _mobile_panels(tag: String) -> void:
+	if not UiTheme.compact_mode():
+		check(UiTheme.modal_w(1100) == 1100.0 and UiTheme.modal_top() == 0 and UiTheme.modal_h(560, 300) == 560.0, tag + "fenêtres modales : bureau inchangé")
+		check(UiTheme.fs(20, 10) == 20 and UiTheme.legend_top() == 116.0 and UiTheme.legend_bottom() == 162.0, tag + "textes et légende : bureau inchangé")
+		return
+	check(UiTheme.fs(20, 10) == int(round(10.0 * UiTheme.MOBILE_BOOST * UiTheme.design_k())) and UiTheme.MOBILE_BOOST > 1.0, tag + "téléphone : textes et boutons agrandis")
+	check(UiTheme.pixel_ratio() == 1.0 and UiTheme.window_size() == UiTheme.physical_window_size(), tag + "hors navigateur : ratio de pixels 1, fenêtre = pixels physiques")
+	check(UiTheme.legend_scale() > 1.0 and UiTheme.legend_top() >= float(UiTheme.sp(55)), tag + "téléphone : légende de la carte agrandie, sous la barre du haut")
+	var companies := CompaniesPanel.new()
+	root.add_child(companies)
+	companies.refresh({"cash_text": "1 $", "enterprises": [], "stock": [{"id": "wheat", "name": "Blé", "qty": 3, "price_text": "1 $", "value_text": "3 $"}]})
+	var info := InfoPanel.new("Essai")
+	root.add_child(info)
+	info.show_sections([{"title": "A", "rows": [["a", "b"]], "buttons": [["x", "Bouton", UiTheme.GREEN]]}])
+	await process_frame
+	await process_frame
+	for panel: Control in [companies, info]:
+		var small: Array = []
+		_mobile_scan(panel, small)
+		check(small.is_empty(), tag + "mobile : texte lisible et boutons au format du doigt " + str(small))
+		var card: Control = _modal_card(panel)
+		check(card != null and card.get_global_rect().position.y >= UiTheme.modal_top() - 1 and card.get_global_rect().end.y <= UiTheme.view_size().y + 1.0, tag + "mobile : fenêtre sous la barre du haut et dans l'écran")
+		panel.queue_free()
+
+
+## Onglet « Boutique » : coin inférieur droit, plus gros que les onglets du bas, sans contenu (message « Bientôt disponible »).
+func _shop_tab(scene: Node, hud: Control, chat: Node, tag: String) -> void:
+	var shop: Button = hud.get("_shop_tab")
+	check(shop != null and shop.is_visible_in_tree() and shop.text == "" and "Boutique" in _texts(shop), tag + "onglet Boutique présent")
+	var view: Rect2 = scene.get_viewport().get_visible_rect()
+	var r: Rect2 = shop.get_global_rect()
+	check(view.end.x - r.end.x < 60.0 and view.end.y - r.end.y < 120.0 and view.encloses(r), tag + "onglet Boutique dans le coin inférieur droit")
+	var nav: Button = (hud.get("_nav_buttons") as Dictionary).values()[0]
+	check(r.size.x * r.size.y > nav.size.x * nav.size.y, tag + "onglet Boutique plus gros que les onglets du bas")
+	shop.pressed.emit()
+	check((hud.get("_toast_label") as Label).text == "Bientôt disponible", tag + "boutique vide : « Bientôt disponible »")
+	hud.call("set_parcel_mode", true)
+	check(not shop.visible, tag + "onglet Boutique masqué dans la vue parcelle")
+	hud.call("set_parcel_mode", false)
+	check(shop.visible, tag + "onglet Boutique de retour sur la carte")
+	check(ChatDock.shrink_for(Vector2(1280, 720), false) == 1.0 and ChatDock.shrink_for(Vector2(1920, 1080), false) == 1.0 and ChatDock.shrink_for(Vector2(1100, 700), true) == 1.0, tag + "tchat : taille inchangée dès 1100 px de large")
+	check(is_equal_approx(ChatDock.shrink_for(Vector2(800, 600), true), 800.0 / 1100.0) and ChatDock.shrink_for(Vector2(620, 700), true) == 0.6 and ChatDock.shrink_for(Vector2(500, 700), true) == 1.0 and ChatDock.shrink_for(Vector2(844, 390), true) == 1.0, tag + "tchat : rétrécit avec la fenêtre étroite, pas sur téléphone ni en portrait")
+	if UiTheme.compact_mode():
+		chat.call("_layout", UiTheme.available_rect(chat.size))
+		check(chat._drawer.size.x * chat._drawer.scale.x <= UiTheme.view_size().x / 3.0 + 2.0, tag + "tchat : un tiers de l'écran au plus sur téléphone")
+		check(chat._drawer.position.y <= 8.0 * chat._drawer.scale.y and chat._drawer.size.y * chat._drawer.scale.y >= UiTheme.view_size().y * 0.9, tag + "tchat : toute la hauteur sur téléphone")
+
+
+func _modal_card(n: Node) -> Control:
+	if n is ModalBackdrop:
+		return (n as ModalBackdrop).panel
+	for c in n.get_children():
+		var r: Control = _modal_card(c)
+		if r != null:
+			return r
+	return null
+
+
+func _mobile_scan(n: Node, out: Array) -> void:
+	if n is Control and (n as Control).is_visible_in_tree():
+		if (n is Label or n is Button) and (n as Control).get_theme_font_size("font_size") < UiTheme.sp(12) and not str(n.get("text")).is_empty():
+			out.append("police " + str(n.get("text")))
+		if n is Button and (n as Button).size.y < UiTheme.tap() - 1.0:
+			out.append("bouton " + (n as Button).text)
+	for c in n.get_children():
+		_mobile_scan(c, out)
+
+
 func _chat_bbcode(tag: String) -> void:
 	check(ChatThread.mention_bbcode("Salut @Anna et [b]toi[/b]") == "Salut [b]@Anna[/b] et [lb]b]toi[lb]/b]", tag + "mentions en gras, crochets neutralisés")
 	check(not ChatThread.mention_bbcode("à @anna, vite").contains("[color=") and ChatThread.mention_bbcode("à @anna, vite", "Anna").contains("[b][color="), tag + "ma mention est mise en couleur")
@@ -405,6 +478,8 @@ func _run(size: Vector2i) -> void:
 	check(not (hud.get("_nav_buttons") as Dictionary).has("messages"), tag + "messagerie déplacée en haut")
 	check(ThemeDB.fallback_font.has_char(0x26A1) and ThemeDB.fallback_font.has_char(0x2192) and ThemeDB.fallback_font.has_char(0x2605), tag + "police de symboles intégrée (⚡ → ★ sans dépendre de l'appareil)")
 	await _notifications(scene, hud, mail, tag)
+	await _mobile_panels(tag)
+	_shop_tab(scene, hud, chat, tag)
 	chat.open_inbox()
 	check(" ".join(_texts(chat)).contains("La messagerie nécessite le mode en ligne."), tag + "messagerie solo")
 	scene.call("_go_back")

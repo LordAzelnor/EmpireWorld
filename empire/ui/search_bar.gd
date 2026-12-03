@@ -159,7 +159,7 @@ func _layout_drop() -> void:
 	w = minf(w, vp.x - 8.0)
 	var x: float = clampf(_bar.position.x + _bar.size.x * 0.5 - w * 0.5, 4.0, maxf(vp.x - w - 4.0, 4.0))
 	var y: float = _bar.position.y + _bar.size.y + 6.0 * k
-	var kb: float = float(DisplayServer.virtual_keyboard_get_height()) * (vp.y / maxf(float(UiTheme.window_size().y), 1.0))   # clavier tactile : on réserve sa place
+	var kb: float = float(DisplayServer.virtual_keyboard_get_height()) * (vp.y / maxf(float(UiTheme.physical_window_size().y), 1.0))   # clavier tactile : on réserve sa place
 	var max_h: float = maxf(vp.y - y - kb - 8.0, 120.0)
 	var want_h: float = minf(_content_height() + 2.0 * UiTheme.sp(8), max_h)
 	_drop.position = Vector2(x, y)

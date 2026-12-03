@@ -141,6 +141,7 @@ func _init() -> void:
 	rpad.add_child(_right)
 	_help_slot = VBoxContainer.new()
 	rv.add_child(_help_slot)
+	UiTheme.mobile_fit(rv, 1.0)   # téléphone : plancher de lisibilité et cibles tactiles pour les sections encore en tailles de bureau
 	resized.connect(_layout)
 	_layout()
 

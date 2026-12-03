@@ -50,6 +50,7 @@ var _toast_tween: Tween
 var _conn: PanelContainer = null     # bandeau de connexion (monde en ligne) : « Reconnexion… », actions en attente
 var _conn_label: Label = null
 var _version_label: Label = null     # numéro de version (client et serveur), bas à droite
+var _shop_tab: Button = null         # onglet « Boutique », coin inférieur droit (encore vide)
 var _card_tween: Tween
 var _nav_row: HBoxContainer
 var _nav_buttons: Dictionary = {}
@@ -73,6 +74,7 @@ func _ready() -> void:
 	_build_toast()
 	_build_connection_banner()
 	_build_version_label()
+	_build_shop_tab()
 
 
 # --- API ---------------------------------------------------------------------
@@ -208,7 +210,7 @@ func ui_k() -> float:
 
 
 func _measure() -> void:
-	var win: Vector2 = Vector2(get_window().size)
+	var win: Vector2 = UiTheme.window_size()
 	var sc: float = maxf(minf(win.x / 1920.0, win.y / 1080.0), 0.1)
 	_compact = win.x < 1100.0
 	_k = (1.0 / sc) if _compact else 1.0
@@ -234,11 +236,11 @@ func _layout_card(docked: bool) -> void:
 		_card.grow_vertical = Control.GROW_DIRECTION_BOTH
 		_card.offset_right = -16.0
 		_card.offset_left = -16.0 - w
-		_card.offset_top = 104.0 if _compact else 112.0
+		_card.offset_top = float(UiTheme.sp(60)) if _compact else 112.0   # téléphone : sous la barre du haut
 		_card.offset_bottom = -150.0 if _compact else -160.0
 	else:
 		_card.add_theme_stylebox_override("panel", UiTheme.panel(UiTheme.NAVY, 28))
-		_card.custom_minimum_size = Vector2(480, 0)
+		_card.custom_minimum_size = Vector2(UiTheme.sp(215) if UiTheme.compact_mode() else 480, 0)
 		_card.anchor_left = 1.0
 		_card.anchor_right = 1.0
 		_card.anchor_top = 0.5
@@ -763,11 +765,17 @@ func set_nav(items: Array, active: String = "") -> void:
 	for c in _nav_row.get_children():
 		c.queue_free()
 	_nav_buttons.clear()
+	# Téléphone : tous les boutons s'élargissent juste assez pour que le plus long libellé tienne dans sa boîte.
+	var nav_w: float = float(UiTheme.fs(132, 48))
+	if UiTheme.compact_mode():
+		for spec in items:
+			var tw: float = UiTheme.bold_font().get_string_size(str((spec as Array)[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, UiTheme.fs(18, 9)).x
+			nav_w = maxf(nav_w, tw + 28.0)
 	for spec in items:
 		var id: String = str((spec as Array)[0])
 		var accent := Color(str((spec as Array)[3]))
 		var b := Button.new()
-		b.custom_minimum_size = Vector2(UiTheme.fs(132,48), UiTheme.fs(136,47))
+		b.custom_minimum_size = Vector2(nav_w, UiTheme.fs(136,47))
 		UiTheme.style_button(b, accent.darkened(0.2) if id == active else UiTheme.NAVY_LIGHT, 24, accent)
 		var col := VBoxContainer.new()
 		col.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 8)
@@ -807,6 +815,7 @@ func set_parcel_mode(on: bool) -> void:
 	_parcel_mode = on
 	_update_filter()
 	_zoom_col.visible = not on
+	_update_shop_tab()
 	if on and _legend != null and is_instance_valid(_legend):
 		toggle_legend()
 	if on:
@@ -820,17 +829,18 @@ func _build_zoom() -> void:
 	UiTheme.ignore_mouse(col)
 	col.add_theme_constant_override("separation", 12)
 	add_child(col)
-	var plus: Button = _icon_button(UiIcon.Kind.PLUS, UiTheme.BLUE, 70)
+	var zp: float = float(UiTheme.fs(70, 32))   # téléphone : boutons de zoom plus gros
+	var plus: Button = _icon_button(UiIcon.Kind.PLUS, UiTheme.BLUE, zp)
 	plus.pressed.connect(func() -> void: zoom_pressed.emit(1.5))
-	var minus: Button = _icon_button(UiIcon.Kind.MINUS, UiTheme.BLUE, 70)
+	var minus: Button = _icon_button(UiIcon.Kind.MINUS, UiTheme.BLUE, zp)
 	minus.pressed.connect(func() -> void: zoom_pressed.emit(1.0 / 1.5))
-	var home: Button = _icon_button(UiIcon.Kind.HOME, UiTheme.GREEN, 70)
+	var home: Button = _icon_button(UiIcon.Kind.HOME, UiTheme.GREEN, zp)
 	home.pressed.connect(func() -> void: home_pressed.emit())
 	var legend_btn := Button.new()
-	legend_btn.custom_minimum_size = Vector2(70, 70)
+	legend_btn.custom_minimum_size = Vector2(zp, zp)
 	UiTheme.style_button(legend_btn, UiTheme.PURPLE, 20)
 	legend_btn.text = "?"
-	legend_btn.add_theme_font_size_override("font_size", 34)
+	legend_btn.add_theme_font_size_override("font_size", UiTheme.fs(34, 16))
 	legend_btn.pressed.connect(toggle_legend)
 	col.add_child(plus)
 	col.add_child(minus)
@@ -985,14 +995,15 @@ func close_filter() -> bool:
 
 func _build_back() -> void:
 	_back_button = Button.new()
-	_back_button.custom_minimum_size = Vector2(190, 66)
+	var comp: bool = UiTheme.compact_mode()
+	_back_button.custom_minimum_size = Vector2(UiTheme.sp(92), UiTheme.sp(40)) if comp else Vector2(190, 66)
 	UiTheme.style_button(_back_button, UiTheme.ORANGE, 22)
-	_back_button.text = "      Monde"
-	_back_button.add_theme_font_size_override("font_size", 26)
-	var icon: UiIcon = UiIcon.make(UiIcon.Kind.BACK, 38)
-	icon.position = Vector2(16, 12)
+	_back_button.text = "      Monde" if not comp else "         Monde"
+	_back_button.add_theme_font_size_override("font_size", UiTheme.fs(26, 13))
+	var icon: UiIcon = UiIcon.make(UiIcon.Kind.BACK, UiTheme.fs(38, 18))
+	icon.position = Vector2(UiTheme.sp(7), UiTheme.sp(10)) if comp else Vector2(16, 12)
 	_back_button.add_child(icon)
-	_back_button.position = Vector2(18, 130)
+	_back_button.position = Vector2(18, UiTheme.sp(62)) if comp else Vector2(18, 130)   # téléphone : sous la barre du haut
 	_back_button.visible = false
 	_back_button.pressed.connect(func() -> void: back_pressed.emit())
 	add_child(_back_button)
@@ -1001,7 +1012,7 @@ func _build_back() -> void:
 func _build_card() -> void:
 	_card = PanelContainer.new()
 	_card.add_theme_stylebox_override("panel", UiTheme.panel(UiTheme.NAVY, 28))
-	_card.custom_minimum_size = Vector2(480, 0)
+	_card.custom_minimum_size = Vector2(UiTheme.sp(215) if UiTheme.compact_mode() else 480, 0)
 	_card.anchor_left = 1.0
 	_card.anchor_right = 1.0
 	_card.anchor_top = 0.5
@@ -1014,6 +1025,7 @@ func _build_card() -> void:
 	_card.offset_bottom = 20.0
 	_card.visible = false
 	add_child(_card)
+	UiTheme.mobile_fit(_card)   # téléphone : textes lisibles (les lignes ajoutées ensuite aussi)
 
 
 func _build_toast() -> void:
@@ -1059,6 +1071,51 @@ func _build_version_label() -> void:
 	_version_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_version_label.text = AppVersion.label()
 	add_child(_version_label)
+
+
+## Onglet « Boutique » : coin inférieur droit, un peu plus gros que les autres onglets. Il n'a pas encore de contenu :
+## main.gd répond « Bientôt disponible » (comme Finance) tant que la boutique n'existe pas.
+func _build_shop_tab() -> void:
+	var w: float = float(UiTheme.fs(164, 60))
+	var h: float = float(UiTheme.fs(164, 58))
+	_shop_tab = Button.new()
+	_shop_tab.custom_minimum_size = Vector2(w, h)
+	UiTheme.style_button(_shop_tab, UiTheme.NAVY_LIGHT, 24, UiTheme.GOLD)
+	_shop_tab.anchor_left = 1.0
+	_shop_tab.anchor_right = 1.0
+	_shop_tab.anchor_top = 1.0
+	_shop_tab.anchor_bottom = 1.0
+	_shop_tab.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_shop_tab.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_shop_tab.offset_right = -24.0
+	_shop_tab.offset_left = -24.0 - w
+	_shop_tab.offset_bottom = -36.0
+	_shop_tab.offset_top = -36.0 - h
+	var col := VBoxContainer.new()
+	col.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 8)
+	col.offset_bottom -= 6.0
+	col.alignment = BoxContainer.ALIGNMENT_CENTER
+	col.add_theme_constant_override("separation", 2)
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var icon: UiIcon = UiIcon.make(UiIcon.Kind.SHOP, UiTheme.fs(80, 28))
+	icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	col.add_child(icon)
+	var name_label: Label = UiTheme.label("Boutique", UiTheme.fs(22, 10), UiTheme.TEXT, 4)
+	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(name_label)
+	_shop_tab.add_child(col)
+	_shop_tab.accessibility_name = "Boutique"
+	_shop_tab.tooltip_text = "Boutique"
+	_shop_tab.set_meta("tut", "shop_tab")
+	_shop_tab.pressed.connect(func() -> void: nav_pressed.emit("shop"))
+	add_child(_shop_tab)
+	card_changed.connect(_update_shop_tab)
+
+
+## Masqué dans la vue parcelle et quand la fiche de parcelle est ancrée à droite : ils occupent le coin inférieur droit.
+func _update_shop_tab() -> void:
+	if _shop_tab != null:
+		_shop_tab.visible = not _parcel_mode and not (_card.visible and _parcel_card)
 
 
 func set_version_text(text: String) -> void:

@@ -75,7 +75,7 @@ func setup(authority: RemoteAuthority, destination: String, display_name: String
 	var composer := HBoxContainer.new()
 	composer.add_theme_constant_override("separation", 3)
 	frame.add_child(composer)
-	_edit.placeholder_text = "Écrire dans le général…" if channel == "global" else "Écrire à " + correspondent + "…"
+	_edit.placeholder_text = ("Écrire…" if UiTheme.compact_mode() else "Écrire dans le général…") if channel == "global" else "Écrire à " + correspondent + "…"
 	_edit.accessibility_name = "Message pour " + correspondent
 	_edit.max_length = 500
 	_edit.size_flags_horizontal = SIZE_EXPAND_FILL

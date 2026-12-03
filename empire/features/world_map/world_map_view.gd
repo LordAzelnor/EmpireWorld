@@ -807,17 +807,18 @@ func _glyph_poly(pts: PackedVector2Array, fill: Color, line: Color) -> void:
 func _draw_legend() -> void:
 	var items: Array = [["À toi", UiTheme.GOLD], ["Achetable", UiTheme.GREEN], ["Enchère", UiTheme.ORANGE], ["Verrouillé", Color("#6b7785")]]
 	var font: Font = UiTheme.bold_font()
-	var w: float = 640.0
-	var rect := Rect2(Vector2((size.x - w) / 2.0, 116.0), Vector2(w, 46.0))
+	var k2: float = UiTheme.legend_scale()   # 1 sur grand écran ; plus gros sur téléphone
+	var w: float = 640.0 * k2
+	var rect := Rect2(Vector2((size.x - w) / 2.0, UiTheme.legend_top()), Vector2(w, 46.0 * k2))
 	_ov.draw_style_box(UiTheme.panel(Color(UiTheme.NAVY, 0.88), 18), rect)
 	var step: float = w / float(items.size())
 	for k in items.size():
-		var x: float = rect.position.x + step * float(k) + 22.0
-		var y: float = rect.position.y + 23.0
+		var x: float = rect.position.x + step * float(k) + 22.0 * k2
+		var y: float = rect.position.y + 23.0 * k2
 		var col: Color = (items[k] as Array)[1]
-		_ov.draw_circle(Vector2(x, y), 9.0, Color(col, 0.35))
-		_ov.draw_arc(Vector2(x, y), 9.0, 0.0, TAU, 20, col, 3.0, true)
-		_ov.draw_string(font, Vector2(x + 18.0, y + 7.0), str((items[k] as Array)[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 19, Color.WHITE)
+		_ov.draw_circle(Vector2(x, y), 9.0 * k2, Color(col, 0.35))
+		_ov.draw_arc(Vector2(x, y), 9.0 * k2, 0.0, TAU, 20, col, 3.0 * k2, true)
+		_ov.draw_string(font, Vector2(x + 18.0 * k2, y + 7.0 * k2), str((items[k] as Array)[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, int(round(19.0 * k2)), Color.WHITE)
 
 
 func _ring(index: int, radius: float, color: Color, width: float) -> void:

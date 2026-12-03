@@ -34,13 +34,14 @@ func _init() -> void:
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	center.offset_top = UiTheme.modal_top()   # téléphone : sous la barre du haut
 	add_child(center)
 	var card := PanelContainer.new()
 	dim.panel = card
 	card.add_theme_stylebox_override("panel", UiTheme.panel(UiTheme.NAVY, 30))
 	center.add_child(card)
 	var outer := VBoxContainer.new()
-	outer.custom_minimum_size = Vector2(1150, 0)
+	outer.custom_minimum_size = Vector2(UiTheme.modal_w(1150), 0)
 	outer.add_theme_constant_override("separation", 14)
 	card.add_child(outer)
 
@@ -77,13 +78,14 @@ func _init() -> void:
 
 	var scroll := ScrollContainer.new()
 	UiTheme.touch_scroll(scroll)
-	scroll.custom_minimum_size = Vector2(0, 470)
+	scroll.custom_minimum_size = Vector2(0, UiTheme.modal_h(470, 470))
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	outer.add_child(scroll)
 	_box = VBoxContainer.new()
 	_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_box.add_theme_constant_override("separation", 10)
 	scroll.add_child(_box)
+	UiTheme.mobile_fit(card)   # téléphone en paysage : texte lisible, boutons au format du doigt (sans effet sur grand écran)
 
 
 ## info = { count_text, can_hire, team: [employee card dicts], pool: [candidate card dicts] } ; un dict

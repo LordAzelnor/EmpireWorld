@@ -5,9 +5,10 @@ extends Control
 
 signal action_pressed(id: String)
 
-const PANEL_W: float = 470.0
-const TAB_W: float = 84.0
-const TAB_TOP: float = 114.0
+# Grand écran : valeurs d'origine. Téléphone (mode compact) : languette au format du doigt, sous la barre du haut, panneau plus large.
+var PANEL_W: float = float(UiTheme.sp(230)) if UiTheme.compact_mode() else 470.0
+var TAB_W: float = float(UiTheme.fs(84, 38))
+var TAB_TOP: float = float(UiTheme.sp(60)) if UiTheme.compact_mode() else 114.0
 
 var _tab: Button
 var _badge: Label
@@ -43,13 +44,14 @@ func _init() -> void:
 	head.add_child(close)
 	var scroll := ScrollContainer.new()
 	UiTheme.touch_scroll(scroll)
-	scroll.custom_minimum_size = Vector2(0, 470)
+	scroll.custom_minimum_size = Vector2(0, float(UiTheme.sp(115)) if UiTheme.compact_mode() else 470.0)   # téléphone : le panneau reste au-dessus de l'onglet Boutique
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	outer.add_child(scroll)
 	_box = VBoxContainer.new()
 	_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_box.add_theme_constant_override("separation", 10)
 	scroll.add_child(_box)
+	UiTheme.mobile_fit(_panel)   # téléphone : textes lisibles, boutons au format du doigt
 	# petite languette carrée en haut à droite, sous la roue crantée
 	_tab = Button.new()
 	UiTheme.style_button(_tab, UiTheme.ORANGE, 20)
@@ -57,8 +59,9 @@ func _init() -> void:
 	_tab.pressed.connect(toggle)
 	_tab.set_meta("tut", "missions_tab")   # cible du tutoriel
 	add_child(_tab)
-	var icon: UiIcon = UiIcon.make(UiIcon.Kind.STAR, 48)
-	icon.position = Vector2((TAB_W - 48) / 2.0, (TAB_W - 48) / 2.0 - 3.0)
+	var icon_px: float = TAB_W * 48.0 / 84.0
+	var icon: UiIcon = UiIcon.make(UiIcon.Kind.STAR, icon_px)
+	icon.position = Vector2((TAB_W - icon_px) / 2.0, (TAB_W - icon_px) / 2.0 - 3.0)
 	_tab.add_child(icon)
 	_badge = UiTheme.label("!", 20, Color.WHITE, 4)
 	_badge.position = Vector2(TAB_W - 24, -8)

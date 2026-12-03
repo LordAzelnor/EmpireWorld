@@ -299,7 +299,7 @@ func _style_tabs() -> void:
 	_tab_private.accessibility_name = "Messages privés" + (", %d non lus" % _unread_total if _unread_total > 0 else "")
 	for button: Button in [_tab_general, _tab_private]:
 		var active := (button == _tab_general) == (_page == "general")
-		ChatSkin.button(button, ChatSkin.BAND, ChatSkin.GREEN if active else ChatSkin.MUTED, 44, 0)
+		ChatSkin.button(button, ChatSkin.BAND, ChatSkin.GREEN if active else ChatSkin.MUTED, 34 if UiTheme.compact_mode() else 44, 0)
 		if active:
 			for state: String in ["normal", "hover", "pressed"]:
 				var style := button.get_theme_stylebox(state) as StyleBoxFlat
@@ -361,12 +361,26 @@ func _canvas_units_per_pixel() -> float:
 	return 1.0 / maxf(0.1, minf(window.x / 1920.0, window.y / 1080.0))
 
 
+## Facteur de réduction du tchat selon la fenêtre (en pixels réels) : 1 dès 1100 px de large, jusqu'à 0,6 en dessous ;
+## 1 aussi en portrait (< 566 px) et sur téléphone en paysage (compact et bas), dont la mise en page est propre.
+static func shrink_for(area: Vector2, compact: bool) -> float:
+	if area.x < 566.0 or (area.y < 566.0 and compact):
+		return 1.0
+	return clampf(area.x / 1100.0, 0.6, 1.0)
+
+
 func _layout(rect: Rect2) -> void:
 	if rect.size.x <= 0:
 		return
 	# Le papier est composé en pixels de référence, puis converti dans le canevas du jeu.
 	var unit := _canvas_units_per_pixel()
 	var area := rect.size / unit
+	# Fenêtre réduite (navigateur PC) : sous 1100 px de large le tchat rétrécit avec la fenêtre (jusqu'à 60 %), au lieu de garder sa taille fixe.
+	# Sur téléphone (paysage bas) et en portrait, la mise en page reste celle d'avant ; à partir de 1100 px elle est inchangée.
+	var shrink := shrink_for(area, UiTheme.compact_mode())
+	if shrink < 1.0:
+		unit *= shrink
+		area = rect.size / unit
 	var low := area.y < 566
 	var portrait := area.x < 566
 	var inset := 8.0 if low or portrait else 19.0
@@ -377,12 +391,18 @@ func _layout(rect: Rect2) -> void:
 		width = minf(430.0, area.x - 2 * inset)
 	elif low:
 		width = minf(385.0, area.x * 0.53)
+		if UiTheme.compact_mode():
+			width = area.x / 3.0   # téléphone : le tchat ne prend jamais plus d'un tiers de la largeur de l'écran
+	if low and UiTheme.compact_mode():
+		top = 2.0   # téléphone : le tchat prend toute la hauteur (il recouvre la barre du haut tant qu'il est ouvert)
 	# Quand le clavier réduit la zone, la priorité revient au canal et à sa saisie.
 	if area.y < 275:
 		top = 2.0
 	_header.visible = area.y >= 240
-	_header.custom_minimum_size.y = 52 if low else 85
-	_heading.add_theme_font_size_override("font_size", 20 if low else 25)
+	var phone: bool = low and UiTheme.compact_mode()
+	_header.custom_minimum_size.y = (34 if phone else 52) if low else 85
+	_heading.add_theme_font_size_override("font_size", 15 if phone else (20 if low else 25))
+	_heading.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS   # étroit (1/3 d'écran) : le titre ne force pas la largeur
 	_drawer.scale = Vector2.ONE * unit
 	_drawer.size = Vector2(width, minf(845, maxf(1, area.y - top - bottom)))
 	_drawer.position = rect.position + Vector2(lerpf(-width - 10, inset, _slide), top) * unit
