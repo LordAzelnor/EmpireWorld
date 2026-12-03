@@ -293,3 +293,14 @@ model WorldParcel {
   @@id([worldId, parcelId])
   @@map("world_parcels")
 }
+
+model DailyCash {
+  worldId      Int      @map("world_id")
+  holdingId    BigInt   @map("holding_id")
+  day          DateTime @db.Date
+  openingCents BigInt   @map("opening_cents")
+  closingCents BigInt   @map("closing_cents")
+
+  @@id([worldId, holdingId, day])
+  @@map("daily_cash")
+}

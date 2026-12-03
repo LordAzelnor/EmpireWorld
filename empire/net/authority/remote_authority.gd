@@ -527,3 +527,13 @@ func chat_request(path: String, data: Variant = null) -> Dictionary:
 	if int(r.status) != 200:
 		return {"error": str(r.json.get("message", "Service indisponible"))}
 	return r.json
+
+func server_time_seconds() -> float:
+	return _server_now_ms() / 1000.0
+
+func cash_history() -> Dictionary:
+	var session_token := token
+	var r := await net.request(HTTPClient.METHOD_GET, "/v1/finance", null, session_token)
+	if session_token != token or int(r.status) != 200:
+		return {"error": "Historique indisponible"}
+	return r.json

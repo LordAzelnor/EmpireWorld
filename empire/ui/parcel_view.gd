@@ -13,6 +13,7 @@ signal unassign_pressed(employee_id: int)
 signal queue_pressed(line: int, recipe: int, count: int)
 signal remove_order_pressed(line: int, index: int)
 signal parcel_picked(parcel_id: int)
+signal inventory_requested(product: String)
 signal market_pressed()
 signal action_pressed(kind: String)
 signal purchase_requested(parcel_id: int, price_cents: int, rank: int)
@@ -1152,6 +1153,7 @@ func _warehouse_stock_card() -> void:
 	v.add_theme_constant_override("separation", 8)
 	card.add_child(v)
 	v.add_child(UiTheme.label("Stock de l'entreprise", 24, UiTheme.GOLD, 4))
+	v.add_child(_abtn("Ouvrir mon inventaire", "secondary", func() -> void: inventory_requested.emit("")))
 	var rows: Array = w.get("stock", [])
 	if rows.is_empty():
 		_line(v, "Vide", 19)
@@ -1163,6 +1165,7 @@ func _warehouse_stock_card() -> void:
 		var nm: Label = UiTheme.label(str(rd["name"]), 21, UiTheme.TEXT, 4)
 		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		head.add_child(nm)
+		head.add_child(_abtn("Voir le stock", "secondary", func() -> void: inventory_requested.emit(str(rd.id))))
 		head.add_child(UiTheme.label("%d / %d" % [int(rd["qty"]), cap], 20, UiTheme.TEXT_SOFT, 3))
 		v.add_child(_bar(clampf(float(int(rd["qty"])) / float(cap), 0.0, 1.0), UiTheme.GREEN, 8.0))
 	_right.add_child(card)

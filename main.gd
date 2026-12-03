@@ -141,6 +141,7 @@ func _enter_online(url: String) -> void:
 
 
 func _show_login(remote: RemoteAuthority, prefill: String = "", notice: String = "") -> void:
+	_close_panel()
 	_return_to_properties = {}
 	if _info_panel is PropertyPanel:
 		_close_info()
@@ -275,9 +276,13 @@ func _go_back() -> bool:
 	if _market_panel != null and is_instance_valid(_market_panel):
 		_close_market()
 		return true
-	if _emp_panel != null and is_instance_valid(_emp_panel):
-		_close_employees()
-		return true
+	if is_instance_valid(_emp_panel):
+		if is_instance_valid(_emp_panel._picker):
+			_emp_panel.hide_picker()
+			return true
+		if _emp_panel.is_training_open():
+			_emp_panel.hide_training(true)
+			return true
 	if _panel != null and is_instance_valid(_panel):
 		_close_panel()
 		return true
@@ -479,7 +484,7 @@ func _update_time(tick: int) -> void:
 ## Centre de notifications : fins de production, travaux, ventes, contrats, formations, finances (cloche + badges des menus).
 var _notifications := NotificationCenter.new()
 var _notif_panel: NotificationsPanel = null
-const NOTIF_MENUS: Array = ["companies", "market", "employees", "finance", "ranking"]
+const NOTIF_MENUS: Array = ["companies", "market", "finance", "ranking"]
 
 
 func _building_label(building_id: int) -> String:
@@ -504,7 +509,7 @@ func _notify_event(event: GameEvent) -> void:
 		"BuildingUpgraded":
 			_notifications.push("works", "Travaux terminés", "%s · niveau %d" % [_building_label(int(p["building_id"])), int(p["level"])], {"type": "building", "id": int(p["building_id"])})
 		"HqUpgraded":
-			_notifications.push("works", "Siège amélioré", "Ton siège passe au niveau supérieur.", {"type": "menu", "id": "companies"})
+			_notifications.push("works", "Siège amélioré", "Ton siège passe au niveau supérieur.", {"type": "menu", "id": "companies", "enterprise_id": int(p.get("enterprise_id", -1))})
 		"SaleDone":
 			_notifications.push("sale", "Vente terminée", "%s encaissés" % Money.format_short(int(p["earned"])), {"type": "menu", "id": "market"})
 		"ListingSold":
@@ -518,7 +523,7 @@ func _notify_event(event: GameEvent) -> void:
 			var done: bool = str(p["reason"]) == "done"
 			_notifications.push("contract", "Contrat terminé" if done else "Contrat annulé", "%s%s" % [str(p["partner"]), "" if done else " · " + _reason_text(str(p["reason"]))], {"type": "menu", "id": "market"})
 		"TrainingDone":
-			_notifications.push("training", "Formation terminée", "Un employé a fini sa formation.", {"type": "menu", "id": "employees"})
+			_notifications.push("training", "Formation terminée", "Un employé a fini sa formation.", {"type": "menu", "id": "employees", "employee_id": int(p["employee_id"])})
 		"WagesUnpaid":
 			_notifications.push("finance", "Salaires impayés", "Des employés sont suspendus : approvisionne ta trésorerie.", {"type": "menu", "id": "finance"}, "wages")
 		"LevelUp":
@@ -528,7 +533,10 @@ func _notify_event(event: GameEvent) -> void:
 func _on_notifications_changed() -> void:
 	_hud.set_unread(_notifications.unread_total())
 	for m in NOTIF_MENUS:
-		_hud.set_nav_badge(m, _notifications.unread_for_menu(m))
+		var count := _notifications.unread_for_menu(m)
+		if m == "companies":
+			count += _notifications.unread_for_menu("employees")
+		_hud.set_nav_badge(m, count)
 
 
 func _open_notifications() -> void:
@@ -552,6 +560,10 @@ func _on_notification_activated(item: Dictionary) -> void:
 					return
 		"menu":
 			_on_nav_pressed(str(t["id"]))
+			if t.has("employee_id") and is_instance_valid(_emp_panel):
+				_emp_panel.focus_employee(int(t.employee_id))
+			if t.has("enterprise_id") and is_instance_valid(_panel) and _panel.tab == "companies":
+				_panel.focus_company(int(t.enterprise_id))
 
 
 func _on_game_event(event: GameEvent) -> void:
@@ -1112,8 +1124,7 @@ func _on_search_go(group: String, data: Dictionary) -> void:
 				return
 			_search.close_all()
 			_close_all_screens()
-			_open_panel()
-			_panel.focus_stock(eid, pid2)
+			_open_inventory(eid, pid2)
 
 
 func _on_nav_pressed(id: String) -> void:
@@ -1133,7 +1144,7 @@ func _on_nav_pressed(id: String) -> void:
 		"my_parcels":
 			_open_properties()
 		"my_stocks":
-			_open_panel(true)
+			_open_inventory()
 		"companies":
 			_notifications.mark_menu_read(id)
 			_open_panel()
@@ -1145,7 +1156,7 @@ func _on_nav_pressed(id: String) -> void:
 			_open_employees()
 		"finance":
 			_notifications.mark_menu_read(id)
-			_hud.toast("Bientôt disponible")
+			_open_panel("evolution")
 		"settings":
 			_open_settings()
 		"profile":
@@ -2104,38 +2115,64 @@ func _companies_info(st: GameState) -> Dictionary:
 	return {"cash_text": Money.format_short(st.cash()), "enterprises": ents, "stock": stock}
 
 
-func _open_panel(stocks_only: bool = false) -> void:
-	_tut_flag("stock")
-	var st: GameState = _state()
+func _open_inventory(eid: int = -1, product: String = "") -> void:
+	_open_panel("stocks")
+	if eid >= 0 and is_instance_valid(_panel):
+		_panel.focus_stock(eid, product)
+
+func _open_panel(tab: String = "companies") -> void:
+	var st := _state()
 	if not st.has_society():
 		_show_founding()
 		return
-	_close_panel()
-	_panel = CompaniesPanel.new(stocks_only)
-	add_child(_panel)
-	_panel.closed.connect(_close_panel)
-	_panel.sell_pressed.connect(_on_sell_pressed)
-	_panel.sell_from_pressed.connect(func(eid: int, pid: String) -> void: _open_sale_overlay(pid, eid))
-	_panel.locate_pressed.connect(func(pid: int) -> void:
+	var finance := tab in ["evolution", "stocks"]
+	if not is_instance_valid(_panel) or _panel.finance != finance:
 		_close_panel()
-		_open_parcel_view(pid))
-	_panel.refresh(_companies_info(st))
-
+		_panel = CompaniesPanel.new(finance)
+		add_child(_panel)
+		_panel.closed.connect(_close_panel)
+		_panel.tab_requested.connect(_open_panel)
+		_panel.inventory_requested.connect(_open_inventory)
+		_panel.sell_pressed.connect(_on_sell_pressed)
+		_panel.sell_from_pressed.connect(func(eid: int, pid: String) -> void: _open_sale_overlay(pid, eid))
+		_panel.locate_pressed.connect(func(pid: int) -> void:
+			_close_panel()
+			_open_parcel_view(pid))
+	if tab == "employees":
+		_notifications.mark_menu_read("employees")
+		if _emp_panel == null:
+			_attach_employees()
+	if tab == "companies":
+		_notifications.mark_menu_read("companies")
+	if tab == "stocks":
+		_tut_flag("stock")
+	_panel.select_tab(tab)
+	_refresh_management(st)
 
 func _close_panel() -> void:
-	if _panel != null and is_instance_valid(_panel):
+	if is_instance_valid(_panel):
+		_panel.hide()
 		_panel.queue_free()
 	_panel = null
+	_emp_panel = null
 
+func _refresh_management(st: GameState) -> void:
+	if not is_instance_valid(_panel):
+		return
+	match _panel.tab:
+		"evolution":
+			_panel.report.refresh(Authority.current as RemoteAuthority, st.cash())
+		"stocks", "companies":
+			_panel.refresh(_companies_info(st))
+		"employees":
+			_emp_panel.refresh(_employees_info(st))
 
 func _refresh_panels(st: GameState) -> void:
 	_refresh_properties(st)
-	if _panel != null and is_instance_valid(_panel):
-		_panel.refresh(_companies_info(st))
+	_refresh_management(st)
 	if _market_panel != null and is_instance_valid(_market_panel):
 		_market_panel.refresh(_market_info(st))
 	if _emp_panel != null and is_instance_valid(_emp_panel):
-		_emp_panel.refresh(_employees_info(st))
 		if _emp_panel.is_training_open():
 			var tinfo: Dictionary = _training_info(st, int(_emp_panel._train_info.get("employee_id", -1)))
 			if tinfo.is_empty():
@@ -3131,6 +3168,7 @@ func _open_parcel_view(pid: int, slot: int = -1) -> void:
 	_parcel_view.hq_upgrade_pressed.connect(func(kind: String) -> void:
 		var eid4: int = int(_state().owners.get(_parcel_view_id, -1))
 		_send("UpgradeHq", {"enterprise_id": eid4, "kind": kind}, "Travaux lancés !"))
+	_parcel_view.inventory_requested.connect(func(product: String) -> void: _open_inventory(int(_state().owners.get(pid, -1)), product))
 	_wire_sale(_parcel_view)
 	_parcel_view.return_pressed.connect(_return_from_shelf)
 	_parcel_view.queue_pressed.connect(func(line: int, recipe: int, count: int) -> void:
@@ -3270,14 +3308,11 @@ func _employees_info(st: GameState) -> Dictionary:
 
 
 func _open_employees() -> void:
-	var st: GameState = _state()
-	if not st.has_society():
-		_show_founding()
-		return
-	_close_employees()
-	_emp_panel = EmployeesPanel.new()
-	add_child(_emp_panel)
-	_emp_panel.closed.connect(_close_employees)
+	_open_panel("employees")
+
+func _attach_employees() -> void:
+	_emp_panel = EmployeesPanel.new(_panel)
+	_panel.attach_employees(_emp_panel)
 	_emp_panel.market_pressed.connect(func() -> void:
 		_close_employees()
 		_open_market()
@@ -3307,13 +3342,11 @@ func _open_employees() -> void:
 						_emp_panel.hide_training(true)
 					else:
 						_emp_panel.show_training(fresh)))
-	_emp_panel.refresh(_employees_info(st))
 
 
 func _close_employees() -> void:
-	if _emp_panel != null and is_instance_valid(_emp_panel):
-		_emp_panel.queue_free()
-	_emp_panel = null
+	if is_instance_valid(_emp_panel):
+		_close_panel()
 
 
 func _send(type: String, payload: Dictionary, ok_text: String) -> void:

@@ -170,7 +170,7 @@ func _collect_edits(n: Node, out: Array) -> void:
 
 
 ## Clic réel au centre du bouton (après l'avoir fait défiler dans la zone visible), comme un joueur.
-func _press(b: Button) -> void:
+func _press(b: Control) -> void:
 	if b == null:
 		check(false, "bouton introuvable")
 		return
@@ -188,10 +188,10 @@ func _press(b: Button) -> void:
 	var r: Rect2 = b.get_global_rect()
 	if p != null:
 		var sr: Rect2 = (p as ScrollContainer).get_global_rect()
-		check(sr.encloses(r) or sr.intersects(r), "bouton « %s » dans la zone visible (%s / %s)" % [b.text, str(r), str(sr)])
+		check(sr.encloses(r) or sr.intersects(r), "bouton « %s » dans la zone visible (%s / %s)" % [b.name, str(r), str(sr)])
 	if OS.get_environment("UI_DEBUG") != "":
 		var hov: Control = root.gui_get_hovered_control()
-		print("PRESS ", b.text, " ", r, " visible=", b.is_visible_in_tree(), " scroll=", (p as ScrollContainer).scroll_vertical if p != null else -1)
+		print("PRESS ", b.name, " ", r, " visible=", b.is_visible_in_tree(), " scroll=", (p as ScrollContainer).scroll_vertical if p != null else -1)
 	_click(root.get_final_transform() * (r.position + r.size / 2.0))
 	await process_frame
 	await process_frame
@@ -447,8 +447,8 @@ func _run(size: Vector2i) -> void:
 	var parcels: Dictionary = scene.get("_parcels_by_id")
 	var tag: String = "[%dx%d] " % [size.x, size.y]
 	var shortcuts: Dictionary = hud.get("_nav_buttons")
-	check(shortcuts.my_parcels.accessibility_name == "Mes parcelles", tag+"raccourci des propriétés")
-	await _press(shortcuts.my_parcels)
+	check(shortcuts.keys() == ["map","companies","market","finance","ranking"], tag+"les cinq commandes principales")
+	await _press(hud.find_child("EnergyPill",true,false))
 	var empty_list: PropertyPanel = scene._info_panel
 	check(empty_list != null and "Tu ne possèdes pas encore de parcelle" in _texts(empty_list), tag+"message sans titre de propriété")
 	await _press(_btn(empty_list, "Trouver ma première parcelle"))
@@ -469,7 +469,9 @@ func _run(size: Vector2i) -> void:
 	map_view.go_home()
 	check(filter.hidden().state.has("owned"),tag+"filtre conservé au retour")
 	filter.show_all()
-	await _press(shortcuts.my_stocks)
+	await _press(shortcuts.finance)
+	check(scene._panel.tab == "evolution", tag+"finance ouvre Évolution")
+	await _press(scene._panel._tabs.stocks)
 	check(" ".join(_texts(scene.get("_panel"))).contains("Ferme Test"),tag+"stock attribué à sa société")
 	scene.call("_close_panel")
 	var mail: Button = hud.find_child("NotificationsButton", true, false)
@@ -579,7 +581,7 @@ func _run(size: Vector2i) -> void:
 	await process_frame
 	scene.call("_close_parcel_view")
 	await process_frame
-	await _press(hud.get("_nav_buttons").my_parcels)
+	await _press(hud.find_child("EnergyPill",true,false))
 	var properties: PropertyPanel = scene._info_panel
 	check(properties != null,tag+"Mes parcelles en un geste")
 	for group_key: String in [str(parcels[pid].continent), str(parcels[pid].continent) + "/" + rs.family_name(parcels[pid].family)]:
@@ -785,7 +787,7 @@ func _run_training_and_search(scene: Node, tag: String, auth: Node) -> void:
 		check(bt != null, tag + "bouton « Former » sur la fiche de l'employé")
 		if bt != null:
 			await _press(bt)
-			var ts: Node = ep.find_child("TrainingSheet", true, false)
+			var ts: Node = scene._panel.find_child("TrainingSheet", true, false)
 			check(ts != null, tag + "la fiche de formation s'ouvre")
 			if ts != null:
 				var tx: String = " ".join(_texts(ts))

@@ -1,5 +1,5 @@
 class_name EmployeesPanel
-extends Control
+extends VBoxContainer
 ## Écran « Employés » : ta collection de cartes employés : affectation aux bâtiments et mise en vente (le recrutement se fait au Marché).
 ## Affichage pur : main.gd fournit les données (refresh) et réagit aux signaux.
 
@@ -24,81 +24,52 @@ var _train_info: Dictionary = {}
 var _train_skill: String = ""
 
 
-func _init() -> void:
-	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var dim := ModalBackdrop.new()
-	dim.dismissed.connect(closed.emit)
-	dim.color = Color(0.03, 0.06, 0.12, 0.72)
-	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(dim)
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	center.offset_top = UiTheme.modal_top()   # téléphone : sous la barre du haut
-	add_child(center)
-	var card := PanelContainer.new()
-	dim.panel = card
-	card.add_theme_stylebox_override("panel", UiTheme.panel(UiTheme.NAVY, 30))
-	center.add_child(card)
-	var outer := VBoxContainer.new()
-	outer.custom_minimum_size = Vector2(UiTheme.modal_w(1150), 0)
-	outer.add_theme_constant_override("separation", 14)
-	card.add_child(outer)
+var overlay_host: Control
 
+func _init(host: Control) -> void:
+	overlay_host = host
 	var top := HBoxContainer.new()
-	top.add_theme_constant_override("separation", 12)
-	outer.add_child(top)
-	top.add_child(UiIcon.make(UiIcon.Kind.PERSON, 52))
-	var title: Label = UiTheme.label("Employés", 38, UiTheme.GOLD, 8)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	top.add_child(title)
-	_count_label = UiTheme.label("", 28, UiTheme.TEXT_SOFT, 5)
-	_count_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	add_child(top)
+	_count_label = UiTheme.a_label("", UiTheme.fs(24, 13), UiTheme.TEXT_SOFT)
+	_count_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(_count_label)
 	_market_btn = Button.new()
-	_market_btn.custom_minimum_size = Vector2(300, 60)
-	UiTheme.style_button(_market_btn, UiTheme.TEAL, 18)
 	_market_btn.text = "Recruter au marché"
-	_market_btn.add_theme_font_size_override("font_size", 22)
-	_market_btn.pressed.connect(func() -> void: market_pressed.emit())
+	UiTheme.atlas_button(_market_btn, "secondary", UiTheme.tap(), UiTheme.fs(22, 13))
+	_market_btn.pressed.connect(market_pressed.emit)
 	top.add_child(_market_btn)
-	var close := Button.new()
-	close.custom_minimum_size = Vector2(64, 64)
-	UiTheme.style_button(close, UiTheme.RED, 20)
-	var x: UiIcon = UiIcon.make(UiIcon.Kind.CLOSE, 36)
-	x.position = Vector2(14, 12)
-	close.add_child(x)
-	close.set_meta("tut", "panel_close")
-	close.pressed.connect(func() -> void: closed.emit())
-	top.add_child(close)
-
 	_bar_holder = VBoxContainer.new()
-	outer.add_child(_bar_holder)
-
-	var scroll := ScrollContainer.new()
-	UiTheme.touch_scroll(scroll)
-	scroll.custom_minimum_size = Vector2(0, UiTheme.modal_h(470, 470))
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	outer.add_child(scroll)
+	add_child(_bar_holder)
 	_box = VBoxContainer.new()
-	_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_box.add_theme_constant_override("separation", 10)
-	scroll.add_child(_box)
-	UiTheme.mobile_fit(card)   # téléphone en paysage : texte lisible, boutons au format du doigt (sans effet sur grand écran)
+	add_child(_box)
+	UiTheme.mobile_fit(self)
 
+func focus_employee(id: int) -> void:
+	_filter = ""
+	_render()
+	await get_tree().process_frame
+	if is_inside_tree():
+		var card := _box.find_child("Employee%d" % id, false, false) as Control
+		if card != null:
+			var sc := get_parent()
+			while sc != null and not sc is ScrollContainer:
+				sc = sc.get_parent()
+			if sc != null:
+				sc.ensure_control_visible(card)
 
 ## info = { count_text, can_hire, team: [employee card dicts], pool: [candidate card dicts] } ; un dict
 ## « carte » : {id, name, rarity, rarity_color, age, spec_name, spec_color, skills_text, wage_text, assignment,
 ## assigned (bool), price_text, affordable, value_text}.
 func refresh(info: Dictionary) -> void:
-	_info = info
-	_render()
+	if _info != info:
+		_info = info
+		_render()
 
 
 func _render() -> void:
 	_count_label.text = str(_info.get("count_text", ""))
 	for c in _box.get_children():
+		_box.remove_child(c)
 		c.queue_free()
 	for c in _bar_holder.get_children():
 		c.queue_free()
@@ -119,6 +90,7 @@ func _render() -> void:
 
 func _row(e: Dictionary, team: bool) -> Control:
 	var card := PanelContainer.new()
+	card.name = "Employee%d" % int(e.id)
 	card.add_theme_stylebox_override("panel", UiTheme.box(UiTheme.NAVY_DARK, 22, 5, UiTheme.OUTLINE, false))
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var h := HBoxContainer.new()
@@ -204,7 +176,7 @@ func show_picker(title: String, choices: Array) -> void:
 			hide_picker()
 			picker_chosen.emit(cid)))
 	v.add_child(_btn("Annuler", UiTheme.GREY, 0, hide_picker))
-	add_child(_picker)
+	overlay_host.add_child(_picker)
 
 
 func hide_picker() -> void:
@@ -302,7 +274,7 @@ func _render_training() -> void:
 	ok.disabled = chosen.is_empty()
 	v.add_child(ok)
 	v.add_child(_btn("Annuler", UiTheme.GREY, 0, func() -> void: hide_training(true)))
-	add_child(_training)
+	overlay_host.add_child(_training)
 
 
 func hide_training(reset: bool = true) -> void:

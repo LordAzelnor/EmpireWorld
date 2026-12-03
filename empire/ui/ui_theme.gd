@@ -242,6 +242,17 @@ static func a_label(text: String, size: int = 22, color: Color = A_TEXT, bold: b
 
 # --- Mise en page adaptative (grand écran / paysage mobile compact) ------------------------------
 
+## Onglet de gestion : couleur de sélection stable au toucher, au survol et au clavier.
+static func management_tab(button: Button) -> void:
+	atlas_button(button, "secondary", tap(), fs(22, 12))
+	button.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var active := a_box(A_PANEL, A_ACTION, 3)
+	button.add_theme_stylebox_override("pressed", active)
+	button.add_theme_stylebox_override("hover_pressed", active)
+	button.add_theme_color_override("font_pressed_color", A_ACTION)
+	button.add_theme_color_override("font_hover_pressed_color", A_ACTION)
+
+
 ## Taille réelle de la fenêtre principale (celle que lit aussi le HUD ; fonctionne aussi sans écran, pour les tests).
 static func window_size() -> Vector2:
 	return physical_window_size() / pixel_ratio()

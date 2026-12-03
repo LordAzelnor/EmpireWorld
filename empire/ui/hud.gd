@@ -18,11 +18,8 @@ signal parcel_filter_changed(hidden: Dictionary)   # états de parcelles masqué
 
 const NAV: Array = [
 	["map", "Monde", UiIcon.Kind.MAP, "#3d9bff"],
-	["my_parcels", "Mes parcelles", UiIcon.Kind.PIN, "#b0d676"],
-	["my_stocks", "Mes stocks", UiIcon.Kind.FACTORY, "#ffbd68"],
 	["companies", "Entreprises", UiIcon.Kind.FACTORY, "#ff9f1c"],
 	["market", "Marché", UiIcon.Kind.COINS, "#4cd137"],
-	["employees", "Employés", UiIcon.Kind.PERSON, "#1dd1a1"],
 	["finance", "Finance", UiIcon.Kind.CHART, "#a55eea"],
 	["ranking", "Social", UiIcon.Kind.TROPHY, "#ffd32a"],
 ]
