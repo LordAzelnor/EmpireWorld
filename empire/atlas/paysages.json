@@ -1,0 +1,219 @@
+{
+  "version": 1,
+  "format": [
+    960,
+    480
+  ],
+  "index": "posmod(parcel_id, 3)",
+  "biomes": [
+    {
+      "id": 1,
+      "key": "ice",
+      "name": "Glace",
+      "variants": [
+        {
+          "title": "Champs de crevasses",
+          "svg": "paysages/ice_01.svg"
+        },
+        {
+          "title": "Falaises de glace",
+          "svg": "paysages/ice_02.svg"
+        },
+        {
+          "title": "Sommet dans la calotte",
+          "svg": "paysages/ice_03.svg"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "key": "tundra",
+      "name": "Toundra",
+      "variants": [
+        {
+          "title": "Lac aux lichens",
+          "svg": "paysages/tundra_01.svg"
+        },
+        {
+          "title": "Ruisseau des saules nains",
+          "svg": "paysages/tundra_02.svg"
+        },
+        {
+          "title": "Plateau de mousses",
+          "svg": "paysages/tundra_03.svg"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "key": "taiga",
+      "name": "Taïga",
+      "variants": [
+        {
+          "title": "Lac aux épicéas",
+          "svg": "paysages/taiga_01.svg"
+        },
+        {
+          "title": "Ruisseau des mélèzes",
+          "svg": "paysages/taiga_02.svg"
+        },
+        {
+          "title": "Belvédère de granite",
+          "svg": "paysages/taiga_03.svg"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "key": "temperate",
+      "name": "Forêt tempérée",
+      "variants": [
+        {
+          "title": "Clairière du vieux chêne",
+          "svg": "paysages/temperate_01.svg"
+        },
+        {
+          "title": "Ruisseau des hêtres",
+          "svg": "paysages/temperate_02.svg"
+        },
+        {
+          "title": "Fougères dans la brume",
+          "svg": "paysages/temperate_03.svg"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "key": "steppe",
+      "name": "Steppe",
+      "variants": [
+        {
+          "title": "Collines de graminées",
+          "svg": "paysages/steppe_01.svg"
+        },
+        {
+          "title": "Prairie au méandre",
+          "svg": "paysages/steppe_02.svg"
+        },
+        {
+          "title": "Plateau des herbes blondes",
+          "svg": "paysages/steppe_03.svg"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "key": "mediterranean",
+      "name": "Méditerranéen",
+      "variants": [
+        {
+          "title": "Oliviers sur calcaire",
+          "svg": "paysages/mediterranean_01.svg"
+        },
+        {
+          "title": "Calanque aux pins",
+          "svg": "paysages/mediterranean_02.svg"
+        },
+        {
+          "title": "Garrigue en fleurs",
+          "svg": "paysages/mediterranean_03.svg"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "key": "desert",
+      "name": "Désert",
+      "variants": [
+        {
+          "title": "Grandes dunes",
+          "svg": "paysages/desert_01.svg"
+        },
+        {
+          "title": "Plateau de pierres",
+          "svg": "paysages/desert_02.svg"
+        },
+        {
+          "title": "Plaine de sel",
+          "svg": "paysages/desert_03.svg"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "key": "savanna",
+      "name": "Savane",
+      "variants": [
+        {
+          "title": "Acacia parasol",
+          "svg": "paysages/savanna_01.svg"
+        },
+        {
+          "title": "Plaine aux baobabs",
+          "svg": "paysages/savanna_02.svg"
+        },
+        {
+          "title": "Mare de saison",
+          "svg": "paysages/savanna_03.svg"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "key": "rainforest",
+      "name": "Forêt tropicale",
+      "variants": [
+        {
+          "title": "Racines en contrefort",
+          "svg": "paysages/rainforest_01.svg"
+        },
+        {
+          "title": "Fleuve sous la canopée",
+          "svg": "paysages/rainforest_02.svg"
+        },
+        {
+          "title": "Cascade aux fougères",
+          "svg": "paysages/rainforest_03.svg"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "key": "mountain",
+      "name": "Montagne",
+      "variants": [
+        {
+          "title": "Lac glaciaire",
+          "svg": "paysages/mountain_01.svg"
+        },
+        {
+          "title": "Col des éboulis",
+          "svg": "paysages/mountain_02.svg"
+        },
+        {
+          "title": "Aiguilles au couchant",
+          "svg": "paysages/mountain_03.svg"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "key": "semiarid",
+      "name": "Semi-aride",
+      "variants": [
+        {
+          "title": "Lit d’oued à sec",
+          "svg": "paysages/semiarid_01.svg"
+        },
+        {
+          "title": "Ravines de terre rouge",
+          "svg": "paysages/semiarid_02.svg"
+        },
+        {
+          "title": "Plaine sous le grain",
+          "svg": "paysages/semiarid_03.svg"
+        }
+      ]
+    }
+  ]
+}

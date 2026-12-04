@@ -13,6 +13,12 @@ static var _image: Image = null
 static var _cache: Dictionary = {}
 
 
+## L’API renvoie explicitement null quand le joueur retire son avatar.
+static func index_in(profile: Dictionary) -> int:
+	var value: Variant = profile.get("avatar")
+	return int(value) if value != null else 0
+
+
 ## Texture de l'avatar `index` (1 à 100), ou null (0 ou hors plage).
 static func texture(index: int) -> Texture2D:
 	if index < 1 or index > COUNT:

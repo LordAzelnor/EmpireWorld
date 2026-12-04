@@ -477,7 +477,7 @@ func open_inbox(restore := false) -> void:
 
 
 func _avatar_of(peer: int) -> int:
-	return int(remote.profiles.get(peer, {}).get("avatar", 0)) if remote != null else 0
+	return AvatarAtlas.index_in(remote.profiles.get(peer, {})) if remote != null else 0
 
 
 func _open_thread_view(peer: int, display_name: String) -> void:

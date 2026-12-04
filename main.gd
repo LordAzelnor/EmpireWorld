@@ -961,14 +961,15 @@ func _on_parcel_selected(parcel: Dictionary) -> void:
 	var regions: Array = _world["regions"]
 	var rarity: String = str(parcel["rarity"])
 	var pid: int = int(parcel["id"])
+	var biome_id := int(parcel.get("biome", -1))
 	_selected_parcel = pid
 	_refresh_tutorial(st)
 	var info: Dictionary = {
 		"id": pid,
 		"title": ParcelAtlas.title(parcel),
 		"region": str((regions[int(parcel["region"])] as Dictionary)["name"]),
-		"biome": rs.biome_name(int(parcel["biome"])),
-		"biome_color": _biome_color(int(parcel["biome"])),
+		"biome_id": biome_id, "biome": rs.biome_name(biome_id),
+		"biome_color": _biome_color(biome_id),
 		"family": rs.family_name(str(parcel["family"])),
 		"family_color": _family_color(str(parcel["family"])),
 		"family2": rs.family_name(str(parcel["family2"])) if str(parcel["family2"]) != "" else "",
@@ -1300,7 +1301,7 @@ func _all_rank_entries(st: GameState) -> Array:
 			var profile: Dictionary = remote.profiles.get(id,{})
 			row["company_name"] = profile.get("company_name",row.name)
 			row["name"] = profile.get("username",remote.username if row.is_player else row.name)
-			row["avatar_texture"] = AvatarAtlas.texture(int(profile.get("avatar", 0)))
+			row["avatar_texture"] = AvatarAtlas.texture(AvatarAtlas.index_in(profile))
 	else:
 		all.append_array(RankingRules.rival_entries(SEED, st.tick))
 	return all
@@ -1510,8 +1511,8 @@ func _open_profile() -> void:
 ## Avatar du joueur (1 à 100, 0 = aucun) : celui du compte en ligne, celui de la société en solo.
 func _avatar_index() -> int:
 	if Authority.is_remote:
-		return int((Authority.current as RemoteAuthority).account.get("avatar", 0))
-	return int(_state().society.get("avatar", 0))
+		return AvatarAtlas.index_in((Authority.current as RemoteAuthority).account)
+	return AvatarAtlas.index_in(_state().society)
 
 
 func _open_avatar_picker() -> void:
