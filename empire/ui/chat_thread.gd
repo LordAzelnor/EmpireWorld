@@ -71,7 +71,7 @@ func setup(authority: RemoteAuthority, destination: String, display_name: String
 	footer_style.corner_radius_top_left = 0
 	footer_style.corner_radius_top_right = 0
 	var footer := ChatSkin.band(self, footer_style)
-	var frame := ChatSkin.band(footer, ChatSkin.box(ChatSkin.ENTRY, 11, 4, 3, Color("#bdc9b6")))
+	var frame := ChatSkin.band(footer, ChatSkin.box(ChatSkin.ENTRY, 11, 4, 3, Color("#537189")))
 	var composer := HBoxContainer.new()
 	composer.add_theme_constant_override("separation", 3)
 	frame.add_child(composer)
@@ -94,7 +94,7 @@ func setup(authority: RemoteAuthority, destination: String, display_name: String
 		at.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	for state: String in ["normal", "read_only"]:
 		_edit.add_theme_stylebox_override(state, field)
-	var focus := ChatSkin.box(Color.TRANSPARENT, 7, 0, 0, Color("#73967e"))
+	var focus := ChatSkin.box(Color.TRANSPARENT, 7, 0, 0, Color("#88bdde"))
 	_edit.add_theme_stylebox_override("focus", focus)
 	composer.add_child(_edit)
 	ChatSkin.button(_send, ChatSkin.GREEN, ChatSkin.ENTRY, 40)
@@ -335,7 +335,7 @@ func _message_row(msg: Dictionary, id: int) -> MessageRow:
 	group.mention = mentioned
 	group.background = style
 	if mentioned:
-		style.border_color = Color("#548358")
+		style.border_color = Color("#80afcb")
 		style.border_width_left = 3
 	var row := ChatSkin.band(pad, style)
 	var line := HBoxContainer.new()

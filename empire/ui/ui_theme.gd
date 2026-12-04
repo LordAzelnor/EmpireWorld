@@ -1,16 +1,16 @@
 class_name UiTheme
 extends RefCounted
-## Style « jeu mobile » : carrés arrondis épais, couleurs vives, texte blanc cerné.
+## Façades Bleu d’atelier, cadres acier et accents ambre.
 ## Tout le style passe par ici pour pouvoir le changer à un seul endroit.
 
-# Direction « Atlas de terrain » appliquée à tout le jeu : fonds sombres verts-bleus, texte crème, action vert lime,
+# Bleu d’atelier : panneaux bleu de Prusse, traits clairs et action ambre,
 # boutons rectangulaires (rayon 4, bord 1, relief bas 2). Les noms de constantes sont conservés pour ne rien casser.
-const NAVY_DARK: Color = Color("#102921")
-const NAVY: Color = Color("#183d32")
-const NAVY_LIGHT: Color = Color("#365b49")
-const OUTLINE: Color = Color("#88794d")
-const TEXT: Color = Color("#f4eedc")
-const TEXT_SOFT: Color = Color("#c9cbb4")
+const NAVY_DARK: Color = Color("#203c54")
+const NAVY: Color = Color("#1a3e62")
+const NAVY_LIGHT: Color = Color("#314c64")
+const OUTLINE: Color = Color("#7095ac")
+const TEXT: Color = Color("#e6eff1")
+const TEXT_SOFT: Color = Color("#bdcfdb")
 
 const GREEN: Color = Color("#dcc18c")
 const BLUE: Color = Color("#6fb7d6")
@@ -147,9 +147,9 @@ const A_PANEL: Color = NAVY
 const A_BORDER: Color = OUTLINE
 const A_TEXT: Color = TEXT
 const A_SOFT: Color = TEXT_SOFT
-const A_ACTION: Color = GREEN
+const A_ACTION: Color = Color("#e8bd79")
 const A_FOCUS: Color = Color("#ffd687")
-const A_LOCKED: Color = Color("#475d51")
+const A_LOCKED: Color = Color("#384d60")
 const A_WARN: Color = Color("#F2B866")
 
 ## Cible minimale de toucher : 44 unités à l'écran (converties en unités de conception quand l'écran est réduit).
@@ -214,6 +214,7 @@ static func atlas_button(b: Button, role: String = "primary", min_h: float = 44.
 	b.add_theme_stylebox_override("normal", normal)
 	b.add_theme_stylebox_override("hover", hover)
 	b.add_theme_stylebox_override("pressed", pressed)
+	b.add_theme_stylebox_override("hover_pressed", pressed)
 	b.add_theme_stylebox_override("disabled", disabled)
 	b.add_theme_stylebox_override("focus", focus)
 	b.focus_mode = Control.FOCUS_ALL
@@ -221,10 +222,19 @@ static func atlas_button(b: Button, role: String = "primary", min_h: float = 44.
 	b.add_theme_font_override("font", bold_font())
 	if font_size > 0:
 		b.add_theme_font_size_override("font_size", font_size)
-	for k in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+	for k in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
 		b.add_theme_color_override(k, txt)
 	b.add_theme_color_override("font_disabled_color", A_SOFT)
 	b.add_theme_constant_override("outline_size", 0)
+
+
+## Façade sélectionnée des onglets et de la navigation, sans modifier la cible tactile.
+static func tab_face(button: Button, active: bool) -> void:
+	for state: String in ["normal", "hover"]:
+		var fill := A_PANEL if active else A_BG
+		var face := a_box(fill.lightened(0.13) if state == "hover" else fill, A_ACTION if active else A_BORDER, 2)
+		button.add_theme_stylebox_override(state, face)
+		button.add_theme_color_override("font_hover_color" if state == "hover" else "font_color", A_ACTION if active else A_TEXT)
 
 
 ## Texte sans cerne, casse normale (style Atlas).

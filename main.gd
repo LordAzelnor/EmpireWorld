@@ -297,7 +297,7 @@ func _go_back() -> bool:
 	if _hud != null and _hud.is_card_open():
 		_hud.hide_card()
 		return true
-	if _open_region_index >= 0:
+	if _open_region_index >= 0 or (_map != null and _map.continent != ""):
 		_map.go_home()
 		return true
 	return false
@@ -385,6 +385,10 @@ func _start() -> void:
 	_missions_dock.action_pressed.connect(_on_mission_action)
 	_loading.queue_free()
 
+	_hud.parcel_filter().continent_step.connect(_map.step_continent)
+	_map.continent_changed.connect(func(title: String) -> void:
+		_hud.parcel_filter().set_continent(title)
+		_hud.set_back_visible(title != "" or _open_region_index >= 0))
 	_map.region_opened.connect(_on_region_opened)
 	_map.region_closed.connect(_on_region_closed)
 	_map.parcel_selected.connect(_on_parcel_selected)
@@ -802,6 +806,7 @@ func _update_region_counts(st: GameState) -> void:
 		filtered = filtered or not (_parcel_filters[t] as Dictionary).is_empty()
 	var counts: Dictionary = {}
 	if not filtered:
+		_map.set_counted_parcels(taken_all, true)
 		_hud.parcel_filter().show_empty_results(false)
 		for pid in taken_all:
 			var ri: int = int((_parcels_by_id[int(pid)] as Dictionary)["region"])
@@ -811,6 +816,7 @@ func _update_region_counts(st: GameState) -> void:
 			region["available_count"] = int(region["parcel_count"]) - int(counts.get(int(region["index"]), 0))
 		return
 	var rs: Ruleset = DataRegistry.ruleset
+	var available_ids := {}
 	var by_state: bool = not (_parcel_filters.get("state", {}) as Dictionary).is_empty()
 	for p in _world["parcels"]:
 		var d: Dictionary = p
@@ -819,8 +825,10 @@ func _update_region_counts(st: GameState) -> void:
 		var state: String = _acquisition_state(rs, st, d) if by_state else ""
 		if ParcelFilter.hides(_parcel_filters, state, str(d["rarity"]), str(d["family"]), str(d["family2"])):
 			continue
+		available_ids[int(d.id)] = true
 		var ri: int = int(d["region"])
 		counts[ri] = int(counts.get(ri, 0)) + 1
+	_map.set_counted_parcels(available_ids, false)
 	for r in _world["regions"]:
 		var region: Dictionary = r
 		region["available_count"] = int(counts.get(int(region["index"]), 0))
@@ -1211,6 +1219,8 @@ func _on_nav_pressed(id: String) -> void:
 
 func _close_info() -> void:
 	if _info_panel != null and is_instance_valid(_info_panel):
+		if _info_panel.title_text() == "Classement":
+			_hud.highlight_nav()
 		_info_panel.queue_free()
 	_info_panel = null
 
@@ -1313,6 +1323,7 @@ func _open_ranking(metric: String) -> void:
 		_show_founding()
 		return
 	_close_info()
+	_hud.highlight_nav("ranking")
 	_info_panel = InfoPanel.new("Classement")
 	add_child(_info_panel)
 	_info_panel.closed.connect(_close_info)
@@ -2178,11 +2189,13 @@ func _open_panel(tab: String = "companies") -> void:
 		_notifications.mark_menu_read("companies")
 	if tab == "stocks":
 		_tut_flag("stock")
+	_hud.highlight_nav("finance" if finance else "companies")
 	_panel.select_tab(tab)
 	_refresh_management(st)
 
 func _close_panel() -> void:
 	if is_instance_valid(_panel):
+		_hud.highlight_nav()
 		_panel.hide()
 		_panel.queue_free()
 	_panel = null
@@ -2301,6 +2314,7 @@ func _open_market() -> void:
 		_show_founding()
 		return
 	_close_market()
+	_hud.highlight_nav("market")
 	_market_panel = MarketPanel.new()
 	add_child(_market_panel)
 	_market_panel.closed.connect(_close_market)
@@ -2316,6 +2330,7 @@ func _open_market() -> void:
 
 func _close_market() -> void:
 	if _market_panel != null and is_instance_valid(_market_panel):
+		_hud.highlight_nav()
 		_market_panel.queue_free()
 	_market_panel = null
 

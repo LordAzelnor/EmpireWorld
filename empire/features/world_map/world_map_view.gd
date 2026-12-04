@@ -7,6 +7,7 @@ extends Control
 
 signal region_opened(region: Dictionary)
 signal region_closed()
+signal continent_changed(continent: String)
 signal parcel_selected(parcel: Dictionary)
 signal empty_tapped()
 signal parcel_zoomed(parcel: Dictionary)   # zoom assez proche : on entre dans la vue parcelle
@@ -96,6 +97,10 @@ var _fling: Vector2 = Vector2.ZERO   # inertie du déplacement (px/s)
 var _last_velocity: Vector2 = Vector2.ZERO
 var _last_tap_ms: int = 0
 var _last_tap_pos: Vector2 = Vector2(-999, -999)
+var continents: MapContinents
+var continent := ""
+var _count_ids: Dictionary = {}
+var _count_excludes := true
 var _open_region: int = -1
 var _selected: int = -1
 var _auto_latched: bool = false
@@ -141,6 +146,11 @@ func set_world(world: Dictionary, rs: Ruleset) -> void:
 		plot.y = plot.get("display_y", plot.y)
 		display.parcels.append(plot)
 	_index = WorldIndex.from_world(display)
+	continents = MapContinents.new(_index)
+	_count_ids = {}
+	_count_excludes = true
+	_set_continent("")
+	_pies.clear()
 	_rules = rs
 	_region_bounds.clear()
 	for i in _index.regions.size():
@@ -174,6 +184,7 @@ func _pan(pixels: Vector2) -> void:
 
 
 func fit_to_world(animated: bool = false) -> void:
+	_set_continent("")
 	_zoom_pointer = Vector2.INF
 	if size.x < 10.0 or size.y < 10.0:
 		return
@@ -191,12 +202,61 @@ func fit_to_world(animated: bool = false) -> void:
 	queue_redraw()
 
 
+func _set_continent(name: String) -> void:
+	if continent == name:
+		return
+	continent = name
+	_hover_bubble = -1
+	_pies.clear()
+	_update_continent_counts()
+	continent_changed.emit(name)
+	queue_redraw()
+
+
+func show_continent(name: String) -> void:
+	if continents == null or not continents.bounds.has(name):
+		return
+	close_region(false)
+	_set_continent(name)
+	var area: Rect2 = continents.bounds[name].grow(3.0)
+	var zoom := clampf(minf(size.x / area.size.x, size.y / area.size.y), _fit_zoom, MAX_ZOOM)
+	_animate_to(area.get_center(), zoom)
+
+
+func step_continent(direction: int) -> void:
+	if continent != "":
+		var i := continents.names.find(continent)
+		show_continent(continents.names[posmod(i + direction, continents.names.size())])
+
+
+func set_counted_parcels(ids: Dictionary, excludes: bool) -> void:
+	_count_ids = ids
+	_count_excludes = excludes
+	_update_continent_counts()
+
+
+func _update_continent_counts() -> void:
+	if continent.is_empty():
+		return
+	for group: Dictionary in continents.regions[continent].values():
+		var count := 0
+		for i: int in group.members:
+			if _count_ids.has(int(_index.parcels[i].id)) != _count_excludes:
+				count += 1
+		group.available_count = count
+
+
+func _bubble_regions() -> Array:
+	return _index.regions if continent.is_empty() else continents.regions[continent].values()
+
+
 func _region_fit_zoom(index: int) -> float:
 	var extent: Vector2 = _region_bounds[index].grow(3.0).size
 	return clampf(minf(size.x / extent.x, size.y / extent.y), _fit_zoom, MAX_ZOOM)
 
 
 func _show_region(index: int) -> void:
+	_set_continent("")
 	_open_region = index
 	_selected = -1
 	_hover_parcel = -1
@@ -210,8 +270,12 @@ func open_region(index: int, animated: bool = true) -> void:
 	_zoom_pointer = Vector2.INF
 	if index < 0 or index >= _index.regions.size():
 		return
-	var center: Vector2 = _region_bounds[index].get_center()
-	var z: float = _region_fit_zoom(index)
+	var area := _region_bounds[index]
+	if continent != "" and continents.regions[continent].has(index):
+		area = continents.regions[continent][index].bounds
+	var center := area.get_center()
+	var extent := area.grow(3.0).size
+	var z := clampf(minf(size.x / extent.x, size.y / extent.y), _fit_zoom, MAX_ZOOM)
 	if animated:
 		_animate_to(center, z)
 	else:
@@ -267,6 +331,11 @@ func zoom_by(factor: float, around: Vector2 = Vector2(-1, -1), previous: Vector2
 		_show_region(_zoom_region)
 	elif factor < 1.0 and _open_region >= 0 and _zoom <= maxf(_min_zoom, _region_fit_zoom(_open_region) * REGION_EXIT_RATIO):
 		close_region(false)
+	if _open_region < 0:
+		if _zoom <= _fit_zoom * 1.05:
+			_set_continent("")
+		elif continent.is_empty() and _zoom_region >= 0 and _zoom >= _fit_zoom * 1.25:
+			_set_continent(continents.nearest(_zoom_world, _index.parcels))
 	queue_redraw()
 
 
@@ -387,7 +456,8 @@ func _pie_of(region_index: int) -> Array:
 		return _pies[region_index]
 	var counts: Dictionary = {}
 	var total: int = 0
-	for i in _index.by_region.get(region_index, PackedInt32Array()):
+	var members: PackedInt32Array = _index.by_region[region_index] if continent.is_empty() else continents.regions[continent][region_index].members
+	for i in members:
 		var pd: Dictionary = _index.parcels[i]
 		if ParcelFilter.hides(_filters, "", str(pd["rarity"]), str(pd["family"]), str(pd.get("family2", ""))):
 			continue   # type / rareté masqués : ces parcelles ne comptent plus dans le camembert
@@ -423,13 +493,14 @@ func draw_colored_polygon_safe(pts: PackedVector2Array, col: Color) -> void:
 
 
 func _bubble_at(screen_pos: Vector2) -> int:
-	for i in range(_index.regions.size() - 1, -1, -1):
-		var r: Dictionary = _index.regions[i]
+	var regions := _bubble_regions()
+	for i in range(regions.size() - 1, -1, -1):
+		var r: Dictionary = regions[i]
 		if int(r["available_count"]) <= 0:
 			continue
 		var c: Vector2 = _world_to_screen(Vector2(float(r["cx"]), float(r["cy"])))
 		if c.distance_to(screen_pos) <= _bubble_radius(r) + 14.0:
-			return i
+			return int(r.index)
 	return -1
 
 
@@ -552,6 +623,10 @@ func _click_at(pos: Vector2) -> void:
 		var b: int = _bubble_at(pos)
 		if b >= 0:
 			open_region(b)
+		elif continent.is_empty():
+			var point := _screen_to_world(pos)
+			if BiomeMap.load_default().is_land(point.x, -point.y):
+				show_continent(continents.nearest(point, _index.parcels))
 		return
 	var i: int = _parcel_at_screen(pos)
 	if i < 0:   # double appui dans le vide : zoom avant
@@ -636,8 +711,8 @@ func _paint_overlay(_l: Layer) -> void:
 
 
 func _draw_bubbles(font: Font) -> void:
-	for i in _index.regions.size():
-		var r: Dictionary = _index.regions[i]
+	for r: Dictionary in _bubble_regions():
+		var i := int(r.index)
 		var count: int = int(r["available_count"])
 		if count <= 0:
 			continue

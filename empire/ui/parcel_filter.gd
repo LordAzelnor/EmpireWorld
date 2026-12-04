@@ -5,6 +5,7 @@ extends Control
 ## filtres = {"state": {id: true}, "family": {id: true}, "rarity": {id: true}} (seuls les éléments masqués sont présents).
 
 signal changed(filters: Dictionary)
+signal continent_step(direction: int)
 
 ## [id d'état (celui de la carte), libellé, couleur du repère] — mêmes couleurs que la légende de la carte.
 const STATES: Array = [
@@ -21,6 +22,8 @@ var _hidden: Dictionary = {"state": {}, "family": {}, "rarity": {}}
 var _families: Array = []   # [[id, libellé, couleur]] fourni par main.gd (types de parcelle du jeu)
 var _tab: String = "state"
 var _empty_results := false
+var _continent_row := HBoxContainer.new()
+var _continent_title: Label
 var _button: Button
 var _catcher: Control
 var _panel: PanelContainer
@@ -181,8 +184,49 @@ func _init() -> void:
 	UiTheme.atlas_button(_all, "primary", _h, UiTheme.fs(22, 14))
 	_all.pressed.connect(show_all)
 	box.add_child(_all)
+	_build_continent_row()
 	_show_tab("state")
 	_refresh()
+
+
+func _build_continent_row() -> void:
+	_continent_row.name = "ContinentSelector"
+	_continent_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_continent_row.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_continent_row.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_continent_row.grow_vertical = Control.GROW_DIRECTION_END
+	_continent_row.add_theme_constant_override("separation", 0)
+	add_child(_continent_row)
+	_continent_row.hide()
+	for direction: int in [-1, 1]:
+		var button := Button.new()
+		button.name = "Previous" if direction < 0 else "Next"
+		button.accessibility_name = "Continent précédent" if direction < 0 else "Continent suivant"
+		button.tooltip_text = button.accessibility_name
+		button.custom_minimum_size = Vector2.ONE * _h
+		UiTheme.atlas_button(button, "secondary", _h, 0)
+		button.icon = load("res://empire/atlas/pictogrammes/%s.svg" % ("left" if direction < 0 else "right"))
+		button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		button.add_theme_constant_override("icon_max_width", UiTheme.fs(30, 18))
+		button.pressed.connect(continent_step.emit.bind(direction))
+		_continent_row.add_child(button)
+		if direction < 0:
+			_continent_title = UiTheme.a_label("", UiTheme.fs(23, 14), UiTheme.A_TEXT, true)
+			_continent_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			_continent_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			_continent_title.add_theme_stylebox_override("normal", UiTheme.a_box(UiTheme.NAVY, UiTheme.OUTLINE, 2, 3, 10))
+			_continent_title.custom_minimum_size.x = UiTheme.fs(215, 135)
+			_continent_row.add_child(_continent_title)
+	_panel.visibility_changed.connect(_refresh_continent_row)
+
+
+func set_continent(title: String) -> void:
+	_continent_title.text = title
+	_refresh_continent_row()
+
+
+func _refresh_continent_row() -> void:
+	_continent_row.visible = _continent_title.text != "" and not _panel.visible
 
 
 ## Types de parcelle proposés (onglet Type) : [[id, libellé, couleur], …]. Appelé une fois par main.gd (données du jeu).
@@ -409,3 +453,5 @@ func _place() -> void:
 	_button.offset_top = top + 8.0
 	_button.offset_bottom = top + 8.0 + _h
 	_panel.offset_top = top + 8.0 + _h + 6.0
+	_continent_row.offset_top = _panel.offset_top
+	_continent_row.offset_bottom = _panel.offset_top + _h
