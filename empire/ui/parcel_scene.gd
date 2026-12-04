@@ -2,6 +2,7 @@ class_name ParcelScene
 extends Control
 ## Vue isométrique en lecture seule. La simulation et l'horloge de production restent dans l'autorité.
 signal spot_pressed(id: String)
+signal site_selected(slot: int)
 
 const ROOT := "res://empire/atlas/"
 const BOARD := Rect2(0, 0, 800, 440)
@@ -37,6 +38,7 @@ var _elapsed := 0.0
 var _pid := -1
 var _built := false
 var _hover := ""
+var mobile_landscape := false
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -166,7 +168,11 @@ func _activity_art(kind: String, level: int, active: bool, workers: int, crop: S
 
 
 func _scale_factor() -> float:
-	return maxf(0.001, minf(size.x / BOARD.size.x, size.y / BOARD.size.y)) * _zoom
+	var frame := BOARD.size
+	if mobile_landscape:
+		frame = Vector2(730, 390) if _sites.is_empty() else Vector2(700, 330)
+	return maxf(0.001, minf(size.x / frame.x, size.y / frame.y)) * _zoom
+
 
 func _origin() -> Vector2:
 	return (size - BOARD.size * _scale_factor()) * 0.5 + _pan
@@ -183,6 +189,17 @@ func _spot(pos: Vector2) -> String:
 			var above := 91 if _sites[i].tex != null else 26
 			if Rect2(center - Vector2(63, above), Vector2(126, above + 26)).has_point(p):
 				return "activity:%d" % i
+		if mobile_landscape:
+			# Les formes exactes restent prioritaires quand les cibles de 44 px se recouvrent.
+			var radius := UiTheme.tap() / (2 * _scale_factor())
+			var nearest := ""
+			var distance := INF
+			for i in _sites.size():
+				var delta := p - Vector2(ACTIVITY_CENTERS[i])
+				if maxf(absf(delta.x), absf(delta.y)) <= radius and delta.length_squared() < distance:
+					nearest = "activity:%d" % i
+					distance = delta.length_squared()
+			return nearest
 		return ""
 	if Rect2(235, 90 if _built else 176, 340, 210 if _built else 100).has_point(p):
 		return "building" if _built else "zone"
@@ -197,6 +214,8 @@ func _highlight(spot: String) -> void:
 func select_site(slot: int) -> void:
 	_inspected_slot = slot
 	_view_changed()
+	if slot >= 0:
+		site_selected.emit(slot)
 
 
 func _open_selected() -> void:
@@ -294,7 +313,12 @@ func _gui_input(event: InputEvent) -> void:
 	accept_event()
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Color("#e8e2ce"))
+	var bounds := Rect2(Vector2.ZERO, size)
+	if mobile_landscape:
+		draw_rect(bounds, Color("#244457"))
+		draw_texture_rect(preload("res://empire/atlas/blueprint/quadrillage.svg"), bounds, true, Color(1, 1, 1, 0.36))
+	else:
+		draw_rect(bounds, Color("#e8e2ce"))
 	draw_set_transform(_origin(), 0, Vector2.ONE * _scale_factor())
 	if _ground:
 		draw_texture_rect(_ground, BOARD, false)

@@ -6,6 +6,7 @@ extends Control
 ## Affichage pur : main.gd fournit les données (refresh, voir `_parcel_view_info`) et traite les signaux.
 
 signal activity_picked(slot: int)
+signal activity_selected(slot: int)
 signal build_pressed(building_id: String)
 signal upgrade_pressed()
 signal assign_pressed(employee_id: int, line: int)
@@ -62,6 +63,11 @@ var _sale_drafts: Dictionary = {}   # produit → saisie (quantité, prix, canal
 var _sheet: ProductSheet = null
 var _scroll: ScrollContainer
 var _help_slot: VBoxContainer
+const MobileOverview := preload("res://empire/ui/parcel_mobile_overview.gd")
+var _mobile: MobileOverview
+var _shade := ColorRect.new()
+var _close_sheet: Button
+var _sheet_open := false
 
 
 ## Emplacement réel de l'aide du tutoriel dans le panneau de droite (jamais par-dessus le menu du bas).
@@ -83,6 +89,10 @@ func _init() -> void:
 	bg.color = UiTheme.NAVY_DARK
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
+	_shade.color = Color(0.02, 0.06, 0.10, 0.78)
+	_shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_shade)
+	_shade.hide()
 	var margin := MarginContainer.new()
 	_margin = margin
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -109,6 +119,12 @@ func _init() -> void:
 	_scene.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_scene.custom_minimum_size = Vector2(560, 300)
 	_scene.spot_pressed.connect(_on_spot)
+	_scene.site_selected.connect(func(slot: int) -> void:
+		if mobile_landscape() and slot != _info.get("activity_slot", -1):
+			_sel_line = 0
+			_view = "prod"
+			_prod = ""
+			activity_selected.emit(slot))
 	_left.add_child(_scene)
 	_status_box = VBoxContainer.new()
 	_status_box.add_theme_constant_override("separation", 4)
@@ -135,7 +151,12 @@ func _init() -> void:
 	rpanel.add_child(rv)
 	_section_title = UiTheme.a_label("", _s(11 if _compact else 20), UiTheme.A_ACTION, true)
 	_section_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	rv.add_child(_section_title)
+	var heading := HBoxContainer.new()
+	rv.add_child(heading)
+	_section_title.size_flags_horizontal = SIZE_EXPAND_FILL
+	heading.add_child(_section_title)
+	_close_sheet = _abtn("Fermer", "secondary", _close_mobile_sheet)
+	heading.add_child(_close_sheet)
 	var scroll := ScrollContainer.new()
 	_scroll = scroll
 	UiTheme.touch_scroll(scroll)
@@ -158,6 +179,53 @@ func _init() -> void:
 
 
 func _layout() -> void:
+	var was_mobile := _mobile != null and _mobile.visible
+	var mobile := mobile_landscape()
+	_scene.mobile_landscape = mobile
+	if mobile and _mobile == null:
+		_mobile = MobileOverview.new()
+		add_child(_mobile)
+		move_child(_mobile, _shade.get_index())
+		_mobile.slot_picked.connect(_pick_site)
+		_mobile.action_requested.connect(_mobile_action)
+	if _mobile != null:
+		_mobile.visible = mobile
+		if mobile and _scene.get_parent() != _mobile.terrain:
+			_scene.reparent(_mobile.terrain, false)
+		elif not mobile and _scene.get_parent() != _left:
+			_scene.reparent(_left, false)
+			_left.move_child(_scene, _tags.get_index() + 1)
+	_left.visible = not mobile
+	_close_sheet.visible = mobile
+	_actions.size_flags_horizontal = SIZE_EXPAND_FILL if mobile else SIZE_FILL
+	if mobile:
+		var safe := UiTheme.available_rect(size)
+		var top := safe.position.y + UiTheme.sp(59)
+		var bottom := size.y - safe.end.y + UiTheme.sp(65)
+		_mobile.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_mobile.offset_top = top
+		_mobile.offset_bottom = -bottom
+		_mobile.offset_left = safe.position.x + UiTheme.sp(7)
+		_mobile.offset_right = safe.end.x - size.x - UiTheme.sp(7)
+		var side := maxi(UiTheme.sp(10), roundi((safe.size.x - UiTheme.sp(610)) * 0.5))
+		_margin.add_theme_constant_override("margin_top", roundi(top))
+		_margin.add_theme_constant_override("margin_bottom", roundi(bottom))
+		_margin.add_theme_constant_override("margin_left", roundi(safe.position.x) + side)
+		_margin.add_theme_constant_override("margin_right", roundi(size.x - safe.end.x) + side)
+		_columns.vertical = false
+		_actions.custom_minimum_size = Vector2.ZERO
+		_scene.custom_minimum_size = Vector2.ZERO
+	else:
+		_sheet_open = false
+		_margin.add_theme_constant_override("margin_left", 30)
+		_margin.add_theme_constant_override("margin_right", 30)
+		_layout_regular()
+	_sync_sheet()
+	if mobile != was_mobile and not _info.is_empty():
+		_render()
+
+
+func _layout_regular() -> void:
 	var portrait := size.y > size.x
 	_margin.add_theme_constant_override("margin_top", UiTheme.fs(120, 97 if portrait else 64))
 	_margin.add_theme_constant_override("margin_bottom", UiTheme.fs(178, 59))
@@ -170,9 +238,46 @@ func _layout() -> void:
 	_actions.size_flags_stretch_ratio = 0.83 if portrait else 1.0
 
 
+func mobile_landscape() -> bool:
+	return UiTheme.compact_mode() and UiTheme.window_size().aspect() > 1
+
+
+func _sync_sheet() -> void:
+	_shade.visible = mobile_landscape() and _sheet_open
+	_margin.visible = not mobile_landscape() or _sheet_open
+
+
+func _close_mobile_sheet() -> void:
+	_hist.clear()
+	_sheet_open = false
+	_sync_sheet()
+	_render()
+	section_changed.emit()
+
+
+func _mobile_action(id: String) -> void:
+	match id:
+		"acquire": purchase_requested.emit(int(_info.id), int(_info.price), int(_info.rank))
+		"quote", "bid": action_pressed.emit(id)
+		"stock":
+			_view = "sale"
+			_prod = _mobile.product_id
+			set_section("production")
+		"production":
+			_view = "prod"
+			set_section("production")
+		_: set_section(id)
+
+
+func open_activity() -> void:
+	_view = "prod"
+	set_section("production" if _info.built else "build")
+
+
 ## Sections : production, team, upgrade, stats, parcels (bâtiment construit) ; build, stats, parcels (terrain nu
 ## possédé) ; zone, parcels (parcelle libre).
 func set_section(id: String) -> void:
+	_sheet_open = mobile_landscape()
 	_hist.clear()
 	_return_line = -1
 	_lock = {}
@@ -223,6 +328,7 @@ func _on_spot(id: String) -> void:
 
 func _clear(box: Control) -> void:
 	for c in box.get_children():
+		box.remove_child(c)
 		c.queue_free()
 
 
@@ -289,9 +395,27 @@ func _render() -> void:
 			allowed.append_array(["hq", "hqbuild"])
 	else:
 		allowed = ["production", "team", "upgrade", "stats", "parcels", "hq", "hqbuild"]
+	if mobile_landscape():
+		allowed.append("details")
 	if not allowed.has(section):
 		section = allowed[0]
-	# en-tête
+	_push_scene()
+	if mobile_landscape():
+		_sync_sheet()
+		var lines: Array = i.get("building", {}).get("lines", [])
+		var line: Dictionary = lines[clampi(_sel_line, 0, lines.size() - 1)] if not lines.is_empty() else {}
+		for candidate: Dictionary in lines:
+			if line.get("queue", []).is_empty() and not candidate.queue.is_empty():
+				line = candidate
+		_mobile.refresh(i, line, _state_text(line) if not line.is_empty() else "")
+		if not _sheet_open:
+			return
+	else:
+		_render_terrain(i, owned, built)
+	_render_section(i, keep_scroll)
+
+
+func _render_terrain(i: Dictionary, owned: bool, built: bool) -> void:
 	_head.add_child(UiIcon.badge(str(i["rarity"]), i["rarity_color"], 50))
 	var t: Label = UiTheme.label(str(i["title"]), UiTheme.fs(34,15), UiTheme.GOLD, 8)
 	t.custom_minimum_size.x = 0
@@ -307,7 +431,6 @@ func _render() -> void:
 		tags.add_child(UiTheme.chip(str(i["family2"]), i["family2_color"], UiTheme.fs(18,9)))
 	tags.add_child(UiTheme.chip(str(i["biome"]), i["biome_color"], UiTheme.fs(18,9)))
 	tags.add_child(UiTheme.chip(str(i["region"]), UiTheme.NAVY_LIGHT, UiTheme.fs(18,9)))
-	_push_scene()
 	if owned and i.has("sites"):
 		var sites := HBoxContainer.new()
 		_status_box.add_child(sites)
@@ -333,12 +456,20 @@ func _render() -> void:
 		_status_box.add_child(UiTheme.label("Emplacement %d libre · %s" % [int(i.get("activity_slot", 0)) + 1, str(i["owner_text"])], 22, UiTheme.TEXT_SOFT, 3))
 	else:
 		_status_box.add_child(UiTheme.label("Terrain libre · aucune entreprise", 22, UiTheme.TEXT_SOFT, 3))
+
+
+func _render_section(i: Dictionary, keep_scroll: int) -> void:
 	if section == "production" or section == "team":
 		_back_bar()
 	match section:
 		"zone":
-			_section_title.text = "Terrain"
-			_sec_zone()
+			if mobile_landscape():
+				_terrain_details()
+			else:
+				_section_title.text = "Terrain"
+				_sec_zone()
+		"details":
+			_terrain_details()
 		"build":
 			_section_title.text = "Construction"
 			_sec_build()
@@ -361,12 +492,29 @@ func _render() -> void:
 			_section_title.text = "Mes parcelles"
 			_sec_parcels()
 		_:
-			_section_title.text = {"sale": "Stock et ventes", "flow": "Vue des flux"}.get(_view, "Rayons" if i.has("sales_lines") else "Production")
+			_section_title.text = {"sale": _sale_title(), "flow": "Vue des flux"}.get(_view, "Rayons" if i.has("sales_lines") else "Production")
 			_sec_production(i["building"])
-	if str(_section_title.text) != "":
+	if not mobile_landscape() and str(_section_title.text) != "":
 		_section_title.text = "%s  /  %s" % [str(_section_title.text).to_upper(), str(i["title"]).to_upper()]
 	if keep_scroll > 0 and _scroll != null:
 		_scroll.set_deferred("scroll_vertical", keep_scroll)
+	else:
+		_scroll.scroll_vertical = 0
+
+
+func _terrain_details() -> void:
+	_section_title.text = "Détails du terrain"
+	_right.add_child(_lbl(str(_info.title), 30, 18, UiTheme.A_TEXT, true))
+	for row: Array in _info.rows:
+		_kv2(_right, str(row[1]), str(row[2]))
+	_kv2(_right, "Biome", str(_info.biome))
+	var families := str(_info.family)
+	if _info.family2 != "":
+		families += " · " + str(_info.family2)
+	_kv2(_right, "Activités favorisées", families)
+	if not _info.owned:
+		_right.add_child(_abtn("Devis de travaux", "secondary", func() -> void: action_pressed.emit("quote")))
+		_zone_possibilities()
 
 
 func _push_scene() -> void:
@@ -376,7 +524,10 @@ func _push_scene() -> void:
 func _preview_button(id: String, label: String) -> Button:
 	var button := _btn(label, UiTheme.NAVY_LIGHT, 0, 52, func() -> void:
 		_preview = "" if _preview == id else id
-		_push_scene())
+		if mobile_landscape():
+			_close_mobile_sheet()
+		else:
+			_push_scene())
 	button.tooltip_text = "Aperçu sur le terrain"
 	return button
 
@@ -450,6 +601,7 @@ func _apply_ctx(c: Dictionary) -> void:
 
 
 func restore(c: Dictionary) -> void:
+	_sheet_open = mobile_landscape()
 	_apply_ctx(c)
 	_hist.clear()
 	_render()
@@ -463,6 +615,9 @@ func _push() -> void:
 ## Retour à la vue précédente (ligne, produit, flux) ; faux s'il n'y en a pas.
 func go_back() -> bool:
 	if _hist.is_empty():
+		if mobile_landscape() and _sheet_open and not _can_return:
+			_close_mobile_sheet()
+			return true
 		return false
 	_return_line = -1
 	_apply_ctx(_hist.pop_back())
@@ -479,6 +634,7 @@ func set_can_return(v: bool) -> void:
 ## Arrivée depuis « Voir le rayon » : ouvre la vue des emplacements en mettant l'emplacement en évidence.
 ## Ouvre la production sur une ligne précise et l'amène à l'écran (recherche « Voir la ligne »).
 func focus_line(line: int) -> void:
+	_sheet_open = mobile_landscape()
 	section = "production"
 	_view = "prod"
 	_hist.clear()
@@ -498,6 +654,7 @@ func selected_line() -> int:
 
 
 func focus_rack(line: int) -> void:
+	_sheet_open = mobile_landscape()
 	section = "production"
 	_view = "prod"
 	_focus_rack = line
@@ -517,11 +674,15 @@ func _back_bar() -> void:
 		_right.add_child(_abtn("← Retour à la vue précédente", "secondary", func() -> void: return_pressed.emit()))
 
 
+func _sale_title() -> String:
+	return "Stock et vente" if mobile_landscape() else "Stock et ventes"
+
+
 func _tabs(_b: Dictionary) -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", UiTheme.sp(4) if _compact else 8)
 	_right.add_child(row)
-	for e in [["prod", "Rayons" if _info.has("sales_lines") else "Production"], ["sale", "Stock et ventes"], ["flow", "Vue des flux"]]:
+	for e in [["prod", "Rayons" if _info.has("sales_lines") else "Production"], ["sale", _sale_title()], ["flow", "Vue des flux"]]:
 		var id: String = str((e as Array)[0])
 		var btn := Button.new()
 		btn.text = str((e as Array)[1])
@@ -1013,8 +1174,12 @@ func _sec_zone() -> void:
 		_right.add_child(_btn("Enchérir · %s" % str(i["price_text"]), UiTheme.ORANGE, 0, 64, func() -> void: action_pressed.emit("bid"), 22))
 	else:
 		_right.add_child(UiTheme.label(str(i.get("blocked_text", "")), 20, UiTheme.ORANGE, 3))
-	_right.add_child(UiTheme.label("Possibilités après acquisition", 22, UiTheme.GOLD, 4))
-	for e in i.get("buildable", []):
+	_zone_possibilities()
+
+
+func _zone_possibilities() -> void:
+	_section_head(_right, "Possibilités après acquisition")
+	for e in _info.get("buildable", []):
 		var d: Dictionary = e
 		var card: PanelContainer = _card()
 		var bv := VBoxContainer.new()

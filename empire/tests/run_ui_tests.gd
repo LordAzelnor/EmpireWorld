@@ -613,7 +613,8 @@ func _run(size: Vector2i) -> void:
 		scene.call("_close_info")
 		await process_frame
 		var tx: String = " ".join(_texts(pv))
-		for want in ["Production", "Stock et ventes", "Vue des flux", "Ligne 1 · Libre", "Lancer la production"]:
+		var stock_tab := "Stock et vente" if UiTheme.compact_mode() else "Stock et ventes"
+		for want in ["Production", stock_tab, "Vue des flux", "Ligne 1 · Libre", "Lancer la production"]:
 			check(tx.contains(want), tag + "production : « %s » affiché" % want)
 		check(not tx.contains("En production"), tag + "l'affectation d'un employé ne démarre aucune production")
 		check((((scene.call("_state").building_on(pid)["lines"] as Array)[0] as Dictionary)["queue"] as Array).is_empty(), tag + "file vide après l'affectation")
@@ -686,7 +687,7 @@ func _run(size: Vector2i) -> void:
 		StockRules.give(rs, auth.current.state, "wheat", 200)
 		scene.call("_refresh_panels", scene.call("_state"))
 		await process_frame
-		await _press(_btn(pv, "Stock et ventes"))
+		await _press(_btn(pv, stock_tab))
 		await _press(_btn(pv, "Blé"))
 		tx = " ".join(_texts(pv))
 		check(tx.contains("Marché") and tx.contains("Commerce · indisponible"), tag + "canaux : Marché autorisé, Commerce indisponible pour le blé")

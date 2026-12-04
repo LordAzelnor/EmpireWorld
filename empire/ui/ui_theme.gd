@@ -278,8 +278,7 @@ static func physical_window_size() -> Vector2:
 
 static var _pixel_ratio: float = 0.0
 
-## Pixels physiques par pixel CSS (navigateur) : le canvas Web est rendu en pixels physiques, donc un téléphone
-## paysage de 844 px CSS mesure ≈ 2500 px. 1 hors navigateur. Sert à reconnaître le mode téléphone.
+## Pixels physiques par unité logique sur le Web et les téléphones à haute densité.
 static func pixel_ratio() -> float:
 	if _pixel_ratio <= 0.0:
 		_pixel_ratio = 1.0
@@ -287,6 +286,8 @@ static func pixel_ratio() -> float:
 			var r: Variant = JavaScriptBridge.eval("window.devicePixelRatio || 1", true)
 			if (r is float or r is int) and float(r) >= 1.0:
 				_pixel_ratio = minf(float(r), 4.0)
+		elif OS.has_feature("mobile"):
+			_pixel_ratio = maxf(1, DisplayServer.screen_get_scale())
 	return _pixel_ratio
 
 
@@ -322,9 +323,8 @@ static func sp(px: float) -> int:
 static func tap() -> float:
 	return min_target(1.0 / design_k() if compact_mode() else 1.0)
 
-## Zone de jeu au-dessus du clavier. Sur le Web le canvas peut garder sa hauteur
-## alors que le navigateur réduit seulement visualViewport.
-static func available_rect(size: Vector2) -> Rect2:
+## Espace utilisable entre les encoches, dans les coordonnées du contrôle.
+static func safe_rect(size: Vector2) -> Rect2:
 	var rect := Rect2(Vector2.ZERO, size)
 	var pixels := physical_window_size()
 	if pixels.x <= 0 or pixels.y <= 0:
@@ -334,6 +334,24 @@ static func available_rect(size: Vector2) -> Rect2:
 		var safe := Rect2(DisplayServer.get_display_safe_area())
 		if safe.has_area():
 			rect = rect.intersection(Rect2(safe.position * scale, safe.size * scale))
+	if OS.has_feature("web"):
+		var values: Variant = JavaScriptBridge.eval("""(() => {
+			const s = getComputedStyle(document.documentElement);
+			return ['left','top','right','bottom'].map(k => parseFloat(s.getPropertyValue('--safe-' + k)) || 0).join(',');
+		})()""")
+		if values is String:
+			var edges := str(values).split_floats(",")
+			if edges.size() == 4:
+				var k := size / window_size().max(Vector2.ONE)
+				rect.position = Vector2(edges[0], edges[1]) * k
+				rect.end = size - Vector2(edges[2], edges[3]) * k
+	return rect
+
+
+## Le clavier du téléphone peut réduire la zone visible sans redimensionner le canvas Web.
+static func available_rect(size: Vector2) -> Rect2:
+	var rect := safe_rect(size)
+	var scale := size / physical_window_size().max(Vector2.ONE)
 	if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):
 		rect.end.y = minf(rect.end.y, size.y - maxf(0, DisplayServer.virtual_keyboard_get_height()) * scale.y)
 	if OS.has_feature("web"):

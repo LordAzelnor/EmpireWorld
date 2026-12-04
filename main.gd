@@ -1309,6 +1309,8 @@ func _on_nav_pressed(id: String) -> void:
 			_close_parcel_view(true)
 		elif sec == "market":
 			_open_market()
+		elif sec == "team" and _parcel_view != null and _parcel_mode(_state(), _parcel_view_id) == 1:
+			_open_employees()
 		elif _parcel_view != null and is_instance_valid(_parcel_view):
 			_parcel_view.set_section(sec)
 			_update_parcel_nav(_state())
@@ -2578,7 +2580,8 @@ func _parcel_view_info(st: GameState, pid: int, slot: int = 0) -> Dictionary:
 	var owner_family: String = str(st.enterprise(eid).get("family", ""))
 	var info: Dictionary = {
 		"tick_s": GameClock.tick_real_seconds(), "max_hours": rs.max_order_hours(),
-		"id": pid, "title": ParcelAtlas.title(parcel), "region": str((regions[int(parcel["region"])] as Dictionary)["name"]),
+		"id": pid, "title": ParcelAtlas.title(parcel), "place_name": parcel.get("name", ParcelAtlas.title(parcel)),
+		"coords": _coords_text(parcel), "region": str((regions[int(parcel["region"])] as Dictionary)["name"]),
 		"biome": rs.biome_name(int(parcel["biome"])), "biome_color": _biome_color(int(parcel["biome"])),
 		"family": rs.family_name(str(parcel["family"])), "family_color": _family_color(str(parcel["family"])),
 		"family2": rs.family_name(str(parcel["family2"])) if str(parcel["family2"]) != "" else "", "family2_color": _family_color(str(parcel["family2"])),
@@ -3282,7 +3285,7 @@ func _parcel_nav(mode: int) -> Array:
 	var parcels: Array = ["p:parcels", "Parcelles", UiIcon.Kind.PIN, "#3d9bff"]
 	if mode == 0:
 		return [world, parcels, ["p:zone", "Terrain", UiIcon.Kind.HAMMER, "#4cd137"]]
-	if mode == 1:
+	if mode == 1 and not (UiTheme.compact_mode() and UiTheme.window_size().aspect() > 1):
 		return [world, parcels, ["p:build", "Construire", UiIcon.Kind.HAMMER, "#4cd137"], ["p:stats", "Entreprise", UiIcon.Kind.CHART, "#a55eea"]]
 	return [world, parcels, ["p:production", "Production", UiIcon.Kind.FACTORY, "#ff9f1c"], ["p:team", "Employés", UiIcon.Kind.PERSON, "#1dd1a1"],
 		["p:upgrade", "Améliorer", UiIcon.Kind.STAR, "#ffd32a"], ["p:stats", "Entreprise", UiIcon.Kind.CHART, "#a55eea"]]
@@ -3323,12 +3326,21 @@ func _open_parcel_view(pid: int, slot: int = -1) -> void:
 		_parcel_view.section = "stats"
 	add_child(_parcel_view)
 	move_child(_parcel_view, _hud.get_index())   # sous le HUD : barre du haut et menu restent visibles
+	_parcel_view.activity_selected.connect(func(next_slot: int) -> void:
+		_activity_slot = next_slot
+		_parcel_view.refresh(_parcel_view_info(_state(), pid, next_slot))
+		_update_parcel_nav(_state()))
 	_parcel_view.activity_picked.connect(func(next_slot: int) -> void:
 		var current := _state()
 		if next_slot >= current.available_sites(pid):
 			_hud.toast(current.site_requirement(DataRegistry.ruleset, pid, next_slot))
 			return
-		_open_parcel_view(pid, next_slot))
+		if _parcel_view.mobile_landscape():
+			_activity_slot = next_slot
+			_parcel_view.refresh(_parcel_view_info(current, pid, next_slot))
+			_parcel_view.open_activity()
+		else:
+			_open_parcel_view(pid, next_slot))
 	_parcel_view.build_pressed.connect(func(bid: String) -> void:
 		Authority.send(GameCommand.make("BuildBuilding", {"parcel_id": _parcel_view_id, "slot": _activity_slot, "building_id": bid}), func(res: CommandResult) -> void:
 			_hud.toast("Bâtiment construit !" if res.accepted else (res.detail if not res.detail.is_empty() else _reason_text(res.reason_code)))))
@@ -3368,6 +3380,8 @@ func _open_parcel_view(pid: int, slot: int = -1) -> void:
 	_hud.set_parcel_mode(true)
 	_parcel_nav_mode = _parcel_mode(st, pid)
 	_parcel_view.refresh(_parcel_view_info(st, pid, _activity_slot))
+	if slot >= 0 and _parcel_view.mobile_landscape():
+		_parcel_view.set_section(_parcel_view.section)
 	_parcel_nav_section = _parcel_view.section
 	_hud.set_nav(_parcel_nav(_parcel_nav_mode), "p:" + _parcel_view.section)
 	_refresh_tutorial(st)

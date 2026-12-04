@@ -80,6 +80,7 @@ func _ready() -> void:
 	_build_connection_banner()
 	_build_version_label()
 	_build_shop_tab()
+	get_viewport().size_changed.connect(_fit_parcel_safe_area)
 
 
 # --- API ---------------------------------------------------------------------
@@ -843,6 +844,7 @@ func highlight_nav(id: String = "") -> void:
 ## Mode « vue parcelle » : la carte n'est plus visible, donc ni zoom, ni retour, ni fiche flottante.
 func set_parcel_mode(on: bool) -> void:
 	_parcel_mode = on
+	_fit_parcel_safe_area()
 	_update_filter()
 	_zoom_col.visible = not on
 	_update_shop_tab()
@@ -851,6 +853,15 @@ func set_parcel_mode(on: bool) -> void:
 	if on:
 		_back_button.visible = false
 		_card.visible = false
+
+
+func _fit_parcel_safe_area() -> void:
+	var full := get_viewport_rect().size
+	var safe := UiTheme.safe_rect(full) if _parcel_mode and UiTheme.compact_mode() else Rect2(Vector2.ZERO, full)
+	offset_left = safe.position.x
+	offset_top = safe.position.y
+	offset_right = safe.end.x - full.x
+	offset_bottom = safe.end.y - full.y
 
 
 func _build_zoom() -> void:
