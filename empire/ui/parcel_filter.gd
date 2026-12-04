@@ -1,6 +1,6 @@
 class_name ParcelFilter
 extends Control
-## Bouton « Filtrer » sous la légende de la vue région : liste déroulante à trois onglets (État, Type, Rareté) qui choisit
+## Bouton « Filtrer » sous le sélecteur continental : liste déroulante à trois onglets (État, Type, Rareté) qui choisit
 ## ce qui reste affiché sur la carte. Ne décide de rien : émet `changed` avec ce qui est masqué, la carte le cache.
 ## filtres = {"state": {id: true}, "family": {id: true}, "rarity": {id: true}} (seuls les éléments masqués sont présents).
 
@@ -16,7 +16,6 @@ const STATES: Array = [
 ]
 const RARITIES: Array = ["S", "A", "B", "C", "D", "E", "F", "G", "H"]
 const TABS: Array = [["state", "État"], ["family", "Type"], ["rarity", "Rareté"]]
-const TOP: float = 170.0   # juste sous la légende dessinée par la carte (y 116 + 46)
 
 var _hidden: Dictionary = {"state": {}, "family": {}, "rarity": {}}
 var _families: Array = []   # [[id, libellé, couleur]] fourni par main.gd (types de parcelle du jeu)
@@ -24,6 +23,8 @@ var _tab: String = "state"
 var _empty_results := false
 var _continent_row := HBoxContainer.new()
 var _continent_title: Label
+var _possessions: Label
+var _list_box := VBoxContainer.new()
 var _button: Button
 var _catcher: Control
 var _panel: PanelContainer
@@ -33,8 +34,7 @@ var _rows: Dictionary = {}          # "onglet:id" -> {"button", "mark", "label",
 var _all: Button
 var _h: float = 52.0
 var _w: float = 300.0
-var _top: float = -1.0
-var below_legend: bool = false   # vrai en vue région : le bouton se place sous la légende dessinée par la carte
+var _last_layout := Vector4(-1, -1, -1, -1)
 var top_provider: Callable = Callable()   # → bas (px écran) de la barre du haut du HUD : le bouton ne passe jamais dessous
 
 
@@ -148,9 +148,14 @@ func _init() -> void:
 	_panel.grow_vertical = Control.GROW_DIRECTION_END
 	_panel.hide()
 	add_child(_panel)
-	var box := VBoxContainer.new()
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	UiTheme.touch_scroll(scroll)
+	_panel.add_child(scroll)
+	var box := _list_box
+	box.size_flags_horizontal = SIZE_EXPAND_FILL
 	box.add_theme_constant_override("separation", UiTheme.sp(4))
-	_panel.add_child(box)
+	scroll.add_child(box)
 	var tabs := HBoxContainer.new()
 	tabs.add_theme_constant_override("separation", UiTheme.sp(4))
 	box.add_child(tabs)
@@ -191,42 +196,74 @@ func _init() -> void:
 
 func _build_continent_row() -> void:
 	_continent_row.name = "ContinentSelector"
-	_continent_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_continent_row.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_continent_row.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_continent_row.grow_vertical = Control.GROW_DIRECTION_END
-	_continent_row.add_theme_constant_override("separation", 0)
+	_continent_row.mouse_filter = MOUSE_FILTER_IGNORE
+	_continent_row.set_anchors_preset(PRESET_CENTER_TOP)
+	_continent_row.grow_horizontal = GROW_DIRECTION_BOTH
+	_continent_row.add_theme_constant_override("separation", UiTheme.fs(18, 8))
 	add_child(_continent_row)
 	_continent_row.hide()
-	for direction: int in [-1, 1]:
-		var button := Button.new()
-		button.name = "Previous" if direction < 0 else "Next"
-		button.accessibility_name = "Continent précédent" if direction < 0 else "Continent suivant"
-		button.tooltip_text = button.accessibility_name
-		button.custom_minimum_size = Vector2.ONE * _h
-		UiTheme.atlas_button(button, "secondary", _h, 0)
-		button.icon = load("res://empire/atlas/pictogrammes/%s.svg" % ("left" if direction < 0 else "right"))
-		button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		button.add_theme_constant_override("icon_max_width", UiTheme.fs(30, 18))
-		button.pressed.connect(continent_step.emit.bind(direction))
-		_continent_row.add_child(button)
-		if direction < 0:
-			_continent_title = UiTheme.a_label("", UiTheme.fs(23, 14), UiTheme.A_TEXT, true)
-			_continent_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			_continent_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-			_continent_title.add_theme_stylebox_override("normal", UiTheme.a_box(UiTheme.NAVY, UiTheme.OUTLINE, 2, 3, 10))
-			_continent_title.custom_minimum_size.x = UiTheme.fs(215, 135)
-			_continent_row.add_child(_continent_title)
-	_panel.visibility_changed.connect(_refresh_continent_row)
+	_continent_row.add_child(_continent_arrow(-1))
+
+	var plaque := PanelContainer.new()
+	plaque.mouse_filter = MOUSE_FILTER_IGNORE
+	var face := UiTheme.a_box(Color(UiTheme.NAVY_DARK, 0.96), UiTheme.OUTLINE, 2, UiTheme.fs(20, 12), UiTheme.sp(8))
+	face.content_margin_top = UiTheme.sp(2)
+	face.content_margin_bottom = UiTheme.sp(2)
+	plaque.add_theme_stylebox_override("panel", face)
+	plaque.custom_minimum_size = Vector2(UiTheme.fs(344, 195), UiTheme.fs(82, 46))
+	_continent_row.add_child(plaque)
+	var lines := VBoxContainer.new()
+	lines.mouse_filter = MOUSE_FILTER_IGNORE
+	lines.alignment = BoxContainer.ALIGNMENT_CENTER
+	lines.add_theme_constant_override("separation", 0)
+	plaque.add_child(lines)
+	var heading := HBoxContainer.new()
+	heading.mouse_filter = MOUSE_FILTER_IGNORE
+	heading.alignment = BoxContainer.ALIGNMENT_CENTER
+	heading.add_theme_constant_override("separation", UiTheme.fs(14, 7))
+	lines.add_child(heading)
+	var globe := TextureRect.new()
+	globe.texture = preload("res://empire/atlas/navigation/globe_continent.webp")
+	globe.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	globe.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	globe.custom_minimum_size = Vector2.ONE * UiTheme.fs(44, 25)
+	globe.mouse_filter = MOUSE_FILTER_IGNORE
+	heading.add_child(globe)
+	_continent_title = UiTheme.a_label("", UiTheme.fs(32, 18), UiTheme.A_TEXT, true)
+	heading.add_child(_continent_title)
+	_possessions = UiTheme.a_label("", UiTheme.fs(19, 11), UiTheme.A_TEXT)
+	_possessions.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lines.add_child(_possessions)
+	_continent_row.add_child(_continent_arrow(1))
 
 
-func set_continent(title: String) -> void:
+func _continent_arrow(direction: int) -> Button:
+	var button := Button.new()
+	button.name = "Previous" if direction < 0 else "Next"
+	button.accessibility_name = "Continent précédent" if direction < 0 else "Continent suivant"
+	button.tooltip_text = button.accessibility_name
+	button.size_flags_vertical = SIZE_SHRINK_CENTER
+	button.custom_minimum_size = Vector2(UiTheme.fs(80, 46), UiTheme.fs(66, 39))
+	UiTheme.atlas_button(button, "secondary", UiTheme.tap(), 0)
+	for state: String in ["normal", "hover", "pressed", "hover_pressed", "focus", "disabled"]:
+		var face := button.get_theme_stylebox(state) as StyleBoxFlat
+		face.set_corner_radius_all(UiTheme.fs(16, 10))
+	button.icon = preload("res://empire/atlas/pictogrammes/left.svg") if direction < 0 else preload("res://empire/atlas/pictogrammes/right.svg")
+	button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	button.add_theme_constant_override("icon_max_width", UiTheme.fs(52, 29))
+	button.pressed.connect(continent_step.emit.bind(direction))
+	return button
+
+
+func set_continent(title: String, parcels: int, companies: int) -> void:
 	_continent_title.text = title
-	_refresh_continent_row()
-
-
-func _refresh_continent_row() -> void:
-	_continent_row.visible = _continent_title.text != "" and not _panel.visible
+	_possessions.text = "%d parcelle%s · %d entreprise%s" % [
+		parcels, "s" if parcels > 1 else "", companies, "s" if companies > 1 else ""]
+	var show_selector := not title.is_empty()
+	if _continent_row.visible != show_selector:
+		_continent_row.visible = show_selector
+		_size_filter_button()
+	_place()
 
 
 ## Types de parcelle proposés (onglet Type) : [[id, libellé, couleur], …]. Appelé une fois par main.gd (données du jeu).
@@ -395,6 +432,21 @@ func _refresh_caption() -> void:
 		_button.text = "Aucun résultat · Effacer"
 		_button.accessibility_name = "Aucun résultat. Effacer le filtre"
 	_all.disabled = n == 0
+	_size_filter_button()
+
+
+func _size_filter_button() -> void:
+	var font_size := UiTheme.fs(18, 13) if _continent_row.visible else UiTheme.fs(22, 14)
+	var width := _w
+	var height := _h
+	if _continent_row.visible:
+		var text_width := UiTheme.bold_font().get_string_size(_button.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+		width = maxf(UiTheme.fs(178, 136), text_width + _h * 0.5 + 44.0)
+		height = maxf(40.0, UiTheme.tap())
+	_button.add_theme_font_size_override("font_size", font_size)
+	_button.custom_minimum_size = Vector2(width, height)
+	_button.offset_left = -width * 0.5
+	_button.offset_right = width * 0.5
 
 
 func is_open() -> bool:
@@ -406,6 +458,7 @@ func toggle() -> void:
 		close()
 	else:
 		_panel.show()
+		_place()
 		_catcher.show()
 
 
@@ -422,7 +475,7 @@ func close() -> bool:
 	return true
 
 
-## Affiché seulement quand les parcelles sont visibles (région ouverte, hors vue parcelle).
+## Le filtre reste disponible sur la carte, du monde aux parcelles.
 func set_available(on: bool) -> void:
 	visible = on
 	set_process(on)
@@ -436,22 +489,27 @@ func _process(_dt: float) -> void:
 	_place()
 
 
-## Vue région : sous la légende de la carte ; vue monde : juste sous la barre du haut.
-func set_below_legend(on: bool) -> void:
-	below_legend = on
-	_top = -1.0
-	_place()
-
-
 func _place() -> void:
-	var top: float = (UiTheme.legend_bottom() + 8.0) if below_legend else 0.0
+	var top := 8.0
 	if top_provider.is_valid():
-		top = maxf(top, float(top_provider.call()) - global_position.y + UiTheme.sp(6))
-	if is_equal_approx(top, _top):
-		return
-	_top = top
-	_button.offset_top = top + 8.0
-	_button.offset_bottom = top + 8.0 + _h
-	_panel.offset_top = top + 8.0 + _h + 6.0
-	_continent_row.offset_top = _panel.offset_top
-	_continent_row.offset_bottom = _panel.offset_top + _h
+		top += maxf(0.0, float(top_provider.call()) - global_position.y + UiTheme.sp(6))
+	var row_size := _continent_row.get_combined_minimum_size() if _continent_row.visible else Vector2.ZERO
+	var button_height := _button.get_combined_minimum_size().y
+	var layout := Vector4(top, row_size.x, row_size.y, button_height)
+	if layout != _last_layout:
+		_last_layout = layout
+		if _continent_row.visible:
+			_continent_row.offset_left = -row_size.x * 0.5
+			_continent_row.offset_right = row_size.x * 0.5
+			_continent_row.offset_top = top
+			_continent_row.offset_bottom = top + row_size.y
+			top += row_size.y + UiTheme.sp(5)
+		_button.offset_top = top
+		_button.offset_bottom = top + button_height
+	if _panel.visible:
+		var list_top := _button.offset_bottom + UiTheme.sp(4)
+		var content_height := _list_box.get_combined_minimum_size().y + _panel.get_theme_stylebox("panel").get_minimum_size().y
+		var list_bottom := minf(size.y - UiTheme.sp(6), list_top + content_height)
+		if _panel.offset_top != list_top or _panel.offset_bottom != list_bottom:
+			_panel.offset_top = list_top
+			_panel.offset_bottom = list_bottom

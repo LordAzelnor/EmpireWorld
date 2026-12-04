@@ -308,19 +308,6 @@ static func design_k() -> float:
 const MOBILE_BOOST: float = 1.15
 
 
-## Légende de la carte (région ouverte) : haut, agrandissement et bas en unités de conception. Sur grand écran : y 116, 640 × 46.
-static func legend_top() -> float:
-	return float(sp(58)) if compact_mode() else 116.0
-
-
-static func legend_scale() -> float:
-	return float(fs(19, 11)) / 19.0 if compact_mode() else 1.0
-
-
-static func legend_bottom() -> float:
-	return legend_top() + 46.0 * legend_scale()
-
-
 ## Taille de police : `desktop` en unités de conception sur grand écran, `compact` en pixels réels en compact.
 static func fs(desktop: int, compact: int) -> int:
 	return int(round(float(compact) * MOBILE_BOOST * design_k())) if compact_mode() else desktop

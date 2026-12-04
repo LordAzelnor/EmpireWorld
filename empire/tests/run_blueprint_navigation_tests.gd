@@ -205,7 +205,15 @@ func navigation() -> void:
 	check(a.submit(GameCommand.make("BuildBuilding",{"parcel_id":570, "slot":0, "building_id":"orchard"})).accepted,"verger")
 	var index := map._index.parcels.find_custom(func(p: Dictionary) -> bool: return int(p.id) == 570)
 	var displayed: Dictionary = map._index.parcels[index]
-	await tap(screen_for(Vector2(displayed.x,displayed.y)))
+	var plot_point := Vector2(displayed.x, displayed.y)
+	var plot_screen := screen_for(plot_point)
+	if strip.get_global_rect().has_point(plot_screen) or filter._button.get_global_rect().has_point(plot_screen):
+		var move_from := map.size * Vector2(0.24, 0.57)
+		var move_to := move_from + map.size * Vector2(0.4, 0.63) - plot_screen
+		await _finger(0, move_from, true)
+		await _drag(0, move_from, move_to)
+		await _finger(0, move_to, false)
+	await tap(screen_for(plot_point))
 	check(game._selected_parcel == 570, "toucher Fonte Boa")
 	if game._hud._card_box == null:
 		check(false, "fiche de la parcelle visible")
@@ -231,7 +239,7 @@ func navigation() -> void:
 	check(filter.hidden() == saved,"filtres après le retour")
 
 
-func run() -> void:
+func start_game() -> void:
 	var args := OS.get_cmdline_user_args()
 	if args.has("--capture-dir"):
 		output = args[args.find("--capture-dir")+1]
@@ -249,6 +257,10 @@ func run() -> void:
 	map = game._map
 	map.parcel_selected.connect(func(_plot): selections += 1)
 	await settle()
+
+
+func run() -> void:
+	await start_game()
 	await views()
 	a.state.society.level = 25
 	a.state.society.cash = 100000000

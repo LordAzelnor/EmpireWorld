@@ -855,10 +855,13 @@ func _build_zoom() -> void:
 	add_child(col)
 	var zp: float = float(UiTheme.fs(70, 32))   # téléphone : boutons de zoom plus gros
 	var plus: Button = _icon_button(UiIcon.Kind.PLUS, UiTheme.BLUE, zp)
+	plus.name = "ZoomIn"
 	plus.pressed.connect(func() -> void: zoom_pressed.emit(1.5))
 	var minus: Button = _icon_button(UiIcon.Kind.MINUS, UiTheme.BLUE, zp)
+	minus.name = "ZoomOut"
 	minus.pressed.connect(func() -> void: zoom_pressed.emit(1.0 / 1.5))
 	var home: Button = _icon_button(UiIcon.Kind.HOME, UiTheme.GREEN, zp)
+	home.name = "WorldHome"
 	home.pressed.connect(func() -> void: home_pressed.emit())
 	var legend_btn := Button.new()
 	legend_btn.custom_minimum_size = Vector2(zp, zp)
@@ -990,7 +993,6 @@ var _parcel_filter: ParcelFilter
 var _region_count: Label   # nombre de parcelles disponibles de la fiche de région (suit le filtre)
 var _top_bar: HBoxContainer
 var _top_resources: HBoxContainer
-var _filter_region: bool = false
 var _parcel_mode: bool = false
 
 
@@ -1000,14 +1002,6 @@ func _build_parcel_filter() -> void:
 	_parcel_filter.set_available(true)
 	_parcel_filter.changed.connect(func(hidden: Dictionary) -> void: parcel_filter_changed.emit(hidden))
 	add_child(_parcel_filter)
-
-
-## Le filtre de parcelles est disponible sur la carte du monde et en vue région (pas dans la vue parcelle).
-func set_region_filter(on: bool) -> void:
-	_filter_region = on
-	if _parcel_filter != null:
-		_parcel_filter.set_below_legend(on)   # vue région : sous la légende ; vue monde : sous la barre du haut
-	_update_filter()
 
 
 func _update_filter() -> void:

@@ -4,9 +4,12 @@ extends RefCounted
 var bounds: Dictionary[String, Rect2] = {}
 var regions: Dictionary = {}
 var names: Array = []
+var _plots: Array
+var members: Dictionary[String, PackedInt32Array] = {}
 
 
 func _init(index: WorldIndex) -> void:
+	_plots = index.parcels
 	for i in index.parcels.size():
 		var plot: Dictionary = index.parcels[i]
 		var continent := str(plot.get("continent", ""))
@@ -16,7 +19,9 @@ func _init(index: WorldIndex) -> void:
 		var ri := int(plot.region)
 		if not regions.has(continent):
 			regions[continent] = {}
+			members[continent] = PackedInt32Array()
 			bounds[continent] = Rect2(point, Vector2.ZERO)
+		members[continent].append(i)
 		bounds[continent] = bounds[continent].expand(point)
 		var groups: Dictionary = regions[continent]
 		if not groups.has(ri):
@@ -35,12 +40,21 @@ func _init(index: WorldIndex) -> void:
 	names.sort()
 
 
-func nearest(point: Vector2, parcels: Array) -> String:
+## Les régions transcontinentales suivent la parcelle la plus proche du point visé.
+func nearest_plot(point: Vector2, region: int = -1, continent: String = "") -> Dictionary:
+	var nearest := {}
 	var distance := INF
-	var name := ""
-	for plot: Dictionary in parcels:
+	for plot: Dictionary in _plots:
+		if region >= 0 and int(plot.region) != region:
+			continue
+		if continent != "" and plot.get("continent", "") != continent:
+			continue
 		var squared := point.distance_squared_to(Vector2(plot.x, plot.y))
 		if squared < distance:
 			distance = squared
-			name = str(plot.get("continent", ""))
-	return name
+			nearest = plot
+	return nearest
+
+
+func continent_at(point: Vector2, region: int = -1) -> String:
+	return str(nearest_plot(point, region).get("continent", ""))
