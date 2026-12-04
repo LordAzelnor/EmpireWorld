@@ -54,7 +54,7 @@ tools/         Générateur de monde, simulateur d'économie (à venir)
 Le monde reprend la géographie réelle : `empire/data/biome_map.json` (terre/mer et biome tous les 0,25°, projection équirectangulaire) est produit par `tools/build_biome_map.py` à partir de Natural Earth (domaine public). Le climat est une approximation (latitude + zones sèches/humides + déserts et massifs réels).
 Le prix du terrain dépend du rang d’achat dans le monde, de la rareté et de la marge supplémentaire des activités favorisées. Le devis de travaux utilise le bâtiment et le niveau choisis. Les trois emplacements du siège accueillent les bâtiments d’entreprise. [Barème, simulation et vérifications](docs/ATELIER_FONCIER.md)
 
-L’atlas v2 répartit 5 250 parcelles entre 32 régions et six continents. Chaque numéro conserve son continent et son propriétaire. Les noms suivent la localité ou la subdivision au nouvel emplacement. La parcelle 570 demeure « Fonte Boa · Forêt du nord-ouest », en Amazonie. [Carte avant et après](captures/atlas-repartition/avant-apres.png) · [Sources et reconstruction](empire/atlas/Cartographie.md)
+L’atlas v3 propose 4 200 parcelles dans 32 régions sur six continents. Dans les parties existantes, chaque région retire en priorité les terrains libres pour conserver les propriétés et les enchères à leur emplacement. La parcelle 570 demeure « Fonte Boa · Forêt du nord-ouest », en Amazonie. [Sources, quotas et migration](empire/atlas/Cartographie.md)
 Sur la carte, dézoomé : une bulle par région avec le nombre de parcelles disponibles ; un clic ouvre la région et fait apparaître les parcelles (des ronds).
 
 ```

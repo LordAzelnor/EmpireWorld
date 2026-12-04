@@ -123,7 +123,7 @@ func views() -> void:
 func navigation() -> void:
 	var filter: ParcelFilter = game._hud.parcel_filter()
 	var strip := filter._continent_row
-	check(not strip.is_visible_in_tree() and map._index.parcels.size() == 5250, "monde initial sans bandeau")
+	check(not strip.is_visible_in_tree() and map._index.parcels.size() == ParcelAtlas.COUNT, "monde initial sans bandeau")
 	filter.set_hidden({"rarity":["S"]})
 	var saved := filter.hidden()
 	await open_from_world()
@@ -170,7 +170,7 @@ func navigation() -> void:
 			for i: int in group.members:
 				if map._index.parcels[i].continent != name:
 					check(false, "appartenance continentale individuelle")
-	check(members == 5250 and split.size() == 32 and split.values().max() == 1, "chaque région appartient à un seul continent")
+	check(members == ParcelAtlas.COUNT and split.size() == 32 and split.values().max() == 1, "chaque région appartient à un seul continent")
 	await press(next)
 	await press(next)
 	await rest()

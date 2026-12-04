@@ -7,50 +7,91 @@ import { installAtlas } from '../src/atlas.js';
 import { migrate } from '../src/migrate.js';
 import { startDb } from './helpers/stack.js';
 
-test('registre historique : collision sans écriture, reprise et second passage', async () => {
+const read = file => JSON.parse(readFileSync(new URL('../../empire/atlas/' + file, import.meta.url)));
+const {regions} = read('monde.json');
+const names = read('noms.json');
+const reserve = read('retrait.json');
+const catalog = regions.flatMap(r => [...r.plots, ...reserve[r.id].plots].map(p =>
+  ({id: p.id, region: r.id, lon: p.lon, lat: p.lat, name: names[p.id].name})));
+
+test('réduction régionale des mondes neufs, v1 et v2 avec propriétés et enchères', async () => {
   const db = await startDb();
-  const pool = new pg.Pool({ connectionString: db.url });
-  // pg-pool peut terminer avant la fermeture effective de ses deux sockets inactives.
+  const pool = new pg.Pool({connectionString: db.url});
   const closed = [];
-  pool.on('connect', client => closed.push(new Promise(resolve => client.once('end',resolve))));
+  pool.on('connect', client => closed.push(new Promise(resolve => client.once('end', resolve))));
+  const geography = async () => (await pool.query(`SELECT parcel_id AS id, region, longitude AS lon,
+    latitude AS lat, name FROM world_parcels WHERE world_id=9 ORDER BY parcel_id`)).rows;
+  const seed = async rows => {
+    await pool.query('UPDATE worlds SET retired_parcels=NULL WHERE id=9');
+    await pool.query(`INSERT INTO world_parcels(world_id,parcel_id,region,longitude,latitude,name)
+      SELECT 9,p.* FROM jsonb_to_recordset($1::jsonb) AS p(id int,region text,lon float8,lat float8,name text)
+      ON CONFLICT(world_id,parcel_id) DO UPDATE SET region=EXCLUDED.region,longitude=EXCLUDED.longitude,
+        latitude=EXCLUDED.latitude,name=EXCLUDED.name`, [JSON.stringify(rows)]);
+  };
+  let checks = 0;
+  const install = () => installAtlas(pool, 9, async () => { checks++; });
   try {
     await migrate(db.url);
     await pool.query("INSERT INTO worlds (id,code,seed,epoch_ms,tick_ms) VALUES (9,'atlas',2026,0,1000)");
-    const account = await pool.query("INSERT INTO accounts (username,username_key,password_hash) VALUES ('Atlas','atlas','fixture') RETURNING id");
-    await pool.query("INSERT INTO holdings(world_id,account_id,cash_cents,extra) VALUES (9,$1,90000,$2)", [account.rows[0].id, { history: ['original'] }]);
-    const original = (await pool.query('TABLE holdings')).rows;
-    const count = async () => Number((await pool.query('SELECT count(*) FROM world_parcels')).rows[0].count);
-    await assert.rejects(installAtlas(pool, 9, async () => { throw Error('Collision de la parcelle 570'); }), /570/);
-    assert.equal(await count(), 0);
-    let checks = 0;
-    const validate = async () => { checks++; };
-    await Promise.all([installAtlas(pool, 9, validate), installAtlas(pool, 9, validate)]);
+    const account = (await pool.query("INSERT INTO accounts (username,username_key,password_hash) VALUES ('Atlas','atlas','fixture') RETURNING id")).rows[0];
+    const holding = (await pool.query('INSERT INTO holdings(world_id,account_id,cash_cents) VALUES (9,$1,90000) RETURNING id', [account.id])).rows[0];
+    await assert.rejects(installAtlas(pool, 9, async () => { throw Error('Collision 570'); }), /570/);
+    assert.deepEqual(await geography(), []);
+    assert.equal((await pool.query('SELECT retired_parcels FROM worlds WHERE id=9')).rows[0].retired_parcels, null);
+    const [fresh, retry] = await Promise.all([install(), install()]);
     assert.equal(checks, 1);
-    assert.equal(await count(), 5250);
-    const { rows } = await pool.query('SELECT name,region FROM world_parcels WHERE world_id=9 AND parcel_id=570');
-    assert.deepEqual(rows[0], { name: 'Fonte Boa · Forêt du nord-ouest', region: 'amazonie' });
-    assert.equal((await pool.query('SELECT COUNT(DISTINCT region)::int AS n FROM world_parcels')).rows[0].n, 32);
-    // Deux bases v1 connues, avec les mêmes numéros mais 69 régions différentes.
-    const old = JSON.parse(gunzipSync(readFileSync(new URL('../src/atlas-v1.json.gz', import.meta.url))));
-    const parcel = old.findIndex(([published, local]) => published !== local) + 1;
-    await pool.query("INSERT INTO enterprises(world_id,holding_id,id,name,family) SELECT 9,id,1,'Atlas','agriculture' FROM holdings WHERE world_id=9");
-    await pool.query('INSERT INTO parcel_owners(world_id,parcel_id,holding_id,enterprise_id) SELECT 9,$1,id,1 FROM holdings WHERE world_id=9', [parcel]);
-    const readGeography = async () => (await pool.query('SELECT * FROM world_parcels WHERE world_id=9 ORDER BY parcel_id')).rows;
-    const expected = await readGeography();
-    for (const regionIndex of [0, 1]) {
-      const rows = old.map((p, i) => ({ id: i+1, region: p[regionIndex], lon:p[2], lat:p[3], name:p[4] }));
-      await pool.query(`UPDATE world_parcels w SET region=p.region,longitude=p.lon,latitude=p.lat,name=p.name
-        FROM jsonb_to_recordset($1::jsonb) AS p(id integer,region text,lon double precision,lat double precision,name text)
-        WHERE w.world_id=9 AND w.parcel_id=p.id`, [JSON.stringify(rows)]);
-      await Promise.all([installAtlas(pool, 9, validate), installAtlas(pool, 9, validate)]);
-      assert.deepEqual(await readGeography(), expected);
-      assert.equal((await pool.query('SELECT parcel_id FROM parcel_owners WHERE world_id=9')).rows[0].parcel_id, parcel);
+    assert.deepEqual(fresh, retry);
+    assert.equal(fresh.parcel_count, 4200);
+    const defaultIds = regions.flatMap(r => r.plots.map(p => p.id)).sort((a,b) => a-b);
+    assert.deepEqual((await geography()).map(p => p.id), defaultIds);
+
+    // Deux sites retirés par défaut de la même région : un titre et une mise séquestrée.
+    const r = regions.find(r => reserve[r.id].plots.some(p => ['A','S'].includes(p.rarity)));
+    const auction = reserve[r.id].plots.find(p => ['A','S'].includes(p.rarity)).id;
+    const owned = reserve[r.id].plots.find(p => p.id !== auction).id;
+    const extra = {society: {land_bids: {[auction]: {total: 1300000, end_ms: 4102444800000}}}};
+    await pool.query('UPDATE holdings SET extra=$1 WHERE id=$2', [extra, holding.id]);
+    await pool.query("INSERT INTO enterprises(world_id,holding_id,id,name,family) VALUES (9,$1,1,'Atlas','agriculture')", [holding.id]);
+    await pool.query('INSERT INTO parcel_owners(world_id,parcel_id,holding_id,enterprise_id) VALUES (9,$1,$2,1)', [owned, holding.id]);
+    const original = (await pool.query('TABLE holdings')).rows;
+    const v1 = JSON.parse(gunzipSync(readFileSync(new URL('../src/atlas-v1.json.gz', import.meta.url))));
+    const legacy = idx => v1.map((p,i) => ({id:i+1, region:p[idx], lon:p[2], lat:p[3], name:p[4]}));
+    let plan;
+    for (const previous of [legacy(0), legacy(1), catalog]) {
+      await seed(previous);
+      const current = await install();
+      if (plan) assert.deepEqual(current, plan);
+      plan = current;
+      assert.equal(current.parcel_count, 4200);
+      const retired = new Set(current.retired);
+      assert.deepEqual(await geography(), catalog.filter(p => !retired.has(p.id)).sort((a,b) => a.id-b.id));
+      for (const region of regions) {
+        const order = reserve[region.id].retire_first;
+        assert.equal(order.filter(id => !retired.has(id)).length, region.count);
+      }
+      assert.deepEqual(fresh.retired.filter(id => !retired.has(id)).sort((a,b) => a-b), [owned,auction].sort((a,b) => a-b));
+      assert.deepEqual((await pool.query('SELECT parcel_id FROM parcel_owners')).rows, [{parcel_id:owned}]);
+      assert.deepEqual((await pool.query('TABLE holdings')).rows, original);
     }
-    await pool.query('DELETE FROM world_parcels WHERE parcel_id=5250');
-    await pool.query('UPDATE world_parcels SET longitude = longitude + 1 WHERE parcel_id=570');
-    await assert.rejects(installAtlas(pool, 9, validate), /570/);
-    assert.equal(await count(), 5249);
-    assert.deepEqual((await pool.query('TABLE holdings')).rows, original);
+    await pool.query("UPDATE holdings SET extra='{}'");
+    await pool.query('DELETE FROM parcel_owners');
+    assert.deepEqual(await install(), plan);
+    const before = await geography();
+    await pool.query('UPDATE world_parcels SET longitude=longitude+1 WHERE parcel_id=570');
+    await assert.rejects(install(), /570/);
+    assert.equal((await geography()).length, before.length);
+
+    // Une région pleine garde tous ses sites engagés et ne retire rien aux autres régions.
+    await seed(catalog);
+    const all = reserve[r.id].retire_first;
+    await pool.query('INSERT INTO parcel_owners(world_id,parcel_id,holding_id,enterprise_id) SELECT 9,id,$1,1 FROM unnest($2::int[]) AS id', [holding.id, all.slice(1)]);
+    const saturated = await install();
+    assert.equal(saturated.parcel_count, 4200 + all.length - 1 - r.count);
+    assert.deepEqual(saturated.retired.filter(id => all.includes(id)), [all[0]]);
+    for (const region of regions.filter(region => region.id !== r.id)) {
+      const ids = reserve[region.id].retire_first;
+      assert.equal(ids.filter(id => !saturated.retired.includes(id)).length, region.count);
+    }
   } finally {
     await pool.end();
     await Promise.all(closed);

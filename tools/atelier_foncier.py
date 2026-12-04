@@ -10,9 +10,10 @@ from pathlib import Path
 getcontext().prec = 70
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "empire/data"
-CONFIG = json.loads((DATA / "atelier_foncier.json").read_text())
-ATLAS = json.loads((ROOT / "empire/atlas/monde.json").read_text())
-DEFINITIONS = json.loads((DATA / "buildings.json").read_text())
+CONFIG = json.loads((DATA / "atelier_foncier.json").read_bytes())
+ATLAS = json.loads((ROOT / "empire/atlas/monde.json").read_bytes())
+RESERVE = json.loads((ROOT / "empire/atlas/retrait.json").read_bytes())
+DEFINITIONS = json.loads((DATA / "buildings.json").read_bytes())
 PRODUCTS = {p["id"]: p for p in DEFINITIONS["products"]}
 BUILDINGS = {b["id"]: b for b in DEFINITIONS["buildings"]}
 GRADES = {r["id"]: r["price"] for r in ATLAS["rarities"]}
@@ -133,12 +134,13 @@ def generate():
 
     base = {grade: add_class(grade, {}) for grade in GRADES}
     by_id = [None] * WORLD_SIZE
-    for region in ATLAS["regions"]:
-        for plot in region["plots"]:
-            index = plot["id"] - 1
-            if not 0 <= index < WORLD_SIZE or by_id[index] is not None:
-                raise ValueError(f'Identifiant de parcelle invalide ou dupliqué : {plot["id"]}')
-            by_id[index] = add_class(plot["rarity"], site_effects(plot))
+    plots = (plot for region in ATLAS["regions"]
+             for plot in region["plots"] + RESERVE[region["id"]]["plots"])
+    for plot in sorted(plots, key=lambda p: p["id"]):
+        index = plot["id"] - 1
+        if not 0 <= index < WORLD_SIZE or by_id[index] is not None:
+            raise ValueError(f'Identifiant de parcelle invalide ou dupliqué : {plot["id"]}')
+        by_id[index] = add_class(plot["rarity"], site_effects(plot))
     if None in by_id:
         raise ValueError("Identifiant de parcelle absent du barème.")
     return {
@@ -185,7 +187,7 @@ def check_examples():
     assert gain(BUILDINGS["supermarket"], {"retail": 100}) == Decimal("0.60")
     assert coefficient("H", {}) == 1
     assert coefficient("F", {**effects, "commerce": {"retail": 100}}) > coefficient("F", effects)
-    levels = json.loads((DATA / "levels.json").read_text())["building"]["upgrade_cost_mult_permille"]
+    levels = json.loads((DATA / "levels.json").read_bytes())["building"]["upgrade_cost_mult_permille"]
     upgrades = sum(orchard["cost_cents"] * rate // 1000 for rate in levels[2:])
     assert orchard["cost_cents"] + upgrades == 11638000
 
@@ -198,7 +200,7 @@ if __name__ == "__main__":
     output = json.dumps(generate(), ensure_ascii=False, separators=(",", ":")) + "\n"
     target = DATA / "foncier_prix.json"
     if args.write:
-        target.write_text(output)
-    elif output != target.read_text():
+        target.write_bytes(output.encode("utf-8"))
+    elif output != target.read_text(encoding="utf-8"):
         raise SystemExit("Barème à régénérer avec --write")
     report()

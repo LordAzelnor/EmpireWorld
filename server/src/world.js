@@ -73,16 +73,17 @@ export class World {
     this.epochMs = w.epoch_ms; this.tickMs = w.tick_ms; this.tick = w.last_tick; this.cursor = w.event_seq;
     const hello = await this.link.request('hello');
     if (!hello.ok || Number(hello.seed) !== Number(w.seed)) throw new Error(`graine du monde incohérente : base ${w.seed}, serveur de jeu ${hello.seed}`);
-    if (hello.atlas_version !== atlasVersion || Number(hello.parcels) !== atlasCount)
+    if (hello.atlas_version !== atlasVersion || Number(hello.default_parcels) !== atlasCount)
       throw new Error('Version du serveur Godot incompatible avec l’atlas');
-    await installAtlas(this.pool, this.worldId, async () => {
+    const atlas = await installAtlas(this.pool, this.worldId, async () => {
       const check = await this.link.request('validate_legacy_atlas');
       if (!check.ok) throw new Error(check.error);
     });
     const { holdings, versions } = await loadWorldRows(this.pool, this.worldId);
     this.versions = versions;
-    const r = await this.link.request('reset', { tick: this.tick, tick_ms: this.tickMs, holdings });
+    const r = await this.link.request('reset', { tick: this.tick, tick_ms: this.tickMs, holdings, atlas });
     if (!r.ok) throw new Error('chargement du monde refusé par le serveur de jeu');
+    this.atlas = atlas;
     this.log('monde chargé', `tick ${this.tick}, ${holdings.length} société(s)`);
   }
 

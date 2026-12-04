@@ -34,13 +34,17 @@ func setup(rs: Ruleset, world_seed: int, p_save_path: String, p_world: Dictionar
 	_rs = rs
 	_seed = world_seed
 	save_path = p_save_path
-	_world = p_world if not p_world.is_empty() else ParcelAtlas.world(world_seed)
+	_set_world(p_world if not p_world.is_empty() else ParcelAtlas.world(world_seed))
+	state = GameState.new()
+	_load()
+
+
+func _set_world(value: Dictionary) -> void:
+	_world = value
 	_parcels.clear()
 	for p in _world["parcels"]:
 		var d: Dictionary = p
 		_parcels[int(d["id"])] = d
-	state = GameState.new()
-	_load()
 
 
 func current_tick() -> int:
@@ -1707,7 +1711,10 @@ func _save() -> void:
 	if f == null:
 		push_warning("Sauvegarde impossible : " + save_path)
 		return
-	f.store_string(JSON.stringify({"version": SAVE_VERSION, "world_seed": _seed, "state": state.to_dict()}))
+	var data := {"version": SAVE_VERSION, "world_seed": _seed, "state": state.to_dict()}
+	if _world.has("retired"):
+		data["retired"] = _world.retired
+	f.store_string(JSON.stringify(data))
 	f.flush()
 	var err := f.get_error()
 	f.close()
@@ -1735,7 +1742,18 @@ func _load() -> void:
 		if not load_error.is_empty():
 			return
 	var loaded: GameState = GameState.from_dict(d.get("state", {}))
-	for pid in loaded.owners:
+	var protected_ids := loaded.owners.duplicate()
+	for key in loaded.society.get("land_bids", {}):
+		protected_ids[int(key)] = true
+	if _world.has("atlas_version"):
+		var retired: Variant = d.get("retired")
+		if not d.has("retired"):
+			retired = ParcelAtlas.retire_free(protected_ids)
+		if not retired is Array or not ParcelAtlas.valid_plan(retired, ParcelAtlas.HISTORICAL_COUNT - retired.size()):
+			load_error = "Réduction régionale de la sauvegarde invalide."
+			return
+		_set_world(ParcelAtlas.world(_seed, retired))
+	for pid in protected_ids:
 		if not _parcels.has(int(pid)):
 			load_error = "Identifiant de parcelle inconnu : %s" % pid
 			return
@@ -1752,7 +1770,7 @@ func _load() -> void:
 		if not has_npc:
 			_refresh_npc_listings()
 
-	if version < SAVE_VERSION:
+	if version < SAVE_VERSION or (_world.has("retired") and not d.has("retired")):
 		_save()
 
 

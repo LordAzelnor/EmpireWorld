@@ -34,6 +34,7 @@ var _form_active := false
 var holding_id: int = 0
 var status: String = "offline"
 var world_seed: int = 2026
+var _retired: Variant = null
 var server_version: String = ""   # lus dans /v1/world : affichés en bas à droite du jeu
 var server_build: String = ""
 var cursor: int = 0
@@ -94,7 +95,7 @@ func login(p_username: String, password: String, create: bool = false, registrat
 		last_error = "server_unreachable"
 		return {"ok": false, "error": last_error}
 	var wj: Dictionary = w["json"]
-	if int(wj.get("atlas_version", 0)) != ParcelAtlas.VERSION or int(wj.get("parcel_count", 0)) != ParcelAtlas.COUNT:
+	if not _accept_atlas(wj):
 		last_error = "atlas_incompatible"
 		return {"ok": false, "error": last_error}
 	world_seed = int(wj.get("seed", 2026))
@@ -137,6 +138,13 @@ func refresh_account() -> Dictionary:
 	holding_id = int(account.holding_id)
 	account_changed.emit()
 	return {"ok":true}
+
+
+func _accept_atlas(meta: Dictionary) -> bool:
+	if int(meta.get("atlas_version", 0)) != ParcelAtlas.VERSION or not ParcelAtlas.valid_plan(meta.get("retired"), int(meta.get("parcel_count", 0))):
+		return false
+	_retired = meta.retired
+	return true
 
 
 ## Change l'avatar du compte (1 à 100) ; le serveur valide et prévient les autres joueurs. Retourne { ok, error }.
@@ -192,7 +200,7 @@ func resume(p_username: String, p_token: String) -> Dictionary:
 		last_error = "server_unreachable"
 		return {"ok": false, "error": last_error}
 	var wj: Dictionary = w["json"]
-	if int(wj.get("atlas_version", 0)) != ParcelAtlas.VERSION or int(wj.get("parcel_count", 0)) != ParcelAtlas.COUNT:
+	if not _accept_atlas(wj):
 		last_error = "atlas_incompatible"
 		return {"ok": false, "error": last_error}
 	world_seed = int(wj.get("seed", 2026))
@@ -239,7 +247,7 @@ func start(rs: Ruleset, p_world_seed: int, _save_path: String = "") -> void:
 	if token != "":
 		p_world_seed = world_seed   # le monde est celui du serveur
 	world_seed = p_world_seed
-	_world = ParcelAtlas.world(world_seed)
+	_world = ParcelAtlas.world(world_seed, _retired)
 	_calc = LocalAuthority.new()
 	_calc.setup(rs, world_seed, "", _world)
 	_calc.state = GameState.from_dict(_snapshot)

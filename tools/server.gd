@@ -90,13 +90,20 @@ func _handle(line: String) -> void:
 	var rid: Variant = req.get("rid")
 	match str(req.get("op", "")):
 		"hello":
-			_reply(rid, {"ok": true, "protocol": 1, "atlas_version": ParcelAtlas.VERSION, "seed": _seed, "tick": _host.tick, "parcels": (_host.world["parcels"] as Array).size(), "holdings": _host.engines.size()})
+			_reply(rid, {"ok": true, "protocol": 1, "atlas_version": ParcelAtlas.VERSION, "default_parcels": ParcelAtlas.COUNT, "seed": _seed, "tick": _host.tick, "parcels": (_host.world["parcels"] as Array).size(), "holdings": _host.engines.size()})
 		"validate_legacy_atlas":
 			var collision := ParcelAtlas.legacy_collision(_seed)
 			_reply(rid, {"ok": collision.is_empty(), "error": collision})
 		"reset":   # Node recharge tout le monde (démarrage du service, reconnexion)
 			var rs: Ruleset = _host.rs
-			_host = WorldHost.new(rs, _seed, _host.world)
+			var world := _host.world
+			if req.has("atlas"):
+				var atlas: Dictionary = req.atlas
+				if not ParcelAtlas.valid_plan(atlas.get("retired"), int(atlas.get("parcel_count", 0))):
+					_reply(rid, {"ok": false, "error": "atlas_incompatible"})
+					return
+				world = ParcelAtlas.world(_seed, atlas.retired)
+			_host = WorldHost.new(rs, _seed, world)
 			_host.tick_milliseconds = maxi(1, int(req.get("tick_ms", 150000)))
 			_host.set_tick(int(req.get("tick", 0)))
 			for rows in req.get("holdings", []):
@@ -134,7 +141,7 @@ func _handle(line: String) -> void:
 					break
 				if ["G", "H"].has(str(d["rarity"])) and str(d["family"]) == str(req.get("family", "agriculture")) and str(d["family2"]) == "" and not skip.has(int(d["id"])):
 					ids.append(int(d["id"]))
-					prices.append(_host.rs.purchase_price(d, clampi(int(req.get("owned", 0)), 0, 5250)))
+					prices.append(_host.rs.purchase_price(d, clampi(int(req.get("owned", 0)), 0, _host.world.parcels.size())))
 			_reply(rid, {"ok": true, "ids": ids, "prices": prices})
 		"shutdown":
 			_reply(rid, {"ok": true})

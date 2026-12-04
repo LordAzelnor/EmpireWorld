@@ -96,7 +96,18 @@ func _run() -> void:
 	B.event_emitted.connect(func(e: GameEvent) -> void: b_events.append(e.type))
 	_check(await _wait(func() -> bool: return A.status == "online" and B.status == "online", 20.0), "WSS ouverte et authentifiée pour les deux joueurs")
 	_check(not _st(A).has_society(), "compte neuf : pas encore de société")
-	_check((A.world()["parcels"] as Array).size() > 0, "monde généré chez le client à partir de la graine du serveur")
+	_check(A.world().parcels.size() == ParcelAtlas.COUNT and A.world().retired == B.world().retired, "les deux clients partagent l'atlas régional du serveur")
+	if _arg("--retained") != "":
+		var kept := int(_arg("--retained"))
+		var removed := int(_arg("--retired"))
+		_check(A._calc._parcels.has(kept) and not A._calc._parcels.has(removed), "terrains du monde migré à la connexion")
+		var resumed := RemoteAuthority.new(root, url)
+		var session := await resumed.resume(A.username, A.token)
+		_check(bool(session.get("ok")), "reprise de session dans le monde migré")
+		if session.get("ok"):
+			resumed.start(rs, 2026)
+			_check(resumed.world().retired == A.world().retired, "même cadastre à la reprise de session")
+		resumed.dispose()
 
 	# --- Commandes : en attente, puis acceptées / refusées ------------------------------------
 	var pend: CommandResult = A.submit(GameCommand.make("FoundSociety", {"name": "Alpha", "family": "agriculture"}))
@@ -110,9 +121,9 @@ func _run() -> void:
 	_check(not again.accepted and again.reason_code == "society_exists", "refus avec motif : society_exists")
 
 	var p1: int = _free_parcel(A, rs, [])
-	var ra: CommandResult = await _cmd(A, "AcquireParcel", {"parcel_id": p1,"price_cents":rs.purchase_price(A.world().parcels[p1-1],0)})
+	var ra: CommandResult = await _cmd(A, "AcquireParcel", {"parcel_id": p1,"price_cents":rs.purchase_price(A._calc._parcels[p1],0)})
 	_check(ra.accepted and _st(A).owners.has(p1), "A acquiert la parcelle %d et la voit à lui" % p1)
-	var rb_taken: CommandResult = await _cmd(B, "AcquireParcel", {"parcel_id": p1,"price_cents":rs.purchase_price(A.world().parcels[p1-1],0)})
+	var rb_taken: CommandResult = await _cmd(B, "AcquireParcel", {"parcel_id": p1,"price_cents":rs.purchase_price(B._calc._parcels[p1],0)})
 	_check(not rb_taken.accepted and rb_taken.reason_code == "parcel_taken", "B ne peut pas prendre la parcelle de A : parcel_taken")
 	_check(await _wait(func() -> bool: return _st(B).taken_by_other(p1), 15.0), "B voit la parcelle de A comme occupée (monde partagé)")
 	_check(await _wait(func() -> bool: return _st(B).world_players.size() == 1, 15.0), "B voit le profil public de A (classement des vrais joueurs)")
@@ -120,7 +131,7 @@ func _run() -> void:
 	_check(str(pa_entry["name"]) == "Alpha" and int(pa_entry["parcels"]) == 1 and not bool(pa_entry["simulated"]), "profil de A : nom, 1 parcelle, joueur réel")
 	_check(_st(A).world_players.size() == 1 and str(_st(A).world_players[0]["name"]) == "Beta", "A voit B, et pas lui-même")
 	var p2: int = _free_parcel(B, rs, [p1])
-	_check((await _cmd(B, "AcquireParcel", {"parcel_id": p2,"price_cents":rs.purchase_price(B.world().parcels[p2-1],0)})).accepted, "B acquiert sa parcelle")
+	_check((await _cmd(B, "AcquireParcel", {"parcel_id": p2,"price_cents":rs.purchase_price(B._calc._parcels[p2],0)})).accepted, "B acquiert sa parcelle")
 
 	# --- Production, annonce, achat --------------------------------------------------------------
 	_check((await _cmd(A, "BuildBuilding", {"parcel_id": p1, "building_id": "field_wheat"})).accepted, "A construit un champ de blé")
@@ -167,8 +178,8 @@ func _run() -> void:
 	A2.token = "x"
 	var held: Dictionary = {"res": null}
 	A2.submit_async(GameCommand.make("Ping", {}), func(r: CommandResult) -> void: held["res"] = r)
-	await create_timer(1.5).timeout
-	_check(held["res"] == null and A2.pending_count() == 1 and A2.status == "reconnecting", "serveur injoignable : la commande reste en attente, jamais déclarée refusée")
+	var retrying := await _wait(func() -> bool: return A2.status == "reconnecting", RemoteNet.HTTP_TIMEOUT_S + 2.0)
+	_check(held["res"] == null and A2.pending_count() == 1 and retrying, "serveur injoignable : la commande reste en attente, jamais déclarée refusée")
 	A2.dispose()
 
 	# --- Horloge du serveur ----------------------------------------------------------------------

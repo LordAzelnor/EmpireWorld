@@ -43,7 +43,7 @@ Pour régénérer uniquement les terrains, lancer `python3 tools/import_atlas_ar
 
 ## Parties existantes et multijoueur
 
-Le serveur et le client utilisent la version 2 du registre. Les 5 250 identifiants conservent leur continent. Le placement couvre les terres des 32 régions, et le cadastre et les noms suivent les nouvelles positions. Le nombre de parcelles disponibles par région est recalculé à partir des propriétaires. [Carte avant et après](../captures/atlas-repartition/avant-apres.png)
+Le serveur et le client utilisent la version 3 du registre. Un nouveau monde compte 4 200 parcelles. Un monde existant applique les mêmes quotas régionaux en conservant toutes ses propriétés et enchères. Chaque client reçoit la liste des terrains retirés de ce monde. [Quotas et migration](../empire/atlas/Cartographie.md)
 
 En solo, les propriétés sont reprises par numéro. La correspondance avec les sauvegardes antérieures au format 4 concerne le monde historique de graine 2026. En multijoueur, la passerelle vérifie d’abord la version de l’atlas du serveur Godot, verrouille le monde dans une transaction puis fait migrer les anciennes lignes reconnues. La comparaison couvre la version publiée et le correctif local des 69 régions de parcelles. Une ligne géographique inconnue provoque l’annulation de la transaction. Le client vérifie la version et l’effectif annoncés par la passerelle avant de reprendre une session.
 

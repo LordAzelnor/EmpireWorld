@@ -1,6 +1,10 @@
 # Géographie des parcelles
 
-L’atlas v2 répartit 5 250 numéros persistants sur les terres des six continents jouables. Chaque numéro conserve son continent, sa rareté et ses activités. Les exploitations de référence de Shasta (1), Youbou (5) et Fonte Boa (570) gardent leur point cartographique et leur nom. [Comparaison des deux atlas](../../captures/atlas-repartition/avant-apres.png)
+L’atlas v3 propose 4 200 parcelles dans 32 régions sur six continents. Chaque région conserve quatre cinquièmes de ses parcelles v2, avec un arrondi aux plus forts restes pour obtenir le total mondial exact.
+
+La sélection conserve les repères régionaux et privilégie successivement le site le plus éloigné des sites déjà retenus dans sa région. Les numéros, noms, coordonnées et contours des sites conservés restent ceux de l’atlas v2. [Répartition géographique v2](../../captures/atlas-repartition/avant-apres.png)
+
+À la première ouverture d’une partie existante, les propriétés et les enchères en cours sont protégées. Chaque terrain protégé qui devait être retiré est remplacé dans la liste des retraits par un terrain libre de sa région. Si les terrains protégés dépassent le quota régional, ils sont tous conservés. La liste définitive des retraits est enregistrée avec le monde et partagée avec les clients à la connexion.
 
 ## Placement et cadastre
 
@@ -23,7 +27,8 @@ Depuis une copie Git incluant le commit `f8d6066` et son parent, installer NumPy
 
 ```sh
 python tools/redistribute_atlas.py /chemin/vers/sources
+python tools/reduce_atlas.py
 godot --headless --path . --script res://empire/tests/run_atlas_tests.gd
 ```
 
-La commande régénère également le registre v1 utilisé pour migrer les deux versions antérieures connues. PostgreSQL reconnaît les anciennes coordonnées, le nom et la région de chaque numéro avant de mettre à jour sa géographie dans une transaction.
+La première commande régénère la géographie v2 et le registre v1. La deuxième reconstruit les quotas et l’ordre de retrait depuis le commit v2 `61f7a79`, avec la bibliothèque standard de Python. PostgreSQL vérifie l’ancienne géographie et applique les retraits dans une transaction.

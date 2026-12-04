@@ -20,7 +20,7 @@ func _run() -> void:
 	engine.save_path = ""
 	engine.submit(GameCommand.make("ResetGame", {}))
 	var world := engine.world()
-	var p: Dictionary = world.parcels[569]
+	var p: Dictionary = engine._parcels[570]
 	var ids := {}
 	var continents := {}
 	var region_continents := {}   # région → continents de ses parcelles (une région ne mélange pas deux continents)
@@ -28,7 +28,8 @@ func _run() -> void:
 	var shapes := DataLoader.load_json(ParcelAtlas.ROOT + "parcelles.json")
 	var ink := AtlasInk.new()
 	var biomes := BiomeMap.load_default()
-	for plot: Dictionary in world.parcels:
+	for i in world.parcels.size():
+		var plot: Dictionary = world.parcels[i]
 		ids[plot.id] = true
 		continents[plot.continent] = true
 		if not region_continents.has(plot.region):
@@ -37,9 +38,12 @@ func _run() -> void:
 		check(plot.name != "" and names.has(str(plot.id)) and shapes.has(str(plot.id)), "données de la parcelle %d" % plot.id)
 		var point := Vector2(plot.x, plot.y)
 		check(plot.biome > 0 and plot.biome == biomes.biome_at(point.x, -point.y), "terrain réel %d" % plot.id)
-		var i := int(plot.id) - 1
 		check(ink.cell_at(point, world.parcels, PackedInt32Array([i])) == i, "cadastre au point de sélection %d" % plot.id)
-	check(ids.size() == 5250 and names.size() == 5250 and shapes.size() == 5250 and world.regions.size() == 32, "compte atlas client")
+	check(ids.size() == 4200 and names.size() == 5250 and shapes.size() == 5250 and world.regions.size() == 32, "compte atlas client")
+	var reserve := DataLoader.load_json(ParcelAtlas.ROOT + "retrait.json")
+	for region: Dictionary in world.regions:
+		var original: int = reserve[region.id].retire_first.size()
+		check(absf(region.parcel_count - 0.8 * original) < 1 and region.parcel_count == region.quota, "quota régional " + str(region.id))
 	check(continents.size() == 6 and continents.has_all(["Afrique", "Amérique du Nord", "Amérique du Sud", "Asie", "Europe", "Océanie"]), "les six continents de l’atlas")
 	var mixed: Array = []
 	for region: int in region_continents:
@@ -59,12 +63,19 @@ func _run() -> void:
 	check(p.id == 570 and p.name == "Fonte Boa · Forêt du nord-ouest" and world.regions[p.region].id == "amazonie", "jointure Fonte Boa")
 	var rs: Ruleset = root.get_node("DataRegistry").ruleset
 	var index := SearchRules.build_parcel_index(rs, world)
-	for query in ["570", "fonte boa", "Amazonie", "1", "5250"]:
+	var retired_id := int(world.retired[0])
+	var absent: Array = SearchRules.run(rs, engine.state, index, [], str(retired_id)).groups.parcels.items
+	check(absent.is_empty() and not engine._parcels.has(retired_id), "terrain retiré absent du jeu")
+	var former := ParcelAtlas.historical_plot(retired_id)
+	var focus := Vector2(former.x, former.y)
+	check(map._region_at_focus(Vector2(-1000, -1000), focus) == former.region, "navigation depuis un terrain retiré")
+	for query in ["570", "fonte boa", "Amazonie", "1", str(world.parcels.back().id)]:
 		var results: Array = SearchRules.run(rs, engine.state, index, [], query).groups.parcels.items
 		check(not results.is_empty(), "recherche " + query)
 		if query.is_valid_int():
 			check(results.size() == 1 and int(results[0].id) == int(query), "numéro exact " + query)
 	engine.submit(GameCommand.make("FoundSociety", {"name":"Recette", "family":"agriculture"}))
+	check(engine.submit(GameCommand.make("AcquireParcel", {"parcel_id":retired_id})).reason_code == "unknown_parcel", "terrain retiré indisponible à l’achat")
 	var info: Dictionary = game._parcel_view_info(engine.state, 570)
 	var view := ParcelScene.new()
 	root.add_child(view)
@@ -119,5 +130,5 @@ func _run() -> void:
 		check(view._model != null and view._frame == view._level_frame(level), "silhouette industrielle %d" % level)
 		for pad: Dictionary in view._pads:
 			check(pad.tex != null and pad.frame == view._level_frame(level), "bâtiment d'entreprise niveau %d" % level)
-	print("ATLAS 5250 · 32 régions · 570 · stades ", stages.keys(), " · ", failures.size(), " échec(s)")
+	print("ATLAS 4200 · 32 régions · 570 · stades ", stages.keys(), " · ", failures.size(), " échec(s)")
 	quit(0 if failures.is_empty() else 1)

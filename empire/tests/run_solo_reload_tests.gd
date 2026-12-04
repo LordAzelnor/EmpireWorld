@@ -56,6 +56,7 @@ func _initialize() -> void:
 	check(not txt.contains("world_owners") and not txt.contains("foreign_listings"), "aucune donnée du monde partagé dans la sauvegarde solo")
 	# Copie du format historique : seul le registre géographique était implicite dans la graine.
 	parsed.version = 3
+	parsed.erase("retired")
 	var writer := FileAccess.open(SAVE, FileAccess.WRITE)
 	writer.store_string(JSON.stringify(parsed))
 	writer.close()
@@ -84,6 +85,30 @@ func _initialize() -> void:
 	b.advance(3)
 	check(b.state.tick == tick_before + 3, "le temps avance en local")
 
+	var retired_owner := int(world.retired[0])
+	var retired_bid := int(world.retired[1])
+	parsed.version = 5
+	parsed.state.owners[str(retired_owner)] = parsed.state.owners[str(pid)]
+	parsed.state.society.land_bids = {str(retired_bid): {"total":1500000, "end_ms":4102444800000}}
+	writer = FileAccess.open(SAVE, FileAccess.WRITE)
+	writer.store_string(JSON.stringify(parsed))
+	writer.close()
+	var preserved := LocalAuthority.new()
+	preserved.start(rs, 2026, SAVE)
+	var saved_plan: Array = preserved.world().retired
+	check(preserved.load_error.is_empty() and preserved._parcels.size() == 4200, "quota du monde migré")
+	for protected_id: int in [retired_owner, retired_bid]:
+		check(preserved._parcels.get(protected_id) == ParcelAtlas.historical_plot(protected_id), "emplacement et nom conservés %d" % protected_id)
+	check(preserved.state.owners.has(retired_owner) and preserved.state.society.land_bids[str(retired_bid)].total == 1500000, "propriété et mise conservées")
+	for region: Dictionary in preserved.world().regions:
+		check(region.parcel_count == region.quota, "retrait de remplacement dans la même région")
+	preserved.state.owners.erase(retired_owner)
+	preserved.state.society.land_bids.clear()
+	preserved.touch(1.0e9)
+	var reopened := LocalAuthority.new()
+	reopened.start(rs, 2026, SAVE)
+	check(reopened.world().retired == saved_plan, "le cadastre reste stable après une cession")
+	parsed.version = 3
 	parsed.world_seed = 2027
 	writer = FileAccess.open(SAVE, FileAccess.WRITE)
 	writer.store_string(JSON.stringify(parsed))

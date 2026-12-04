@@ -42,7 +42,7 @@ static func load_from_dir(dir: String = DEFAULT_DIR) -> Ruleset:
 	rs.sales = DataLoader.load_json(dir + "sales.json")
 	rs.missions = DataLoader.load_json(dir + "missions.json").get("missions", [])
 	rs.errors = DataValidator.validate(rs.rarities, rs.families, rs.levels, rs.world)
-	if rs.land.get("plots", []).size() != 5250 or rs.land.get("base", {}).size() != 9 or rs.atelier.is_empty():
+	if rs.land.get("plots", []).size() != ParcelAtlas.HISTORICAL_COUNT or rs.land.get("base", {}).size() != 9 or rs.atelier.is_empty():
 		rs.errors.append("Barème foncier incomplet ou introuvable")
 	if rs.biomes.is_empty():
 		rs.errors.append("biomes.json vide ou introuvable")

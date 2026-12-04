@@ -73,6 +73,8 @@ const LAND_SHADER := preload("res://empire/features/world_map/atlas_land.gdshade
 const OVERVIEW := preload("res://empire/atlas/monde.webp")
 var _ocean := ShaderMaterial.new()
 var _ink: AtlasInk
+var _retired_plots: Array = []
+var _retired_indices := PackedInt32Array()
 var _land_layer: Layer
 var _ov: Layer
 var _map_rect: Rect2 = Rect2(-180, -84, 360, 144)   # en unités carte (x = lon, y = -lat)
@@ -143,6 +145,10 @@ func _make_layer(painter: Callable) -> Layer:
 
 
 func set_world(world: Dictionary, rs: Ruleset) -> void:
+	_retired_plots.clear()
+	for pid in world.get("retired", []):
+		_retired_plots.append(ParcelAtlas.historical_plot(int(pid)))
+	_retired_indices = PackedInt32Array(range(_retired_plots.size()))
 	var display := world.duplicate(false)
 	display.parcels = []
 	for original: Dictionary in world.parcels:
@@ -362,7 +368,11 @@ func _atlas_plot_at(point: Vector2) -> Dictionary:
 		return _index.parcels[nearby]
 	# Frontières continentales, îles et coupure du méridien : le contour fait foi.
 	var found := ink.cell_at(point, _index.parcels, PackedInt32Array(range(_index.parcels.size())))
-	return _index.parcels[found] if found >= 0 else {}
+	if found >= 0:
+		return _index.parcels[found]
+	# Un terrain retiré permet encore de naviguer vers son continent et sa région.
+	found = ink.cell_at(point, _retired_plots, _retired_indices)
+	return _retired_plots[found] if found >= 0 else {}
 
 
 func zoom_by(factor: float, around: Vector2 = Vector2(-1, -1), previous: Vector2 = Vector2(-1, -1)) -> void:

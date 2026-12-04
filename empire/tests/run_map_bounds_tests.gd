@@ -94,7 +94,7 @@ func _run() -> void:
 			map.focus_parcel(id)
 			var point := map._world_to_screen(Vector2(parcels[id].x, parcels[id].y))
 			check(Rect2(Vector2.ZERO, map.size).has_point(point) and map._parcel_at_screen(point) == id, "parcelle de bord sélectionnable")
-		map.focus_parcel(569)
+		map.focus_parcel_by_id(570)
 		var center := map.size * 0.5
 		for finger in 2:
 			var touch := InputEventScreenTouch.new()

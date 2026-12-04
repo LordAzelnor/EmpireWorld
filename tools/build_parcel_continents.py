@@ -61,7 +61,12 @@ if __name__ == "__main__":
     parser.add_argument("geojson", type=Path)
     args = parser.parse_args()
     raw = args.geojson.read_bytes()
-    codes, coast_count = classify(json.loads(raw), json.loads((ROOT / "monde.json").read_text()))
+    atlas = json.loads((ROOT / "monde.json").read_bytes())
+    reserve = json.loads((ROOT / "retrait.json").read_bytes())
+    for region in atlas["regions"]:
+        region["plots"].extend(reserve[region["id"]]["plots"])
+    atlas["parcel_count"] = sum(len(r["plots"]) for r in atlas["regions"])
+    codes, coast_count = classify(json.loads(raw), atlas)
     chunks = [",".join(map(str, codes[i:i + 100])) for i in range(0, len(codes), 100)]
     header = json.dumps({"labels": LABELS, "source_sha256": hashlib.sha256(raw).hexdigest(),
                          "nearest_coast_count": coast_count}, ensure_ascii=False)
