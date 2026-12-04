@@ -49,12 +49,47 @@ static func rarity_box(rarity: String, dim: float) -> StyleBoxFlat:
 
 ## Calque de dessin : le contenu est peint par la vue (painter), dans cet ordre de superposition :
 ## mer (la vue), terres (shader), détails (lacs, décors, fleuves, côtes), surcouche (parcelles).
-class Layer extends Control:
+class Layer extends Node2D:
 	var painter: Callable
 
 	func _draw() -> void:
 		if painter.is_valid():
 			painter.call(self)
+
+
+class RegionBubble extends Node2D:
+	var region_name := ""
+	var count := -1
+	var radius := 0.0
+	var hot := false
+	var label_visible := false
+	var pie: Array = []
+
+	func configure(region: Dictionary, slices: Array, hovered: bool, show_label: bool) -> void:
+		show_label = show_label or hovered
+		if count == int(region.available_count) and hot == hovered and label_visible == show_label and is_same(pie, slices):
+			return
+		region_name = region.name
+		count = int(region.available_count)
+		radius = WorldMapView._bubble_radius(region)
+		hot = hovered
+		label_visible = show_label
+		pie = slices
+		queue_redraw()
+
+
+class ParcelMarker extends Node2D:
+	var radius := 0.0
+	var status := ""
+
+	func place(center: Vector2, screen_radius: float, state: String) -> void:
+		position = center
+		var drawing_radius := clampf(14.0 + snappedf(screen_radius - 14.0, 3.0), 14.0, 28.0)
+		if drawing_radius != radius or state != status:
+			radius = drawing_radius
+			status = state
+			queue_redraw()
+		scale = Vector2.ONE * (screen_radius / drawing_radius)
 
 
 const RIVER_WIDTH: Dictionary = {1: 3.4, 2: 2.8, 3: 2.3, 4: 1.9, 5: 1.5, 6: 1.2}
@@ -73,9 +108,18 @@ const LAND_SHADER := preload("res://empire/features/world_map/atlas_land.gdshade
 const OVERVIEW := preload("res://empire/atlas/monde.webp")
 var _ocean := ShaderMaterial.new()
 var _ink: AtlasInk
-var _retired_plots: Array = []
-var _retired_indices := PackedInt32Array()
+var _plots_by_id := {}
+var _retired_by_id := {}
 var _land_layer: Layer
+var _land_view := Rect2()
+var _land_zoom := 0.0
+var _land_region := -1
+var _land_continent := ""
+var _land_selection := -1
+var _land_settle := Timer.new()
+var _bubble_layer := Node2D.new()
+var _marker_layer := Node2D.new()
+var _markers := {}
 var _ov: Layer
 var _map_rect: Rect2 = Rect2(-180, -84, 360, 144)   # en unités carte (x = lon, y = -lat)
 var _camera: Vector2 = Vector2.ZERO
@@ -132,23 +176,32 @@ func _ready() -> void:
 	var land := ShaderMaterial.new()
 	land.shader = LAND_SHADER
 	_land_layer.material = land
+	_land_settle.one_shot = true
+	_land_settle.wait_time = 0.14
+	_land_settle.timeout.connect(_settle_land)
+	add_child(_land_settle)
+	add_child(_bubble_layer)
+	add_child(_marker_layer)
 	_ov = _make_layer(_paint_overlay)
 
 
 func _make_layer(painter: Callable) -> Layer:
 	var l := Layer.new()
-	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	l.painter = painter
 	add_child(l)
-	l.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	return l
 
 
 func set_world(world: Dictionary, rs: Ruleset) -> void:
-	_retired_plots.clear()
+	_land_view = Rect2()
+	for marker: ParcelMarker in _markers.values():
+		marker.hide()
+		marker.queue_free()
+	_markers.clear()
+	_plots_by_id.clear()
+	_retired_by_id.clear()
 	for pid in world.get("retired", []):
-		_retired_plots.append(ParcelAtlas.historical_plot(int(pid)))
-	_retired_indices = PackedInt32Array(range(_retired_plots.size()))
+		_retired_by_id[int(pid)] = ParcelAtlas.historical_plot(int(pid))
 	var display := world.duplicate(false)
 	display.parcels = []
 	for original: Dictionary in world.parcels:
@@ -156,7 +209,16 @@ func set_world(world: Dictionary, rs: Ruleset) -> void:
 		plot.x = plot.get("display_x", plot.x)
 		plot.y = plot.get("display_y", plot.y)
 		display.parcels.append(plot)
+		_plots_by_id[int(plot.id)] = plot
 	_index = WorldIndex.from_world(display)
+	for child in _bubble_layer.get_children():
+		_bubble_layer.remove_child(child)
+		child.queue_free()
+	for region in _index.regions:
+		var bubble := RegionBubble.new()
+		bubble.hide()
+		bubble.draw.connect(_draw_bubble.bind(bubble))
+		_bubble_layer.add_child(bubble)
 	continents = MapContinents.new(_index)
 	_count_ids = {}
 	_count_excludes = true
@@ -364,15 +426,17 @@ func _region_at_focus(screen_pos: Vector2, world_pos: Vector2) -> int:
 func _atlas_plot_at(point: Vector2) -> Dictionary:
 	var nearby := _index.parcel_at(point, 4.0)
 	var ink := _detail_ink()
-	if nearby >= 0 and ink.cell_at(point, _index.parcels, PackedInt32Array([nearby])) >= 0:
+	if nearby >= 0 and ink.contains_point(_index.parcels[nearby].id, point):
 		return _index.parcels[nearby]
 	# Frontières continentales, îles et coupure du méridien : le contour fait foi.
-	var found := ink.cell_at(point, _index.parcels, PackedInt32Array(range(_index.parcels.size())))
-	if found >= 0:
-		return _index.parcels[found]
-	# Un terrain retiré permet encore de naviguer vers son continent et sa région.
-	found = ink.cell_at(point, _retired_plots, _retired_indices)
-	return _retired_plots[found] if found >= 0 else {}
+	var retired := {}
+	for pid: int in ink.plots_near(point):
+		if ink.contains_point(pid, point):
+			if _plots_by_id.has(pid):
+				return _plots_by_id[pid]
+			if retired.is_empty():
+				retired = _retired_by_id.get(pid, {})
+	return retired
 
 
 func zoom_by(factor: float, around: Vector2 = Vector2(-1, -1), previous: Vector2 = Vector2(-1, -1)) -> void:
@@ -524,7 +588,7 @@ func _world_to_screen(w: Vector2) -> Vector2:
 	return (w - _camera) * _zoom + size / 2.0
 
 
-func _bubble_radius(region: Dictionary) -> float:
+static func _bubble_radius(region: Dictionary) -> float:
 	return clampf(14.0 + sqrt(float(int(region["available_count"]))) * 1.1, 17.0, 38.0)
 
 
@@ -551,7 +615,7 @@ func _pie_of(region_index: int) -> Array:
 	return out
 
 
-func _draw_pie(c: Vector2, r: float, slices: Array) -> void:
+func _draw_pie(layer: CanvasItem, c: Vector2, r: float, slices: Array) -> void:
 	var a0: float = -PI / 2.0
 	for s in slices:
 		var frac: float = float((s as Array)[1])
@@ -561,13 +625,11 @@ func _draw_pie(c: Vector2, r: float, slices: Array) -> void:
 		for k in steps + 1:
 			var a: float = lerpf(a0, a1, float(k) / float(steps))
 			pts.append(c + Vector2(cos(a), sin(a)) * r)
-		draw_colored_polygon_safe(pts, (s as Array)[0])
+		layer.draw_colored_polygon(pts, (s as Array)[0])
 		a0 = a1
 
 
-func draw_colored_polygon_safe(pts: PackedVector2Array, col: Color) -> void:
-	if pts.size() >= 3:
-		_ov.draw_colored_polygon(pts, col)
+
 
 
 func _bubble_at(screen_pos: Vector2) -> int:
@@ -757,7 +819,7 @@ func _draw() -> void:
 	_ocean.set_shader_parameter("overview", _zoom < 14.0)
 	draw_texture_rect(OVERVIEW, Rect2(Vector2.ZERO, size), false)
 	if _land_layer:
-		_land_layer.queue_redraw()
+		_update_land_layer()
 		_ov.queue_redraw()
 
 
@@ -767,62 +829,98 @@ func _detail_ink() -> AtlasInk:
 	return _ink
 
 
-func _paint_land(l: Layer) -> void:
-	if _index.regions.is_empty() or _zoom < 14.0:
+func _update_land_layer() -> void:
+	_land_layer.visible = _zoom >= 14.0 and not _index.regions.is_empty()
+	if not _land_layer.visible:
+		_land_settle.stop()
 		return
-	l.draw_set_transform(size / 2.0 - _camera * _zoom, 0.0, Vector2.ONE * _zoom)
+	# Les tracés restent en coordonnées du monde. Godot déplace le calque entre deux préparations.
+	_land_layer.position = size / 2.0 - _camera * _zoom
+	_land_layer.scale = Vector2.ONE * _zoom
 	var view := Rect2(_screen_to_world(Vector2.ZERO), size / _zoom)
+	var group := continent if continent_parcels else ""
+	var new_scale := _zoom > _land_zoom * 1.3 or _zoom < _land_zoom / 1.3
+	var new_boundaries := _land_region != _open_region or _land_continent != group or _land_selection != _selected
+	if new_scale or new_boundaries or not _land_view.encloses(view):
+		_land_region = _open_region
+		_land_continent = group
+		_land_selection = _selected
+		_land_zoom = _zoom
+		_land_view = Rect2(view.position - view.size * 0.12, view.size * 1.24)
+		_land_layer.queue_redraw()
+	if not is_equal_approx(_land_zoom, _zoom):
+		_land_settle.start()
+
+func _settle_land() -> void:
+	if _land_layer.visible and not is_equal_approx(_land_zoom, _zoom):
+		_land_zoom = _zoom
+		_land_layer.queue_redraw()
+
+func _paint_land(l: Layer) -> void:
+	if not _land_view.has_area():
+		return
 	var ink := _detail_ink()
-	ink.paint(l, view, _zoom)
+	ink.paint(l, _land_view, _land_zoom)
 	if parcels_visible():
-		ink.boundaries(l, _index.parcels, _parcel_indices(), view, _zoom, _selected)
+		ink.boundaries(l, _index.parcels, _parcel_indices(), _land_view, _land_zoom, _selected)
 
 
 ## Surcouche : bulles de régions et parcelles.
 func _paint_overlay(_l: Layer) -> void:
+	_marker_layer.visible = parcels_visible()
+	_bubble_layer.visible = not _marker_layer.visible
 	if _index.regions.is_empty():
 		return
 	var font: Font = ThemeDB.fallback_font
 	if not parcels_visible():
-		_draw_bubbles(font)
+		_draw_bubbles()
 	else:
 		_draw_parcels(font)
 
 
-func _draw_bubbles(font: Font) -> void:
-	for r: Dictionary in _bubble_regions():
-		var i := int(r.index)
-		var count: int = int(r["available_count"])
-		if count <= 0:
+func _draw_bubbles() -> void:
+	var groups: Dictionary = {} if continent.is_empty() else continents.regions[continent]
+	for i in _index.regions.size():
+		var bubble := _bubble_layer.get_child(i) as RegionBubble
+		var region: Dictionary = _index.regions[i] if continent.is_empty() else groups.get(i, {})
+		if region.is_empty() or int(region.available_count) <= 0:
+			bubble.hide()
 			continue
-		var c: Vector2 = _world_to_screen(Vector2(float(r["cx"]), float(r["cy"])))
-		if c.x < -60.0 or c.y < -60.0 or c.x > size.x + 60.0 or c.y > size.y + 60.0:
-			continue
-		var rad: float = _bubble_radius(r)
-		var hot: bool = i == _hover_bubble
-		var rr: float = rad + (3.0 if hot else 0.0)
-		_ov.draw_circle(c + Vector2(0, 4), rr + 2.0, Color(0, 0, 0, 0.35))
-		_ov.draw_colored_polygon(PackedVector2Array([c + Vector2(-rr * 0.5, rr * 0.7), c + Vector2(rr * 0.5, rr * 0.7), c + Vector2(0, rr + 11.0)]), Color("#0a1226"))
-		_ov.draw_circle(c, rr + 3.0, Color("#0a1226"))
-		_ov.draw_circle(c, rr, Color("#16315a"))
-		var pie: Array = _pie_of(i)
-		if pie.is_empty():
-			_ov.draw_circle(c, rr, Color("#21457d") if hot else Color("#16315a"))
-		else:
-			_draw_pie(c, rr, pie)
-		if hot:
-			_ov.draw_arc(c, rr + 1.0, 0.0, TAU, 28, Color(1, 1, 1, 0.9), 3.0, true)
-		_ov.draw_arc(c, rr - 1.0, PI * 1.1, PI * 1.9, 20, Color(1, 1, 1, 0.25), 3.0, true)
-		var txt: String = str(count)
-		var fs: int = 22 if count < 1000 else 17
-		var bf: Font = UiTheme.bold_font()
-		var tp: Vector2 = c + Vector2(-rad, fs * 0.36)
-		_ov.draw_string_outline(bf, tp, txt, HORIZONTAL_ALIGNMENT_CENTER, rad * 2.0, fs, 6, Color("#0a1226"))
-		_ov.draw_string(bf, tp, txt, HORIZONTAL_ALIGNMENT_CENTER, rad * 2.0, fs, Color.WHITE)
-		if _zoom >= 11.0 or hot:
-			var name_text: String = str(r["name"])
-			_ov.draw_string_outline(UiTheme.bold_font(), c + Vector2(-90, rad + 18), name_text, HORIZONTAL_ALIGNMENT_CENTER, 180, 15, 5, Color("#0a1226"))
-			_ov.draw_string(UiTheme.bold_font(), c + Vector2(-90, rad + 18), name_text, HORIZONTAL_ALIGNMENT_CENTER, 180, 15, Color.WHITE)
+		var center := _world_to_screen(Vector2(region.cx, region.cy))
+		bubble.visible = Rect2(Vector2.ZERO, size).grow(60.0).has_point(center)
+		if bubble.visible:
+			bubble.position = center
+			bubble.configure(region, _pie_of(i), i == _hover_bubble, _zoom >= 11.0)
+
+
+func _draw_bubble(bubble: RegionBubble) -> void:
+	var c := Vector2.ZERO
+	var rad := bubble.radius
+	var hot := bubble.hot
+	var count := bubble.count
+	var rr: float = rad + (3.0 if hot else 0.0)
+	bubble.draw_circle(c + Vector2(0, 4), rr + 2.0, Color(0, 0, 0, 0.35))
+	bubble.draw_colored_polygon(PackedVector2Array([c + Vector2(-rr * 0.5, rr * 0.7), c + Vector2(rr * 0.5, rr * 0.7), c + Vector2(0, rr + 11.0)]), Color("#0a1226"))
+	bubble.draw_circle(c, rr + 3.0, Color("#0a1226"))
+	bubble.draw_circle(c, rr, Color("#16315a"))
+	var pie := bubble.pie
+	if pie.is_empty():
+		bubble.draw_circle(c, rr, Color("#21457d") if hot else Color("#16315a"))
+	else:
+		_draw_pie(bubble, c, rr, pie)
+	if hot:
+		bubble.draw_arc(c, rr + 1.0, 0.0, TAU, 28, Color(1, 1, 1, 0.9), 3.0, true)
+	bubble.draw_arc(c, rr - 1.0, PI * 1.1, PI * 1.9, 20, Color(1, 1, 1, 0.25), 3.0, true)
+	var txt: String = str(count)
+	var fs: int = 22 if count < 1000 else 17
+	var bf: Font = UiTheme.bold_font()
+	var tp: Vector2 = c + Vector2(-rad, fs * 0.36)
+	bubble.draw_string_outline(bf, tp, txt, HORIZONTAL_ALIGNMENT_CENTER, rad * 2.0, fs, 6, Color("#0a1226"))
+	bubble.draw_string(bf, tp, txt, HORIZONTAL_ALIGNMENT_CENTER, rad * 2.0, fs, Color.WHITE)
+	if bubble.label_visible:
+		var name_text := bubble.region_name
+		bubble.draw_string_outline(UiTheme.bold_font(), c + Vector2(-90, rad + 18), name_text, HORIZONTAL_ALIGNMENT_CENTER, 180, 15, 5, Color("#0a1226"))
+		bubble.draw_string(UiTheme.bold_font(), c + Vector2(-90, rad + 18), name_text, HORIZONTAL_ALIGNMENT_CENTER, 180, 15, Color.WHITE)
 
 
 func _draw_parcels(font: Font) -> void:
@@ -832,59 +930,28 @@ func _draw_parcels(font: Font) -> void:
 	var view_rect := Rect2(top_left - Vector2(margin, margin), (bottom_right - top_left) + Vector2(margin, margin) * 2.0)
 	var rad: float = _parcel_radius_px()
 	var list := _parcel_indices()
-	var bold: Font = UiTheme.bold_font()
+	var visible_markers := {}
 	for i in list:
-		var d: Dictionary = _index.parcels[i]
-		var wp := Vector2(float(d["x"]), float(d["y"]))
-		if not view_rect.has_point(wp) or _is_hidden(i):
+		var plot: Dictionary = _index.parcels[i]
+		var point := Vector2(plot.x, plot.y)
+		if not view_rect.has_point(point) or _is_hidden(i):
 			continue
-		var c: Vector2 = _world_to_screen(wp)
-		var pid: int = int(d["id"])
-		var rarity: String = str(d["rarity"])
-		var owned: bool = _owned.has(pid)
-		var state: String = "owned" if owned else str(_status.get(pid, ""))
-		var dim: float = 0.42 if state == "locked" else 1.0
-		var col1: Color = FAMILY_COLORS.get(d["family"], Color.GRAY)
-		col1.a = dim
-		_ov.draw_circle(c + Vector2(0, 2.0), rad + 1.0, Color(0, 0, 0, 0.4 * dim))
-		# Halo d'état : achetable (vert), enchère (orange), à toi (or).
-		match state:
-			"owned":
-				_ov.draw_circle(c, rad + 7.0, Color(UiTheme.GOLD, 0.4))
-				_ov.draw_arc(c, rad + 5.0, 0.0, TAU, 36, UiTheme.GOLD, 4.0, true)
-			"buyable":
-				_ov.draw_circle(c, rad + 7.0, Color(UiTheme.GREEN, 0.35))
-				_ov.draw_arc(c, rad + 5.0, 0.0, TAU, 36, UiTheme.GREEN, 3.5, true)
-			"auction":
-				_ov.draw_arc(c, rad + 5.0, 0.0, TAU, 36, UiTheme.ORANGE, 3.0, true)
-		_ov.draw_circle(c, rad, col1)
-		if str(d["family2"]) != "":
-			var col2: Color = FAMILY_COLORS.get(d["family2"], Color.GRAY)
-			col2.a = dim
-			var half := PackedVector2Array()
-			for k in 17:
-				var a: float = -PI / 2.0 + PI * float(k) / 16.0
-				half.append(c + Vector2(cos(a), sin(a)) * rad)
-			_ov.draw_colored_polygon(half, col2)
-			_ov.draw_line(c + Vector2(0, -rad), c + Vector2(0, rad), Color("#0a1226", dim), 2.0)
-			if rad >= 12.0:
-				_draw_glyph(str(d["family"]), c + Vector2(-rad * 0.45, 0), rad * 0.34, dim)
-				_draw_glyph(str(d["family2"]), c + Vector2(rad * 0.45, 0), rad * 0.34, dim)
-		elif rad >= 10.0:
-			_draw_glyph(str(d["family"]), c, rad * 0.55, dim)
-		_ov.draw_arc(c, rad + 1.5, 0.0, TAU, 28, Color("#0a1226", 0.85 * dim), 2.5, true)
-		var ring_w: float = 3.5 if rarity in ["S", "A", "B"] else 2.0
-		_ov.draw_arc(c, rad, 0.0, TAU, 28, Color(RARITY_COLORS[rarity], dim), ring_w, true)
-		# Badge de rareté (coin bas-droit) : carré arrondi coloré, lettre blanche cernée de sombre.
-		if rad >= 9.0:
-			var bdim: float = maxf(dim, 0.92)   # même sur une parcelle verrouillée, la rareté reste lisible
-			var br: float = maxf(8.5, rad * 0.5)
-			var bp: Vector2 = c + Vector2(rad * 0.78, rad * 0.78)
-			_ov.draw_style_box(rarity_box(rarity, bdim), Rect2(bp - Vector2(br, br), Vector2(br, br) * 2.0))
-			var letter_size: int = int(br * 1.3)
-			var letter_pos: Vector2 = bp + Vector2(-br, br * 0.42)
-			_ov.draw_string_outline(bold, letter_pos, rarity, HORIZONTAL_ALIGNMENT_CENTER, br * 2.0, letter_size, 4, Color("#0a1226", bdim))
-			_ov.draw_string(bold, letter_pos, rarity, HORIZONTAL_ALIGNMENT_CENTER, br * 2.0, letter_size, Color(1, 1, 1, bdim))
+		var marker: ParcelMarker = _markers.get(i)
+		if marker == null:
+			marker = ParcelMarker.new()
+			marker.draw.connect(_draw_parcel_marker.bind(marker, plot))
+			_marker_layer.add_child(marker)
+		var pid := int(plot.id)
+		var state := "owned" if _owned.has(pid) else str(_status.get(pid, ""))
+		marker.place(_world_to_screen(point), rad, state)
+		if marker.get_index() != visible_markers.size():
+			_marker_layer.move_child(marker, visible_markers.size())
+		visible_markers[i] = marker
+	for i in _markers:
+		if not visible_markers.has(i):
+			_markers[i].hide()
+			_markers[i].queue_free()
+	_markers = visible_markers
 	if _zoom >= NAMES_ZOOM:
 		_draw_names(list, font, rad)
 	if _hover_parcel >= 0 and _hover_parcel != _selected:
@@ -918,8 +985,58 @@ func _draw_names(indices: PackedInt32Array, font: Font, radius: float) -> void:
 		_ov.draw_string(font, baseline, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, UiTheme.NAVY_DARK)
 
 
+func _draw_parcel_marker(layer: ParcelMarker, d: Dictionary) -> void:
+	var c := Vector2.ZERO
+	var rad := layer.radius
+	var state := layer.status
+	var rarity := str(d.rarity)
+	var bold := UiTheme.bold_font()
+	var dim: float = 0.42 if state == "locked" else 1.0
+	var col1: Color = FAMILY_COLORS.get(d["family"], Color.GRAY)
+	col1.a = dim
+	layer.draw_circle(c + Vector2(0, 2.0), rad + 1.0, Color(0, 0, 0, 0.4 * dim))
+	# Halo d'état : achetable (vert), enchère (orange), à toi (or).
+	match state:
+		"owned":
+			layer.draw_circle(c, rad + 7.0, Color(UiTheme.GOLD, 0.4))
+			layer.draw_arc(c, rad + 5.0, 0.0, TAU, 36, UiTheme.GOLD, 4.0, true)
+		"buyable":
+			layer.draw_circle(c, rad + 7.0, Color(UiTheme.GREEN, 0.35))
+			layer.draw_arc(c, rad + 5.0, 0.0, TAU, 36, UiTheme.GREEN, 3.5, true)
+		"auction":
+			layer.draw_arc(c, rad + 5.0, 0.0, TAU, 36, UiTheme.ORANGE, 3.0, true)
+	layer.draw_circle(c, rad, col1)
+	if str(d["family2"]) != "":
+		var col2: Color = FAMILY_COLORS.get(d["family2"], Color.GRAY)
+		col2.a = dim
+		var half := PackedVector2Array()
+		for k in 17:
+			var a: float = -PI / 2.0 + PI * float(k) / 16.0
+			half.append(c + Vector2(cos(a), sin(a)) * rad)
+		layer.draw_colored_polygon(half, col2)
+		layer.draw_line(c + Vector2(0, -rad), c + Vector2(0, rad), Color("#0a1226", dim), 2.0)
+		if rad >= 12.0:
+			_draw_glyph(layer, str(d["family"]), c + Vector2(-rad * 0.45, 0), rad * 0.34, dim)
+			_draw_glyph(layer, str(d["family2"]), c + Vector2(rad * 0.45, 0), rad * 0.34, dim)
+	elif rad >= 10.0:
+		_draw_glyph(layer, str(d["family"]), c, rad * 0.55, dim)
+	layer.draw_arc(c, rad + 1.5, 0.0, TAU, 28, Color("#0a1226", 0.85 * dim), 2.5, true)
+	var ring_w: float = 3.5 if rarity in ["S", "A", "B"] else 2.0
+	layer.draw_arc(c, rad, 0.0, TAU, 28, Color(RARITY_COLORS[rarity], dim), ring_w, true)
+	# Badge de rareté (coin bas-droit) : carré arrondi coloré, lettre blanche cernée de sombre.
+	if rad >= 9.0:
+		var bdim: float = maxf(dim, 0.92)   # même sur une parcelle verrouillée, la rareté reste lisible
+		var br: float = maxf(8.5, rad * 0.5)
+		var bp: Vector2 = c + Vector2(rad * 0.78, rad * 0.78)
+		layer.draw_style_box(rarity_box(rarity, bdim), Rect2(bp - Vector2(br, br), Vector2(br, br) * 2.0))
+		var letter_size: int = int(br * 1.3)
+		var letter_pos: Vector2 = bp + Vector2(-br, br * 0.42)
+		layer.draw_string_outline(bold, letter_pos, rarity, HORIZONTAL_ALIGNMENT_CENTER, br * 2.0, letter_size, 4, Color("#0a1226", bdim))
+		layer.draw_string(bold, letter_pos, rarity, HORIZONTAL_ALIGNMENT_CENTER, br * 2.0, letter_size, Color(1, 1, 1, bdim))
+
+
 ## Pictogramme du métier (blanc, contour sombre), centré sur c, d'échelle s.
-func _draw_glyph(family: String, c: Vector2, s: float, alpha: float) -> void:
+func _draw_glyph(layer: CanvasItem, family: String, c: Vector2, s: float, alpha: float) -> void:
 	var fill := Color(1, 1, 1, alpha)
 	var line := Color("#0a1226", alpha)
 	match family:
@@ -929,23 +1046,23 @@ func _draw_glyph(family: String, c: Vector2, s: float, alpha: float) -> void:
 				var a: float = TAU * float(k) / 16.0
 				var v := Vector2(cos(a) * 1.0, sin(a) * 0.5).rotated(-PI / 4.0)
 				pts.append(c + v * s)
-			_glyph_poly(pts, fill, line)
+			_glyph_poly(layer, pts, fill, line)
 		"extraction":
-			_glyph_poly(_pts(c, s, [[-1, 0.8], [-0.2, -0.8], [0.3, 0.0], [0.6, -0.4], [1, 0.8]]), fill, line)
+			_glyph_poly(layer, _pts(c, s, [[-1, 0.8], [-0.2, -0.8], [0.3, 0.0], [0.6, -0.4], [1, 0.8]]), fill, line)
 		"transformation":
-			_glyph_poly(_pts(c, s, [[-0.3, -0.9], [0.3, -0.9], [0.3, -0.2], [0.9, 0.8], [-0.9, 0.8], [-0.3, -0.2]]), fill, line)
+			_glyph_poly(layer, _pts(c, s, [[-0.3, -0.9], [0.3, -0.9], [0.3, -0.2], [0.9, 0.8], [-0.9, 0.8], [-0.3, -0.2]]), fill, line)
 		"manufacturing":
 			for k in 8:
 				var a: float = TAU * float(k) / 8.0
-				_ov.draw_circle(c + Vector2(cos(a), sin(a)) * s * 0.85, s * 0.26, fill)
-			_ov.draw_circle(c, s * 0.7, fill)
-			_ov.draw_circle(c, s * 0.28, line)
+				layer.draw_circle(c + Vector2(cos(a), sin(a)) * s * 0.85, s * 0.26, fill)
+			layer.draw_circle(c, s * 0.7, fill)
+			layer.draw_circle(c, s * 0.28, line)
 		"commerce":
-			_glyph_poly(_pts(c, s, [[-1, -0.1], [0, -0.95], [1, -0.1]]), fill, line)
-			_glyph_poly(_pts(c, s, [[-0.7, -0.1], [0.7, -0.1], [0.7, 0.85], [-0.7, 0.85]]), fill, line)
+			_glyph_poly(layer, _pts(c, s, [[-1, -0.1], [0, -0.95], [1, -0.1]]), fill, line)
+			_glyph_poly(layer, _pts(c, s, [[-0.7, -0.1], [0.7, -0.1], [0.7, 0.85], [-0.7, 0.85]]), fill, line)
 		_:
-			_glyph_poly(_pts(c, s, [[-0.75, -0.75], [0.75, -0.75], [0.75, 0.75], [-0.75, 0.75]]), fill, line)
-			_ov.draw_rect(Rect2(c - Vector2(s, s) * 0.3, Vector2(s, s) * 0.6), line)
+			_glyph_poly(layer, _pts(c, s, [[-0.75, -0.75], [0.75, -0.75], [0.75, 0.75], [-0.75, 0.75]]), fill, line)
+			layer.draw_rect(Rect2(c - Vector2(s, s) * 0.3, Vector2(s, s) * 0.6), line)
 
 
 func _pts(c: Vector2, s: float, raw: Array) -> PackedVector2Array:
@@ -955,11 +1072,11 @@ func _pts(c: Vector2, s: float, raw: Array) -> PackedVector2Array:
 	return v
 
 
-func _glyph_poly(pts: PackedVector2Array, fill: Color, line: Color) -> void:
-	_ov.draw_colored_polygon(pts, fill)
+func _glyph_poly(layer: CanvasItem, pts: PackedVector2Array, fill: Color, line: Color) -> void:
+	layer.draw_colored_polygon(pts, fill)
 	var o: PackedVector2Array = pts.duplicate()
 	o.append(pts[0])
-	_ov.draw_polyline(o, line, 1.5, true)
+	layer.draw_polyline(o, line, 1.5, true)
 
 
 func _ring(index: int, radius: float, color: Color, width: float) -> void:

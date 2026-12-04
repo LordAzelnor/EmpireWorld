@@ -2,6 +2,7 @@ extends SceneTree
 ## Comparaison reproductible : utiliser -- --bench pour ne jouer que le glissé, aussi sur la version précédente.
 var failures := 0
 var draws := 0
+var land_draws := 0
 
 func _initialize() -> void:
 	_run.call_deferred()
@@ -16,6 +17,11 @@ func _run() -> void:
 	root.add_child(map)
 	var rs: Ruleset = root.get_node("DataRegistry").ruleset
 	map.set_world(ParcelAtlas.world(2026), rs)
+	if OS.get_cmdline_user_args().has("--zoom-bench"):
+		map.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		await _zoom_bench(map)
+		quit(0)
+		return
 	map.draw.connect(func() -> void: draws += 1)
 	for viewport_size in [Vector2(1920,1080), Vector2(844,390), Vector2(390,844)]:
 		map.size = viewport_size
@@ -120,6 +126,24 @@ func _run() -> void:
 			map._process(1.0/60.0)
 			check(_inside_vertical_bounds(map), "animation région")
 		check(not map._anim, "animation région terminée")
+	if not OS.get_cmdline_user_args().has("--bench"):
+		map.focus_parcel_by_id(570)
+		map._land_layer.draw.connect(func() -> void: land_draws += 1)
+		await process_frame
+		await process_frame
+		check(land_draws > 0, "cadastre dessiné à l’entrée")
+		land_draws = 0
+		var anchor := map.size * 0.5
+		var point := map._screen_to_world(anchor)
+		var marker: Node2D = map._markers[map._selected]
+		for i in 12:
+			map.zoom_by(1.005, anchor)
+			await process_frame
+		check(land_draws < 4, "le zoom réutilise le dessin du terrain")
+		check(map._markers[map._selected] == marker and marker.position.distance_to(anchor) < 0.1, "repère réutilisé sous le pointeur")
+		check(map._land_layer.to_global(point).distance_to(map.get_global_transform() * anchor) < 0.1, "cadastre aligné pendant le zoom")
+		await create_timer(0.25).timeout
+		check(is_equal_approx(map._land_zoom, map._zoom), "épaisseur des traits ajustée après le geste")
 	map.queue_free()
 	await process_frame
 	print("MAP_BOUNDS : ", failures, " échec(s)")
@@ -133,3 +157,32 @@ func _inside_vertical_bounds(map: WorldMapView) -> bool:
 	var top := map._screen_to_world(Vector2.ZERO).y
 	var bottom := map._screen_to_world(map.size).y
 	return top >= rect.position.y - 0.001 and bottom <= rect.end.y + 0.001
+
+
+func _zoom_bench(map: WorldMapView) -> void:
+	for i in 8:
+		await process_frame
+	var plot := ParcelAtlas.historical_plot(int(ParcelAtlas.retire_free({})[0]))
+	var point := Vector2(plot.x, plot.y)
+	var started := Time.get_ticks_usec()
+	map._region_at_focus(Vector2(-1000, -1000), point)
+	print("Premier repérage cadastral · %.1f ms" % ((Time.get_ticks_usec() - started) / 1000.0))
+	for label: String in ["Monde", "Région"]:
+		map.fit_to_world()
+		var first := map._fit_zoom
+		var last := 13.9
+		if label == "Région":
+			map.open_region(plot.region, false)
+			first = maxf(map._zoom, 14.1)
+			last = maxf(first * 2.0, 100.0)
+			map._zoom = first
+			map._camera = point
+		var anchor := map._world_to_screen(point)
+		var samples := PackedFloat64Array()
+		for i in 96:
+			started = Time.get_ticks_usec()
+			map.zoom_by(pow(last / first, (1.0 if i < 48 else -1.0) / 48.0), anchor)
+			await process_frame
+			samples.append((Time.get_ticks_usec() - started) / 1000.0)
+		samples.sort()
+		print("%s · médiane %.1f ms · 95e centile %.1f ms · max %.1f ms" % [label, samples[48], samples[91], samples[95]])

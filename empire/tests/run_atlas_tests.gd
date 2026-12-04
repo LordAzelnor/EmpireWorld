@@ -27,6 +27,11 @@ func _run() -> void:
 	var names := DataLoader.load_json(ParcelAtlas.ROOT + "noms.json")
 	var shapes := DataLoader.load_json(ParcelAtlas.ROOT + "parcelles.json")
 	var ink := AtlasInk.new()
+	var geometry := FileAccess.open_compressed(ParcelAtlas.ROOT + "geometrie.bin", FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
+	geometry.seek(geometry.get_32())
+	var header: Dictionary = geometry.get_var()
+	for file: String in ["parcelles.json", "tuiles.json", "fills.json", "fills.bin"]:
+		check(header.sources.get(file) == FileAccess.get_sha256(ParcelAtlas.ROOT + file), "géométrie précalculée à jour pour " + file)
 	var biomes := BiomeMap.load_default()
 	for i in world.parcels.size():
 		var plot: Dictionary = world.parcels[i]

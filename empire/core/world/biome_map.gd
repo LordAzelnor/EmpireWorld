@@ -37,19 +37,19 @@ static func from_dict(d: Dictionary) -> BiomeMap:
 	var rle: Array = d.get("rle", [])
 	for v in d.get("fill_rle", []):
 		m.fill_runs.append(int(v))
-	m.cells.resize(m.width * m.height)
-	var pos: int = 0
+	var capacity := m.width * m.height
+	var span := PackedByteArray()
 	var i: int = 0
 	while i + 1 < rle.size():
 		var id: int = int(rle[i])
 		var count: int = int(rle[i + 1])
 		m.runs.append(id)
 		m.runs.append(count)
-		for k in count:
-			if pos + k < m.cells.size():
-				m.cells[pos + k] = id
-		pos += count
+		span.resize(clampi(count, 0, capacity - m.cells.size()))
+		span.fill(id)
+		m.cells.append_array(span)
 		i += 2
+	m.cells.resize(capacity)
 	return m
 
 

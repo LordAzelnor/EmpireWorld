@@ -28,7 +28,12 @@ Depuis une copie Git incluant le commit `f8d6066` et son parent, installer NumPy
 ```sh
 python tools/redistribute_atlas.py /chemin/vers/sources
 python tools/reduce_atlas.py
+godot --headless --path . --script res://tools/bake_map_geometry.gd
 godot --headless --path . --script res://empire/tests/run_atlas_tests.gd
 ```
 
 La première commande régénère la géographie v2 et le registre v1. La deuxième reconstruit les quotas et l’ordre de retrait depuis le commit v2 `61f7a79`, avec la bibliothèque standard de Python. PostgreSQL vérifie l’ancienne géographie et applique les retraits dans une transaction.
+
+Après un changement de contours, de tuiles ou de palette, `bake_map_geometry.gd` prépare les tracés et les triangles dans `geometrie.bin`. La carte y lit les tuiles visibles et les contours voisins du point touché.
+
+Pour chronométrer un aller-retour de zoom en vues mondiale et régionale avec un rendu graphique, exécuter `godot --path . --rendering-method gl_compatibility --resolution 1280x720 --disable-vsync --script res://empire/tests/run_map_bounds_tests.gd -- --zoom-bench`.
