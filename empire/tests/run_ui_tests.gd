@@ -56,7 +56,7 @@ func _map_zoom(scene: Node, tag: String) -> void:
 			break
 	check(scene.get("_open_region_index") == region["index"], tag + "molette : les parcelles de Russie occidentale apparaissent")
 	var pf: ParcelFilter = scene.get("_hud").call("parcel_filter")
-	check(pf.visible and pf.below_legend, tag + "filtre de parcelles : en vue région, sous la légende")
+	check(pf.visible and pf._continent_row.visible, tag + "filtre de parcelles : en vue région, sous le sélecteur")
 	var pidx: int = (map._index.by_region[region["index"]] as PackedInt32Array)[0]
 	var ppid: int = int(map._index.parcels[pidx]["id"])
 	map._selected = -1
@@ -94,10 +94,10 @@ func _map_zoom(scene: Node, tag: String) -> void:
 		if map._open_region < 0:
 			break
 	check(scene.get("_open_region_index") == -1 and not map._anim, tag + "dézoom : retour aux bulles sans recentrage")
-	check(pf.visible and not pf.below_legend, tag + "filtre de parcelles : aussi présent sur la carte du monde (sous la barre du haut)")
 	var anchored := world - (anchor - map.size / 2.0) / map._zoom
 	check(map._camera.distance_to(map._bounded_camera(anchored, map._zoom)) < 0.01, tag + "la molette conserve le point visé dans les limites de la carte")
 	map.fit_to_world()
+	check(pf.visible and not pf._continent_row.visible, tag + "filtre de parcelles : aussi présent sur la carte du monde (sous la barre du haut)")
 	world = Vector2(39.375, -58.375)
 	anchor = map._world_to_screen(world)
 	check(map._bubble_at(anchor) < 0, tag + "le pincement vise du terrain hors des bulles")
@@ -317,11 +317,10 @@ func _notifications(scene: Node, hud: Control, bell: Button, tag: String) -> voi
 func _mobile_panels(tag: String) -> void:
 	if not UiTheme.compact_mode():
 		check(UiTheme.modal_w(1100) == 1100.0 and UiTheme.modal_top() == 0 and UiTheme.modal_h(560, 300) == 560.0, tag + "fenêtres modales : bureau inchangé")
-		check(UiTheme.fs(20, 10) == 20 and UiTheme.legend_top() == 116.0 and UiTheme.legend_bottom() == 162.0, tag + "textes et légende : bureau inchangé")
+		check(UiTheme.fs(20, 10) == 20, tag + "textes : bureau inchangé")
 		return
 	check(UiTheme.fs(20, 10) == int(round(10.0 * UiTheme.MOBILE_BOOST * UiTheme.design_k())) and UiTheme.MOBILE_BOOST > 1.0, tag + "téléphone : textes et boutons agrandis")
 	check(UiTheme.pixel_ratio() == 1.0 and UiTheme.window_size() == UiTheme.physical_window_size(), tag + "hors navigateur : ratio de pixels 1, fenêtre = pixels physiques")
-	check(UiTheme.legend_scale() > 1.0 and UiTheme.legend_top() >= float(UiTheme.sp(55)), tag + "téléphone : légende de la carte agrandie, sous la barre du haut")
 	var companies := CompaniesPanel.new()
 	root.add_child(companies)
 	companies.refresh({"cash_text": "1 $", "enterprises": [], "stock": [{"id": "wheat", "name": "Blé", "qty": 3, "price_text": "1 $", "value_text": "3 $"}]})

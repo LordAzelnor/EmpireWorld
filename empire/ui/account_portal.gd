@@ -72,10 +72,10 @@ func _open(url: String, modal: bool) -> void:
 			if (dialog) {
 				dialog.id = 'empire-registration';
 				dialog.setAttribute('aria-label', frame.title);
-				Object.assign(dialog.style, {padding:'0', border:'1px solid #456569', borderRadius:'8px', boxSizing:'border-box',
-					background:'#173338', maxWidth:'none', maxHeight:'none', overflow:'hidden', margin:'0'});
+				Object.assign(dialog.style, {padding:'0', border:'1px solid #7095ac', borderRadius:'8px', boxSizing:'border-box',
+					background:'#1a3e62', maxWidth:'none', maxHeight:'none', overflow:'hidden', margin:'0'});
 				backdropStyle = document.createElement('style');
-				backdropStyle.textContent = '#empire-registration::backdrop {background:rgba(7,22,25,.73)}';
+				backdropStyle.textContent = '#empire-registration::backdrop {background:rgba(9,24,40,.73)}';
 				document.head.appendChild(backdropStyle);
 				dialog.appendChild(frame);
 				const requestClose = () => {

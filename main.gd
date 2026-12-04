@@ -297,7 +297,7 @@ func _go_back() -> bool:
 	if _hud != null and _hud.is_card_open():
 		_hud.hide_card()
 		return true
-	if _open_region_index >= 0:
+	if _open_region_index >= 0 or (_map != null and _map.continent != ""):
 		_map.go_home()
 		return true
 	return false
@@ -385,6 +385,15 @@ func _start() -> void:
 	_missions_dock.action_pressed.connect(_on_mission_action)
 	_loading.queue_free()
 
+	_hud.parcel_filter().continent_step.connect(_map.step_continent)
+	_map.continent_changed.connect(func(title: String) -> void:
+		_refresh_continent_header(_state())
+		if _map.continent_parcels or title.is_empty():
+			_selected_parcel = -1
+			_hud.hide_card()
+			_update_map_status(_state())
+			_update_region_counts(_state())
+		_hud.set_back_visible(title != "" or _open_region_index >= 0))
 	_map.region_opened.connect(_on_region_opened)
 	_map.region_closed.connect(_on_region_closed)
 	_map.parcel_selected.connect(_on_parcel_selected)
@@ -656,6 +665,7 @@ func _refresh_all() -> void:
 		_hud.set_parcels_text("0")
 	_update_region_counts(st)
 	_map.set_owned(st.owners)
+	_refresh_continent_header(st)
 	_update_map_status(st)
 	_refresh_panels(st)
 	_refresh_tutorial(st)
@@ -802,6 +812,7 @@ func _update_region_counts(st: GameState) -> void:
 		filtered = filtered or not (_parcel_filters[t] as Dictionary).is_empty()
 	var counts: Dictionary = {}
 	if not filtered:
+		_map.set_counted_parcels(taken_all, true)
 		_hud.parcel_filter().show_empty_results(false)
 		for pid in taken_all:
 			var ri: int = int((_parcels_by_id[int(pid)] as Dictionary)["region"])
@@ -811,7 +822,9 @@ func _update_region_counts(st: GameState) -> void:
 			region["available_count"] = int(region["parcel_count"]) - int(counts.get(int(region["index"]), 0))
 		return
 	var rs: Ruleset = DataRegistry.ruleset
+	var available_ids := {}
 	var by_state: bool = not (_parcel_filters.get("state", {}) as Dictionary).is_empty()
+	var continent_has_result := false
 	for p in _world["parcels"]:
 		var d: Dictionary = p
 		if taken_all.has(int(d["id"])):
@@ -819,14 +832,20 @@ func _update_region_counts(st: GameState) -> void:
 		var state: String = _acquisition_state(rs, st, d) if by_state else ""
 		if ParcelFilter.hides(_parcel_filters, state, str(d["rarity"]), str(d["family"]), str(d["family2"])):
 			continue
+		available_ids[int(d.id)] = true
+		if _map.continent_parcels and d.get("continent", "") == _map.continent:
+			continent_has_result = true
 		var ri: int = int(d["region"])
 		counts[ri] = int(counts.get(ri, 0)) + 1
+	_map.set_counted_parcels(available_ids, false)
 	for r in _world["regions"]:
 		var region: Dictionary = r
 		region["available_count"] = int(counts.get(int(region["index"]), 0))
 	var hidden: Dictionary = _parcel_filters.get("state", {})
 	var buyable_only := hidden.has("owned") and hidden.has("auction") and hidden.has("locked") and not hidden.has("buyable")
 	var empty := counts.is_empty() if _open_region_index < 0 else not counts.has(_open_region_index)
+	if _map.continent_parcels:
+		empty = not continent_has_result
 	_hud.parcel_filter().show_empty_results(buyable_only and empty)
 	if _open_region_index >= 0:
 		_hud.set_region_count(int(counts.get(_open_region_index, 0)))
@@ -842,15 +861,26 @@ func _acquisition_state(rs: Ruleset, st: GameState, d: Dictionary) -> String:
 	return "locked"
 
 
+func _refresh_continent_header(st: GameState) -> void:
+	var name := _map.continent
+	var count := 0
+	var companies := {}
+	if not name.is_empty():
+		for pid in st.owners:
+			var plot: Dictionary = _parcels_by_id.get(int(pid), {})
+			if plot.get("continent", "") == name:
+				count += 1
+				companies[int(st.owners[pid])] = true
+	_hud.parcel_filter().set_continent(name, count, companies.size())
+
+
 func _update_map_status(st: GameState) -> void:
 	var status: Dictionary = {}
-	if _open_region_index >= 0:
+	if _map.parcels_visible():
 		var rs: Ruleset = DataRegistry.ruleset
-		for p in _world["parcels"]:
-			var d: Dictionary = p
-			if int(d["region"]) != _open_region_index or st.owners.has(int(d["id"])):
-				continue
-			status[int(d["id"])] = _acquisition_state(rs, st, d)
+		for d: Dictionary in _world.parcels:
+			if _map.shows_parcel(d) and not st.owners.has(int(d.id)):
+				status[int(d.id)] = _acquisition_state(rs, st, d)
 	_map.set_status(status)
 
 
@@ -873,17 +903,15 @@ func _on_region_opened(region: Dictionary) -> void:
 	_update_region_counts(_state())
 	_update_map_status(_state())
 	_hud.set_back_visible(true)
-	_hud.set_region_filter(true)
 	_hud.show_region(str(region["name"]), int(region["available_count"]), top)
 
 
 func _on_region_closed() -> void:
 	_open_region_index = -1
 	_update_region_counts(_state())
-	_hud.set_region_filter(false)
 	_map.set_status({})
 	_selected_parcel = -1
-	_hud.set_back_visible(false)
+	_hud.set_back_visible(not _map.continent.is_empty())
 	_hud.hide_card()
 
 
@@ -1211,6 +1239,8 @@ func _on_nav_pressed(id: String) -> void:
 
 func _close_info() -> void:
 	if _info_panel != null and is_instance_valid(_info_panel):
+		if _info_panel.title_text() == "Classement":
+			_hud.highlight_nav()
 		_info_panel.queue_free()
 	_info_panel = null
 
@@ -1313,6 +1343,7 @@ func _open_ranking(metric: String) -> void:
 		_show_founding()
 		return
 	_close_info()
+	_hud.highlight_nav("ranking")
 	_info_panel = InfoPanel.new("Classement")
 	add_child(_info_panel)
 	_info_panel.closed.connect(_close_info)
@@ -2178,11 +2209,13 @@ func _open_panel(tab: String = "companies") -> void:
 		_notifications.mark_menu_read("companies")
 	if tab == "stocks":
 		_tut_flag("stock")
+	_hud.highlight_nav("finance" if finance else "companies")
 	_panel.select_tab(tab)
 	_refresh_management(st)
 
 func _close_panel() -> void:
 	if is_instance_valid(_panel):
+		_hud.highlight_nav()
 		_panel.hide()
 		_panel.queue_free()
 	_panel = null
@@ -2301,6 +2334,7 @@ func _open_market() -> void:
 		_show_founding()
 		return
 	_close_market()
+	_hud.highlight_nav("market")
 	_market_panel = MarketPanel.new()
 	add_child(_market_panel)
 	_market_panel.closed.connect(_close_market)
@@ -2316,6 +2350,7 @@ func _open_market() -> void:
 
 func _close_market() -> void:
 	if _market_panel != null and is_instance_valid(_market_panel):
+		_hud.highlight_nav()
 		_market_panel.queue_free()
 	_market_panel = null
 
@@ -3242,7 +3277,7 @@ func _close_parcel_view(back_to_sheet: bool = false) -> void:
 		_open_properties(property_context)
 		return
 	if back_to_sheet and pid >= 0 and _parcels_by_id.has(pid):
-		_hud.set_back_visible(_open_region_index >= 0)
+		_hud.set_back_visible(_open_region_index >= 0 or not _map.continent.is_empty())
 		_selected_parcel = pid
 		_on_parcel_selected(_parcels_by_id[pid])
 

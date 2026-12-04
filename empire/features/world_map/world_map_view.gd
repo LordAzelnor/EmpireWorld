@@ -7,6 +7,7 @@ extends Control
 
 signal region_opened(region: Dictionary)
 signal region_closed()
+signal continent_changed(continent: String)
 signal parcel_selected(parcel: Dictionary)
 signal empty_tapped()
 signal parcel_zoomed(parcel: Dictionary)   # zoom assez proche : on entre dans la vue parcelle
@@ -96,6 +97,11 @@ var _fling: Vector2 = Vector2.ZERO   # inertie du déplacement (px/s)
 var _last_velocity: Vector2 = Vector2.ZERO
 var _last_tap_ms: int = 0
 var _last_tap_pos: Vector2 = Vector2(-999, -999)
+var continents: MapContinents
+var continent := ""
+var continent_parcels := false  # Après une flèche depuis les parcelles, afficher tout le continent au même niveau de détail.
+var _count_ids: Dictionary = {}
+var _count_excludes := true
 var _open_region: int = -1
 var _selected: int = -1
 var _auto_latched: bool = false
@@ -141,6 +147,11 @@ func set_world(world: Dictionary, rs: Ruleset) -> void:
 		plot.y = plot.get("display_y", plot.y)
 		display.parcels.append(plot)
 	_index = WorldIndex.from_world(display)
+	continents = MapContinents.new(_index)
+	_count_ids = {}
+	_count_excludes = true
+	_set_continent("")
+	_pies.clear()
 	_rules = rs
 	_region_bounds.clear()
 	for i in _index.regions.size():
@@ -174,6 +185,9 @@ func _pan(pixels: Vector2) -> void:
 
 
 func fit_to_world(animated: bool = false) -> void:
+	close_region(false)
+	continent_parcels = false
+	_set_continent("")
 	_zoom_pointer = Vector2.INF
 	if size.x < 10.0 or size.y < 10.0:
 		return
@@ -191,12 +205,88 @@ func fit_to_world(animated: bool = false) -> void:
 	queue_redraw()
 
 
+func _set_continent(name: String) -> void:
+	if continent == name:
+		return
+	continent = name
+	_selected = -1
+	_hover_parcel = -1
+	_hover_bubble = -1
+	_pies.clear()
+	_update_continent_counts()
+	continent_changed.emit(name)
+	queue_redraw()
+
+
+func show_continent(name: String, with_parcels: bool = false) -> void:
+	if continents == null or not continents.bounds.has(name):
+		return
+	close_region(false)
+	continent_parcels = with_parcels
+	_auto_latched = with_parcels
+	_set_continent(name)
+	var area: Rect2 = continents.bounds[name].grow(3.0)
+	var zoom := clampf(minf(size.x / area.size.x, size.y / area.size.y), _fit_zoom, MAX_ZOOM)
+	var center := area.get_center()
+	if with_parcels:
+		# Continuer à l’échelle des parcelles, sur une terre même si le centre géométrique est en mer.
+		zoom = maxf(zoom, _target_zoom if _anim else _zoom)
+		var plot := continents.nearest_plot(center, -1, name)
+		center = Vector2(plot.x, plot.y)
+	_animate_to(center, zoom)
+
+
+func step_continent(direction: int) -> void:
+	if continent != "":
+		var i := continents.names.find(continent)
+		show_continent(continents.names[posmod(i + direction, continents.names.size())], parcels_visible())
+
+
+func set_counted_parcels(ids: Dictionary, excludes: bool) -> void:
+	_count_ids = ids
+	_count_excludes = excludes
+	_update_continent_counts()
+
+
+func _update_continent_counts() -> void:
+	if continent.is_empty():
+		return
+	for group: Dictionary in continents.regions[continent].values():
+		var count := 0
+		for i: int in group.members:
+			if _count_ids.has(int(_index.parcels[i].id)) != _count_excludes:
+				count += 1
+		group.available_count = count
+
+
+func _bubble_regions() -> Array:
+	return _index.regions if continent.is_empty() else continents.regions[continent].values()
+
+
 func _region_fit_zoom(index: int) -> float:
 	var extent: Vector2 = _region_bounds[index].grow(3.0).size
 	return clampf(minf(size.x / extent.x, size.y / extent.y), _fit_zoom, MAX_ZOOM)
 
 
-func _show_region(index: int) -> void:
+func parcels_visible() -> bool:
+	return _open_region >= 0 or continent_parcels
+
+
+func shows_parcel(plot: Dictionary) -> bool:
+	if continent_parcels:
+		return plot.get("continent", "") == continent
+	return _open_region >= 0 and int(plot.region) == _open_region
+
+
+func _parcel_indices() -> PackedInt32Array:
+	if continent_parcels:
+		return continents.members[continent]
+	return _index.by_region.get(_open_region, PackedInt32Array())
+
+
+func _show_region(index: int, name: String) -> void:
+	continent_parcels = false
+	_set_continent(name)
 	_open_region = index
 	_selected = -1
 	_hover_parcel = -1
@@ -206,19 +296,29 @@ func _show_region(index: int) -> void:
 	region_opened.emit(_index.regions[index])
 
 
-func open_region(index: int, animated: bool = true) -> void:
+func open_region(index: int, animated: bool = true, focus: Vector2 = Vector2.INF) -> void:
 	_zoom_pointer = Vector2.INF
 	if index < 0 or index >= _index.regions.size():
 		return
-	var center: Vector2 = _region_bounds[index].get_center()
-	var z: float = _region_fit_zoom(index)
+	var area := _region_bounds[index]
+	var name := continent
+	if name.is_empty() or not continents.regions[name].has(index):
+		var region: Dictionary = _index.regions[index]
+		if focus == Vector2.INF:
+			focus = Vector2(region.cx, region.cy)
+		name = continents.continent_at(focus, index)
+	if name != "":
+		area = continents.regions[name][index].bounds
+	var center := area.get_center()
+	var extent := area.grow(3.0).size
+	var z := clampf(minf(size.x / extent.x, size.y / extent.y), _fit_zoom, MAX_ZOOM)
 	if animated:
 		_animate_to(center, z)
 	else:
 		_camera = _bounded_camera(center, z)
 		_zoom = z
 		_anim = false
-	_show_region(index)
+	_show_region(index, name)
 
 
 func close_region(recenter: bool = true) -> void:
@@ -236,7 +336,7 @@ func close_region(recenter: bool = true) -> void:
 func _region_at_focus(screen_pos: Vector2, world_pos: Vector2) -> int:
 	if _index == null:
 		return -1
-	var bubble: int = _bubble_at(screen_pos)
+	var bubble: int = -1 if parcels_visible() else _bubble_at(screen_pos)
 	if bubble >= 0:
 		return bubble
 	if not BiomeMap.load_default().is_land(world_pos.x, -world_pos.y):
@@ -264,9 +364,15 @@ func zoom_by(factor: float, around: Vector2 = Vector2(-1, -1), previous: Vector2
 	_camera = _bounded_camera(_zoom_world - (around - size / 2.0) / _zoom, _zoom)
 	_anim = false
 	if _open_region < 0 and factor > 1.0 and _zoom_region >= 0 and _zoom >= _region_fit_zoom(_zoom_region) * REGION_ENTER_RATIO:
-		_show_region(_zoom_region)
+		_show_region(_zoom_region, continents.continent_at(_zoom_world, _zoom_region))
 	elif factor < 1.0 and _open_region >= 0 and _zoom <= maxf(_min_zoom, _region_fit_zoom(_open_region) * REGION_EXIT_RATIO):
 		close_region(false)
+	if _open_region < 0:
+		if _zoom <= _fit_zoom * 1.05:
+			continent_parcels = false
+			_set_continent("")
+		elif continent.is_empty() and _zoom_region >= 0 and _zoom >= _fit_zoom * 1.25:
+			_set_continent(continents.continent_at(_zoom_world))
 	queue_redraw()
 
 
@@ -313,8 +419,9 @@ func focus_parcel(index: int, zoom: float = 90.0) -> void:
 	if index < 0 or index >= _index.parcels.size():
 		return
 	var d: Dictionary = _index.parcels[index]
-	if _open_region != int(d["region"]):
-		open_region(int(d["region"]), false)
+	var name := str(d.get("continent", ""))
+	if _open_region != int(d.region) or name != continent:
+		_show_region(int(d.region), name)
 	_zoom = clampf(zoom, _fit_zoom, MAX_ZOOM)
 	_camera = _bounded_camera(Vector2(d["x"], d["y"]), _zoom)
 	_fling = Vector2.ZERO
@@ -387,7 +494,8 @@ func _pie_of(region_index: int) -> Array:
 		return _pies[region_index]
 	var counts: Dictionary = {}
 	var total: int = 0
-	for i in _index.by_region.get(region_index, PackedInt32Array()):
+	var members: PackedInt32Array = _index.by_region[region_index] if continent.is_empty() else continents.regions[continent][region_index].members
+	for i in members:
 		var pd: Dictionary = _index.parcels[i]
 		if ParcelFilter.hides(_filters, "", str(pd["rarity"]), str(pd["family"]), str(pd.get("family2", ""))):
 			continue   # type / rareté masqués : ces parcelles ne comptent plus dans le camembert
@@ -423,13 +531,14 @@ func draw_colored_polygon_safe(pts: PackedVector2Array, col: Color) -> void:
 
 
 func _bubble_at(screen_pos: Vector2) -> int:
-	for i in range(_index.regions.size() - 1, -1, -1):
-		var r: Dictionary = _index.regions[i]
+	var regions := _bubble_regions()
+	for i in range(regions.size() - 1, -1, -1):
+		var r: Dictionary = regions[i]
 		if int(r["available_count"]) <= 0:
 			continue
 		var c: Vector2 = _world_to_screen(Vector2(float(r["cx"]), float(r["cy"])))
 		if c.distance_to(screen_pos) <= _bubble_radius(r) + 14.0:
-			return i
+			return int(r.index)
 	return -1
 
 
@@ -445,10 +554,10 @@ func _parcel_at_screen(pos: Vector2) -> int:
 func _parcel_at_screen_any(pos: Vector2) -> int:
 	var reach: float = (_parcel_radius_px() + 16.0) / _zoom
 	var point := _screen_to_world(pos)
-	var marker := _index.parcel_at(point, reach, _open_region)
-	if marker >= 0 or _open_region < 0 or _zoom < 14:
+	var marker := _index.parcel_at(point, reach, _open_region, continent if continent_parcels else "")
+	if marker >= 0 or not parcels_visible() or _zoom < 14:
 		return marker
-	return _detail_ink().cell_at(point, _index.parcels, _index.by_region[_open_region])
+	return _detail_ink().cell_at(point, _index.parcels, _parcel_indices())
 
 
 func _touch_input(event: InputEvent) -> void:
@@ -537,7 +646,7 @@ func _gui_input(event: InputEvent) -> void:
 func _update_hover(pos: Vector2) -> void:
 	var old_parcel: int = _hover_parcel
 	var old_bubble: int = _hover_bubble
-	if _open_region < 0:
+	if not parcels_visible():
 		_hover_bubble = _bubble_at(pos)
 		_hover_parcel = -1
 	else:
@@ -548,10 +657,14 @@ func _update_hover(pos: Vector2) -> void:
 
 
 func _click_at(pos: Vector2) -> void:
-	if _open_region < 0:
+	if not parcels_visible():
 		var b: int = _bubble_at(pos)
 		if b >= 0:
-			open_region(b)
+			open_region(b, true, _screen_to_world(pos))
+		elif continent.is_empty():
+			var point := _screen_to_world(pos)
+			if BiomeMap.load_default().is_land(point.x, -point.y):
+				show_continent(continents.continent_at(point))
 		return
 	var i: int = _parcel_at_screen(pos)
 	if i < 0:   # double appui dans le vide : zoom avant
@@ -563,6 +676,7 @@ func _click_at(pos: Vector2) -> void:
 		_last_tap_ms = now
 		_last_tap_pos = pos
 	if i >= 0:
+		_set_continent(str(_index.parcels[i].get("continent", "")))
 		_selected = i
 		queue_redraw()
 		parcel_selected.emit(_index.parcels[i])
@@ -582,14 +696,14 @@ func go_home() -> void:
 
 ## Zoom très proche sur une parcelle : ouvre sa vue détaillée (une seule fois jusqu'à ce qu'on dézoome).
 func _check_auto_enter() -> void:
-	if _open_region < 0 or _index == null:
+	if _anim or not parcels_visible() or _index == null:
 		return
 	if _zoom < ENTER_ZOOM * 0.7:
 		_auto_latched = false
 		return
 	if _auto_latched or _zoom < ENTER_ZOOM:
 		return
-	var i: int = _index.parcel_at(_camera, (_parcel_radius_px() * 2.0) / _zoom, _open_region)
+	var i: int = _index.parcel_at(_camera, (_parcel_radius_px() * 2.0) / _zoom, _open_region, continent if continent_parcels else "")
 	if i >= 0:
 		_auto_latched = true
 		parcel_zoomed.emit(_index.parcels[i])
@@ -620,8 +734,8 @@ func _paint_land(l: Layer) -> void:
 	var view := Rect2(_screen_to_world(Vector2.ZERO), size / _zoom)
 	var ink := _detail_ink()
 	ink.paint(l, view, _zoom)
-	if _open_region >= 0:
-		ink.boundaries(l, _index.parcels, _index.by_region[_open_region], view, _zoom, _selected)
+	if parcels_visible():
+		ink.boundaries(l, _index.parcels, _parcel_indices(), view, _zoom, _selected)
 
 
 ## Surcouche : bulles de régions et parcelles.
@@ -629,15 +743,15 @@ func _paint_overlay(_l: Layer) -> void:
 	if _index.regions.is_empty():
 		return
 	var font: Font = ThemeDB.fallback_font
-	if _open_region < 0:
+	if not parcels_visible():
 		_draw_bubbles(font)
 	else:
 		_draw_parcels(font)
 
 
 func _draw_bubbles(font: Font) -> void:
-	for i in _index.regions.size():
-		var r: Dictionary = _index.regions[i]
+	for r: Dictionary in _bubble_regions():
+		var i := int(r.index)
 		var count: int = int(r["available_count"])
 		if count <= 0:
 			continue
@@ -677,7 +791,7 @@ func _draw_parcels(font: Font) -> void:
 	var margin: float = 40.0 / _zoom
 	var view_rect := Rect2(top_left - Vector2(margin, margin), (bottom_right - top_left) + Vector2(margin, margin) * 2.0)
 	var rad: float = _parcel_radius_px()
-	var list: PackedInt32Array = _index.by_region.get(_open_region, PackedInt32Array())
+	var list := _parcel_indices()
 	var bold: Font = UiTheme.bold_font()
 	for i in list:
 		var d: Dictionary = _index.parcels[i]
@@ -737,7 +851,6 @@ func _draw_parcels(font: Font) -> void:
 		_ring(_hover_parcel, rad + 9.0, Color(1, 1, 1, 0.7), 2.0)
 	if _selected >= 0:
 		_ring(_selected, rad + 10.0, Color.WHITE, 3.5)
-	_draw_legend()
 
 
 ## Les libellés proches restent en pixels écran et laissent de la place au repère sélectionné.
@@ -807,24 +920,6 @@ func _glyph_poly(pts: PackedVector2Array, fill: Color, line: Color) -> void:
 	var o: PackedVector2Array = pts.duplicate()
 	o.append(pts[0])
 	_ov.draw_polyline(o, line, 1.5, true)
-
-
-## Légende des pastilles (en haut, sous la barre d'état), visible quand une région est ouverte.
-func _draw_legend() -> void:
-	var items: Array = [["À toi", UiTheme.GOLD], ["Achetable", UiTheme.GREEN], ["Enchère", UiTheme.ORANGE], ["Verrouillé", Color("#6b7785")]]
-	var font: Font = UiTheme.bold_font()
-	var k2: float = UiTheme.legend_scale()   # 1 sur grand écran ; plus gros sur téléphone
-	var w: float = 640.0 * k2
-	var rect := Rect2(Vector2((size.x - w) / 2.0, UiTheme.legend_top()), Vector2(w, 46.0 * k2))
-	_ov.draw_style_box(UiTheme.panel(Color(UiTheme.NAVY, 0.88), 18), rect)
-	var step: float = w / float(items.size())
-	for k in items.size():
-		var x: float = rect.position.x + step * float(k) + 22.0 * k2
-		var y: float = rect.position.y + 23.0 * k2
-		var col: Color = (items[k] as Array)[1]
-		_ov.draw_circle(Vector2(x, y), 9.0 * k2, Color(col, 0.35))
-		_ov.draw_arc(Vector2(x, y), 9.0 * k2, 0.0, TAU, 20, col, 3.0 * k2, true)
-		_ov.draw_string(font, Vector2(x + 18.0 * k2, y + 7.0 * k2), str((items[k] as Array)[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, int(round(19.0 * k2)), Color.WHITE)
 
 
 func _ring(index: int, radius: float, color: Color, width: float) -> void:

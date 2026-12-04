@@ -48,14 +48,14 @@ func setup(authority: RemoteAuthority) -> void:
 	_drawer.mouse_filter = MOUSE_FILTER_STOP
 	_drawer.oversampling_with_scale = OVERSAMPLING_WITH_SCALE_ENABLED
 	_drawer.scale = Vector2.ONE * _canvas_units_per_pixel()
-	var paper := ChatSkin.box(ChatSkin.PAPER, 17, 1, 1, Color("#9baf93"))
-	paper.shadow_color = Color("#06191755")
+	var paper := ChatSkin.box(ChatSkin.PAPER, 17, 1, 1, Color("#7095ac"))
+	paper.shadow_color = Color("#07172655")
 	paper.shadow_size = 8
 	paper.shadow_offset = Vector2(0, 3)
 	_drawer.add_theme_stylebox_override("panel", paper)
 	_drawer.hide()
 	_build_drawer()
-	ChatSkin.button(_tab, Color("#1c452f"), ChatSkin.GOLD)
+	ChatSkin.button(_tab, Color("#203e57"), ChatSkin.GOLD)
 	_tab.custom_minimum_size = tab_target()
 	_tab.tooltip_text = "Tchat global"
 	_tab.accessibility_name = "Tchat global"
@@ -91,7 +91,7 @@ func setup(authority: RemoteAuthority) -> void:
 	_global_dot.offset_right = -UiTheme.sp(5)
 	_global_dot.offset_top = UiTheme.sp(5)
 	_global_dot.offset_bottom = UiTheme.sp(13)
-	_mention_badge = UiTheme.a_label("@", UiTheme.fs(20, 13), ChatSkin.INK, true)
+	_mention_badge = UiTheme.a_label("@", UiTheme.fs(20, 13), ChatSkin.PAPER, true)
 	_mention_badge.name = "MentionBadge"
 	_mention_badge.add_theme_stylebox_override("normal", ChatSkin.box(ChatSkin.GOLD, 10, 4))
 	_tab.add_child(_mention_badge)
@@ -236,7 +236,7 @@ func _build_drawer() -> void:
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override("separation", 10)
 	_header.add_child(header)
-	var crest := ChatSkin.band(header, ChatSkin.box(Color("#2e4a36"), 10, 6, 6, Color("#776f4d")))
+	var crest := ChatSkin.band(header, ChatSkin.box(Color("#314c64"), 10, 6, 6, Color("#7095ac")))
 	crest.size_flags_vertical = SIZE_SHRINK_CENTER
 	var glyph := TextureRect.new()
 	glyph.texture = ChatSkin.icon(ChatSkin.Glyph.CHAT)
@@ -249,18 +249,18 @@ func _build_drawer() -> void:
 	titles.size_flags_horizontal = SIZE_EXPAND_FILL
 	titles.add_theme_constant_override("separation", 1)
 	header.add_child(titles)
-	_heading = UiTheme.a_label("Tchat du monde", 25, ChatSkin.PAPER)
+	_heading = UiTheme.a_label("Tchat du monde", 25, ChatSkin.INK)
 	_heading.add_theme_font_override("font", ChatSkin.SERIF)
 	titles.add_child(_heading)
 	var status_row := HBoxContainer.new()
 	titles.add_child(status_row)
 	_status_dot = UiTheme.a_label("●", 9, ChatSkin.GOLD)
 	status_row.add_child(_status_dot)
-	_status = UiTheme.a_label("", 11, Color("#d9e3cf"))
+	_status = UiTheme.a_label("", 11, Color("#d6e5ec"))
 	status_row.add_child(_status)
 	_display_status(remote.status if remote != null else "solo")
 	var close := Button.new()
-	ChatSkin.button(close, Color("#294737"), Color("#d8e2cc"))
+	ChatSkin.button(close, Color("#263f56"), Color("#e0eaf0"))
 	ChatSkin.glyph_button(close, ChatSkin.Glyph.FOLD, 17, "Replier le tchat")
 	close.custom_minimum_size.x = 44
 	close.size_flags_vertical = SIZE_SHRINK_CENTER
@@ -280,7 +280,7 @@ func _build_drawer() -> void:
 	tabs.add_child(_tab_private)
 	_private_count = UiTheme.a_label("", 11, ChatSkin.ALERT, true)
 	_private_count.size_flags_vertical = SIZE_SHRINK_CENTER
-	_private_count.add_theme_stylebox_override("normal", ChatSkin.box(Color("#f0d9d2"), 6, 5, 1))
+	_private_count.add_theme_stylebox_override("normal", ChatSkin.box(Color("#633e40"), 6, 5, 1))
 	tabs.add_child(_private_count)
 	_general_holder = VBoxContainer.new()
 	_general_holder.size_flags_vertical = SIZE_EXPAND_FILL

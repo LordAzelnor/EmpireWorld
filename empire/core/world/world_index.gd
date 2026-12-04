@@ -49,7 +49,7 @@ static func _cell_of(x: float, y: float) -> Vector2i:
 
 ## Indice (dans parcels) de la parcelle la plus proche du point, à moins de `max_dist`
 ## (unités carte = degrés), ou -1. Si `only_region` >= 0, ignore les autres régions.
-func parcel_at(point: Vector2, max_dist: float = 0.5, only_region: int = -1) -> int:
+func parcel_at(point: Vector2, max_dist: float = 0.5, only_region: int = -1, only_continent: String = "") -> int:
 	var c: Vector2i = _cell_of(point.x, point.y)
 	var best: int = -1
 	var best_d: float = max_dist * max_dist
@@ -62,6 +62,8 @@ func parcel_at(point: Vector2, max_dist: float = 0.5, only_region: int = -1) -> 
 			for i in (_grid[key] as PackedInt32Array):
 				var d: Dictionary = parcels[i]
 				if only_region >= 0 and int(d["region"]) != only_region:
+					continue
+				if only_continent != "" and d.get("continent", "") != only_continent:
 					continue
 				var dist: float = point.distance_squared_to(Vector2(float(d["x"]), float(d["y"])))
 				if dist <= best_d:

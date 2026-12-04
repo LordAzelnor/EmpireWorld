@@ -3,8 +3,8 @@
   font:
     1rem/1.45 system-ui,
     sans-serif;
-  background: #122629;
-  color: #f4f5e9;
+  background: #14293d;
+  color: #e6eff1;
 }
 * {
   box-sizing: border-box;
@@ -18,12 +18,15 @@ main {
   max-width: 42rem;
   margin: auto;
   padding: clamp(12px, 3vw, 28px);
-  background: #173338;
-  border: 1px solid #456569;
+  background-color: #1a3e62;
+  background-image: linear-gradient(90deg, #a7d7f00a 1px, transparent 1px),
+    linear-gradient(#a7d7f00a 1px, transparent 1px);
+  background-size: 16px 16px;
+  border: 1px solid #7095ac;
   border-radius: 6px;
 }
 header span {
-  color: #cef071;
+  color: #e8bd79;
   font-weight: 750;
   letter-spacing: 0.12em;
   font-size: 0.8rem;
@@ -42,7 +45,7 @@ details {
 }
 section {
   padding: 0.5rem 0;
-  border-top: 1px solid #39595d;
+  border-top: 1px solid #50738e;
 }
 label {
   display: block;
@@ -60,10 +63,10 @@ input:not([type='checkbox']),
 select,
 textarea {
   width: 100%;
-  background: #10272b;
+  background: #1c3246;
   color: inherit;
   padding: 0.55rem 0.7rem;
-  border: 1px solid #769397;
+  border: 1px solid #7095ac;
   border-radius: 4px;
 }
 button,
@@ -71,16 +74,16 @@ summary {
   cursor: pointer;
 }
 button {
-  border: 1px solid #73999a;
+  border: 1px solid #7095ac;
   border-radius: 4px;
-  background: #254950;
+  background: #263f56;
   color: #fff;
   margin: 0.4rem 0.4rem 0.2rem 0;
   padding: 0.45rem 0.9rem;
 }
 button.primary {
-  background: #cef071;
-  color: #16272a;
+  background: #e8bd79;
+  color: #203041;
   font-weight: 700;
 }
 button:disabled {
@@ -89,7 +92,7 @@ button:disabled {
 input:focus,
 button:focus-visible,
 summary:focus-visible {
-  outline: 2px solid #f2d15c;
+  outline: 2px solid #ffd687;
   outline-offset: 1px;
 }
 input[type='checkbox'] {
@@ -123,20 +126,20 @@ button.avatar {
   margin: 0;
   border: 2px solid transparent;
   border-radius: 4px;
-  background: #34575c url(avatars.webp) 0 0 / 560px 560px no-repeat;
+  background: #29445b url(avatars.webp) 0 0 / 560px 560px no-repeat;
   cursor: pointer;
 }
 button.avatar.on {
-  border-color: #cef071;
+  border-color: #e8bd79;
 }
 button.avatar:focus-visible {
-  outline: 3px solid #cef071;
+  outline: 3px solid #e8bd79;
   outline-offset: 2px;
 }
 .registration .actions {
   position: sticky;
   bottom: 0;
-  background: #173338;
+  background: #1a3e62;
   padding: 0.35rem 0;
 }
 summary {
@@ -148,13 +151,13 @@ p {
   margin: 0.5rem 0;
 }
 #notice {
-  color: #eada8e;
+  color: #f5cc84;
 }
 small {
-  color: #bdd2ce;
+  color: #bdcfdb;
 }
 a {
-  color: #cef071;
+  color: #e8bd79;
 }
 
 html {
@@ -165,7 +168,7 @@ html {
 }
 
 .registration-modal {
-  background: #173338;
+  background: #1a3e62;
 }
 .registration-modal main {
   max-width: none;

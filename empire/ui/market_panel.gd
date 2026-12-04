@@ -4,6 +4,8 @@ extends Control
 ## À gauche, les offres des autres vendeurs ; à droite, ce que tu peux vendre et tes annonces.
 ## Affichage pur : main.gd fournit les données (refresh) et traite les signaux.
 
+const BlueprintPaper := preload("res://empire/ui/blueprint_paper.gd")
+
 signal closed()
 signal buy_pressed(listing_id: int, qty: int)
 signal sell_product_pressed(product_id: String)
@@ -85,7 +87,7 @@ func _init() -> void:
 	top.add_theme_constant_override("separation", 12)
 	outer.add_child(top)
 	top.add_child(UiIcon.make(UiIcon.Kind.COINS, 52))
-	var title: Label = UiTheme.label("Marché", 38, UiTheme.GOLD, 8)
+	var title: Label = UiTheme.label("Marché", 38, UiTheme.TEXT, 8)
 	title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	top.add_child(title)
 	_tab_products = _tab_button("Produits", "products")
@@ -163,14 +165,15 @@ func _init() -> void:
 	_right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_right.add_theme_constant_override("separation", 10)
 	rs.add_child(_right)
+	BlueprintPaper.illustration(rs, _right, BlueprintPaper.QUAY)
 	UiTheme.mobile_fit(card)   # téléphone en paysage : texte lisible, boutons au format du doigt (sans effet sur grand écran)
 
 
 func _tab_button(text: String, id: String) -> Button:
 	var b := Button.new()
-	b.custom_minimum_size = Vector2(0, 56)
+	UiTheme.atlas_button(b, "secondary", 56, 20)
+	b.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	b.text = text
-	b.add_theme_font_size_override("font_size", 20)
 	b.pressed.connect(func() -> void: set_tab(id))
 	return b
 
@@ -224,8 +227,8 @@ func _sorted(list: Array, price_key: String) -> Array:
 
 func _render() -> void:
 	_cash_label.text = str(_info.get("cash_text", ""))
-	UiTheme.style_button(_tab_products, UiTheme.TEAL if tab == "products" else UiTheme.NAVY_LIGHT, 18)
-	UiTheme.style_button(_tab_employees, UiTheme.TEAL if tab == "employees" else UiTheme.NAVY_LIGHT, 18)
+	UiTheme.tab_face(_tab_products, tab == "products")
+	UiTheme.tab_face(_tab_employees, tab == "employees")
 	_sort_btn.text = {"cat": "Tri : catégorie", "price_asc": "Tri : prix ▲", "price_desc": "Tri : prix ▼", "name": "Tri : nom A-Z", "best": "Tri : quantité / niveau"}[sort_mode]
 	for c in _bar_holder.get_children():
 		c.queue_free()

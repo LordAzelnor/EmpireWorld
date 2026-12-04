@@ -52,6 +52,7 @@ var _shop_tab: Button = null         # onglet « Boutique », coin inférieur dr
 var _card_tween: Tween
 var _nav_row: HBoxContainer
 var _nav_buttons: Dictionary = {}
+var _base_nav := "map"
 var _nav_badges: Dictionary = {}
 var _zoom_col: VBoxContainer
 var _help_slot: VBoxContainer = null
@@ -558,6 +559,8 @@ func _icon_button(kind: UiIcon.Kind, color: Color, px: float, icon_px: float = 0
 	var icon: UiIcon = UiIcon.make(kind, icon_px if icon_px > 0.0 else px * 0.6)
 	icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, int(px * 0.2))
 	icon.offset_bottom -= 4.0
+	if kind == UiIcon.Kind.HOME:
+		icon.self_modulate = b.get_theme_color("font_color")
 	b.add_child(icon)
 	return b
 
@@ -575,11 +578,7 @@ func _build_top_bar() -> void:
 	resources.add_theme_constant_override("separation", 10)
 	_top_resources = resources
 	var player := PanelContainer.new()
-	player.set_meta("tut", "hud_profile")
 	player.add_theme_stylebox_override("panel", UiTheme.panel(UiTheme.NAVY, 24))
-	player.gui_input.connect(func(ev: InputEvent) -> void:
-		if ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
-			nav_pressed.emit("profile"))
 	var prow := HBoxContainer.new()
 	prow.add_theme_constant_override("separation", 12)
 	prow.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -614,7 +613,7 @@ func _build_top_bar() -> void:
 	pcol.add_child(lrow)
 	prow.add_child(pcol)
 	player.add_child(prow)
-	bar.add_child(player)
+	bar.add_child(_resource_button("PlayerPill", "Profil du joueur", "hud_profile", player, nav_pressed.emit.bind("profile")))
 
 	var spacer := Control.new()
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -723,13 +722,15 @@ func _apply_nav_badge(id: String) -> void:
 func _resource_button(id: String, caption: String, target: String, pill: PanelContainer, action: Callable) -> Button:
 	var button := Button.new()
 	button.name = id
-	button.flat = true
+	UiTheme.atlas_button(button, "secondary", 0, 0)
 	button.accessibility_name = caption
 	button.tooltip_text = caption
 	button.set_meta("tut", target)
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	for style in ["normal", "hover", "pressed"]:
-		button.add_theme_stylebox_override(style, StyleBoxEmpty.new())
+	var spacing := pill.get_theme_stylebox("panel").duplicate() as StyleBoxFlat
+	spacing.draw_center = false
+	spacing.set_border_width_all(0)
+	pill.add_theme_stylebox_override("panel", spacing)
 	UiTheme.ignore_mouse(pill)
 	button.add_child(pill)
 	pill.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -776,6 +777,7 @@ func _build_nav() -> void:
 
 ## Remplace les boutons du menu du bas : items = [[id, texte, UiIcon.Kind, "#couleur"], …].
 func set_nav(items: Array, active: String = "") -> void:
+	_base_nav = active if active != "" else "map"
 	for c in _nav_row.get_children():
 		c.queue_free()
 	_nav_buttons.clear()
@@ -787,10 +789,10 @@ func set_nav(items: Array, active: String = "") -> void:
 			nav_w = maxf(nav_w, tw + 28.0)
 	for spec in items:
 		var id: String = str((spec as Array)[0])
-		var accent := Color(str((spec as Array)[3]))
 		var b := Button.new()
 		b.custom_minimum_size = Vector2(nav_w, UiTheme.fs(136,47))
-		UiTheme.style_button(b, accent.darkened(0.2) if id == active else UiTheme.NAVY_LIGHT, 24, accent)
+		UiTheme.style_button(b, UiTheme.NAVY_LIGHT)
+		UiTheme.tab_face(b, id == _base_nav)
 		var col := VBoxContainer.new()
 		col.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 8)
 		col.offset_bottom -= 6.0
@@ -810,7 +812,8 @@ func set_nav(items: Array, active: String = "") -> void:
 			icon = UiIcon.make((spec as Array)[2], UiTheme.fs(66,22))
 		icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		col.add_child(icon)
-		var name_label: Label = UiTheme.label(str((spec as Array)[1]), UiTheme.fs(18,9), UiTheme.TEXT, 4)
+		var name_label: Label = UiTheme.label(str((spec as Array)[1]), UiTheme.fs(18,9), UiTheme.A_ACTION if id == _base_nav else UiTheme.A_TEXT, 4)
+		name_label.name = "Caption"
 		name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		col.add_child(name_label)
 		b.accessibility_name = name_label.text
@@ -820,6 +823,15 @@ func set_nav(items: Array, active: String = "") -> void:
 		_nav_row.add_child(b)
 		_nav_buttons[id] = b
 		_apply_nav_badge(id)
+
+
+func highlight_nav(id: String = "") -> void:
+	var active := id if _nav_buttons.has(id) else _base_nav
+	for key: String in _nav_buttons:
+		var button: Button = _nav_buttons[key]
+		UiTheme.tab_face(button, key == active)
+		var caption := button.find_child("Caption", true, false) as Label
+		caption.add_theme_color_override("font_color", UiTheme.A_ACTION if key == active else UiTheme.A_TEXT)
 
 
 ## Mode « vue parcelle » : la carte n'est plus visible, donc ni zoom, ni retour, ni fiche flottante.
@@ -843,10 +855,13 @@ func _build_zoom() -> void:
 	add_child(col)
 	var zp: float = float(UiTheme.fs(70, 32))   # téléphone : boutons de zoom plus gros
 	var plus: Button = _icon_button(UiIcon.Kind.PLUS, UiTheme.BLUE, zp)
+	plus.name = "ZoomIn"
 	plus.pressed.connect(func() -> void: zoom_pressed.emit(1.5))
 	var minus: Button = _icon_button(UiIcon.Kind.MINUS, UiTheme.BLUE, zp)
+	minus.name = "ZoomOut"
 	minus.pressed.connect(func() -> void: zoom_pressed.emit(1.0 / 1.5))
 	var home: Button = _icon_button(UiIcon.Kind.HOME, UiTheme.GREEN, zp)
+	home.name = "WorldHome"
 	home.pressed.connect(func() -> void: home_pressed.emit())
 	var legend_btn := Button.new()
 	legend_btn.custom_minimum_size = Vector2(zp, zp)
@@ -978,7 +993,6 @@ var _parcel_filter: ParcelFilter
 var _region_count: Label   # nombre de parcelles disponibles de la fiche de région (suit le filtre)
 var _top_bar: HBoxContainer
 var _top_resources: HBoxContainer
-var _filter_region: bool = false
 var _parcel_mode: bool = false
 
 
@@ -988,14 +1002,6 @@ func _build_parcel_filter() -> void:
 	_parcel_filter.set_available(true)
 	_parcel_filter.changed.connect(func(hidden: Dictionary) -> void: parcel_filter_changed.emit(hidden))
 	add_child(_parcel_filter)
-
-
-## Le filtre de parcelles est disponible sur la carte du monde et en vue région (pas dans la vue parcelle).
-func set_region_filter(on: bool) -> void:
-	_filter_region = on
-	if _parcel_filter != null:
-		_parcel_filter.set_below_legend(on)   # vue région : sous la légende ; vue monde : sous la barre du haut
-	_update_filter()
 
 
 func _update_filter() -> void:

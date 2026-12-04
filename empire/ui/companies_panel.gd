@@ -4,6 +4,8 @@ extends Control
 ## société avec la vente des produits. Aucun état de jeu ici : il affiche le dictionnaire donné
 ## par main.gd (refresh) et émet des signaux.
 
+const BlueprintPaper := preload("res://empire/ui/blueprint_paper.gd")
+
 signal closed()
 signal sell_pressed(product_id: String)
 signal locate_pressed(parcel_id: int)
@@ -53,7 +55,7 @@ func _init(is_finance: bool = false) -> void:
 	var top := HBoxContainer.new()
 	outer.add_child(top)
 	top.add_child(UiIcon.make(UiIcon.Kind.CHART if finance else UiIcon.Kind.FACTORY, UiTheme.fs(48, 20)))
-	var title := UiTheme.a_label("Finance" if finance else "Entreprises", UiTheme.fs(32, 14), UiTheme.GOLD, true)
+	var title := UiTheme.a_label("Finance" if finance else "Entreprises", UiTheme.fs(32, 14), UiTheme.TEXT, true)
 	top.add_child(title)
 	var group := ButtonGroup.new()
 	var tabs := {"evolution":"Évolution", "stocks":"Mes stocks"} if finance else {"companies":"Entreprises", "employees":"Employés"}
@@ -88,6 +90,8 @@ func _init(is_finance: bool = false) -> void:
 	_box = VBoxContainer.new()
 	_box.add_theme_constant_override("separation", 14)
 	_body.add_child(_box)
+	if not finance:
+		BlueprintPaper.illustration(_scroll, _body, BlueprintPaper.WORKS, _box)
 	_cash_label = UiTheme.a_label("", UiTheme.fs(24, 13), UiTheme.GOLD)
 	_body.add_child(_cash_label)
 	_body.move_child(_cash_label, 0)
@@ -161,7 +165,7 @@ func _card(color: Color) -> PanelContainer:
 
 func _enterprise_card(e: Dictionary) -> Control:
 	var color: Color = e["color"]
-	var card: PanelContainer = _card(color.darkened(0.35))
+	var card: PanelContainer = _card(UiTheme.NAVY_LIGHT)
 	card.name = "Company%d" % int(e.id)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 8)
@@ -173,7 +177,10 @@ func _enterprise_card(e: Dictionary) -> Control:
 	var n: Label = UiTheme.label(str(e["name"]), 28, UiTheme.TEXT, 5)
 	n.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(n)
-	head.add_child(UiTheme.chip("%d parcelle(s)" % int(e["parcel_count"]), color))
+	var count_chip := UiTheme.chip("%d parcelle(s)" % int(e["parcel_count"]), UiTheme.NAVY_DARK)
+	var trim := count_chip.get_theme_stylebox("panel") as StyleBoxFlat
+	trim.border_color = color
+	head.add_child(count_chip)
 	var buildings: Array = e["buildings"]
 	if buildings.is_empty():
 		v.add_child(UiTheme.label("Aucun bâtiment : choisis une de tes parcelles sur la carte et construis.", 20, UiTheme.TEXT_SOFT, 3))

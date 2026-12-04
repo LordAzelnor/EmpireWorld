@@ -2,18 +2,18 @@ class_name ChatSkin
 extends RefCounted
 ## Palette et pictogrammes de la maquette Tchat.html, limités au tiroir.
 
-const PAPER := Color("#f7f5eb")
-const BAND := Color("#eeefe3")
-const ENTRY := Color("#fbfbf5")
-const INK := Color("#203d30")
-const BODY := Color("#27372f")
-const MUTED := Color("#5e705e")
-const HAIR := Color("#d9dfd2")
-const FOREST := Color("#193c30")
+const PAPER := Color("#1b344a")
+const BAND := Color("#213f58")
+const ENTRY := Color("#182e40")
+const INK := Color("#e6eff1")
+const BODY := Color("#d4e5ef")
+const MUTED := Color("#b1c6d6")
+const HAIR := Color("#49667d")
+const FOREST := Color("#143555")
 const GOLD := Color("#dfc78b")
-const GREEN := Color("#236044")
-const SAGE := Color("#e6efdf")
-const ALERT := Color("#8e382e")
+const GREEN := Color("#a7d7f0")
+const SAGE := Color("#2e4c63")
+const ALERT := Color("#ffb5a9")
 const SERIF := preload("res://empire/fonts/tchat_serif.ttf")
 const ICONS := preload("res://empire/atlas/pictogrammes/tchat.svg")
 enum Glyph { CHAT, GLOBE, MAIL, FOLD, BACK, NEXT, SEND }
@@ -50,19 +50,21 @@ static func button(b: Button, fill := PAPER, ink := INK, height := 44, radius :=
 	b.custom_minimum_size.y = height
 	b.add_theme_font_override("font", UiTheme.bold_font())
 	b.add_theme_font_size_override("font_size", 13)
-	for state: String in ["normal", "hover", "pressed", "disabled"]:
+	for state: String in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
 		var bg := fill
 		match state:
 			"hover": bg = fill.lerp(ink, 0.09)
-			"pressed": bg = fill.lerp(ink, 0.18)
-			"disabled": bg = Color("#d0d9c9")
-		b.add_theme_stylebox_override(state, box(bg, radius, 6, 0))
+			"pressed", "hover_pressed": bg = fill.darkened(0.15)
+			"disabled": bg = Color("#344c60")
+		var face := box(bg, radius, 6, 0, HAIR)
+		face.border_width_bottom = 1 if state in ["pressed", "hover_pressed"] else 2
+		b.add_theme_stylebox_override(state, face)
 	for key: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color",
 			"icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color"]:
 		b.add_theme_color_override(key, ink)
 	b.add_theme_color_override("font_disabled_color", MUTED)
 	b.add_theme_color_override("icon_disabled_color", MUTED)
-	var focus := box(Color.TRANSPARENT, radius, 0, 0, Color("#71977f"))
+	var focus := box(Color.TRANSPARENT, radius, 0, 0, UiTheme.A_FOCUS)
 	focus.set_border_width_all(2)
 	b.add_theme_stylebox_override("focus", focus)
 
@@ -79,4 +81,4 @@ static func scrollbar(scroll: ScrollContainer) -> void:
 	bar.custom_minimum_size.x = 6
 	bar.add_theme_stylebox_override("scroll", box(PAPER, 3, 3))
 	for state: String in ["grabber", "grabber_highlight", "grabber_pressed"]:
-		bar.add_theme_stylebox_override(state, box(Color("#b6c1ac"), 3, 3))
+		bar.add_theme_stylebox_override(state, box(Color("#698da7"), 3, 3))
