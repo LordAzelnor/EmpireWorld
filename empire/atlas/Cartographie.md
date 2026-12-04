@@ -16,7 +16,7 @@ Les références et les empreintes des données sources figurent dans provenance
 
 ## Continents des propriétés
 
-Chaque numéro possède un continent dans `continents.json`. Le classement utilise le point affiché dans l’atlas, en longitude et latitude WGS84. Une région transcontinentale peut donc fournir des parcelles à plusieurs groupes. Parmi les 5 250 points, 17 tombent entre le littoral de l’atlas et celui du fond de référence. Ces points sont rattachés au segment côtier le plus proche. La table livrée avec le jeu fixe les résultats pour tous les clients. Les polygones de référence proviennent de la couche [World Continents d’Esri](https://services.arcgis.com/P3ePLMYs2RVChkJx/arcgis/rest/services/World_Continents/FeatureServer/0).
+Chaque numéro possède un continent dans `continents.json`. Le classement utilise le point affiché dans l’atlas, en longitude et latitude WGS84. Une région ne regroupe que des parcelles d’un même continent : les 69 parcelles qui se trouvaient dans une région d’un autre continent ont été rattachées à la région de leur continent la plus proche (`tools/fix_region_continents.py`, positions et noms inchangés). Parmi les 5 250 points, 17 tombent entre le littoral de l’atlas et celui du fond de référence. Ces points sont rattachés au segment côtier le plus proche. La table livrée avec le jeu fixe les résultats pour tous les clients. Les polygones de référence proviennent de la couche [World Continents d’Esri](https://services.arcgis.com/P3ePLMYs2RVChkJx/arcgis/rest/services/World_Continents/FeatureServer/0).
 
 Pour reconstruire la table avec Python et NumPy depuis la racine du dépôt, utiliser le fond GeoJSON suivant. L’empreinte SHA-256 du téléchargement de référence figure dans `continents.json`.
 

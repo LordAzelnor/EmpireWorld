@@ -139,11 +139,13 @@ func run() -> void:
 	check(map._open_region == int(region.index), "pincement depuis Monde")
 	check_header("Afrique", "1 parcelle · 1 entreprise")
 
-	var russia := map._index.regions.find_custom(func(r: Dictionary) -> bool: return r.id == "russie_ouest")
-	for name: String in ["Asie", "Europe"]:
-		var ids: PackedInt32Array = map.continents.regions[name][russia].members
+	# Chaque région ne contient que les parcelles d’un continent : la sélection suit le continent de la parcelle.
+	for pair: Array in [["Asie", "asie_centrale"], ["Europe", "russie_ouest"]]:
+		var name: String = pair[0]
+		var region_index := map._index.regions.find_custom(func(r: Dictionary) -> bool: return r.id == pair[1])
+		var ids: PackedInt32Array = map.continents.regions[name][region_index].members
 		map.focus_parcel(ids[0])
-		check(map.continent == name, "région partagée : parcelle en " + name)
+		check(map.continent == name and not map.continents.regions.get("Asie" if name == "Europe" else "Europe", {}).has(region_index), "région d’un seul continent : parcelle en " + name)
 	# Une flèche reste une commande de navigation, même près du seuil d’entrée automatique.
 	map.focus_parcel(map._selected, map.ENTER_ZOOM + 1)
 	map._auto_latched = true
