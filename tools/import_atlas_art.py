@@ -3,6 +3,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 import json
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -32,6 +33,7 @@ def bake_terrain(parcels):
     terrain = OUT / "terrain"
     terrain.mkdir(parents=True, exist_ok=True)
     layers_by_biome = json.loads((parcels / "terrains.json").read_text())["biomes"]
+    anchors = {}
     for biome, layers in layers_by_biome.items():
         ground = ET.parse(parcels / layers["sol"]).getroot()
         # Le losange du plateau marque la fin des deux anciennes faces verticales.
@@ -43,9 +45,23 @@ def bake_terrain(parcels):
         details = ET.parse(style / "details_surface.svg").getroot()
         plateau = list(ground).index(surface)
         ground[:] = [ground[0], *cut, *ground[plateau:], *details]
+        # Les props de bordure seront dessinés dans le même tri que les bâtiments.
+        # Le plateau, les chemins et les petites marques du terrain restent dans le fond.
+        foreground = ET.parse(parcels / layers["premier_plan"]).getroot()
+        points = []
+        for layer in (ground, foreground):
+            for prop in list(layer):
+                anchor = re.match(r"translate\(([-.\d]+) ([-.\d]+)\)scale\(", prop.get("transform", ""))
+                if prop.tag == svg_tag + "g" and anchor:
+                    points.append([float(anchor[1]), float(anchor[2])])
+                    layer.remove(prop)
+        # Reprendre les ancrages d'origine les plus proches des trois zones dégagées.
+        anchors[biome] = [min(points, key=lambda p: (p[0]-x)**2 + (p[1]-y)**2)
+                          for x, y in [(416, 88), (320, 114), (598, 230)]]
         render(ET.tostring(ground), 1000).save(terrain / (biome + "-sol.webp"), lossless=True)
-        foreground = (parcels / layers["premier_plan"]).read_bytes()
-        render(foreground, 1000).save(terrain / (biome + "-premier_plan.webp"), lossless=True)
+        render(ET.tostring(foreground), 1000).save(terrain / (biome + "-premier_plan.webp"), lossless=True)
+
+    (OUT / "ancrages_decors.json").write_text(json.dumps(anchors, indent=2) + "\n")
 
 
 def bake(job):

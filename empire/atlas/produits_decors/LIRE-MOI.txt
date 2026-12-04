@@ -1,0 +1,10 @@
+Empire World · Ressources et décors · Édition 2
+===================================
+
+Les 82 fichiers de produits/ portent l’identifiant exact du produit du jeu. Le catalogue a été établi à partir des sorties de toutes les recettes des 66 bâtiments de la révision indiquée dans catalogue.json. Les trois services possèdent eux aussi une icône.
+
+Chaque SVG est autonome, sur fond transparent. Les produits ont un canevas logique de 64 × 64 et une taille d’import par défaut de 128 × 128 px. Les douze décors utilisent un canevas logique de 96 × 96 et une taille d’import de 192 × 192 px. Pour une très grande taille à l’écran, adapter l’échelle d’import SVG dans Godot et réimporter.
+
+Les icônes de stock s’utilisent dans un TextureRect en conservant les proportions. Pour un décor posé sur une parcelle, le catalogue indique le point de contact au sol en unités du viewBox. Avec un Sprite2D non centré, régler offset sur moins deux fois ce point à la taille d’import par défaut. Placer l’origine du nœud sur le terrain.
+
+Illustrations originales créées pour Empire World. Tu peux les utiliser, les modifier et les distribuer dans le jeu, ses versions commerciales et ses supports de communication, sans attribution requise. Aucune police, banque d’icônes ni image externe n’est nécessaire au rendu des SVG.

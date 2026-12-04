@@ -361,9 +361,13 @@ func show_parcel(info: Dictionary) -> void:
 		bar.add_theme_stylebox_override("fill", _flat(UiTheme.A_ACTION, 2))
 		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		body.add_child(bar)
-		var rt: Label = UiTheme.a_label(str(built["recipe_text"]), _s(12 if _compact else 20), UiTheme.A_SOFT)
-		rt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		body.add_child(rt)
+		var recipe_font := _s(12 if _compact else 20)
+		if built.get("recipe", {}).is_empty():
+			var rt := UiTheme.a_label(str(built["recipe_text"]), recipe_font, UiTheme.A_SOFT)
+			rt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			body.add_child(rt)
+		else:
+			body.add_child(ProductPortrait.recipe(built.recipe, built.recipe_suffix, recipe_font))
 		body.add_child(_a_row("Équipe", "%s · niveau %d" % [str(built.get("team_text", "")), int(built.get("level", 1))]))
 	elif not buildings.is_empty():
 		var first: Dictionary = buildings[0]

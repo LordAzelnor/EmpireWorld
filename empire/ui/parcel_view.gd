@@ -616,7 +616,7 @@ func _line_card(b: Dictionary, d: Dictionary) -> void:
 		return
 	var cur: Dictionary = queue[0]
 	var total: int = int(cur["total"])
-	v.add_child(_lbl("%s · %d / %d" % [str(cur["product"]), int(cur["made"]), total], 26, 14, UiTheme.A_TEXT, true))
+	v.add_child(ProductPortrait.caption(str(cur.get("product_id", "")), _lbl("%s · %d / %d" % [str(cur["product"]), int(cur["made"]), total], 26, 14, UiTheme.A_TEXT, true), UiTheme.fs(38, 22)))
 	var bar_col: Color = UiTheme.A_ACTION if str(d["state"]) == "running" else UiTheme.A_LOCKED
 	v.add_child(_bar(clampf(float(d["order_ratio"]), 0.0, 1.0), bar_col, float(UiTheme.sp(6) if _compact else 12)))
 	if float(d["unit_secs"]) > 0.0 and int(cur["left"]) > 0:
@@ -760,7 +760,7 @@ func _view_racks(b: Dictionary) -> void:
 		_right.add_child(card)
 		var v: VBoxContainer = _vbox(card)
 		if bool(ed["busy"]):
-			v.add_child(_lbl("Emplacement %d · %s" % [li + 1, str(ed["product"])], 24, 13, UiTheme.A_TEXT, true))
+			v.add_child(ProductPortrait.caption(str(ed["product_id"]), _lbl("Emplacement %d · %s" % [li + 1, str(ed["product"])], 24, 13, UiTheme.A_TEXT, true), UiTheme.fs(38, 22)))
 			v.add_child(_bar(float(ed["ratio"]), UiTheme.A_ACTION, float(UiTheme.sp(6) if _compact else 12)))
 			_kv2(v, "Vendu", "%d / %d" % [int(ed["sold"]), int(ed["qty"])])
 			_kv2(v, "Prix", str(ed["price_text"]))
@@ -820,7 +820,7 @@ func _view_sale() -> void:
 				_render())
 			rb.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			rb.custom_minimum_size.y = UiTheme.tap() * 1.4
-			_right.add_child(rb)
+			_right.add_child(ProductPortrait.on_button(rb, pid, UiTheme.fs(36, 22)))
 		if shown == 0:
 			_right.add_child(_lbl("Aucun produit en stock%s." % (" compatible avec cet emplacement" if not _lock.is_empty() else ""), 20, 11, UiTheme.A_WARN))
 		var tr: ProductSheet = ProductSheet.new()
@@ -1020,8 +1020,16 @@ func _sec_zone() -> void:
 		var bv := VBoxContainer.new()
 		card.add_child(bv)
 		bv.add_child(_preview_button(str(d.id), "%s · %s" % [d.name, d.cost_text]))
-		_line(bv, str(d["recipe_text"]), 18)
+		_build_recipe(bv, d)
 		_right.add_child(card)
+
+
+func _build_recipe(parent: Control, item: Dictionary) -> void:
+	var raw: Variant = item.get("recipe")
+	if raw is Dictionary and not raw.is_empty():
+		parent.add_child(ProductPortrait.recipe(raw, "· %d h" % raw.cycle_hours, UiTheme.fs(18, 12)))
+	else:
+		_line(parent, str(item.recipe_text), 18)
 
 
 func _sec_build() -> void:
@@ -1041,7 +1049,7 @@ func _sec_build() -> void:
 		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		h.add_child(v)
 		v.add_child(_preview_button(str(d.id), str(d.name)))
-		_line(v, str(d["recipe_text"]), 18)
+		_build_recipe(v, d)
 		if d.get("favored", false):
 			_line(v, str(d.bonus_text), 18, UiTheme.GREEN)
 		var bid: String = str(d["id"])
@@ -1164,6 +1172,7 @@ func _warehouse_stock_card() -> void:
 		v.add_child(head)
 		var nm: Label = UiTheme.label(str(rd["name"]), 21, UiTheme.TEXT, 4)
 		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		head.add_child(ProductPortrait.make(str(rd.id), UiTheme.fs(38, 22)))
 		head.add_child(nm)
 		head.add_child(_abtn("Voir le stock", "secondary", func() -> void: inventory_requested.emit(str(rd.id))))
 		head.add_child(UiTheme.label("%d / %d" % [int(rd["qty"]), cap], 20, UiTheme.TEXT_SOFT, 3))

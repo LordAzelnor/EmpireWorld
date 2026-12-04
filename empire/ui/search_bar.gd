@@ -334,6 +334,8 @@ func _build_groups(fsz: int) -> void:
 		for it in shown:
 			var b := Button.new()
 			b.name = "Preview_%s_%d" % [gid, _rows.size()]
+			if it.has("product_id"):
+				ProductPortrait.on_button(b, str(it.product_id), fsz * 2)
 			b.focus_mode = Control.FOCUS_NONE
 			b.text = "%s — %s" % [str((it as Dictionary)["title"]), str((it as Dictionary)["sub"])]
 			b.clip_text = true

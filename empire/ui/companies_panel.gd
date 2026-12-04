@@ -236,6 +236,7 @@ func _enterprise_stock(e: Dictionary) -> Control:
 		v.add_child(holder)
 		var nl: Label = UiTheme.label("%s × %d" % [str(sd["name"]), int(sd["qty"])], UiTheme.fs(22, 14), UiTheme.GOLD if hl else UiTheme.TEXT, 4)
 		nl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(ProductPortrait.make(str(sd.id), UiTheme.fs(42, 24)))
 		row.add_child(nl)
 		row.add_child(UiTheme.label("%s l'unité" % str(sd["price_text"]), UiTheme.fs(18, 12), UiTheme.TEXT_SOFT, 3))
 		var sell := Button.new()
@@ -320,6 +321,7 @@ func _stock_card(stock: Array) -> Control:
 		v.add_child(row)
 		var name_l: Label = UiTheme.label(str(sd["name"]), 24, UiTheme.TEXT, 4)
 		name_l.custom_minimum_size = Vector2(200, 0)
+		row.add_child(ProductPortrait.make(str(sd.id), UiTheme.fs(42, 24)))
 		row.add_child(name_l)
 		var qty: Label = UiTheme.label("× %d" % int(sd["qty"]), 24, UiTheme.GOLD, 4)
 		qty.custom_minimum_size = Vector2(130, 0)

@@ -107,7 +107,8 @@ func setup(info: Dictionary, sel: Dictionary) -> void:
 		v = info["views"][prod]
 	for p in products:
 		var pid: String = str((p as Dictionary)["id"])
-		chips.add_child(_chip(str((p as Dictionary)["name"]), pid == prod, func() -> void: step_pressed.emit("product", {"id": pid})))
+		var button := _chip(str(p.name), pid == prod, func() -> void: step_pressed.emit("product", {"id": pid}))
+		chips.add_child(ProductPortrait.on_button(button, pid, UiTheme.fs(36, 22)))
 	var lines: Array = v["lines"]
 	var line_sel: int = int(sel.get("line", -1))
 	if lines.size() > 1:
