@@ -3,7 +3,13 @@ extends ColorRect
 ## Un appui sur le fond appartient à la fenêtre du dessus, même au niveau des icônes du HUD.
 signal dismissed
 
-var panel: Control
+const BlueprintPaper := preload("res://empire/ui/blueprint_paper.gd")
+
+var panel: Control:
+	set(value):
+		panel = value
+		if value != null:
+			BlueprintPaper.frame(value)
 var _tracking := false
 var _dragged := false
 var _start := Vector2.ZERO

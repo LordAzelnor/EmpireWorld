@@ -53,7 +53,7 @@ func _draw() -> void:
 	if _texture == null:
 		return
 	if _frame == null:
-		_frame = UiTheme.a_box(Color("#e1dbc2"), Color("#817952"), 0, 5, 0)
+		_frame = UiTheme.a_box(Color("#dde2dc"), Color("#7391a6"), 0, 5, 0)
 	var side := minf(size.x, size.y)
 	var rect := Rect2((size - Vector2.ONE * side) * 0.5, Vector2.ONE * side)
 	draw_style_box(_frame, rect)
