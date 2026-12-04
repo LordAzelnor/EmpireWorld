@@ -26,6 +26,12 @@ const NAV: Array = [
 ]
 
 const NAV_ART := {"map":"world", "companies":"firms", "market":"market", "employees":"staff", "finance":"finance", "ranking":"social"}
+static var _nav_textures := {}
+
+static func nav_texture(id: String) -> Texture2D:
+	if not _nav_textures.has(id):
+		_nav_textures[id] = load("res://empire/atlas/navigation/%s.webp" % NAV_ART[id])
+	return _nav_textures[id]
 
 var _unread_badge: Label
 var _level_label: Label
@@ -802,7 +808,7 @@ func set_nav(items: Array, active: String = "") -> void:
 		var icon: Control
 		if NAV_ART.has(id):
 			var illustration := TextureRect.new()
-			illustration.texture = load("res://empire/atlas/navigation/%s.webp" % NAV_ART[id])
+			illustration.texture = nav_texture(id)
 			illustration.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			illustration.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 			illustration.custom_minimum_size = Vector2(UiTheme.fs(102,32),UiTheme.fs(66,22))

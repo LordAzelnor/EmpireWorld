@@ -5,12 +5,16 @@ const ROOT := "res://empire/atlas/"
 const ORIGIN := Vector2(-180, -84)
 const STEP := 8
 const CACHE_SIZE := 96
+const CHUNK_BYTES := 512 * 1024
 const RELIEF := preload("res://empire/features/world_map/atlas_relief.svg")
 var _tiles: Dictionary
 var _cell_offsets: PackedInt32Array
 var _bounds: Array[Rect2]
 var _grid: Dictionary
 var _geometry: FileAccess
+var _geometry_size := 0
+var _bytes_loaded := 0
+var _resident := StreamPeerBuffer.new()
 var _cache: Dictionary = {}
 # Une grande fenêtre garde toutes ses tuiles visibles, même au-delà du cache de déplacement.
 var _visible_tiles := {}
@@ -19,18 +23,57 @@ var _biomes := BiomeMap.load_default()
 
 func _init() -> void:
 	_geometry = FileAccess.open_compressed(ROOT + "geometrie.bin", FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
-	_geometry.seek(_geometry.get_32())
-	var header: Dictionary = _geometry.get_var()
+	if _geometry == null:
+		return
+	var header_offset := _geometry.get_32()
+	if header_offset < 4 or header_offset >= _geometry.get_length():
+		return
+	_geometry.seek(header_offset)
+	var header: Variant = _geometry.get_var()
+	if not header is Dictionary or not header.has_all(["grid", "tiles", "cells", "bounds"]):
+		return
 	_grid = header.grid
 	_tiles = header.tiles
 	_cell_offsets = header.cells
 	_bounds = header.bounds
+	_geometry_size = _geometry.get_length()
+
+func chunks_to_load() -> int:
+	return ceili(float(_geometry_size - _bytes_loaded) / CHUNK_BYTES)
+
+## Le plan complet reste en mémoire. Les maillages de détail utilisent toujours le cache borné.
+func load_next_chunk() -> bool:
+	if _geometry == null:
+		return false
+	if _bytes_loaded == 0:
+		_resident.resize(_geometry_size)
+	_geometry.seek(_bytes_loaded)
+	var length := mini(CHUNK_BYTES, _geometry_size - _bytes_loaded)
+	var data := _geometry.get_buffer(length)
+	if data.size() != length or _resident.put_data(data) != OK:
+		return false
+	_bytes_loaded += length
+	if _bytes_loaded == _geometry_size:
+		_geometry = null
+	return true
+
+func _read_at(offset: int) -> Variant:
+	if _geometry != null:
+		_geometry.seek(offset)
+		return _geometry.get_var()
+	_resident.seek(offset)
+	return _resident.get_var()
+
+func prepare_region(center: Vector2) -> bool:
+	var key := Vector2i(((center - ORIGIN) / STEP).floor())
+	if _tiles.has(key):
+		return not _tile(key).is_empty()
+	return true  # Une pastille peut être centrée en mer.
 
 func _tile(key: Vector2i) -> Dictionary:
 	if _cache.has(key):
 		return _cache[key]
-	_geometry.seek(_tiles[key])
-	var tile: Dictionary = _geometry.get_var()
+	var tile: Dictionary = _read_at(_tiles[key])
 	var points: PackedVector2Array = tile.points
 	tile.mesh = ArrayMesh.new()
 	if not points.is_empty():
@@ -95,8 +138,7 @@ func _relief(layer: CanvasItem, view: Rect2, zoom: float) -> void:
 func _rings(pid: int) -> Array:
 	if _cadastre.has(pid):
 		return _cadastre[pid]
-	_geometry.seek(_cell_offsets[pid])
-	var rings: Array = _geometry.get_var()
+	var rings: Array = _read_at(_cell_offsets[pid])
 	_cadastre[pid] = rings
 	return rings
 

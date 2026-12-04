@@ -19,21 +19,28 @@ static func index_in(profile: Dictionary) -> int:
 	return int(value) if value != null else 0
 
 
+static func prepare() -> bool:
+	if _image == null:
+		var atlas: Texture2D = load(ATLAS_PATH) as Texture2D
+		if atlas == null:
+			return false
+		_image = atlas.get_image()
+		if _image == null:
+			return false
+		if _image.is_compressed() and _image.decompress() != OK:
+			_image = null
+			return false
+	return true
+
+
 ## Texture de l'avatar `index` (1 à 100), ou null (0 ou hors plage).
 static func texture(index: int) -> Texture2D:
 	if index < 1 or index > COUNT:
 		return null
 	if _cache.has(index):
 		return _cache[index]
-	if _image == null:
-		var atlas: Texture2D = load(ATLAS_PATH) as Texture2D
-		if atlas == null:
-			return null
-		_image = atlas.get_image()
-		if _image == null:
-			return null
-		if _image.is_compressed():
-			_image.decompress()
+	if not prepare():
+		return null
 	var i: int = index - 1
 	var tex: ImageTexture = ImageTexture.create_from_image(_image.get_region(Rect2i((i % COLS) * CELL, (i / COLS) * CELL, CELL, CELL)))
 	_cache[index] = tex

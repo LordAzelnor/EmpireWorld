@@ -192,7 +192,9 @@ func _make_layer(painter: Callable) -> Layer:
 	return l
 
 
-func set_world(world: Dictionary, rs: Ruleset) -> void:
+func set_world(world: Dictionary, rs: Ruleset, prepared_ink: AtlasInk = null) -> void:
+	if prepared_ink != null:
+		_ink = prepared_ink
 	_land_view = Rect2()
 	for marker: ParcelMarker in _markers.values():
 		marker.hide()

@@ -32,13 +32,18 @@ static func region(index: int) -> Rect2:
 	return Rect2(Vector2((i % COLS) * CELL, (i / COLS) * CELL), Vector2(CELL, CELL))
 
 
-func _draw() -> void:
+static func atlas_texture() -> Texture2D:
 	if _atlas == null:
 		_atlas = load(ATLAS_PATH) as Texture2D
+	return _atlas
+
+
+func _draw() -> void:
+	var atlas := atlas_texture()
 	var r := Rect2(Vector2.ZERO, size)
 	draw_style_box(UiTheme.box(UiTheme.NAVY, 4, 0, frame_color, false), r)
-	if _atlas != null:
-		draw_texture_rect_region(_atlas, r.grow(-3), region(portrait))
+	if atlas != null:
+		draw_texture_rect_region(atlas, r.grow(-3), region(portrait))
 	draw_style_box(_frame(), r)
 	if rarity != "":
 		var f: Font = get_theme_default_font()

@@ -26,6 +26,10 @@ var _map: WorldMapView
 var _chat: ChatDock
 var _hud: Hud
 var _loading: WorldLoadingScreen
+var _startup_ink: AtlasInk
+var _graphics_jobs: Array[Callable] = []
+var _common_graphics_count := 0
+var _graphics_error := ""
 var _selected_parcel: int = -1
 var _founding: FoundingDialog = null
 var _open_region_index: int = -1
@@ -71,6 +75,7 @@ func _ready() -> void:
 		await get_tree().process_frame
 		if not is_inside_tree() or is_queued_for_deletion():
 			return
+	_queue_common_graphics()
 	var server_url: String = _online_url()
 	if server_url != "":
 		await _enter_online(server_url)
@@ -333,6 +338,8 @@ func _go_back() -> bool:
 
 func _process(_dt: float) -> void:
 	if _missions_dock == null:
+		if _world.is_empty() and not _graphics_jobs.is_empty():
+			_load_graphics_batch()
 		return
 	var world_view: bool = _open_region_index < 0 and not (_parcel_view != null and is_instance_valid(_parcel_view)) \
 		and not (_panel != null and is_instance_valid(_panel)) and not (_info_panel != null and is_instance_valid(_info_panel)) \
@@ -353,23 +360,45 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
+func _queue_common_graphics() -> void:
+	_startup_ink = AtlasInk.new()
+	if _startup_ink.chunks_to_load() == 0:
+		_graphics_error = "Impossible de charger la géométrie de la carte."
+		return
+	_graphics_jobs.append(EmployeePortrait.atlas_texture)
+	if DisplayServer.get_name() != "headless":
+		_graphics_jobs.append(AvatarAtlas.prepare)
+	for id: String in Hud.NAV_ART:
+		_graphics_jobs.append(Hud.nav_texture.bind(id))
+	for kind: int in UiIcon.ATLAS_ICONS:
+		_graphics_jobs.append(UiIcon.atlas_texture.bind(kind))
+	for id: String in ParcelArtCatalog.entries():
+		_graphics_jobs.append(ParcelArtCatalog.texture.bind(id))
+	for chunk in _startup_ink.chunks_to_load():
+		_graphics_jobs.append(_startup_ink.load_next_chunk)
+	_common_graphics_count = _graphics_jobs.size()
+
+
+## Utilisé aussi pendant l'attente de la session en ligne. Chaque ressource rejoint le cache du jeu.
+func _load_graphics_batch() -> void:
+	var deadline := Time.get_ticks_usec() + 8000
+	while not _graphics_jobs.is_empty():
+		var job: Callable = _graphics_jobs.pop_front()
+		if not job.call():
+			_graphics_error = "Impossible de charger une ressource graphique du monde."
+			_graphics_jobs.clear()
+			return
+		if Time.get_ticks_usec() >= deadline:
+			return
+
+
 func _start() -> void:
 	var rs: Ruleset = DataRegistry.ruleset
-	# Trois étapes locales mesurables : préparer les données, construire la carte, ouvrir le jeu.
-	const STEPS := 3
-	var frame_start := Time.get_ticks_msec()
-	_loading.set_progress(0, STEPS)
 	if Authority.is_remote:
 		SEED = (Authority.current as RemoteAuthority).world_seed
 	Authority.current.start(rs, SEED, SAVE_PATH)
 	if Authority.current is LocalAuthority and not Authority.current.load_error.is_empty():
-		_close_loading()
-		var error_label := UiTheme.label(Authority.current.load_error, 36, UiTheme.TEXT, 8)
-		add_child(error_label)
-		error_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		error_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		error_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		error_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_show_load_error(Authority.current.load_error)
 		return
 	if Authority.current.has_method("apply_offline"):
 		_offline_report = Authority.current.apply_offline(Time.get_unix_time_from_system())
@@ -378,12 +407,24 @@ func _start() -> void:
 		var d: Dictionary = p
 		_parcels_by_id[int(d["id"])] = d
 
-	_loading.set_progress(1, STEPS)
-	if Time.get_ticks_msec() - frame_start >= 16:
+	if not _graphics_error.is_empty():
+		_show_load_error(_graphics_error)
+		return
+	for region: Dictionary in _world.regions:
+		_graphics_jobs.append(_startup_ink.prepare_region.bind(Vector2(region.cx, region.cy)))
+
+	# Les trois autres unités sont les données du monde, la construction de la vue et son premier rendu.
+	var total := _common_graphics_count + int(_world.regions.size()) + 3
+	while not _graphics_jobs.is_empty():
+		_loading.set_progress(total - 2 - _graphics_jobs.size(), total)
 		await get_tree().process_frame
 		if not is_inside_tree() or is_queued_for_deletion():
 			return
-		frame_start = Time.get_ticks_msec()
+		_load_graphics_batch()
+		if not _graphics_error.is_empty():
+			_show_load_error(_graphics_error)
+			return
+	_loading.set_progress(total - 2, total)
 	_map = WorldMapView.new()
 	_map.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(_map)
@@ -462,13 +503,8 @@ func _start() -> void:
 	_hud.purchase_requested.connect(_buy_parcel)
 	_hud.modal_choice.connect(_on_modal_choice)
 	_hud.card_changed.connect(func() -> void: _refresh_tutorial(_state()))
-	_map.set_world(_world, rs)
-
-	_loading.set_progress(2, STEPS)
-	if Time.get_ticks_msec() - frame_start >= 16:
-		await get_tree().process_frame
-		if not is_inside_tree() or is_queued_for_deletion():
-			return
+	_map.set_world(_world, rs, _startup_ink)
+	_startup_ink = null
 	for event_type in WORLD_EVENTS:
 		EventBus.subscribe(event_type, _on_game_event)
 	_clock_last = GameClock.tick
@@ -481,8 +517,25 @@ func _start() -> void:
 		_show_founding()
 	elif not OS.get_cmdline_user_args().has("--out"):
 		_offline_summary(_offline_report)
+	_loading.set_progress(total - 1, total)
+	if DisplayServer.get_name() != "headless":
+		await RenderingServer.frame_post_draw
+		if not is_inside_tree() or is_queued_for_deletion():
+			return
 	is_ready = true
 	_close_loading()
+
+
+func _show_load_error(reason: String) -> void:
+	_graphics_jobs.clear()
+	_startup_ink = null
+	_close_loading()
+	var error_label := UiTheme.label(reason, 36, UiTheme.TEXT, 8)
+	add_child(error_label)
+	error_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	error_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	error_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	error_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 
 func _exit_tree() -> void:

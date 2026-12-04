@@ -26,7 +26,8 @@ func _run() -> void:
 	var region_continents := {}   # région → continents de ses parcelles (une région ne mélange pas deux continents)
 	var names := DataLoader.load_json(ParcelAtlas.ROOT + "noms.json")
 	var shapes := DataLoader.load_json(ParcelAtlas.ROOT + "parcelles.json")
-	var ink := AtlasInk.new()
+	var ink: AtlasInk = game._map._ink
+	check(ink != null and ink.chunks_to_load() == 0 and ink._geometry == null, "atlas intégral en mémoire avant le premier zoom")
 	var geometry := FileAccess.open_compressed(ParcelAtlas.ROOT + "geometrie.bin", FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
 	geometry.seek(geometry.get_32())
 	var header: Dictionary = geometry.get_var()

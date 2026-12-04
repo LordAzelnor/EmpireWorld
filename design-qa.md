@@ -1,6 +1,6 @@
 # EW-011 · Chargement du monde
 
-La comparaison avec `maquette-chargement.png` a été faite à 1 672 × 941 pixels. Le logo industriel fourni et la barre occupent la même position que sur la référence. Le halo du globe et le contraste des côtes ont été ajustés après la première capture. Le rendu affiche 67 % pour deux étapes locales terminées sur trois. [Rendu sur ordinateur](captures/chargement/ordinateur.png)
+La comparaison avec `maquette-chargement.png` a été faite à 1 672 × 941 pixels. Le logo industriel fourni et la barre occupent la même position que sur la référence. Le halo du globe et le contraste des côtes ont été ajustés après la première capture. La capture utilise deux unités de travail sur trois pour vérifier l’affichage de 67 %. En jeu, la progression tient compte des ressources graphiques chargées, des blocs de géométrie lus et des régions préparées. La carte et son interface sont dessinées sous l’écran avant son retrait. [Rendu sur ordinateur](captures/chargement/ordinateur.png)
 
 À 390 × 844, une astuce tient sur deux lignes et la barre reste fixe. À 844 × 390, Chrome affiche le segment indéterminé sans pourcentage. Avec la réduction des animations activée dans le navigateur, deux captures prises pendant le même message sont identiques et le texte suivant apparaît à l’heure prévue. [Portrait](captures/chargement/portrait.png) · [Paysage Web](captures/chargement/paysage-web.png)
 

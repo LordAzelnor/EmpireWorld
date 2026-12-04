@@ -111,13 +111,17 @@ const ATLAS_ICONS := {
 	Kind.LOCK: "lock", Kind.CLOSE: "x", Kind.BACK: "left", Kind.HOME: "home", Kind.PLUS: "plus",
 	Kind.MINUS: "minus", Kind.LEAF: "leaf", Kind.PICKAXE: "pick", Kind.SHOP: "market", Kind.CHAT: "chat", Kind.BELL: "bell", Kind.BOLT: "bolt", Kind.NEXT: "right", Kind.DOWN: "down"}
 static var _icons: Dictionary = {}
+
+static func atlas_texture(k: Kind) -> Texture2D:
+	if not _icons.has(k):
+		_icons[k] = load("res://empire/atlas/pictogrammes/%s.svg" % ATLAS_ICONS[k])
+	return _icons[k]
+
 func _draw() -> void:
 	_s = minf(size.x, size.y)
 	_o = Vector2((size.x - _s) / 2.0, (size.y - _s) / 2.0)
 	if ATLAS_ICONS.has(kind):
-		if not _icons.has(kind):
-			_icons[kind] = load("res://empire/atlas/pictogrammes/%s.svg" % ATLAS_ICONS[kind])
-		draw_texture_rect(_icons[kind], Rect2(_o, Vector2.ONE * _s), false)
+		draw_texture_rect(atlas_texture(kind), Rect2(_o, Vector2.ONE * _s), false)
 		return
 	_shadow = true
 	_shape()
