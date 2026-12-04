@@ -1937,13 +1937,7 @@ func _building_info(rs: Ruleset, st: GameState, b: Dictionary) -> Dictionary:
 	var def: Dictionary = rs.building(str(b["type"]))
 	var recipe: Dictionary = {"cycle_hours": 1, "inputs": [], "outputs": []} if rs.is_sales(def) else rs.recipe_for(b)
 	var cycle: int = int(recipe["cycle_hours"])
-	var ins: PackedStringArray = PackedStringArray()
-	for i in recipe["inputs"]:
-		ins.append("%d %s" % [int((i as Dictionary)["qty"]), rs.product_name(str((i as Dictionary)["product"]))])
-	var outs: PackedStringArray = PackedStringArray()
-	for o in recipe["outputs"]:
-		outs.append("%d %s" % [int((o as Dictionary)["qty"]), rs.product_name(str((o as Dictionary)["product"]))])
-	var recipe_text: String = "%s → %s en %d h (lot de référence, fabriqué unité par unité)" % [", ".join(ins) if not ins.is_empty() else "Rien", ", ".join(outs), cycle]
+	var recipe_suffix := "en %d h (lot de référence, fabriqué unité par unité)" % cycle
 	var status: String
 	var team: Array = st.team_of(int(b["id"]))
 	var family: String = str(def["family"])
@@ -1971,10 +1965,8 @@ func _building_info(rs: Ruleset, st: GameState, b: Dictionary) -> Dictionary:
 		status = "En production · %d/%d ligne%s" % [n_run, lines_n, "s" if lines_n > 1 else ""]
 	else:
 		status = "À l'arrêt · intrants ou énergie manquants"
-	if rs.is_sales(def):
-		recipe_text = "Vend tes produits finis aux clients PNJ"
-	elif not team.is_empty():
-		recipe_text += " · rendement %d %%" % (yield_pm / 10)
+	if not team.is_empty():
+		recipe_suffix += " · rendement %d %%" % (yield_pm / 10)
 	var posts: Array = []
 	for e in st.employees:
 		var ed: Dictionary = e
@@ -1987,7 +1979,7 @@ func _building_info(rs: Ruleset, st: GameState, b: Dictionary) -> Dictionary:
 		posts.append({})
 	return {"level": int(b["level"]), "building_id": int(b["id"]), "posts": posts, "team_text": "%d/%d postes" % [team.size(), slots],
 		"name": str(def["name"]), "status": status, "ratio": ratio if working else 0.0,
-		"recipe_text": recipe_text, "running": n_run > 0 and working}
+		"recipe": {} if rs.is_sales(def) else recipe, "recipe_suffix": recipe_suffix, "recipe_text": "Vend tes produits finis aux clients PNJ" if rs.is_sales(def) else "", "running": n_run > 0 and working}
 
 
 ## Énergie (millièmes) en texte : « 0,2 », « 12 ».
@@ -2259,7 +2251,7 @@ func _market_info(st: GameState) -> Dictionary:
 				var small: int = mini(10, int(ld["qty"])) * int(ld["unit_cents"])
 				var lot_price := TradeRules.settlement(rs, total)
 				var small_price := TradeRules.settlement(rs, small)
-				offers_p.append({"listing_id": int(ld["id"]), "family": rs.product_family(str(ld["product"])), "price_cents": int(ld["unit_cents"]), "name": rs.product_name(str(ld["product"])), "seller": str(ld["seller_name"]), "qty": int(ld["qty"]),
+				offers_p.append({"product": ld.product, "listing_id": int(ld["id"]), "family": rs.product_family(str(ld["product"]), true), "price_cents": int(ld["unit_cents"]), "name": rs.product_name(str(ld["product"])), "seller": str(ld["seller_name"]), "qty": int(ld["qty"]),
 					"unit_text": Money.format_short(int(ld["unit_cents"])), "total_text": Money.format_short(lot_price.debit), "quote": TradeRules.quote_text(lot_price, true), "small_quote": TradeRules.quote_text(small_price, true),
 					"delta_pct": (float(ld["unit_cents"]) / float(maxi(ref, 1)) - 1.0) * 100.0, "affordable": st.cash() >= int(lot_price.debit), "left_text": _npc_left_text(st) if str(ld["seller"]) == "npc" else "Expire dans %s" % _hours_text(maxi(int(ld.get("expires", st.tick)) - st.tick, 0)),
 					"small_text": Money.format_short(small_price.debit), "small_affordable": st.cash() >= int(small_price.debit)})
@@ -2284,7 +2276,7 @@ func _market_info(st: GameState) -> Dictionary:
 			else:
 				title = str((ld["employee"] as Dictionary)["name"])
 				detail = "carte employé"
-			mine.append({"family": rs.product_family(str(ld["product"])) if kind == "product" else str((ld["employee"] as Dictionary)["spec"]), "listing_id": int(ld["id"]), "kind": kind, "title": title, "detail": detail, "price_text": Money.format_short(total),
+			mine.append({"product": ld.get("product", ""), "family": rs.product_family(str(ld["product"]), true) if kind == "product" else str((ld["employee"] as Dictionary)["spec"]), "listing_id": int(ld["id"]), "kind": kind, "title": title, "detail": detail, "price_text": Money.format_short(total),
 				"hours_left": maxi(int(ld.get("expires", st.tick)) - st.tick, 0), "left_text": "Expire dans %s" % _hours_text(maxi(int(ld.get("expires", st.tick)) - st.tick, 0))})
 	var stock: Array = []
 	for p in rs.products:
@@ -2292,7 +2284,7 @@ func _market_info(st: GameState) -> Dictionary:
 		var qty: int = st.stock(str(pd["id"]))
 		if qty > 0:
 			var c: Dictionary = _product_cours(rs, st, str(pd["id"]))
-			stock.append({"family": rs.product_family(str(pd["id"])), "price_cents": int(c["price"]), "id": str(pd["id"]), "name": str(pd["name"]), "qty": qty, "detail": _holders_text(st, str(pd["id"])), "price_text": Money.format_short(int(c["price"])) + " / u.",
+			stock.append({"family": rs.product_family(str(pd["id"]), true), "price_cents": int(c["price"]), "id": str(pd["id"]), "name": str(pd["name"]), "qty": qty, "detail": _holders_text(st, str(pd["id"])), "price_text": Money.format_short(int(c["price"])) + " / u.",
 				"change_pct": float(c["change"]), "hist": c["hist"]})
 	var team: Array = []
 	for e in st.employees:
@@ -2406,7 +2398,7 @@ func _activity_sites(rs: Ruleset, st: GameState, pid: int) -> Array:
 		var open := slot < st.available_sites(pid)
 		var site := {"open": open, "requirement": "" if open else st.site_requirement(rs, pid, slot)}
 		if not b.is_empty():
-			site.merge({"id": b.id, "type": b.type, "name": rs.building(str(b.type)).name, "level": b.level,
+			site.merge({"id": b.id, "type": b.type, "family": rs.building(str(b.type)).family, "name": rs.building(str(b.type)).name, "level": b.level,
 				"bonus_text": rs.effects_text(b.get("effects",{})), "favored": b.get("favored", false), "active": false, "workers": 0})
 			var def := rs.building(str(b.type))
 			for li in b.lines.size():
@@ -2468,7 +2460,7 @@ func _parcel_view_info(st: GameState, pid: int, slot: int = 0) -> Dictionary:
 			for bdef in rs.buildings_for(fam):
 				buildable.append({"id": str(bdef["id"]), "name": str(bdef["name"]), "level": maxi(rs.family_unlock_level(fam), int(bdef["unlock_level"])), "level_ok": maxi(rs.family_unlock_level(fam), int(bdef["unlock_level"])) <= st.level(),
 					"available": bdef["recipe"] != null or rs.is_sales(bdef), "cost_text": Money.format_short(int(bdef["cost_cents"])), "affordable": st.cash() >= int(bdef["cost_cents"]),
-					"bonus_text": rs.effects_text(rs.site_effects(parcel,fam)), "favored": rs.terrain_favors(parcel, fam), "recipe_text": _recipe_text(rs, bdef) if bdef["recipe"] != null or rs.is_sales(bdef) else "Bientôt disponible"})
+					"bonus_text": rs.effects_text(rs.site_effects(parcel,fam)), "favored": rs.terrain_favors(parcel, fam), "recipe": bdef.recipe, "recipe_text": _recipe_text(rs, bdef) if bdef["recipe"] != null or rs.is_sales(bdef) else "Bientôt disponible"})
 		info["buildable"] = buildable
 		info["stats"] = _stats_sections(rs, st, eid, {}, "") if eid >= 0 else []
 		return info
@@ -2744,7 +2736,7 @@ func _product_sale_info(rs: Ruleset, st: GameState, pid: String) -> Dictionary:
 		if str(ld["seller"]) != "player" or str(ld["kind"]) != "product" or str(ld["product"]) != pid:
 			continue
 		m_reserved += int(ld["qty"])
-		listings.append({"id": int(ld["id"]), "name": pname, "qty": int(ld["qty"]), "qty0": maxi(int(ld.get("qty0", ld["qty"])), int(ld["qty"])), "sold": int(ld.get("sold", 0)),
+		listings.append({"product_id": pid, "id": int(ld["id"]), "name": pname, "qty": int(ld["qty"]), "qty0": maxi(int(ld.get("qty0", ld["qty"])), int(ld["qty"])), "sold": int(ld.get("sold", 0)),
 			"earned_text": Money.format_short(int(ld.get("earned", 0))), "unit_text": Money.format_short(int(ld["unit_cents"])),
 			"left_text": "expire dans %s" % _hours_text(maxi(int(ld.get("expires", st.tick)) - st.tick, 0)),
 			"rate_milli": int(Authority.current.call("market_flow_rate_milli", ld))})
@@ -2786,7 +2778,7 @@ func _product_sale_info(rs: Ruleset, st: GameState, pid: String) -> Dictionary:
 					speed_text = "Écoulement nul : plus personne n'achète à ce prix, baisse-le."
 				else:
 					speed_text = "≈ %s unités / h · fin dans ≈ %s" % [str(snappedf(float(rate) / 1000.0, 0.1)), _hours_text(int(ceil(float(sale["left"]) * 1000.0 / float(rate))))]
-				sales.append({"parcel_id": int(b["parcel_id"]), "building_id": int(b.id), "line": li, "label": label, "name": pname, "qty0": int(sale["qty"]), "left": int(sale["left"]), "sold": int(sale["qty"]) - int(sale["left"]),
+				sales.append({"product_id": pid, "parcel_id": int(b["parcel_id"]), "building_id": int(b.id), "line": li, "label": label, "name": pname, "qty0": int(sale["qty"]), "left": int(sale["left"]), "sold": int(sale["qty"]) - int(sale["left"]),
 					"unit_text": Money.format_short(int(sale["unit_cents"])), "earned_text": Money.format_short(int(sale["earned"])), "speed_text": speed_text, "speed_ok": rate > 0})
 			if compat:
 				var free: bool = sale.is_empty()

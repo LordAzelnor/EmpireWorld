@@ -62,17 +62,22 @@ func _init() -> void:
 	dim.color = Color(0.03, 0.06, 0.12, 0.72)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(dim)
-	var center := CenterContainer.new()
+	var compact := UiTheme.compact_mode()
+	var center: Container = MarginContainer.new() if compact else CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	center.offset_top = UiTheme.modal_top()   # téléphone : sous la barre du haut
+	if compact:
+		center.offset_left = ChatDock.tab_target().x + UiTheme.sp(3) if UiTheme.window_size().aspect() > 1 else UiTheme.sp(8)
+		center.offset_right = -UiTheme.sp(8)
+		center.offset_bottom = -UiTheme.sp(4)
 	add_child(center)
 	var card := PanelContainer.new()
 	dim.panel = card
 	card.add_theme_stylebox_override("panel", UiTheme.panel(UiTheme.NAVY, 30))
 	center.add_child(card)
 	var outer := VBoxContainer.new()
-	outer.custom_minimum_size = Vector2(UiTheme.modal_w(1240), 0)
+	outer.custom_minimum_size.x = 0 if compact else UiTheme.modal_w(1240)
 	outer.add_theme_constant_override("separation", 12)
 	card.add_child(outer)
 
@@ -108,6 +113,7 @@ func _init() -> void:
 	outer.add_child(_bar_holder)
 
 	var cols := HBoxContainer.new()
+	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	cols.add_theme_constant_override("separation", 18)
 	outer.add_child(cols)
 	var lv := VBoxContainer.new()
@@ -118,6 +124,7 @@ func _init() -> void:
 	lv.add_child(head)
 	_left_title = UiTheme.label("", 24, UiTheme.TEXT, 5)
 	_left_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_left_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	head.add_child(_left_title)
 	_search_edit = LineEdit.new()
 	_search_edit.placeholder_text = "Rechercher…"
@@ -138,7 +145,8 @@ func _init() -> void:
 	head.add_child(_sort_btn)
 	var ls := ScrollContainer.new()
 	UiTheme.touch_scroll(ls)
-	ls.custom_minimum_size = Vector2(0, UiTheme.modal_h(500, 480))
+	ls.custom_minimum_size.y = 0 if compact else 500
+	ls.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	ls.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	lv.add_child(ls)
 	_left = VBoxContainer.new()
@@ -148,7 +156,7 @@ func _init() -> void:
 
 	var rs := ScrollContainer.new()
 	UiTheme.touch_scroll(rs)
-	rs.custom_minimum_size = Vector2(760 if UiTheme.compact_mode() else 500, UiTheme.modal_h(530, 350))
+	rs.custom_minimum_size = Vector2(UiTheme.view_size().x * 0.33 if compact else 500.0, 0.0 if compact else 530.0)
 	rs.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	cols.add_child(rs)
 	_right = VBoxContainer.new()
@@ -303,18 +311,28 @@ func _product_offer(o: Dictionary) -> Control:
 	card.add_child(h)
 	var left := VBoxContainer.new()
 	left.custom_minimum_size = Vector2(250, 0)
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(left)
-	left.add_child(UiTheme.label(str(o["name"]), 28, UiTheme.TEXT, 5))
-	left.add_child(UiTheme.label("%s · %d en vente" % [str(o["seller"]), int(o["qty"])], 17, UiTheme.TEXT_SOFT, 3))
+	var product_name := UiTheme.label(str(o["name"]), 28, UiTheme.TEXT, 5)
+	product_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	product_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left.add_child(ProductPortrait.caption(str(o.get("product", "")), product_name, 64))
+	var seller := UiTheme.label("%s · %d en vente" % [str(o["seller"]), int(o["qty"])], 17, UiTheme.TEXT_SOFT, 3)
+	seller.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	left.add_child(seller)
 	left.add_child(UiTheme.label(str(o.get("left_text", "")), 15, UiTheme.TEXT_SOFT, 2))
 	var mid := VBoxContainer.new()
 	mid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(mid)
 	mid.add_child(UiTheme.label(str(o["unit_text"]) + " / u.", 28, UiTheme.GOLD, 5))
 	mid.add_child(_delta_chip(float(o["delta_pct"]), "vs cours"))
-	mid.add_child(UiTheme.label("Lot · " + str(o.get("quote", "")), 17, UiTheme.TEXT_SOFT))
+	var lot := UiTheme.label("Lot · " + str(o.get("quote", "")), 17, UiTheme.TEXT_SOFT)
+	lot.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	mid.add_child(lot)
 	if int(o.qty) > 10:
-		mid.add_child(UiTheme.label("10 unités · " + str(o.get("small_quote", "")), 17, UiTheme.TEXT_SOFT))
+		var ten := UiTheme.label("10 unités · " + str(o.get("small_quote", "")), 17, UiTheme.TEXT_SOFT)
+		ten.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		mid.add_child(ten)
 	var btns := VBoxContainer.new()
 	btns.add_theme_constant_override("separation", 6)
 	h.add_child(btns)
@@ -374,7 +392,9 @@ func _stock_row(s: Dictionary) -> Control:
 	var left := VBoxContainer.new()
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(left)
-	left.add_child(UiTheme.label("%s  × %d" % [str(s["name"]), int(s["qty"])], 24, UiTheme.TEXT, 5))
+	var name_label := UiTheme.label("%s  × %d" % [str(s.name), int(s.qty)], 24, UiTheme.TEXT, 5)
+	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	left.add_child(ProductPortrait.caption(str(s.id), name_label, 46))
 	var avail: String = "Disponible au total : %d" % int(s["qty"])
 	if str(s.get("detail", "")) != "":
 		avail += "\n" + str(s["detail"])
@@ -383,7 +403,9 @@ func _stock_row(s: Dictionary) -> Control:
 	al.custom_minimum_size = Vector2(200, 0)
 	left.add_child(al)
 	var pct: float = float(s["change_pct"])
-	left.add_child(UiTheme.label("Cours %s %s %.1f %%" % [str(s["price_text"]), "▲" if pct >= 0.0 else "▼", absf(pct)], 17, UiTheme.GREEN if pct >= 0.0 else UiTheme.RED, 3))
+	var rate := UiTheme.label("Cours %s %s %.1f %%" % [str(s["price_text"]), "▲" if pct >= 0.0 else "▼", absf(pct)], 17, UiTheme.GREEN if pct >= 0.0 else UiTheme.RED, 3)
+	rate.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	left.add_child(rate)
 	var spark := Sparkline.new()
 	spark.custom_minimum_size = Vector2(110, 52)
 	spark.values = s["hist"]
@@ -426,8 +448,12 @@ func _my_listing_row(l: Dictionary) -> Control:
 	var left := VBoxContainer.new()
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(left)
-	left.add_child(UiTheme.label(str(l["title"]), 21, UiTheme.TEXT, 4))
-	left.add_child(UiTheme.label("%s · %s" % [str(l["price_text"]), str(l["detail"])], 16, UiTheme.GOLD, 3))
+	var title := UiTheme.label(str(l.title), 21, UiTheme.TEXT, 4)
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	left.add_child(ProductPortrait.caption(str(l.get("product", "")), title, 46) if l.kind == "product" else title)
+	var detail := UiTheme.label("%s · %s" % [str(l["price_text"]), str(l["detail"])], 16, UiTheme.GOLD, 3)
+	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	left.add_child(detail)
 	left.add_child(UiTheme.label(str(l.get("left_text", "")), 15, UiTheme.ORANGE if int(l.get("hours_left", 99)) <= 12 else UiTheme.TEXT_SOFT, 2))
 	var lid: int = int(l["listing_id"])
 	h.add_child(_btn("Prix", UiTheme.BLUE, 90, 46, func() -> void: relist_pressed.emit(lid), 18))

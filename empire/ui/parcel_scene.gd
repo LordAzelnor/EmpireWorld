@@ -28,6 +28,7 @@ var _foreground: Texture2D
 var _model: Texture2D
 var _frame := Rect2()
 var _pads: Array = []
+var _layers: Array = []
 var _smoke := Vector2.INF
 var _workers := 0
 var _active := false
@@ -138,6 +139,14 @@ func configure(info: Dictionary, selected: int, preview: String = "") -> void:
 	_pads.clear()
 	for pad: Dictionary in info.get("hq_pads", []):
 		_pads.append({"tex": _texture("buildings/" + str(pad.kind)), "frame": _level_frame(int(pad.level))} if pad.has("kind") else {})
+	_layers = ParcelDecor.pieces(info, biome)
+	if _sites.is_empty() and _model:
+		_layers.append({"model": true, "y": MODEL_ANCHOR.y})
+	for i in _sites.size():
+		_layers.append({"site": i, "y": ACTIVITY_CENTERS[i].y})
+	for i in _pads.size():
+		_layers.append({"pad": i, "y": PAD_CENTERS[i].y})
+	_layers.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.y < b.y)
 	_view_changed()
 	_refresh_motion()
 
@@ -289,26 +298,31 @@ func _draw() -> void:
 	draw_set_transform(_origin(), 0, Vector2.ONE * _scale_factor())
 	if _ground:
 		draw_texture_rect(_ground, BOARD, false)
-	if _sites.is_empty():
-		if _model:
-			draw_texture_rect_region(_model, BUILDING, _frame)
-	else:
-		for i in _sites.size():
-			_draw_site(i)
-		draw_set_transform(_origin(), 0, Vector2.ONE * _scale_factor())
-	for i in _pads.size():
-		var c: Vector2 = PAD_CENTERS[i]
-		var pad: Dictionary = _pads[i]
-		if pad.is_empty():
-			var points := PackedVector2Array([c + Vector2(-32,0), c + Vector2(0,-14), c + Vector2(32,0), c + Vector2(0,14), c + Vector2(-32,0)])
-			draw_colored_polygon(points.slice(0,4), Color("#d3c7a6bb"))
-			draw_polyline(points, Color("#80744f"), 1.4, true)
-			draw_line(c - Vector2(4,0), c + Vector2(4,0), UiTheme.NAVY, 1.8)
-			draw_line(c - Vector2(0,4), c + Vector2(0,4), UiTheme.NAVY, 1.8)
-		elif pad.tex:
-			draw_texture_rect_region(pad.tex, Rect2(c - Vector2(60, 67), Vector2(120,90)), pad.frame)
 	if _foreground:
 		draw_texture_rect(_foreground, BOARD, false)
+	for layer: Dictionary in _layers:
+		draw_set_transform(_origin(), 0, Vector2.ONE * _scale_factor())
+		if layer.has("decor"):
+			draw_texture_rect(layer.tex, layer.rect, false)
+		elif layer.has("site"):
+			_draw_site(int(layer.site))
+		elif layer.has("pad"):
+			_draw_pad(int(layer.pad))
+		else:
+			draw_texture_rect_region(_model, BUILDING, _frame)
+
+
+func _draw_pad(i: int) -> void:
+	var c: Vector2 = PAD_CENTERS[i]
+	var pad: Dictionary = _pads[i]
+	if pad.is_empty():
+		var points := PackedVector2Array([c + Vector2(-32,0), c + Vector2(0,-14), c + Vector2(32,0), c + Vector2(0,14), c + Vector2(-32,0)])
+		draw_colored_polygon(points.slice(0,4), Color("#d3c7a6bb"))
+		draw_polyline(points, Color("#80744f"), 1.4, true)
+		draw_line(c - Vector2(4,0), c + Vector2(4,0), UiTheme.NAVY, 1.8)
+		draw_line(c - Vector2(0,4), c + Vector2(0,4), UiTheme.NAVY, 1.8)
+	elif pad.tex:
+		draw_texture_rect_region(pad.tex, Rect2(c - Vector2(60, 67), Vector2(120,90)), pad.frame)
 
 func _draw_site(slot: int) -> void:
 	var site: Dictionary = _sites[slot]

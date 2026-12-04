@@ -223,6 +223,13 @@ func _render_empty() -> void:
 	_body.add_child(_lbl(str(_ctx.get("empty_text", "Rien à lancer.")), 22, 12, UiTheme.A_WARN))
 
 
+func _product_id(item: Dictionary) -> String:
+	if _kind() == "sale":
+		return str(item.id)
+	var outs: Array = item.raw.outputs
+	return str(outs[0].product) if not outs.is_empty() else ""
+
+
 func _render() -> void:
 	while _body.get_child_count() > 0:
 		var c: Node = _body.get_child(_body.get_child_count() - 1)
@@ -243,9 +250,10 @@ func _render() -> void:
 			var label: String = str((items[k] as Dictionary)["name"])
 			if _kind() == "sale":
 				label += " · %d" % int((items[k] as Dictionary)["stock"])
-			chips.add_child(_btn(label, "primary" if idx == _sel else "secondary", func() -> void: _select(idx)))
+			var button := _btn(label, "primary" if idx == _sel else "secondary", func() -> void: _select(idx))
+			chips.add_child(ProductPortrait.on_button(button, _product_id(items[k]), UiTheme.fs(36, 22)))
 	else:
-		_body.add_child(_lbl(str(it["name"]), 28, 15, UiTheme.A_TEXT, true))
+		_body.add_child(ProductPortrait.caption(_product_id(it), _lbl(str(it["name"]), 28, 15, UiTheme.A_TEXT, true), UiTheme.fs(40, 24)))
 	# saisies
 	var fields := HBoxContainer.new()
 	fields.add_theme_constant_override("separation", UiTheme.sp(8) if comp else 14)
@@ -411,7 +419,7 @@ func _fill_detail(it: Dictionary, n: int, r: Dictionary) -> void:
 		var pid: String = str((i as Dictionary)["product"])
 		var need: int = int((i as Dictionary)["qty"])
 		var ok: bool = int(have.get(pid, 0)) >= need
-		_detail.add_child(_lbl("− %d %s%s" % [need, str(names.get(pid, pid)), "" if ok else " (stock %d)" % int(have.get(pid, 0))], 20, 11, UiTheme.A_TEXT if ok else UiTheme.A_WARN))
+		_detail.add_child(ProductPortrait.caption(pid, _lbl("− %d %s%s" % [need, str(names.get(pid, pid)), "" if ok else " (stock %d)" % int(have.get(pid, 0))], 20, 11, UiTheme.A_TEXT if ok else UiTheme.A_WARN), UiTheme.fs(36, 22)))
 	var e_need: int = energy_milli(it, n)
 	if e_need > 0:
 		var e_ok: bool = e_need <= int(_ctx.get("energy_milli", 0))
@@ -420,7 +428,7 @@ func _fill_detail(it: Dictionary, n: int, r: Dictionary) -> void:
 	for o in raw["outputs"]:
 		var got: int = n * int((o as Dictionary)["qty"]) / q_u
 		if got > 0:
-			_detail.add_child(_lbl("+ %d %s" % [got, str(names.get(str((o as Dictionary)["product"]), (o as Dictionary)["product"]))], 22, 12, UiTheme.A_TEXT, true))
+			_detail.add_child(ProductPortrait.caption(str(o.product), _lbl("+ %d %s" % [got, str(names.get(str((o as Dictionary)["product"]), (o as Dictionary)["product"]))], 22, 12, UiTheme.A_TEXT, true), UiTheme.fs(36, 22)))
 
 
 func _submit() -> void:

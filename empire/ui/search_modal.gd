@@ -169,7 +169,7 @@ func _row(it: Dictionary, index: int) -> Control:
 	h.add_child(col)
 	var t: Label = UiTheme.a_label(str(it["title"]), UiTheme.fs(24, 14), UiTheme.A_TEXT, true)
 	t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	col.add_child(t)
+	col.add_child(ProductPortrait.caption(str(it.product_id), t, UiTheme.fs(36, 24)) if it.has("product_id") else t)
 	var s: Label = UiTheme.a_label(str(it["sub"]), UiTheme.fs(19, 11), UiTheme.A_SOFT)
 	s.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(s)

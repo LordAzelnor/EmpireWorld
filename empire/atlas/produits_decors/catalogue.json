@@ -1,0 +1,864 @@
+{
+  "jeu": "Empire World",
+  "source_catalogue": {
+    "depot": "LordAzelnor/EmpireWorld",
+    "commit": "db43c23d89a8c8481a4f65429c59f1143137fe47",
+    "chemin": "empire/data/buildings.json"
+  },
+  "produits": [
+    {
+      "id": "wheat",
+      "name": "Blé",
+      "category": "Agriculture",
+      "fichier": "produits/wheat.svg",
+      "batiments_producteurs": [
+        "field_wheat"
+      ]
+    },
+    {
+      "id": "corn",
+      "name": "Maïs",
+      "category": "Agriculture",
+      "fichier": "produits/corn.svg",
+      "batiments_producteurs": [
+        "corn_field"
+      ]
+    },
+    {
+      "id": "potato",
+      "name": "Pommes de terre",
+      "category": "Agriculture",
+      "fichier": "produits/potato.svg",
+      "batiments_producteurs": [
+        "potato_field"
+      ]
+    },
+    {
+      "id": "vegetables",
+      "name": "Légumes",
+      "category": "Agriculture",
+      "fichier": "produits/vegetables.svg",
+      "batiments_producteurs": [
+        "field_wheat",
+        "orchard",
+        "greenhouse"
+      ]
+    },
+    {
+      "id": "fruit",
+      "name": "Fruits",
+      "category": "Agriculture",
+      "fichier": "produits/fruit.svg",
+      "batiments_producteurs": [
+        "orchard",
+        "greenhouse"
+      ]
+    },
+    {
+      "id": "milk",
+      "name": "Lait",
+      "category": "Agriculture",
+      "fichier": "produits/milk.svg",
+      "batiments_producteurs": [
+        "livestock"
+      ]
+    },
+    {
+      "id": "cotton",
+      "name": "Coton",
+      "category": "Agriculture",
+      "fichier": "produits/cotton.svg",
+      "batiments_producteurs": [
+        "cotton_farm"
+      ]
+    },
+    {
+      "id": "wood",
+      "name": "Bois",
+      "category": "Agriculture",
+      "fichier": "produits/wood.svg",
+      "batiments_producteurs": [
+        "forestry"
+      ]
+    },
+    {
+      "id": "meat",
+      "name": "Viande",
+      "category": "Élevage",
+      "fichier": "produits/meat.svg",
+      "batiments_producteurs": [
+        "cattle"
+      ]
+    },
+    {
+      "id": "eggs",
+      "name": "Œufs",
+      "category": "Élevage",
+      "fichier": "produits/eggs.svg",
+      "batiments_producteurs": [
+        "poultry"
+      ]
+    },
+    {
+      "id": "hide",
+      "name": "Cuir",
+      "category": "Élevage",
+      "fichier": "produits/hide.svg",
+      "batiments_producteurs": [
+        "cattle"
+      ]
+    },
+    {
+      "id": "stone",
+      "name": "Pierre",
+      "category": "Extraction",
+      "fichier": "produits/stone.svg",
+      "batiments_producteurs": [
+        "quarry",
+        "iron_mine"
+      ]
+    },
+    {
+      "id": "sand",
+      "name": "Sable",
+      "category": "Extraction",
+      "fichier": "produits/sand.svg",
+      "batiments_producteurs": [
+        "sand_pit"
+      ]
+    },
+    {
+      "id": "iron_ore",
+      "name": "Minerai de fer",
+      "category": "Extraction",
+      "fichier": "produits/iron_ore.svg",
+      "batiments_producteurs": [
+        "quarry",
+        "iron_mine"
+      ]
+    },
+    {
+      "id": "copper_ore",
+      "name": "Minerai de cuivre",
+      "category": "Extraction",
+      "fichier": "produits/copper_ore.svg",
+      "batiments_producteurs": [
+        "copper_mine"
+      ]
+    },
+    {
+      "id": "bauxite",
+      "name": "Bauxite (aluminium)",
+      "category": "Extraction",
+      "fichier": "produits/bauxite.svg",
+      "batiments_producteurs": [
+        "bauxite_mine"
+      ]
+    },
+    {
+      "id": "coal",
+      "name": "Charbon",
+      "category": "Extraction",
+      "fichier": "produits/coal.svg",
+      "batiments_producteurs": [
+        "coal_mine"
+      ]
+    },
+    {
+      "id": "oil",
+      "name": "Pétrole",
+      "category": "Extraction",
+      "fichier": "produits/oil.svg",
+      "batiments_producteurs": [
+        "oil_well"
+      ]
+    },
+    {
+      "id": "water",
+      "name": "Eau",
+      "category": "Extraction",
+      "fichier": "produits/water.svg",
+      "batiments_producteurs": [
+        "water_pump"
+      ]
+    },
+    {
+      "id": "flour",
+      "name": "Farine",
+      "category": "Alimentaire",
+      "fichier": "produits/flour.svg",
+      "batiments_producteurs": [
+        "mill"
+      ]
+    },
+    {
+      "id": "butter",
+      "name": "Beurre",
+      "category": "Alimentaire",
+      "fichier": "produits/butter.svg",
+      "batiments_producteurs": [
+        "dairy"
+      ]
+    },
+    {
+      "id": "cheese",
+      "name": "Fromage",
+      "category": "Alimentaire",
+      "fichier": "produits/cheese.svg",
+      "batiments_producteurs": [
+        "dairy"
+      ]
+    },
+    {
+      "id": "yogurt",
+      "name": "Yaourts",
+      "category": "Alimentaire",
+      "fichier": "produits/yogurt.svg",
+      "batiments_producteurs": [
+        "dairy"
+      ]
+    },
+    {
+      "id": "bread",
+      "name": "Pain",
+      "category": "Alimentaire",
+      "fichier": "produits/bread.svg",
+      "batiments_producteurs": [
+        "bakery"
+      ]
+    },
+    {
+      "id": "pasta",
+      "name": "Pâtes",
+      "category": "Alimentaire",
+      "fichier": "produits/pasta.svg",
+      "batiments_producteurs": [
+        "pasta_plant"
+      ]
+    },
+    {
+      "id": "biscuits",
+      "name": "Biscuits",
+      "category": "Alimentaire",
+      "fichier": "produits/biscuits.svg",
+      "batiments_producteurs": [
+        "biscuit_plant"
+      ]
+    },
+    {
+      "id": "juice",
+      "name": "Jus de fruits",
+      "category": "Alimentaire",
+      "fichier": "produits/juice.svg",
+      "batiments_producteurs": [
+        "beverage_plant"
+      ]
+    },
+    {
+      "id": "drinks",
+      "name": "Boissons",
+      "category": "Alimentaire",
+      "fichier": "produits/drinks.svg",
+      "batiments_producteurs": [
+        "beverage_plant"
+      ]
+    },
+    {
+      "id": "bottled_water",
+      "name": "Eau en bouteille",
+      "category": "Alimentaire",
+      "fichier": "produits/bottled_water.svg",
+      "batiments_producteurs": [
+        "beverage_plant"
+      ]
+    },
+    {
+      "id": "canned",
+      "name": "Conserves",
+      "category": "Alimentaire",
+      "fichier": "produits/canned.svg",
+      "batiments_producteurs": [
+        "cannery"
+      ]
+    },
+    {
+      "id": "charcuterie",
+      "name": "Viande transformée",
+      "category": "Alimentaire",
+      "fichier": "produits/charcuterie.svg",
+      "batiments_producteurs": [
+        "meat_plant"
+      ]
+    },
+    {
+      "id": "frozen",
+      "name": "Produits surgelés",
+      "category": "Alimentaire",
+      "fichier": "produits/frozen.svg",
+      "batiments_producteurs": [
+        "frozen_plant"
+      ]
+    },
+    {
+      "id": "meals",
+      "name": "Plats préparés",
+      "category": "Alimentaire",
+      "fichier": "produits/meals.svg",
+      "batiments_producteurs": [
+        "meals_plant"
+      ]
+    },
+    {
+      "id": "planks",
+      "name": "Planches (bois de construction)",
+      "category": "Bois et papier",
+      "fichier": "produits/planks.svg",
+      "batiments_producteurs": [
+        "sawmill"
+      ]
+    },
+    {
+      "id": "paper",
+      "name": "Papier",
+      "category": "Bois et papier",
+      "fichier": "produits/paper.svg",
+      "batiments_producteurs": [
+        "paper_mill"
+      ]
+    },
+    {
+      "id": "cardboard",
+      "name": "Carton",
+      "category": "Bois et papier",
+      "fichier": "produits/cardboard.svg",
+      "batiments_producteurs": [
+        "carton_plant"
+      ]
+    },
+    {
+      "id": "packaging",
+      "name": "Emballages",
+      "category": "Bois et papier",
+      "fichier": "produits/packaging.svg",
+      "batiments_producteurs": [
+        "packaging_plant"
+      ]
+    },
+    {
+      "id": "steel",
+      "name": "Acier",
+      "category": "Métaux et chimie",
+      "fichier": "produits/steel.svg",
+      "batiments_producteurs": [
+        "steel_mill"
+      ]
+    },
+    {
+      "id": "metal_parts",
+      "name": "Pièces métalliques",
+      "category": "Métaux et chimie",
+      "fichier": "produits/metal_parts.svg",
+      "batiments_producteurs": [
+        "workshop"
+      ]
+    },
+    {
+      "id": "copper",
+      "name": "Cuivre raffiné",
+      "category": "Métaux et chimie",
+      "fichier": "produits/copper.svg",
+      "batiments_producteurs": [
+        "refinery"
+      ]
+    },
+    {
+      "id": "aluminium",
+      "name": "Aluminium raffiné",
+      "category": "Métaux et chimie",
+      "fichier": "produits/aluminium.svg",
+      "batiments_producteurs": [
+        "refinery"
+      ]
+    },
+    {
+      "id": "plastic",
+      "name": "Plastique",
+      "category": "Métaux et chimie",
+      "fichier": "produits/plastic.svg",
+      "batiments_producteurs": [
+        "petrochem"
+      ]
+    },
+    {
+      "id": "rubber",
+      "name": "Caoutchouc",
+      "category": "Métaux et chimie",
+      "fichier": "produits/rubber.svg",
+      "batiments_producteurs": [
+        "petrochem"
+      ]
+    },
+    {
+      "id": "glass",
+      "name": "Verre",
+      "category": "Métaux et chimie",
+      "fichier": "produits/glass.svg",
+      "batiments_producteurs": [
+        "glassworks"
+      ]
+    },
+    {
+      "id": "bricks",
+      "name": "Briques",
+      "category": "Construction",
+      "fichier": "produits/bricks.svg",
+      "batiments_producteurs": [
+        "brickworks"
+      ]
+    },
+    {
+      "id": "tiles",
+      "name": "Tuiles",
+      "category": "Construction",
+      "fichier": "produits/tiles.svg",
+      "batiments_producteurs": [
+        "brickworks"
+      ]
+    },
+    {
+      "id": "cement",
+      "name": "Ciment",
+      "category": "Construction",
+      "fichier": "produits/cement.svg",
+      "batiments_producteurs": [
+        "cement_plant"
+      ]
+    },
+    {
+      "id": "concrete",
+      "name": "Béton",
+      "category": "Construction",
+      "fichier": "produits/concrete.svg",
+      "batiments_producteurs": [
+        "concrete_plant"
+      ]
+    },
+    {
+      "id": "insulation",
+      "name": "Matériaux isolants",
+      "category": "Construction",
+      "fichier": "produits/insulation.svg",
+      "batiments_producteurs": [
+        "insulation_plant"
+      ]
+    },
+    {
+      "id": "plasterboard",
+      "name": "Plaques de plâtre",
+      "category": "Construction",
+      "fichier": "produits/plasterboard.svg",
+      "batiments_producteurs": [
+        "plaster_plant"
+      ]
+    },
+    {
+      "id": "windows",
+      "name": "Fenêtres",
+      "category": "Construction",
+      "fichier": "produits/windows.svg",
+      "batiments_producteurs": [
+        "joinery"
+      ]
+    },
+    {
+      "id": "doors",
+      "name": "Portes",
+      "category": "Construction",
+      "fichier": "produits/doors.svg",
+      "batiments_producteurs": [
+        "joinery"
+      ]
+    },
+    {
+      "id": "yarn",
+      "name": "Fil",
+      "category": "Textile",
+      "fichier": "produits/yarn.svg",
+      "batiments_producteurs": [
+        "yarn_mill"
+      ]
+    },
+    {
+      "id": "fabric",
+      "name": "Tissu",
+      "category": "Textile",
+      "fichier": "produits/fabric.svg",
+      "batiments_producteurs": [
+        "textile"
+      ]
+    },
+    {
+      "id": "clothes",
+      "name": "Vêtements",
+      "category": "Textile",
+      "fichier": "produits/clothes.svg",
+      "batiments_producteurs": [
+        "clothing_plant"
+      ]
+    },
+    {
+      "id": "shoes",
+      "name": "Chaussures",
+      "category": "Textile",
+      "fichier": "produits/shoes.svg",
+      "batiments_producteurs": [
+        "shoe_plant"
+      ]
+    },
+    {
+      "id": "tables",
+      "name": "Tables et chaises",
+      "category": "Mobilier",
+      "fichier": "produits/tables.svg",
+      "batiments_producteurs": [
+        "furniture_plant"
+      ]
+    },
+    {
+      "id": "beds",
+      "name": "Lits",
+      "category": "Mobilier",
+      "fichier": "produits/beds.svg",
+      "batiments_producteurs": [
+        "furniture_plant"
+      ]
+    },
+    {
+      "id": "sofas",
+      "name": "Canapés",
+      "category": "Mobilier",
+      "fichier": "produits/sofas.svg",
+      "batiments_producteurs": [
+        "furniture_plant"
+      ]
+    },
+    {
+      "id": "wardrobes",
+      "name": "Armoires",
+      "category": "Mobilier",
+      "fichier": "produits/wardrobes.svg",
+      "batiments_producteurs": [
+        "furniture_plant"
+      ]
+    },
+    {
+      "id": "fridges",
+      "name": "Réfrigérateurs",
+      "category": "Électroménager",
+      "fichier": "produits/fridges.svg",
+      "batiments_producteurs": [
+        "appliance_plant"
+      ]
+    },
+    {
+      "id": "washers",
+      "name": "Machines à laver",
+      "category": "Électroménager",
+      "fichier": "produits/washers.svg",
+      "batiments_producteurs": [
+        "appliance_plant"
+      ]
+    },
+    {
+      "id": "components",
+      "name": "Composants électroniques",
+      "category": "Électronique",
+      "fichier": "produits/components.svg",
+      "batiments_producteurs": [
+        "components_plant"
+      ]
+    },
+    {
+      "id": "batteries",
+      "name": "Batteries",
+      "category": "Électronique",
+      "fichier": "produits/batteries.svg",
+      "batiments_producteurs": [
+        "battery_plant"
+      ]
+    },
+    {
+      "id": "screens",
+      "name": "Écrans",
+      "category": "Électronique",
+      "fichier": "produits/screens.svg",
+      "batiments_producteurs": [
+        "screen_plant"
+      ]
+    },
+    {
+      "id": "phones",
+      "name": "Téléphones",
+      "category": "Électronique",
+      "fichier": "produits/phones.svg",
+      "batiments_producteurs": [
+        "electronics_plant"
+      ]
+    },
+    {
+      "id": "computers",
+      "name": "Ordinateurs",
+      "category": "Électronique",
+      "fichier": "produits/computers.svg",
+      "batiments_producteurs": [
+        "electronics_plant"
+      ]
+    },
+    {
+      "id": "tablets",
+      "name": "Tablettes",
+      "category": "Électronique",
+      "fichier": "produits/tablets.svg",
+      "batiments_producteurs": [
+        "electronics_plant"
+      ]
+    },
+    {
+      "id": "tvs",
+      "name": "Téléviseurs",
+      "category": "Électronique",
+      "fichier": "produits/tvs.svg",
+      "batiments_producteurs": [
+        "electronics_plant"
+      ]
+    },
+    {
+      "id": "consoles",
+      "name": "Consoles",
+      "category": "Électronique",
+      "fichier": "produits/consoles.svg",
+      "batiments_producteurs": [
+        "electronics_plant"
+      ]
+    },
+    {
+      "id": "servers",
+      "name": "Serveurs",
+      "category": "Électronique",
+      "fichier": "produits/servers.svg",
+      "batiments_producteurs": [
+        "pro_equipment_plant"
+      ]
+    },
+    {
+      "id": "network",
+      "name": "Équipements réseau",
+      "category": "Électronique",
+      "fichier": "produits/network.svg",
+      "batiments_producteurs": [
+        "pro_equipment_plant"
+      ]
+    },
+    {
+      "id": "tires",
+      "name": "Pneus",
+      "category": "Automobile",
+      "fichier": "produits/tires.svg",
+      "batiments_producteurs": [
+        "tire_plant"
+      ]
+    },
+    {
+      "id": "engines",
+      "name": "Moteurs",
+      "category": "Automobile",
+      "fichier": "produits/engines.svg",
+      "batiments_producteurs": [
+        "engine_plant"
+      ]
+    },
+    {
+      "id": "bodies",
+      "name": "Carrosseries",
+      "category": "Automobile",
+      "fichier": "produits/bodies.svg",
+      "batiments_producteurs": [
+        "body_plant"
+      ]
+    },
+    {
+      "id": "cars",
+      "name": "Voitures",
+      "category": "Automobile",
+      "fichier": "produits/cars.svg",
+      "batiments_producteurs": [
+        "car_plant"
+      ]
+    },
+    {
+      "id": "vans",
+      "name": "Utilitaires",
+      "category": "Automobile",
+      "fichier": "produits/vans.svg",
+      "batiments_producteurs": [
+        "car_plant"
+      ]
+    },
+    {
+      "id": "trucks",
+      "name": "Camions",
+      "category": "Automobile",
+      "fichier": "produits/trucks.svg",
+      "batiments_producteurs": [
+        "car_plant"
+      ]
+    },
+    {
+      "id": "buses",
+      "name": "Bus",
+      "category": "Automobile",
+      "fichier": "produits/buses.svg",
+      "batiments_producteurs": [
+        "car_plant"
+      ]
+    },
+    {
+      "id": "consulting",
+      "name": "Conseil",
+      "category": "Services",
+      "fichier": "produits/consulting.svg",
+      "batiments_producteurs": [
+        "office"
+      ]
+    },
+    {
+      "id": "software",
+      "name": "Logiciels",
+      "category": "Services",
+      "fichier": "produits/software.svg",
+      "batiments_producteurs": [
+        "studio"
+      ]
+    },
+    {
+      "id": "compute",
+      "name": "Puissance de calcul",
+      "category": "Services",
+      "fichier": "produits/compute.svg",
+      "batiments_producteurs": [
+        "datacenter"
+      ]
+    }
+  ],
+  "decorations": [
+    {
+      "id": "bosquet_feuillus",
+      "name": "Bosquet de feuillus",
+      "fichier": "decorations/bosquet_feuillus.svg",
+      "ancrage_viewBox_96": [
+        48,
+        83
+      ]
+    },
+    {
+      "id": "lisiere_de_pins",
+      "name": "Lisière de pins",
+      "fichier": "decorations/lisiere_de_pins.svg",
+      "ancrage_viewBox_96": [
+        47,
+        83
+      ]
+    },
+    {
+      "id": "affleurement",
+      "name": "Affleurement rocheux",
+      "fichier": "decorations/affleurement.svg",
+      "ancrage_viewBox_96": [
+        46,
+        79
+      ]
+    },
+    {
+      "id": "cloture_bois",
+      "name": "Clôture de prairie",
+      "fichier": "decorations/cloture_bois.svg",
+      "ancrage_viewBox_96": [
+        48,
+        80
+      ]
+    },
+    {
+      "id": "banc_public",
+      "name": "Banc public",
+      "fichier": "decorations/banc_public.svg",
+      "ancrage_viewBox_96": [
+        48,
+        79
+      ]
+    },
+    {
+      "id": "reverbere",
+      "name": "Réverbère en fonte",
+      "fichier": "decorations/reverbere.svg",
+      "ancrage_viewBox_96": [
+        49,
+        83
+      ]
+    },
+    {
+      "id": "jardiniere_fleurie",
+      "name": "Jardinière fleurie",
+      "fichier": "decorations/jardiniere_fleurie.svg",
+      "ancrage_viewBox_96": [
+        48,
+        79
+      ]
+    },
+    {
+      "id": "fontaine",
+      "name": "Fontaine de place",
+      "fichier": "decorations/fontaine.svg",
+      "ancrage_viewBox_96": [
+        48,
+        82
+      ]
+    },
+    {
+      "id": "reserve_du_quai",
+      "name": "Réserve du quai",
+      "fichier": "decorations/reserve_du_quai.svg",
+      "ancrage_viewBox_96": [
+        48,
+        82
+      ]
+    },
+    {
+      "id": "puits_couvert",
+      "name": "Puits couvert",
+      "fichier": "decorations/puits_couvert.svg",
+      "ancrage_viewBox_96": [
+        47,
+        81
+      ]
+    },
+    {
+      "id": "chariot_maraicher",
+      "name": "Chariot maraîcher",
+      "fichier": "decorations/chariot_maraicher.svg",
+      "ancrage_viewBox_96": [
+        47,
+        81
+      ]
+    },
+    {
+      "id": "panneau_direction",
+      "name": "Poteau indicateur",
+      "fichier": "decorations/panneau_direction.svg",
+      "ancrage_viewBox_96": [
+        48,
+        81
+      ]
+    }
+  ],
+  "edition_graphique": 2
+}

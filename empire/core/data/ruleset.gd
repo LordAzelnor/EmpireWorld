@@ -286,14 +286,14 @@ func product(id: String) -> Dictionary:
 
 
 ## Catégorie (famille) d'un produit : celle du bâtiment qui le fabrique.
-func product_family(id: String) -> String:
-	for b in buildings:
-		var r: Variant = (b as Dictionary).get("recipe")
-		if r == null:
-			continue
-		for o in (r as Dictionary)["outputs"]:
-			if str((o as Dictionary)["product"]) == id:
-				return str((b as Dictionary)["family"])
+func product_family(id: String, include_variants: bool = false) -> String:
+	for building_def: Dictionary in buildings:
+		var recipes: Array = recipes_of(building_def) if include_variants else [building_def.get("recipe")]
+		for recipe in recipes:
+			if recipe != null:
+				for output: Dictionary in recipe.outputs:
+					if str(output.product) == id:
+						return str(building_def.family)
 	return ""
 
 
