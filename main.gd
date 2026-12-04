@@ -1301,7 +1301,7 @@ func _all_rank_entries(st: GameState) -> Array:
 			var profile: Dictionary = remote.profiles.get(id,{})
 			row["company_name"] = profile.get("company_name",row.name)
 			row["name"] = profile.get("username",remote.username if row.is_player else row.name)
-			row["avatar_texture"] = AvatarAtlas.texture(int(profile.get("avatar", 0)))
+			row["avatar_texture"] = AvatarAtlas.texture(AvatarAtlas.index_in(profile))
 	else:
 		all.append_array(RankingRules.rival_entries(SEED, st.tick))
 	return all
@@ -1511,8 +1511,8 @@ func _open_profile() -> void:
 ## Avatar du joueur (1 à 100, 0 = aucun) : celui du compte en ligne, celui de la société en solo.
 func _avatar_index() -> int:
 	if Authority.is_remote:
-		return int((Authority.current as RemoteAuthority).account.get("avatar", 0))
-	return int(_state().society.get("avatar", 0))
+		return AvatarAtlas.index_in((Authority.current as RemoteAuthority).account)
+	return AvatarAtlas.index_in(_state().society)
 
 
 func _open_avatar_picker() -> void:

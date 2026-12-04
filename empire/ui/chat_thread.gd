@@ -424,8 +424,8 @@ func _avatar_of(author: int) -> int:
 	if remote == null:
 		return 0
 	if author == remote.holding_id:
-		return int(remote.account.get("avatar", 0))
-	return int(remote.profiles.get(author, {}).get("avatar", 0))
+		return AvatarAtlas.index_in(remote.account)
+	return AvatarAtlas.index_in(remote.profiles.get(author, {}))
 
 
 func _paint_badge(entry: Dictionary) -> void:
