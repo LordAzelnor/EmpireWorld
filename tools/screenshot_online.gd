@@ -140,7 +140,8 @@ func _run() -> void:
 	await _until(func() -> bool: return _st().has_society(), 30.0, "société fondée")
 	await _frames(6)
 	var pid: int = _free_parcel([])
-	_scene.call("_on_action_pressed", "acquire", pid)
+	var offer: Dictionary = _scene._parcel_view_info(_st(), pid)
+	_scene.call("_buy_parcel", pid, int(offer.price))
 	await _until(func() -> bool: return _st().owners.has(pid), 30.0, "parcelle acquise")
 	await _shot("2_parcelle_acquise")
 

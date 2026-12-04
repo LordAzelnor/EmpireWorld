@@ -41,12 +41,16 @@ export async function startGodot(port, seed = 2026) {
 
 /** Parcelles bon marché d'un métier (outil de test du serveur de jeu). */
 export async function pickParcels(godotPort, family, count, skip = []) {
+  return (await parcelOffers(godotPort, family, count, skip, 0)).ids;
+}
+
+export async function parcelOffers(godotPort, family, count, skip, owned) {
   const link = new GodotLink({ host: '127.0.0.1', port: godotPort });
   await link.connect(10000);
-  const r = await link.request('pick_parcels', { family, count, skip });
+  const r = await link.request('pick_parcels', { family, count, skip, owned });
   link.close();
   await new Promise((res) => setTimeout(res, 200));
-  return r.ids;
+  return r;
 }
 
 export async function startNode(dbUrl, godotPort, extra = {}) {

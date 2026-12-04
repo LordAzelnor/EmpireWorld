@@ -141,7 +141,7 @@ Injection de pannes (jamais en production) : `EMPIRE_FAULT=drop_response:BuyList
 
 ## 9. Choix de jugement à confirmer
 
-- Pas de frais de marché ni de bonus de revenu sur les ventes entre joueurs (règle économique non précisée) ; le flux de ventes PNJ s'applique toujours aux annonces des joueurs.
+- Sur le marché de marchandises, chaque exécution prélève la commission acheteur et vendeur de `empire/data/sales.json`. Le serveur journalise les deux frais avec le mouvement de stock. Les acheteurs PNJ continuent de prendre des lots. [Règlement et exemples](ATELIER_FONCIER.md)
 - Les cartes employé s'échangent entre joueurs en ligne (annonce publique avec la carte, achat par `BuyListing` d'un identifiant de vue, vendeur payé au prix plein, garde SQL identique aux produits avec qté 1). Il n'y a ni annonce d'employé PNJ ni acheteur PNJ d'employé en ligne ; les employés viennent de l'employé de départ, des missions (`ClaimMission`, `empire/data/missions.json`) et, plus tard, de la boutique premium. `ResetGame` est refusé en ligne (`unsupported_online`).
 - Les annonces d'autres joueurs ont un identifiant de vue (`société × 1 000 000 000 + id local`) pour ne pas entrer en collision avec les identifiants locaux.
 - Les dates des commandes quotidiennes (`CheckIn`, `ClaimDaily`) sont celles du serveur.

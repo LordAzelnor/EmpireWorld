@@ -121,19 +121,9 @@ Les écrans non encore utiles restent **masqués** (révélation progressive de 
 
 Tous paramétrés par table de données (`LevelCapsDef`).
 
-**[DÉCISION D-25 — validée, révisée]** **Pas de plafond d'entreprises propre** : un joueur peut avoir **autant d'entreprises que de parcelles**. Le vrai plafond est celui des parcelles (D-29). Règles : l'entreprise de départ est créée à la fondation ; on ne peut pas créer une nouvelle entreprise si le nombre d'entreprises atteint le nombre de parcelles possédées ; une entreprise qui a vendu sa dernière parcelle subsiste mais ne peut plus produire. Chaque entreprise a un type (D-28) : multiplier les entreprises de familles différentes rend l'intégration verticale possible.
+**[DÉCISION D-25 — validée, révisée]** **Pas de plafond d'entreprises propre** : un joueur peut avoir **autant d'entreprises que de parcelles**. Règles : l'entreprise de départ est créée à la fondation ; on ne peut pas créer une nouvelle entreprise si le nombre d'entreprises atteint le nombre de parcelles possédées ; une entreprise qui a vendu sa dernière parcelle subsiste mais ne peut plus produire. Chaque entreprise a un type (D-28) : multiplier les entreprises de familles différentes rend l'intégration verticale possible.
 
-**[DÉCISION D-29]** Plafond de **parcelles** (toutes entreprises confondues), proposition de départ :
-
-| Niveau de la société | Parcelles max |
-|----------------------|---------------|
-| 1-4 | 3 |
-| 5-14 | 6 |
-| 15-24 | 10 |
-| 25-34 | 15 |
-| 35+ | 20 |
-
-**Plafond strict (validé)** : il ne se contourne ni par les enchères ni par les comptes liés ; le serveur le vérifie à chaque acquisition. Pour que ce plafond protège réellement la carte, **le monde contient beaucoup de parcelles** (au moins 40 par joueur, D-35, `MAP_AND_LAND.md` §2.3).
+**[DÉCISION D-29 révisée]** Le plancher du rang N + 1 est multiplié par la somme du coefficient de rareté et du gain industriel divisé par la marge étalon. Le prix payable est arrondi au centime. N compte les terrains actuellement détenus dans le monde, toutes entreprises confondues. Les paliers 1, 5 et 15 ouvrent les trois emplacements d’activité de chaque parcelle. [Barème détaillé](ATELIER_FONCIER.md)
 
 **[DÉCISION D-30]** **Niveau requis pour acquérir une parcelle, selon sa rareté** (proposition de départ) :
 
@@ -157,7 +147,7 @@ Les parcelles mixtes suivent le niveau de leur rareté. Le niveau requis s'appli
 |---------|------|
 | Économie | Les indicateurs économiques nourrissent les PE ; les déblocages ouvrent produits et marchés |
 | Employés | Niveau → rôles (cadres, direction), nombre d'employés ; la direction apporte des bonus |
-| Parcelles/Régions | Caps de parcelles, régions débloquées, zone protégée |
+| Parcelles/Régions | Prix foncier progressif, régions débloquées, zone protégée |
 | Finance | Réputation et notation → crédit ; introduction en bourse = déblocage de niveau |
 | Multijoueur | Les PE sont calculés côté serveur ; classements |
 | Temps | Rythme cible lié à `time_scale` ; si l'échelle change, les durées de cycle ne changent pas de façon opaque (les formules sont en heures de jeu) |

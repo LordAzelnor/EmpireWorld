@@ -46,14 +46,14 @@ test('deux joueurs : A produit 10 blés, les met en vente, B les achète', async
   const buy = await B.cmd('BuyListing', { listing_id: listing.id, qty: 10 });
   assert.equal(buy.accepted, true, JSON.stringify(buy));
   await waitFor(() => B.stock('wheat') === bBefore.wheat + 10, { what: 'B reçoit le stock par WSS' });
-  assert.equal(B.cash, bBefore.cash - 10 * unit);
-  await waitFor(async () => { await A.sync(); return A.cash >= aBefore.cash + 10 * unit; }, { what: 'A voit son nouveau solde' });
+  assert.equal(B.cash, bBefore.cash - 1212);
+  await waitFor(async () => { await A.sync(); return A.cash >= aBefore.cash + 1188; }, { what: 'A voit son nouveau solde' });
   const aWsCash = A.updates.at(-1).state.society.cash;
-  assert.ok(aWsCash >= aBefore.cash + 10 * unit, 'A est aussi informé par WSS');
+  assert.ok(aWsCash >= aBefore.cash + 1188, 'A est aussi informé par WSS');
   assert.ok(A.events.some((e) => e.type === 'ListingSold'), 'A reçoit ListingSold');
   assert.ok(B.events.some((e) => e.type === 'ListingBought'), 'B reçoit ListingBought');
   assert.ok(!B.events.some((e) => e.type === 'ListingSold'), 'B ne reçoit pas les résultats privés de A');
   assert.equal((await rawQuery(db.url, "SELECT count(*)::int AS n FROM listings WHERE kind='product'"))[0].n, 0, 'annonce épuisée supprimée en base');
-  console.log('AVANT/APRÈS', JSON.stringify({ aBefore, bBefore, A_cash: A.cash, A_wheat: A.stock('wheat'), B_cash: B.cash, B_wheat: B.stock('wheat'), prix_unitaire: unit, frais: 0 }));
+  console.log('AVANT/APRÈS', JSON.stringify({ aBefore, bBefore, A_cash: A.cash, A_wheat: A.stock('wheat'), B_cash: B.cash, B_wheat: B.stock('wheat'), prix_unitaire: unit, frais: 24 }));
   A.closeWs(); B.closeWs();
 });

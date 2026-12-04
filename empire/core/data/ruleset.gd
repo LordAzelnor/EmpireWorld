@@ -17,12 +17,16 @@ var employees: Dictionary = {}
 var hq: Dictionary = {}
 var retention: Dictionary = {}
 var sales: Dictionary = {}
+var land: Dictionary = {}
+var atelier: Dictionary = {}
 var missions: Array = []          # missions.json : missions à récompense unique (dont l'employé offert)
 var errors: PackedStringArray = PackedStringArray()
 
 
 static func load_from_dir(dir: String = DEFAULT_DIR) -> Ruleset:
 	var rs := Ruleset.new()
+	rs.land = DataLoader.load_json(dir + "foncier_prix.json")
+	rs.atelier = DataLoader.load_json(dir + "atelier_foncier.json")
 	rs.rarities = DataLoader.load_json(dir + "rarities.json").get("rarities", [])
 	rs.families = DataLoader.load_json(dir + "families.json").get("families", [])
 	rs.levels = DataLoader.load_json(dir + "levels.json")
@@ -38,6 +42,8 @@ static func load_from_dir(dir: String = DEFAULT_DIR) -> Ruleset:
 	rs.sales = DataLoader.load_json(dir + "sales.json")
 	rs.missions = DataLoader.load_json(dir + "missions.json").get("missions", [])
 	rs.errors = DataValidator.validate(rs.rarities, rs.families, rs.levels, rs.world)
+	if rs.land.get("plots", []).size() != 5250 or rs.land.get("base", {}).size() != 9 or rs.atelier.is_empty():
+		rs.errors.append("Barème foncier incomplet ou introuvable")
 	if rs.biomes.is_empty():
 		rs.errors.append("biomes.json vide ou introuvable")
 	if rs.regions.is_empty():
@@ -102,16 +108,62 @@ func can_acquire_rarity(level: int, id: String) -> bool:
 	return level >= min_level_for_rarity(id)
 
 
-# --- Plafonds (D-29) ---------------------------------------------------------
+## Devis dans la limite exacte du protocole JSON de la passerelle. -1 = hors capacité monétaire.
+const MAX_SAFE_CENTS := 9007199254740991
+func land_class(parcel: Dictionary) -> Dictionary:
+	var pid := int(parcel.get("id", 0))
+	var grade := str(parcel.get("rarity", "H"))
+	var index := int(land.base[grade])
+	if pid > 0 and pid <= land.plots.size():
+		var entry: Dictionary = land.classes[int(land.plots[pid-1])]
+		if entry.grade == grade:
+			return entry
+	return land.classes[index]
 
-## Nombre maximal de parcelles pour un niveau de société (plafond strict).
-func max_parcels(level: int) -> int:
-	var best: int = 0
-	for entry in levels.get("parcel_caps", []):
-		var c: Dictionary = entry
-		if level >= int(c.get("min_level", 1)):
-			best = int(c.get("max_parcels", 0))
-	return best
+
+func purchase_price(parcel: Dictionary, owned: int) -> int:
+	var prices: Array = land_class(parcel).prices
+	return int(prices[owned]) if owned >= 0 and owned < prices.size() else -1
+
+
+func site_effects(parcel: Dictionary, family: String) -> Dictionary:
+	return land_class(parcel).effects.get(family, {})
+
+
+func effects_text(effects: Dictionary) -> String:
+	var labels := {"speed":"Cadence", "yield":"Rendement", "saving":"Économie de matières", "retail":"Débit commercial"}
+	var parts := PackedStringArray()
+	for effect in effects:
+		parts.append("%s +%d %%" % [labels[effect], int(effects[effect])/10])
+	return " · ".join(parts)
+
+
+func project_gain(parcel: Dictionary, def: Dictionary) -> float:
+	var ref: Array = land.project_hourly_cents.get(str(def.id), [0,0])
+	var effects := site_effects(parcel, str(def.family))
+	var speed := 1.0 + (int(effects.get("speed", 0)) + int(effects.get("retail",0))) / 1000.0
+	return maxf(0, speed * (ref[0]*(1.0+int(effects.get("yield",0))/1000.0) - ref[1]*(1.0-int(effects.get("saving",0))/1000.0)) - (ref[0]-ref[1]))
+
+
+func works_quote(kind: String, current: int, target: int, discount: int = 0) -> Dictionary:
+	var def := building(kind)
+	var steps := []
+	var total := 0
+	for level in range(current+1, target+1):
+		var amount: int
+		if def.is_empty():
+			amount = hq_cost_cents(kind, level)
+		elif level == 1:
+			amount = int(def.cost_cents)
+		else:
+			amount = upgrade_cost_cents(def,level) * (1000-clampi(discount,0,500))/1000
+		steps.append({"level":level,"amount":amount})
+		total += amount
+	return {"steps":steps,"total":total}
+
+
+func terrain_favors(parcel: Dictionary, family: String) -> bool:
+	return not site_effects(parcel, family).is_empty()
 
 
 # --- Familles et monde ---------------------------------------------------------
@@ -197,13 +249,17 @@ func enterprise_label(family_id: String) -> String:
 	return "Entreprise"
 
 
-## Prix d'achat d'une parcelle (centimes) : prix de base × multiplicateur de rareté (D-22/D-30),
-## arrondi à 10 $. Les raretés S et A ne se vendent qu'aux enchères système (le prix est alors
-## l'estimation de valeur, base de la mise de départ).
+func minimum_bid(parcel: Dictionary, current: int) -> int:
+	if current == 0:
+		return parcel_price_cents(str(parcel.rarity))
+	var region := str(parcel.get("region", -1))
+	var floor_cents := int(atelier.regional_bid_min_cents.get(region, atelier.bid_min_cents))
+	return current + maxi(floor_cents, Money.mul_percent(current, int(atelier.bid_increment_bps)))
+
+
+## Réserve de l’enchère et valeur de cession du terrain nu, en centimes.
 func parcel_price_cents(rarity: String) -> int:
-	var base: int = int(world.get("parcel_base_price_cents", 200000))
-	var mult: int = int(get_rarity(rarity).get("parcel_price_mult_permille", 1000))
-	return Money.div_round(Money.mul_ratio(base, mult, 1000), 1000) * 1000
+	return int(land.classes[int(land.base[rarity])].prices[0])
 
 
 ## Bâtiments d'une famille : [{id, name, family, unlock_level, cost_cents, recipe (ou null)}].
@@ -346,8 +402,6 @@ func xp_for_sale(revenue_cents: int) -> int:
 ## Textes des déblocages obtenus en atteignant `level`.
 func unlocks_at(level: int) -> PackedStringArray:
 	var result := PackedStringArray()
-	if level > 1 and max_parcels(level) > max_parcels(level - 1):
-		result.append("Plafond de parcelles : %d" % max_parcels(level))
 	for b in buildings:
 		if int((b as Dictionary)["unlock_level"]) == level and level > 1:
 			result.append("Bâtiment : %s%s" % [str((b as Dictionary)["name"]), "" if (b as Dictionary)["recipe"] != null or is_sales(b) else " (bientôt)"])

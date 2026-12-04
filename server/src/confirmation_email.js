@@ -1,4 +1,5 @@
 // Le texte et le bouton mènent à la même page. Le jeton n'est consommé qu'après confirmation sur cette page.
+export const CONFIRM_HOURS = 24;
 export function confirmationEmail(url, map) {
   const href = url.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const cid = 'carte-du-monde@empworld.fun';
@@ -12,7 +13,7 @@ export function confirmationEmail(url, map) {
       'Confirme ton adresse e-mail',
       'Tu as indiqué cette adresse pour ton compte Empire World. Ouvre le lien puis choisis « Confirmer mon adresse » sur la page qui s’affiche.',
       url,
-      'Ce lien est valable 24 heures et utilisable une seule fois.',
+      `Ce lien est valable ${CONFIRM_HOURS} heures et utilisable une seule fois.`,
       'Si tu n’as pas demandé cette confirmation, tu peux ignorer ce message.',
     ].join('\n\n'),
     html: `<!doctype html>
@@ -33,7 +34,7 @@ export function confirmationEmail(url, map) {
             style="border-radius:4px;mso-padding-alt:14px 22px">
             <a href="${href}" style="display:inline-block;padding:14px 22px;color:#122629;background-color:#cef071;border-radius:4px;font-size:16px;line-height:20px;font-weight:bold;text-decoration:none">Confirmer mon adresse</a>
           </td></tr></table>
-          <p style="margin:14px 0 0;color:#c2d0cc;font-size:15px;line-height:1.5">Ce lien est valable <strong>24 heures</strong> et utilisable une seule fois.</p>
+          <p style="margin:14px 0 0;color:#c2d0cc;font-size:15px;line-height:1.5">Ce lien est valable <strong>${CONFIRM_HOURS} heures</strong> et utilisable une seule fois.</p>
         </td></tr>${mapRow}
         <tr><td style="padding:18px 24px 22px">
           <p style="margin:0 0 6px;color:#dce8e2;font-size:14px;line-height:1.5">Si le bouton ne s’ouvre pas, copie ce lien dans ton navigateur.</p>

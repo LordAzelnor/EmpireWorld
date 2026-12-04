@@ -86,6 +86,11 @@ func setup(remote: RemoteAuthority, prefill_user: String = "") -> void:
 	UiTheme.atlas_button(_create_btn, "secondary", 56.0, 24)
 	_create_btn.pressed.connect(_register_form)
 	row.add_child(_create_btn)
+	var forgot := Button.new()
+	forgot.text = "Mot de passe oublié ?"
+	UiTheme.atlas_button(forgot, "secondary", maxf(48.0, UiTheme.tap()), UiTheme.fs(20, 14))
+	forgot.pressed.connect(func() -> void: OS.shell_open(_remote.base_url + "/v1/account/ui/?action=forgot"))
+	box.add_child(forgot)
 	_user.text_submitted.connect(func(_t: String) -> void: _pass.grab_focus())
 	_pass.text_submitted.connect(func(_t: String) -> void: _submit(false))
 	# Sur écran tactile, seul le toucher du joueur commence la session de saisie.
@@ -145,8 +150,8 @@ func _submit(create: bool, details: Dictionary = {}) -> void:
 		return
 	_status.show()
 	var name_text: String = _user.text.strip_edges()
-	if name_text.length() < 3 or _pass.text.length() < 8:
-		_status.text = "Pseudo : 3 caractères minimum · mot de passe : 8 caractères minimum."
+	if name_text.is_empty() or _pass.text.is_empty():
+		_status.text = "Indique ton pseudo et ton mot de passe."
 		return
 	_busy = true
 	_login_btn.disabled = true

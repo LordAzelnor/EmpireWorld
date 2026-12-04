@@ -16,7 +16,20 @@ var _focus: Dictionary = {}          # {eid, product} : entrepôt et produit à 
 var _focus_nodes: Dictionary = {}    # eid -> carte de l'entrepôt
 
 
-func _init() -> void:
+signal tab_requested(tab: String)
+signal inventory_requested(eid: int, product: String)
+
+var finance: bool
+var tab := ""
+var report: FinanceReport
+var _employees: EmployeesPanel
+var _tabs: Dictionary = {}
+var _positions := {}
+var _info: Dictionary = {}
+var _body := VBoxContainer.new()
+
+func _init(is_finance: bool = false) -> void:
+	finance = is_finance
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var dim := ModalBackdrop.new()
 	dim.dismissed.connect(closed.emit)
@@ -26,71 +39,118 @@ func _init() -> void:
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	center.offset_top = UiTheme.modal_top()   # téléphone : sous la barre du haut
+	center.offset_top = UiTheme.modal_top()
 	add_child(center)
 	var card := PanelContainer.new()
 	dim.panel = card
-	card.add_theme_stylebox_override("panel", UiTheme.panel(UiTheme.NAVY, 30))
+	card.add_theme_stylebox_override("panel", UiTheme.a_box(UiTheme.A_PANEL, UiTheme.A_BORDER, 0, 3, UiTheme.sp(6)))
 	center.add_child(card)
 	var outer := VBoxContainer.new()
-	outer.custom_minimum_size = Vector2(UiTheme.modal_w(1100), 0)
-	outer.add_theme_constant_override("separation", 14)
+	var dims := UiTheme.window_size()
+	outer.custom_minimum_size.x = UiTheme.sp(clampf(dims.x - 156, 250, 760)) if UiTheme.compact_mode() and dims.x > dims.y else UiTheme.modal_w(1150)
+	outer.add_theme_constant_override("separation", UiTheme.sp(4))
 	card.add_child(outer)
-
 	var top := HBoxContainer.new()
-	top.add_theme_constant_override("separation", 12)
 	outer.add_child(top)
-	top.add_child(UiIcon.make(UiIcon.Kind.FACTORY, 52))
-	var title: Label = UiTheme.label("Entreprises et parcelles", 38, UiTheme.GOLD, 8)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	top.add_child(UiIcon.make(UiIcon.Kind.CHART if finance else UiIcon.Kind.FACTORY, UiTheme.fs(48, 20)))
+	var title := UiTheme.a_label("Finance" if finance else "Entreprises", UiTheme.fs(32, 14), UiTheme.GOLD, true)
 	top.add_child(title)
-	_cash_label = UiTheme.label("", 30, UiTheme.GOLD, 6)
-	_cash_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	top.add_child(_cash_label)
+	var group := ButtonGroup.new()
+	var tabs := {"evolution":"Évolution", "stocks":"Mes stocks"} if finance else {"companies":"Entreprises", "employees":"Employés"}
+	for key: String in tabs:
+		var b := Button.new()
+		b.text = tabs[key]
+		b.toggle_mode = true
+		b.button_group = group
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		UiTheme.management_tab(b)
+		b.pressed.connect(func() -> void: tab_requested.emit(key))
+		if key == "stocks":
+			b.set_meta("tut", "tab_stocks")
+		_tabs[key] = b
+		top.add_child(b)
 	var close := Button.new()
-	close.custom_minimum_size = Vector2(64, 64)
-	UiTheme.style_button(close, UiTheme.RED, 20)
-	var x: UiIcon = UiIcon.make(UiIcon.Kind.CLOSE, 36)
-	x.position = Vector2(14, 12)
-	close.add_child(x)
+	close.accessibility_name = "Fermer"
+	close.text = "×"
+	close.custom_minimum_size.x = UiTheme.tap()
+	UiTheme.atlas_button(close, "secondary", UiTheme.tap(), UiTheme.fs(26, 16))
+	close.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	close.set_meta("tut", "panel_close")
-	close.pressed.connect(func() -> void: closed.emit())
+	close.pressed.connect(closed.emit)
 	top.add_child(close)
-
-	var scroll := ScrollContainer.new()
-	_scroll = scroll
-	UiTheme.touch_scroll(scroll)
-	scroll.custom_minimum_size = Vector2(0, UiTheme.modal_h(560, 215))
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	outer.add_child(scroll)
+	_scroll = ScrollContainer.new()
+	UiTheme.touch_scroll(_scroll)
+	_scroll.custom_minimum_size.y = UiTheme.sp(clampf(dims.y - 135, 120, 330)) if UiTheme.compact_mode() else 620.0
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	outer.add_child(_scroll)
+	_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_scroll.add_child(_body)
 	_box = VBoxContainer.new()
-	_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_box.add_theme_constant_override("separation", 14)
-	scroll.add_child(_box)
-	UiTheme.mobile_fit(card)   # téléphone en paysage : texte lisible, boutons au format du doigt (sans effet sur grand écran)
+	_body.add_child(_box)
+	_cash_label = UiTheme.a_label("", UiTheme.fs(24, 13), UiTheme.GOLD)
+	_body.add_child(_cash_label)
+	_body.move_child(_cash_label, 0)
+	if finance:
+		report = FinanceReport.new()
+		_body.add_child(report)
+	select_tab("evolution" if finance else "companies")
+	UiTheme.mobile_fit(_box)
 
+func attach_employees(page: EmployeesPanel) -> void:
+	_employees = page
+	_body.add_child(page)
+	page.visible = tab == "employees"
+
+func select_tab(id: String) -> void:
+	if not _tabs.has(id) or tab == id:
+		return
+	_positions[tab] = _scroll.scroll_vertical
+	tab = id
+	(_tabs[id] as Button).set_pressed_no_signal(true)
+	_box.visible = tab in ["companies", "stocks"]
+	_cash_label.visible = tab == "companies"
+	if report != null:
+		report.visible = tab == "evolution"
+	if _employees != null:
+		_employees.visible = tab == "employees"
+	_scroll.set_deferred("scroll_vertical", int(_positions.get(tab, 0)))
 
 ## info = { cash_text, enterprises: [{name, family, color, parcel_count, buildings: [{name, status,
 ## ratio, parcel_id}]}], stock: [{id, name, qty, price_text, value_text}] }
 func refresh(info: Dictionary) -> void:
 	_cash_label.text = str(info.get("cash_text", ""))
+	if _info == info:
+		return
+	_info = info.duplicate(true)
 	for c in _box.get_children():
+		_box.remove_child(c)
 		c.queue_free()
 	_focus_nodes.clear()
 	for e in info.get("enterprises", []):
-		_box.add_child(_enterprise_card(e))
-	_box.add_child(_stock_card(info.get("stock", [])))
+		_box.add_child(_enterprise_stock(e) if finance else _enterprise_card(e))
+	if finance:
+		_box.add_child(_stock_card(info.get("stock", [])))
 
 
 ## Ouvre l'entrepôt d'une entreprise : défile jusqu'à lui et met le produit en évidence (recherche « Ouvrir l'entrepôt »).
 func focus_stock(eid: int, product_id: String) -> void:
 	_focus = {"eid": eid, "product": product_id}
+	var saved := _info
+	_info = {}
+	refresh(saved)
 	await get_tree().process_frame
 	await get_tree().process_frame
-	if _focus_nodes.has(eid) and is_instance_valid(_focus_nodes[eid]) and _scroll != null:
-		_scroll.scroll_vertical = int((_focus_nodes[eid] as Control).position.y)
+	if is_inside_tree() and _focus_nodes.has(eid):
+		var target := (_focus_nodes[eid] as Control).find_child("stock_%d_%s" % [eid,product_id], true, false)
+		_scroll.ensure_control_visible(target if target is Control else _focus_nodes[eid])
 
+
+func focus_company(eid: int) -> void:
+	await get_tree().process_frame
+	var card := _box.get_node_or_null("Company%d" % eid)
+	if card:
+		_scroll.ensure_control_visible(card)
 
 func _card(color: Color) -> PanelContainer:
 	var p := PanelContainer.new()
@@ -102,6 +162,7 @@ func _card(color: Color) -> PanelContainer:
 func _enterprise_card(e: Dictionary) -> Control:
 	var color: Color = e["color"]
 	var card: PanelContainer = _card(color.darkened(0.35))
+	card.name = "Company%d" % int(e.id)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 8)
 	card.add_child(v)
@@ -139,7 +200,11 @@ func _enterprise_card(e: Dictionary) -> Control:
 		bl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row2.add_child(bl)
 		row2.add_child(_see_button(int(bpd["parcel_id"])))
-	v.add_child(_enterprise_stock(e))
+	var inventory := Button.new()
+	inventory.text = "Ouvrir l’entrepôt"
+	UiTheme.atlas_button(inventory, "secondary", UiTheme.tap(), UiTheme.fs(22, 13))
+	inventory.pressed.connect(func() -> void: inventory_requested.emit(int(e.id), ""))
+	v.add_child(inventory)
 	return card
 
 
@@ -153,9 +218,9 @@ func _enterprise_stock(e: Dictionary) -> Control:
 	v.add_theme_constant_override("separation", 6)
 	box.add_child(v)
 	var stock: Array = e.get("stock", [])
-	v.add_child(UiTheme.label("Entrepôt de l'entreprise · capacité %d par produit" % int(e.get("capacity", 0)), 20, UiTheme.GOLD, 4))
+	v.add_child(UiTheme.label("%s · capacité %d par produit" % [str(e.name), int(e.get("capacity", 0))], UiTheme.fs(20, 14), UiTheme.GOLD, 4))
 	if stock.is_empty():
-		v.add_child(UiTheme.label("Vide : la production de cette entreprise y arrive unité par unité.", 18, UiTheme.TEXT_SOFT, 3))
+		v.add_child(UiTheme.label("Vide : la production de cette entreprise y arrive unité par unité.", UiTheme.fs(18, 12), UiTheme.TEXT_SOFT, 3))
 	for sv in stock:
 		var sd: Dictionary = sv
 		var hl: bool = int(_focus.get("eid", -1)) == eid and str(_focus.get("product", "")) == str(sd["id"])
@@ -169,15 +234,15 @@ func _enterprise_stock(e: Dictionary) -> Control:
 			pc.add_child(row)
 			holder = pc
 		v.add_child(holder)
-		var nl: Label = UiTheme.label("%s × %d" % [str(sd["name"]), int(sd["qty"])], 22, UiTheme.GOLD if hl else UiTheme.TEXT, 4)
+		var nl: Label = UiTheme.label("%s × %d" % [str(sd["name"]), int(sd["qty"])], UiTheme.fs(22, 14), UiTheme.GOLD if hl else UiTheme.TEXT, 4)
 		nl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(nl)
-		row.add_child(UiTheme.label("%s l'unité" % str(sd["price_text"]), 18, UiTheme.TEXT_SOFT, 3))
+		row.add_child(UiTheme.label("%s l'unité" % str(sd["price_text"]), UiTheme.fs(18, 12), UiTheme.TEXT_SOFT, 3))
 		var sell := Button.new()
-		sell.custom_minimum_size = Vector2(160, 48)
+		sell.custom_minimum_size = Vector2(160, maxf(48, UiTheme.tap()))
 		UiTheme.style_button(sell, UiTheme.GREEN, 14)
 		sell.text = "Vendre"
-		sell.add_theme_font_size_override("font_size", 20)
+		sell.add_theme_font_size_override("font_size", UiTheme.fs(20, 14))
 		var spid: String = str(sd["id"])
 		sell.pressed.connect(func() -> void: sell_from_pressed.emit(eid, spid))
 		sell.set_meta("tut", "sell_product")

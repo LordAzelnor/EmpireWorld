@@ -7,11 +7,10 @@ extends RefCounted
 const ACQUISITION_MODES: Array = ["purchase", "system_auction"]
 
 
-static func validate(rarities: Array, families: Array, levels: Dictionary, world: Dictionary) -> PackedStringArray:
+static func validate(rarities: Array, families: Array, _levels: Dictionary, world: Dictionary) -> PackedStringArray:
 	var errs: PackedStringArray = PackedStringArray()
 	var rarity_ids: Array = _check_rarities(rarities, errs)
 	_check_families(families, errs)
-	_check_levels(levels, errs)
 	_check_world(world, rarity_ids, errs)
 	return errs
 
@@ -63,29 +62,6 @@ static func _check_families(families: Array, errs: PackedStringArray) -> void:
 		elif seen.has(id):
 			errs.append("families : id en double « %s »" % id)
 		seen[id] = true
-
-
-static func _check_levels(levels: Dictionary, errs: PackedStringArray) -> void:
-	var caps: Array = levels.get("parcel_caps", [])
-	if caps.is_empty():
-		errs.append("levels : parcel_caps vide")
-		return
-	var prev_level: int = 0
-	var prev_cap: int = 0
-	for entry in caps:
-		var c: Dictionary = entry
-		var lvl: int = int(c.get("min_level", 0))
-		var cap: int = int(c.get("max_parcels", 0))
-		if lvl <= prev_level:
-			errs.append("levels : min_level doit être strictement croissant")
-		if cap <= prev_cap:
-			errs.append("levels : max_parcels doit être strictement croissant")
-		prev_level = lvl
-		prev_cap = cap
-	if int(caps[0].get("min_level", 0)) != 1:
-		errs.append("levels : le premier palier de parcel_caps doit commencer au niveau 1")
-	if int(levels.get("max_level", 0)) < prev_level:
-		errs.append("levels : max_level inférieur au dernier palier")
 
 
 static func _check_world(world: Dictionary, rarity_ids: Array, errs: PackedStringArray) -> void:

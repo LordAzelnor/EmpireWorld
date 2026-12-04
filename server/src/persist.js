@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+const fees = JSON.parse(readFileSync(new URL('../../empire/data/sales.json', import.meta.url)));
 // Écritures SQL du monde. Une seule transaction par commande ou par lot de ticks :
 //   état des sociétés touchées + résultat de la commande + journal d'événements + échéances + dernier tick réglé.
 // Le serveur de jeu (Godot) décide ; ici on VÉRIFIE avant d'écrire (versions, annonce, fonds) et on refuse de valider si les deux versions du monde divergent.
@@ -91,12 +93,16 @@ async function guardTrade(c, worldId, trade) {
   if (l.rowCount === 0) throw new GuardFailed('listing_gone', 'annonce absente ou déjà vendue');
   if (l.rows[0].qty < qty) throw new GuardFailed('quantity_unavailable', `reste ${l.rows[0].qty}`);
   if (l.rows[0].unit_cents !== unit || unit * qty !== cost) throw new GuardFailed('price_changed', 'le prix de l\'annonce a changé');
+  const commission = (bps) => Number((BigInt(cost)*BigInt(bps)+5000n)/10000n);
+  const debit = trade.product ? cost + commission(fees.buyer_fee_bps) : cost;
+  const credit = trade.product ? cost - commission(fees.seller_fee_bps) : cost;
+  if (trade.product && (debit !== trade.debit || credit !== trade.credit)) throw new Desync('commission incohérente');
   const b = await c.query('SELECT cash_cents FROM holdings WHERE world_id=$1 AND id=$2 FOR UPDATE', [worldId, buyer]);
-  if (b.rowCount === 0 || b.rows[0].cash_cents < cost) throw new GuardFailed('insufficient_funds', 'fonds insuffisants à la validation');
+  if (b.rowCount === 0 || b.rows[0].cash_cents < debit) throw new GuardFailed('insufficient_funds', 'fonds insuffisants à la validation');
   const upL = await c.query('UPDATE listings SET qty = qty - $4 WHERE world_id=$1 AND holding_id=$2 AND id=$3 AND qty >= $4', [worldId, seller, lid, qty]);
-  const upB = await c.query('UPDATE holdings SET cash_cents = cash_cents - $3 WHERE world_id=$1 AND id=$2 AND cash_cents >= $3 RETURNING cash_cents', [worldId, buyer, cost]);
+  const upB = await c.query('UPDATE holdings SET cash_cents = cash_cents - $3 WHERE world_id=$1 AND id=$2 AND cash_cents >= $3 RETURNING cash_cents', [worldId, buyer, debit]);
   if (upL.rowCount !== 1 || upB.rowCount !== 1) throw new GuardFailed('listing_gone', 'mise à jour conditionnelle refusée');
-  const upS = await c.query('UPDATE holdings SET cash_cents = cash_cents + $3 WHERE world_id=$1 AND id=$2 RETURNING cash_cents', [worldId, seller, cost]);
+  const upS = await c.query('UPDATE holdings SET cash_cents = cash_cents + $3 WHERE world_id=$1 AND id=$2 RETURNING cash_cents', [worldId, seller, credit]);
   return { buyerCash: upB.rows[0].cash_cents, sellerCash: upS.rows[0].cash_cents, listingLeft: l.rows[0].qty - qty };
 }
 
@@ -122,9 +128,27 @@ export async function commitBatch(pool, batch) {
       if (r.rows[0].version !== batch.versions.get(hid)) throw new StaleState(`société ${hid} : version ${r.rows[0].version} en base, ${batch.versions.get(hid)} en mémoire`);
       locked.set(hid, r.rows[0]);
     }
+    if (batch.command?.accepted && batch.command.type === 'AcquireParcel') {
+      const hid = batch.command.holdingId;
+      const after = batch.rows[String(hid)];
+      const event = batch.command.result.events.find(e => e.type === 'ParcelAcquired');
+      if (!event || !after || !locked.has(hid)) throw new Desync('acquisition incomplète');
+      const { count } = (await c.query('SELECT count(*)::int AS count FROM parcel_owners WHERE world_id=$1 AND holding_id=$2', [worldId, hid])).rows[0];
+      if (count + 1 !== after.owners.length || event.payload.rank !== count + 1) throw new GuardFailed('land_price_changed', 'le nombre de parcelles a changé');
+      const price = event.payload.price;
+      const cash = locked.get(hid).cash_cents;
+      if (!Number.isSafeInteger(price) || price < 0 || !Number.isSafeInteger(cash)) throw new Desync('montant foncier invalide');
+      if (cash < price) throw new GuardFailed('insufficient_funds', 'fonds insuffisants à la validation');
+      if (cash - price !== after.holding.cash_cents) throw new Desync('débit foncier incohérent');
+    }
     let expectedAfter = null;
     if (batch.trade) {
       expectedAfter = await guardTrade(c, worldId, batch.trade);
+      if (batch.trade.product) {
+        const t = batch.trade;
+        await c.query(`INSERT INTO goods_settlements(world_id,account_id,command_id,listing_id,buyer,seller,qty,gross,buyer_fee,seller_fee)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, [worldId,batch.command.accountId,batch.command.commandId,t.listing_id,t.buyer,t.seller,t.qty,t.cost,t.buyer_fee,t.seller_fee]);
+      }
       const rb = batch.rows[String(batch.trade.buyer)];
       const rs = batch.rows[String(batch.trade.seller)];
       if (!rb || !rs) throw new Desync('lignes de l\'acheteur ou du vendeur absentes');

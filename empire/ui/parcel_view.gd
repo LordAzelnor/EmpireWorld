@@ -5,6 +5,7 @@ extends Control
 ## Production · Employés · Améliorations · Entreprise (stats) · Parcelles · (Construire / Terrain).
 ## Affichage pur : main.gd fournit les données (refresh, voir `_parcel_view_info`) et traite les signaux.
 
+signal activity_picked(slot: int)
 signal build_pressed(building_id: String)
 signal upgrade_pressed()
 signal assign_pressed(employee_id: int, line: int)
@@ -12,17 +13,19 @@ signal unassign_pressed(employee_id: int)
 signal queue_pressed(line: int, recipe: int, count: int)
 signal remove_order_pressed(line: int, index: int)
 signal parcel_picked(parcel_id: int)
+signal inventory_requested(product: String)
 signal market_pressed()
-signal action_pressed(kind: String)   # acquire / bid (parcelle libre)
+signal action_pressed(kind: String)
+signal purchase_requested(parcel_id: int, price_cents: int, rank: int)
 signal section_changed()
 signal hq_build_pressed(slot: int, kind: String)
 signal hq_upgrade_pressed(kind: String)
 signal publish_pressed(product: String, qty: int, unit_cents: int)
-signal shelve_pressed(product: String, parcel_id: int, line: int, qty: int, unit_cents: int)
+signal shelve_pressed(product: String, parcel_id: int, building_id: int, line: int, qty: int, unit_cents: int)
 signal cancel_listing_pressed(listing_id: int)
 signal relist_pressed(listing_id: int)
-signal cancel_sale_pressed(parcel_id: int, line: int)
-signal open_shelf_pressed(parcel_id: int, line: int)
+signal cancel_sale_pressed(parcel_id: int, building_id: int, line: int)
+signal open_shelf_pressed(parcel_id: int, building_id: int, line: int)
 signal return_pressed()
 
 var section: String = "production"
@@ -110,7 +113,17 @@ func _init() -> void:
 	_status_box = VBoxContainer.new()
 	_status_box.add_theme_constant_override("separation", 4)
 	_status_margin = MarginContainer.new()
-	_left.add_child(_status_margin)
+	if _compact and win.aspect() > 1:
+		var details := ScrollContainer.new()
+		UiTheme.touch_scroll(details)
+		details.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		details.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		details.size_flags_stretch_ratio = 0.6
+		_left.add_child(details)
+		_status_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		details.add_child(_status_margin)
+	else:
+		_left.add_child(_status_margin)
 	_status_margin.add_child(_status_box)
 	var rpanel := PanelContainer.new()
 	_actions = rpanel
@@ -151,7 +164,7 @@ func _layout() -> void:
 	_columns.vertical = portrait
 	_status_margin.add_theme_constant_override("margin_left", UiTheme.sp(59) if portrait else 0)
 	_scene.custom_minimum_size = Vector2(0, 260 if portrait else 170)
-	_actions.custom_minimum_size.x = 0 if portrait else (360.0 * _k if _compact else 660.0)
+	_actions.custom_minimum_size.x = 0 if portrait else (UiTheme.sp(minf(360.0, UiTheme.window_size().x * 0.46)) if _compact else 660.0)
 	_left.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_actions.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_actions.size_flags_stretch_ratio = 0.83 if portrait else 1.0
@@ -182,7 +195,18 @@ func refresh(info: Dictionary) -> void:
 	_render()
 
 
+func _pick_site(slot: int) -> void:
+	var site: Dictionary = _info.sites[slot]
+	if site.has("id"):
+		_scene.select_site(slot)
+	else:
+		activity_picked.emit(slot)
+
+
 func _on_spot(id: String) -> void:
+	if id.begins_with("activity:"):
+		activity_picked.emit(int(id.get_slice(":", 1)))
+		return
 	if id.begins_with("hq:"):
 		hq_slot = int(id.substr(3))
 		var pads: Array = _info.get("hq_pads", [])
@@ -261,6 +285,8 @@ func _render() -> void:
 		allowed = ["zone", "parcels"]
 	elif not built:
 		allowed = ["build", "stats", "parcels"]
+		if i.has("hq_pads"):
+			allowed.append_array(["hq", "hqbuild"])
 	else:
 		allowed = ["production", "team", "upgrade", "stats", "parcels", "hq", "hqbuild"]
 	if not allowed.has(section):
@@ -282,6 +308,18 @@ func _render() -> void:
 	tags.add_child(UiTheme.chip(str(i["biome"]), i["biome_color"], UiTheme.fs(18,9)))
 	tags.add_child(UiTheme.chip(str(i["region"]), UiTheme.NAVY_LIGHT, UiTheme.fs(18,9)))
 	_push_scene()
+	if owned and i.has("sites"):
+		var sites := HBoxContainer.new()
+		_status_box.add_child(sites)
+		for index in GameState.ACTIVITY_SLOTS:
+			var site: Dictionary = i.sites[index]
+			var btn := _abtn("Activité %d" % (index + 1), "primary" if index == i.activity_slot else "secondary", func() -> void: _pick_site(index))
+			btn.tooltip_text = str(site.get("name", "Construire")) if site.open else str(site.requirement)
+			if not site.open:
+				btn.text = "Act. %d · niv. 7" % (index + 1)
+			sites.add_child(btn)
+		if i.sites[i.activity_slot].get("favored", false):
+			_status_box.add_child(_lbl(str(i.sites[i.activity_slot].bonus_text), 20, 12, UiTheme.GREEN))
 	# état sous le terrain
 	if built:
 		var b: Dictionary = i["building"]
@@ -292,7 +330,7 @@ func _render() -> void:
 		_status_box.add_child(UiTheme.label("⚡ %s" % str(i.get("energy_text", "")), UiTheme.fs(18,10), UiTheme.TEXT_SOFT, 3))
 		_status_box.add_child(_bar(float(i.get("energy_ratio", 0.0)), UiTheme.TEAL, 10.0))
 	elif owned:
-		_status_box.add_child(UiTheme.label("Terrain nu · %s" % str(i["owner_text"]), 22, UiTheme.TEXT_SOFT, 3))
+		_status_box.add_child(UiTheme.label("Emplacement %d libre · %s" % [int(i.get("activity_slot", 0)) + 1, str(i["owner_text"])], 22, UiTheme.TEXT_SOFT, 3))
 	else:
 		_status_box.add_child(UiTheme.label("Terrain libre · aucune entreprise", 22, UiTheme.TEXT_SOFT, 3))
 	if section == "production" or section == "team":
@@ -544,7 +582,7 @@ func _view_prod(b: Dictionary) -> void:
 		_line_card(b, ln)
 
 
-## Une ligne : libre (bouton « Démarrer une production »), ou en cours (produit, avancement, reste, « Arrêter »).
+## Une ligne : libre (bouton « Lancer la production »), ou en cours (produit, avancement, reste, « Arrêter »).
 ## Rien ne démarre tout seul : ni la construction, ni l'affectation d'un employé.
 func _line_card(b: Dictionary, d: Dictionary) -> void:
 	var li: int = int(d["index"])
@@ -572,7 +610,7 @@ func _line_card(b: Dictionary, d: Dictionary) -> void:
 			go_team.set_meta("tut", "goto_team")
 			v.add_child(go_team)
 		else:
-			var start_btn: Button = _abtn("Démarrer une production", "primary", func() -> void: _open_production_dialog(b, d))
+			var start_btn: Button = _abtn("Lancer la production", "primary", func() -> void: _open_production_dialog(b, d))
 			start_btn.set_meta("tut", "add_order")
 			v.add_child(start_btn)
 		return
@@ -678,7 +716,7 @@ func _open_production_dialog(b: Dictionary, d: Dictionary) -> void:
 	dlg.confirmed.connect(func(id: Variant, qty: int, _unit: int) -> void:
 		_add_recipe = int(id)
 		queue_pressed.emit(li, int(id), qty))
-	dlg.open({"kind": "production", "title": "Démarrer une production", "go_text": "Lancer la production", "tick_s": float(_info.get("tick_s", 150.0)),
+	dlg.open({"kind": "production", "title": "Lancer la production", "go_text": "Lancer la production", "tick_s": float(_info.get("tick_s", 150.0)),
 		"max_hours": int(_info.get("max_hours", 24)), "items": items, "select": select, "energy_milli": int(_info.get("energy_now_milli", 0))})
 
 
@@ -697,7 +735,7 @@ func _open_sale_dialog(li: int) -> void:
 				continue
 			for t in (ch as Dictionary).get("targets", []):
 				var td: Dictionary = t
-				if int(td["parcel_id"]) == int(_info["id"]) and int(td["line"]) == li and bool(td["free"]):
+				if int(td.building_id) == int(_info.building.building_id) and int(td["line"]) == li and bool(td["free"]):
 					var mq: int = mini(int(sh["stock"]), int(td["capacity_free"]))
 					if mq > 0:
 						items.append({"id": str(sh["id"]), "name": str(sh["name"]), "stock": int(sh["stock"]), "max_qty": mq, "ref_cents": int(sh["ref_cents"]), "max_unit": int(sh["max_unit"]),
@@ -705,7 +743,7 @@ func _open_sale_dialog(li: int) -> void:
 	var dlg := OrderDialog.new()
 	_show_dialog(dlg)
 	var pid: int = int(_info["id"])
-	dlg.confirmed.connect(func(id: Variant, qty: int, unit: int) -> void: shelve_pressed.emit(str(id), pid, li, qty, unit))
+	dlg.confirmed.connect(func(id: Variant, qty: int, unit: int) -> void: shelve_pressed.emit(str(id), pid, int(_info.building.building_id), li, qty, unit))
 	dlg.open({"kind": "sale", "title": "Démarrer une vente", "go_text": "Lancer la vente", "tick_s": float(_info.get("tick_s", 150.0)), "max_hours": int(_info.get("max_hours", 24)),
 		"speed_steps": steps, "items": items, "empty_text": "Aucun produit en stock pour cet emplacement."})
 
@@ -732,7 +770,7 @@ func _view_racks(b: Dictionary) -> void:
 				v.add_child(_lbl("Reste : %s" % OrderDialog.real_text((int(ed["left"]) * 1000000 + rate - 1) / rate, tick_s), 22, 12, UiTheme.A_SOFT))
 			else:
 				v.add_child(_lbl("Plus personne n'achète à ce prix", 21, 12, UiTheme.A_WARN, true))
-			v.add_child(_abtn("Arrêter", "secondary", func() -> void: cancel_sale_pressed.emit(int(_info["id"]), li)))
+			v.add_child(_abtn("Arrêter", "secondary", func() -> void: cancel_sale_pressed.emit(int(_info["id"]), int(_info.building.building_id), li)))
 		else:
 			v.add_child(_lbl("Emplacement %d · libre" % (li + 1), 24, 13, UiTheme.A_TEXT, true))
 			if sellable.is_empty():
@@ -809,11 +847,11 @@ func _view_sale() -> void:
 
 func _wire_sheet(sh: ProductSheet) -> void:
 	sh.publish_pressed.connect(func(p: String, q: int, u: int) -> void: publish_pressed.emit(p, q, u))
-	sh.shelve_pressed.connect(func(p: String, pa: int, l: int, q: int, u: int) -> void: shelve_pressed.emit(p, pa, l, q, u))
+	sh.shelve_pressed.connect(func(p: String, pa: int, bid: int, l: int, q: int, u: int) -> void: shelve_pressed.emit(p, pa, bid, l, q, u))
 	sh.cancel_listing_pressed.connect(func(i: int) -> void: cancel_listing_pressed.emit(i))
 	sh.relist_pressed.connect(func(i: int) -> void: relist_pressed.emit(i))
-	sh.cancel_sale_pressed.connect(func(pa: int, l: int) -> void: cancel_sale_pressed.emit(pa, l))
-	sh.open_shelf_pressed.connect(func(pa: int, l: int) -> void: open_shelf_pressed.emit(pa, l))
+	sh.cancel_sale_pressed.connect(func(pa: int, bid: int, l: int) -> void: cancel_sale_pressed.emit(pa, bid, l))
+	sh.open_shelf_pressed.connect(func(pa: int, bid: int, l: int) -> void: open_shelf_pressed.emit(pa, bid, l))
 
 
 # --- Vue des flux ----------------------------------------------------------------------------------
@@ -872,6 +910,7 @@ func _on_flow_step(kind: String, data: Dictionary) -> void:
 # --- Améliorations -----------------------------------------------------------------------------
 
 func _sec_upgrade(b: Dictionary) -> void:
+	_right.add_child(_abtn("Devis de travaux", "secondary", func() -> void: action_pressed.emit("quote")))
 	if bool(b["upgrading"]):
 		var wc: PanelContainer = _card(Color(0.3, 0.24, 0.08))
 		var wv := VBoxContainer.new()
@@ -914,6 +953,7 @@ func _sec_upgrade(b: Dictionary) -> void:
 # --- Entreprise (stats) ------------------------------------------------------------------------
 
 func _sec_stats() -> void:
+	_right.add_child(_abtn("Devis de travaux", "secondary", func() -> void: action_pressed.emit("quote")))
 	for sec in _info.get("stats", []):
 		var d: Dictionary = sec
 		var card: PanelContainer = _card()
@@ -946,12 +986,9 @@ func _sec_parcels() -> void:
 		v.add_child(UiTheme.label(str(d["title"]), 24, UiTheme.TEXT, 5))
 		_line(v, "%s · %s" % [str(d["region"]), str(d["summary"])], 17)
 		var pid: int = int(d["id"])
-		if bool(d["current"]):
-			h.add_child(UiTheme.chip("ICI", UiTheme.GOLD, 20))
-		else:
-			var ob: Button = _btn("Ouvrir", UiTheme.BLUE, 150, 52, func() -> void: parcel_picked.emit(pid), 19)
-			ob.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			h.add_child(ob)
+		var ob := _btn("Ici" if d.current else "Ouvrir", UiTheme.BLUE, 150, 52, func() -> void: parcel_picked.emit(pid), 19)
+		ob.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		h.add_child(ob)
 		_right.add_child(card)
 	if (_info.get("parcels", []) as Array).is_empty():
 		_right.add_child(UiTheme.label("Tu ne possèdes aucune parcelle.", 20, UiTheme.TEXT_SOFT, 3))
@@ -960,17 +997,18 @@ func _sec_parcels() -> void:
 # --- Terrain nu / libre ------------------------------------------------------------------------
 
 func _sec_zone() -> void:
+	_right.add_child(_abtn("Devis de travaux", "secondary", func() -> void: action_pressed.emit("quote")))
 	var i: Dictionary = _info
 	var c: PanelContainer = _card()
 	var v := VBoxContainer.new()
 	c.add_child(v)
-	v.add_child(UiTheme.label("Terrain libre", 26, UiTheme.GOLD, 5))
+	v.add_child(UiTheme.label("Terrain occupé" if i.get("foreign_owner",false) else "Terrain libre", 26, UiTheme.GOLD, 5))
 	for r in i.get("rows", []):
 		_line(v, "%s : %s" % [str((r as Array)[1]), str((r as Array)[2])], 20, UiTheme.TEXT)
 	_right.add_child(c)
 	var act: String = str(i.get("action", "blocked"))
 	if act == "acquire":
-		_right.add_child(_btn("Acheter · %s" % str(i["price_text"]), UiTheme.GREEN, 0, 64, func() -> void: action_pressed.emit("acquire"), 22))
+		_right.add_child(_btn("Acheter · %s" % str(i["price_text"]), UiTheme.GREEN, 0, 64, func() -> void: purchase_requested.emit(int(i.id), int(i.price), int(i.rank)), 22))
 	elif act == "bid":
 		_right.add_child(_btn("Enchérir · %s" % str(i["price_text"]), UiTheme.ORANGE, 0, 64, func() -> void: action_pressed.emit("bid"), 22))
 	else:
@@ -987,6 +1025,9 @@ func _sec_zone() -> void:
 
 
 func _sec_build() -> void:
+	_right.add_child(_abtn("Devis de travaux", "secondary", func() -> void: action_pressed.emit("quote")))
+	if not _info.get("has_activity",false):
+		_right.add_child(_abtn("Céder le terrain nu", "secondary", func() -> void: action_pressed.emit("cede")))
 	var list: Array = _info["buildable"]
 	if list.is_empty():
 		_right.add_child(UiTheme.label("Aucun bâtiment constructible ici.", 22, UiTheme.TEXT_SOFT, 3))
@@ -1001,6 +1042,8 @@ func _sec_build() -> void:
 		h.add_child(v)
 		v.add_child(_preview_button(str(d.id), str(d.name)))
 		_line(v, str(d["recipe_text"]), 18)
+		if d.get("favored", false):
+			_line(v, str(d.bonus_text), 18, UiTheme.GREEN)
 		var bid: String = str(d["id"])
 		var can: bool = bool(d["available"]) and bool(d["level_ok"]) and bool(d["affordable"])
 		var label: String
@@ -1110,6 +1153,7 @@ func _warehouse_stock_card() -> void:
 	v.add_theme_constant_override("separation", 8)
 	card.add_child(v)
 	v.add_child(UiTheme.label("Stock de l'entreprise", 24, UiTheme.GOLD, 4))
+	v.add_child(_abtn("Ouvrir mon inventaire", "secondary", func() -> void: inventory_requested.emit("")))
 	var rows: Array = w.get("stock", [])
 	if rows.is_empty():
 		_line(v, "Vide", 19)
@@ -1121,6 +1165,7 @@ func _warehouse_stock_card() -> void:
 		var nm: Label = UiTheme.label(str(rd["name"]), 21, UiTheme.TEXT, 4)
 		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		head.add_child(nm)
+		head.add_child(_abtn("Voir le stock", "secondary", func() -> void: inventory_requested.emit(str(rd.id))))
 		head.add_child(UiTheme.label("%d / %d" % [int(rd["qty"]), cap], 20, UiTheme.TEXT_SOFT, 3))
 		v.add_child(_bar(clampf(float(int(rd["qty"])) / float(cap), 0.0, 1.0), UiTheme.GREEN, 8.0))
 	_right.add_child(card)

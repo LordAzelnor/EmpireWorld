@@ -11,6 +11,7 @@ static func world(seed_value: int) -> Dictionary:
 	if _parcels.is_empty():
 		var atlas := DataLoader.load_json(ROOT + "monde.json")
 		var names := DataLoader.load_json(ROOT + "noms.json")
+		var continents := DataLoader.load_json(ROOT + "continents.json")
 		_parcels.resize(COUNT)
 		for region: Dictionary in atlas.regions:
 			var index := _regions.size()
@@ -22,6 +23,7 @@ static func world(seed_value: int) -> Dictionary:
 				_parcels[pid - 1] = {"id": pid, "region": index, "x": float(item.lon), "y": -float(item.lat),
 					"display_x": float(item.get("displayLon", item.lon)), "display_y": -float(item.get("displayLat", item.lat)),
 					"name": names[str(pid)].name, "biome": int(item.biome), "biome_key": atlas.biomes[int(item.biome)].key,
+					"continent": continents.labels[int(continents.by_id[pid - 1])],
 					"family": item.type, "family2": item.type2, "rarity": item.rarity}
 	return {"seed": seed_value, "atlas_version": VERSION, "regions": _regions.duplicate(true), "parcels": _parcels}
 

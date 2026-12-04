@@ -56,7 +56,7 @@ func setup(authority: RemoteAuthority) -> void:
 	_drawer.hide()
 	_build_drawer()
 	ChatSkin.button(_tab, Color("#1c452f"), ChatSkin.GOLD)
-	_tab.custom_minimum_size = Vector2(maxf(70, UiTheme.sp(50)), UiTheme.tap()) * 1.25
+	_tab.custom_minimum_size = tab_target()
 	_tab.tooltip_text = "Tchat global"
 	_tab.accessibility_name = "Tchat global"
 	for state: String in ["normal", "hover", "pressed"]:
@@ -369,6 +369,13 @@ static func shrink_for(area: Vector2, compact: bool) -> float:
 	return clampf(area.x / 1100.0, 0.6, 1.0)
 
 
+static func tab_target() -> Vector2:
+	var target := Vector2(maxf(70, UiTheme.sp(50)), UiTheme.tap()) * 1.25
+	if UiTheme.compact_mode() and UiTheme.window_size().aspect() > 1:
+		target.x += UiTheme.sp(6)
+	return target
+
+
 func _layout(rect: Rect2) -> void:
 	if rect.size.x <= 0:
 		return
@@ -406,6 +413,8 @@ func _layout(rect: Rect2) -> void:
 	_drawer.scale = Vector2.ONE * unit
 	_drawer.size = Vector2(width, minf(845, maxf(1, area.y - top - bottom)))
 	_drawer.position = rect.position + Vector2(lerpf(-width - 10, inset, _slide), top) * unit
+	_tab.custom_minimum_size = tab_target()
+	_tab.reset_size()
 	_tab.position = rect.position + Vector2(0, (rect.size.y - _tab.size.y) / 2)
 
 func _clear_private() -> void:

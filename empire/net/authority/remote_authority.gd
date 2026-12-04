@@ -337,7 +337,7 @@ func _deliver(command: GameCommand) -> CommandResult:
 			if st == 200 and j.has("accepted"):
 				if _ws_ready:
 					_set_status("online")
-				if int(j.get("cursor", 0)) > cursor:
+				if int(j.get("cursor", 0)) > cursor or str(j.get("reason", "")) in ["land_price_changed", "parcel_taken", "bid_changed"]:
 					await _sync(cursor, true)   # l'écran reflète le dernier état validé avant d'annoncer le résultat
 				return _result_from(j)
 			if st == 403:
@@ -359,6 +359,7 @@ func _result_from(j: Dictionary) -> CommandResult:
 	var res := CommandResult.new()
 	res.accepted = bool(j.get("accepted", false))
 	res.reason_code = str(j.get("reason", ""))
+	res.detail = str(j.get("detail", ""))
 	res.replayed = bool(j.get("replayed", false))
 	for e in j.get("events", []):
 		var ed: Dictionary = e
@@ -525,4 +526,14 @@ func chat_request(path: String, data: Variant = null) -> Dictionary:
 		session_lost.emit()
 	if int(r.status) != 200:
 		return {"error": str(r.json.get("message", "Service indisponible"))}
+	return r.json
+
+func server_time_seconds() -> float:
+	return _server_now_ms() / 1000.0
+
+func cash_history() -> Dictionary:
+	var session_token := token
+	var r := await net.request(HTTPClient.METHOD_GET, "/v1/finance", null, session_token)
+	if session_token != token or int(r.status) != 200:
+		return {"error": "Historique indisponible"}
 	return r.json

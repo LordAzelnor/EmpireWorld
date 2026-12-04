@@ -6,9 +6,21 @@ extends RefCounted
 ##
 ## Une annonce d'un autre joueur est présentée à l'acheteur avec un identifiant de VUE : holding * VIEW_ID_BASE + id local.
 ## (Les identifiants locaux se répètent d'une société à l'autre, ceux des annonces PNJ de l'acheteur aussi.)
-## Aucun frais de marché n'existe dans les règles de la branche : le vendeur reçoit exactement `qté × prix unitaire`.
+## La commission est arrondie au centime par exécution, indépendamment pour chaque côté.
 
 const VIEW_ID_BASE: int = 1000000000
+
+
+static func settlement(rs: Ruleset, gross: int) -> Dictionary:
+	var buy := Money.mul_percent(gross, int(rs.sales.buyer_fee_bps))
+	var sell := Money.mul_percent(gross, int(rs.sales.seller_fee_bps))
+	return {"gross":gross, "buyer_fee":buy, "seller_fee":sell, "debit":gross + buy, "credit":gross - sell}
+
+
+static func quote_text(amounts: Dictionary, buyer: bool) -> String:
+	return "Brut %s · frais %s · %s %s" % [Money.format_short(amounts.gross),
+		Money.format_short(amounts.buyer_fee if buyer else amounts.seller_fee),
+		"à payer" if buyer else "net", Money.format_short(amounts.debit if buyer else amounts.credit)]
 
 
 static func view_id(holding_id: int, listing_id: int) -> int:
@@ -83,7 +95,7 @@ static func check(rs: Ruleset, buyer: GameState, buyer_holding: int, seller: Gam
 		out["reason"] = "warehouse_full"
 		return out
 	var cost: int = qty * int(l["unit_cents"])
-	if buyer.cash() < cost:
+	if buyer.cash() < int(settlement(rs, cost).debit):
 		out["reason"] = "insufficient_funds"
 		return out
 	out["ok"] = true

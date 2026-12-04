@@ -1,7 +1,7 @@
 // Scénario « Concurrence » : deux acheteurs visent en même temps le dernier lot d'un troisième compte.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { freePort, startDb, startGodot, startNode, pickParcels, Player, waitFor, rawQuery, setupProducer, assertOk } from './helpers/stack.js';
+import { freePort, startDb, startGodot, startNode, pickParcels, parcelOffers, Player, waitFor, rawQuery, setupProducer, assertOk } from './helpers/stack.js';
 
 let db, godot, svc, parcels;
 before(async () => {
@@ -41,7 +41,7 @@ test('deux acheteurs, un seul lot : une vente aboutit, le perdant garde son arge
   const [winner, loser] = rb.accepted ? [B, C] : [C, B];
   assert.equal(loser.cash, loser === B ? b0 : c0, 'le perdant conserve son argent');
   assert.equal(loser.stock('wheat'), 0, 'le perdant ne reçoit rien');
-  assert.equal(winner.cash, (winner === B ? b0 : c0) - 600, 'le gagnant est débité une fois');
+  assert.equal(winner.cash, (winner === B ? b0 : c0) - 606, 'le gagnant est débité une fois');
   assert.equal(winner.stock('wheat'), 5);
   const debits = await rawQuery(db.url, "SELECT count(*)::int AS n FROM events WHERE kind='ListingBought'");
   assert.equal(debits[0].n, 1, 'une seule livraison dans le journal');
@@ -78,13 +78,13 @@ test('garde SQL : si l\'annonce a changé en base entre la décision et la valid
 
 test('parcelle : la clé primaire de la base est la barrière ultime contre deux acquisitions', async () => {
   const B = await makeBuyer('barnabe', parcels[5]);
-  const target = (await pickParcels(godot.port, 'agriculture', 1, parcels))[0];
+  const { ids: [target], prices: [price] } = await parcelOffers(godot.port, 'agriculture', 1, parcels, 1);
   const holding = (await rawQuery(db.url, "SELECT id FROM holdings WHERE name = 'Soc-barnabe'"))[0].id;
   // Une autre société « prend » la parcelle en base juste avant la validation (écrivain concurrent)
   const other = (await rawQuery(db.url, "SELECT id FROM holdings WHERE name = 'Vendeuse2'"))[0].id;
   const ent = (await rawQuery(db.url, 'SELECT id FROM enterprises WHERE holding_id = $1', [other]))[0].id;
   svc.world.hooks = { afterWorldLock: async () => { await rawQuery(db.url, 'INSERT INTO parcel_owners (world_id, parcel_id, holding_id, enterprise_id) VALUES (1,$1,$2,$3)', [target, other, ent]); } };
-  const r = await B.cmd('AcquireParcel', { parcel_id: target });
+  const r = await B.cmd('AcquireParcel', { parcel_id: target, price_cents: price });
   svc.world.hooks = null;
   assert.equal(r.accepted, false);
   assert.equal(r.reason, 'parcel_taken');

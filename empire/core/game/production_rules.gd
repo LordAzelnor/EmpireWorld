@@ -110,7 +110,48 @@ static func line_mult_permille(rs: Ruleset, st: GameState, b: Dictionary, li: in
 	var eid: int = int(b["enterprise_id"])
 	var y: int = EmployeeRules.team_yield_permille(rs, team, str(rs.building(str(b["type"]))["family"]))
 	y = y * (1000 + EmployeeRules.manager_bonus_permille(rs, st.manager_of(eid), "production") + rs.hq_bonus("management", "production_permille_per_level", st.hq_level(eid, "management"))) / 1000
+	y = y * site_multiplier(rs, b) / 1000
 	return maxi(y * rs.building_output_permille(int(b["level"])) / 1000, 1)
+
+
+## Lot équivalent entier. La durée et les coûts restent proportionnels, même pour une recette d'une seule voiture.
+static func recipe_at(rs: Ruleset, b: Dictionary, index: int) -> Dictionary:
+	var raw := rs.recipe_at(rs.building(str(b.type)), index)
+	var effects: Dictionary = b.get("effects", {})
+	var yield_pm := 1000 + int(effects.get("yield",0))
+	var material_pm := 1000 - int(effects.get("saving",0))
+	if raw.is_empty() or (yield_pm == 1000 and material_pm == 1000):
+		return raw
+	var scale := 1
+	for group: String in ["inputs","outputs"]:
+		var factor := material_pm if group == "inputs" else yield_pm
+		for item: Dictionary in raw[group]:
+			var denominator := 1000 / _gcd(1000,int(item.qty)*factor)
+			scale = scale * denominator / _gcd(scale,denominator)
+	var recipe := raw.duplicate(true)
+	recipe.cycle_hours = int(raw.cycle_hours)*scale
+	recipe.reference_cycles = scale
+	for group: String in ["inputs","outputs"]:
+		var factor := material_pm if group == "inputs" else yield_pm
+		for item: Dictionary in recipe[group]:
+			item.qty = int(item.qty)*scale*factor/1000
+	return recipe
+
+
+static func _gcd(a: int, b: int) -> int:
+	while b != 0:
+		var rest := a % b
+		a = b
+		b = rest
+	return a
+
+
+static func site_multiplier(rs: Ruleset, b: Dictionary) -> int:
+	return 1000 + (int(b.get("effects", {}).get("speed", 0)))
+
+
+static func shelf_quality(rs: Ruleset, st: GameState, b: Dictionary) -> int:
+	return sales_quality(rs, st, int(b.enterprise_id)) * (1000 + int(b.get("effects", {}).get("retail", 0))) / 1000
 
 
 ## Qualité de vente d'une entreprise en ‰ : manager de vente et bureau d'entreprise. Accélère l'écoulement (rayons et annonces).
@@ -128,7 +169,7 @@ static func unit_progress_permille(rs: Ruleset, b: Dictionary, li: int) -> int:
 	var line: Dictionary = (b["lines"] as Array)[li]
 	if (line["queue"] as Array).is_empty() or not bool(line["running"]):
 		return 0
-	var recipe: Dictionary = rs.recipe_at(rs.building(str(b["type"])), int(((line["queue"] as Array)[0] as Dictionary)["recipe"]))
+	var recipe: Dictionary = recipe_at(rs,b, int(((line["queue"] as Array)[0] as Dictionary)["recipe"]))
 	return clampi(int(line.get("acc", 0)) * 1000 / unit_work(recipe), 0, 1000)
 
 

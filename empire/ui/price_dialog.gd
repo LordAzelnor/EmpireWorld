@@ -12,6 +12,8 @@ var _max_price: int = 500
 var _qty: int = 1
 var _max_qty: int = 0
 var _kind_employee: bool = false
+var _market_goods: bool = false
+var _fixed_qty: int = 1
 var _price_label: Label
 var _qty_label: Label
 var _info_label: Label
@@ -27,6 +29,8 @@ func setup(cfg: Dictionary) -> void:
 	_max_price = _ref * ListingRules.MAX_PRICE_FACTOR
 	_max_qty = int(cfg.get("qty_max", 0))
 	_kind_employee = _max_qty <= 0
+	_market_goods = cfg.get("market_goods", false)
+	_fixed_qty = int(cfg.get("fixed_qty", 1))
 	_qty = _max_qty
 	var dim := ModalBackdrop.new()
 	dim.dismissed.connect(cancelled.emit)
@@ -165,5 +169,7 @@ func _update() -> void:
 		col = UiTheme.RED
 	_speed_label.text = txt
 	_speed_label.add_theme_color_override("font_color", col)
-	var total: int = _price * (_qty if not _kind_employee else 1)
-	_total_label.text = "Tu recevras : %s" % Money.format_short(total)
+	var total := _price * (_qty if _max_qty > 0 else _fixed_qty)
+	_total_label.text = Money.format_short(total)
+	if _market_goods:
+		_total_label.text = TradeRules.quote_text(TradeRules.settlement(get_node("/root/DataRegistry").ruleset, total), false)

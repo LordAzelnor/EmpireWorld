@@ -89,7 +89,10 @@ func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 
 
+var _submitted := false
+
 func open(ctx: Dictionary) -> void:
+	_submitted = false
 	_ctx = ctx
 	var items: Array = ctx["items"]
 	_sel = 0
@@ -421,10 +424,13 @@ func _fill_detail(it: Dictionary, n: int, r: Dictionary) -> void:
 
 
 func _submit() -> void:
+	if _submitted:
+		return
 	var r: Dictionary = validate()
 	if not bool(r["ok"]):
 		_update()
 		return
 	var it: Dictionary = _item()
+	_submitted = true
 	confirmed.emit(it["id"], int(r["qty"]), int(r["unit"]))
 	close_dialog()

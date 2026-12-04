@@ -10,16 +10,17 @@ signal back_pressed()
 signal zoom_pressed(factor: float)
 signal home_pressed()
 signal action_pressed(kind: String, parcel_id: int)
+signal purchase_requested(parcel_id: int, price_cents: int, rank: int)
 signal modal_choice(id: String)
 signal card_changed()
 signal energy_pressed()
+signal properties_pressed()
 signal parcel_filter_changed(hidden: Dictionary)   # états de parcelles masqués (« owned », « buyable », « auction », « locked »)
 
 const NAV: Array = [
 	["map", "Monde", UiIcon.Kind.MAP, "#3d9bff"],
 	["companies", "Entreprises", UiIcon.Kind.FACTORY, "#ff9f1c"],
 	["market", "Marché", UiIcon.Kind.COINS, "#4cd137"],
-	["employees", "Employés", UiIcon.Kind.PERSON, "#1dd1a1"],
 	["finance", "Finance", UiIcon.Kind.CHART, "#a55eea"],
 	["ranking", "Social", UiIcon.Kind.TROPHY, "#ffd32a"],
 ]
@@ -328,6 +329,9 @@ func show_parcel(info: Dictionary) -> void:
 	if owned_here:
 		st_kind = UiIcon.Kind.STAR
 		st_text = "À toi"
+	elif info.get("foreign_owner", false):
+		st_kind = UiIcon.Kind.LOCK
+		st_text = "Occupée · %s" % str(info.owner_text)
 	elif action == "blocked":
 		st_kind = UiIcon.Kind.LOCK
 		st_text = "Libre · verrouillée"
@@ -376,7 +380,7 @@ func show_parcel(info: Dictionary) -> void:
 	body.add_child(details)
 	details.add_child(_a_row("Région", str(info.get("region", ""))))
 	details.add_child(_a_row("Rareté", "Rareté " + str(info["rarity"])))
-	details.add_child(_a_row("Propriétaire", str(info.get("owner_text", "")) if owned_here else "Aucun"))
+	details.add_child(_a_row("Propriétaire", str(info.get("owner_text", "")) if owned_here or info.get("foreign_owner",false) else "Aucun"))
 	details.add_child(_a_row("Niveau requis", str(info.get("required_level", 1))))
 	if buildings.size() > 1:
 		details.add_child(UiTheme.a_label("Constructions possibles", _s(12 if _compact else 20), UiTheme.A_SOFT, true))
@@ -413,7 +417,7 @@ func show_parcel(info: Dictionary) -> void:
 		actions.add_child(_a_action("Voir la parcelle", "", UiIcon.Kind.PIN, "secondary", min_h, func() -> void: action_pressed.emit("view", pid), "view"))
 		match action:
 			"acquire":
-				actions.add_child(_a_action("Acquérir", str(info["price_text"]), UiIcon.Kind.COINS, "primary", min_h, func() -> void: action_pressed.emit("acquire", pid), "acquire"))
+				actions.add_child(_a_action("Acquérir", str(info["price_text"]), UiIcon.Kind.COINS, "primary", min_h, func() -> void: purchase_requested.emit(pid, int(info.price), int(info.rank)), "acquire"))
 			"bid":
 				actions.add_child(_a_action("Enchérir", "", UiIcon.Kind.HAMMER, "primary", min_h, func() -> void: action_pressed.emit("bid", pid), "bid"))
 			_:
@@ -618,18 +622,10 @@ func _build_top_bar() -> void:
 
 	_energy_label = UiTheme.label("—", UiTheme.fs(24,11), UiTheme.A_ACTION, 6)
 	_energy_label.name = "EnergyLabel"
-	var epill: PanelContainer = _pill(UiIcon.Kind.BOLT, _energy_label)
-	epill.name = "EnergyPill"
-	epill.set_meta("tut", "hud_energy")
-	epill.mouse_filter = Control.MOUSE_FILTER_STOP
-	epill.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	epill.gui_input.connect(func(ev: InputEvent) -> void:
-		if ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
-			energy_pressed.emit())
 	bar.add_child(resources)
-	resources.add_child(epill)
-	_parcels_label = UiTheme.label("0/3", UiTheme.fs(24,11))
-	resources.add_child(_pill(UiIcon.Kind.PIN, _parcels_label))
+	resources.add_child(_resource_button("EnergyPill", "Énergie", "hud_energy", _pill(UiIcon.Kind.BOLT, _energy_label), energy_pressed.emit))
+	_parcels_label = UiTheme.label("0", UiTheme.fs(24,11))
+	resources.add_child(_resource_button("ParcelPill", "Mes parcelles", "hud_parcels", _pill(UiIcon.Kind.PIN, _parcels_label), properties_pressed.emit))
 	_money_label = UiTheme.label("—", UiTheme.fs(26,12), UiTheme.GOLD, 6)
 	resources.add_child(_pill(UiIcon.Kind.COINS, _money_label))
 	_time_label = UiTheme.label("", UiTheme.fs(22,10))
@@ -713,6 +709,26 @@ func _apply_nav_badge(id: String) -> void:
 	badge.show()
 
 
+## Le bouton natif gère toucher, souris, clavier et accessibilité. Le contenu garde le gabarit d'origine.
+func _resource_button(id: String, caption: String, target: String, pill: PanelContainer, action: Callable) -> Button:
+	var button := Button.new()
+	button.name = id
+	button.flat = true
+	button.accessibility_name = caption
+	button.tooltip_text = caption
+	button.set_meta("tut", target)
+	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	for style in ["normal", "hover", "pressed"]:
+		button.add_theme_stylebox_override(style, StyleBoxEmpty.new())
+	UiTheme.ignore_mouse(pill)
+	button.add_child(pill)
+	pill.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	pill.minimum_size_changed.connect(func() -> void: button.custom_minimum_size = pill.get_combined_minimum_size())
+	button.custom_minimum_size = pill.get_combined_minimum_size()
+	button.pressed.connect(action)
+	return button
+
+
 func _pill(kind: UiIcon.Kind, label: Label) -> PanelContainer:
 	var p := PanelContainer.new()
 	p.add_theme_stylebox_override("panel", UiTheme.panel(UiTheme.NAVY, 26))
@@ -787,6 +803,7 @@ func set_nav(items: Array, active: String = "") -> void:
 		var name_label: Label = UiTheme.label(str((spec as Array)[1]), UiTheme.fs(18,9), UiTheme.TEXT, 4)
 		name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		col.add_child(name_label)
+		b.accessibility_name = name_label.text
 		b.add_child(col)
 		b.pressed.connect(func() -> void: nav_pressed.emit(id))
 		b.set_meta("tut", "nav_" + id)   # cible du tutoriel
@@ -841,6 +858,28 @@ func _build_zoom() -> void:
 	col.offset_right = 24.0
 	col.offset_top = -24.0
 	col.offset_bottom = -24.0
+	var gap := Control.new()
+	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(gap)
+	var arrange := func() -> void:
+		var landscape := UiTheme.compact_mode() and UiTheme.window_size().aspect() > 1
+		var side := UiTheme.fs(70, 35 if landscape else 32)
+		for button in [plus, minus, home, legend_btn]:
+			button.custom_minimum_size = Vector2(side, side)
+		gap.hide()
+		if not landscape:
+			return
+		var sep := col.get_theme_constant("separation")
+		var chat_height := ChatDock.tab_target().y
+		var below := (size.y - chat_height) / 2.0 - 24.0 - UiTheme.sp(3)
+		var count := clampi(floori((below + sep) / (side + sep)), 0, 4)
+		if count < 4:
+			col.move_child(gap, 4 - count)
+			var bottom_group := count * (side + sep)
+			gap.custom_minimum_size.y = maxf(0, size.y / 2 + chat_height / 2 + UiTheme.sp(3) - 24 - bottom_group - sep)
+			gap.show()
+	resized.connect(arrange)
+	arrange.call()
 
 
 var _legend: PanelContainer = null

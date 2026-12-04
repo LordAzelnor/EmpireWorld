@@ -301,6 +301,12 @@ func _is_hidden(index: int) -> bool:
 	return ParcelFilter.hides(_filters, "owned" if _owned.has(pid) else str(_status.get(pid, "")), str(d["rarity"]), str(d["family"]), str(d.get("family2", "")))
 
 
+## La recherche manipule le numéro persistant. Le dessin et les outils de cadrage utilisent un indice.
+func focus_parcel_by_id(pid: int) -> void:
+	var index := _index.parcels.find_custom(func(plot: Dictionary) -> bool: return int(plot.id) == pid)
+	focus_parcel(index)
+
+
 ## Centre la carte sur une parcelle (indice), ouvre sa région, la sélectionne et émet le signal.
 func focus_parcel(index: int, zoom: float = 90.0) -> void:
 	_zoom_pointer = Vector2.INF

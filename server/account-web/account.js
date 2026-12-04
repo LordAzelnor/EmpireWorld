@@ -247,7 +247,8 @@ function editText(key, label, original, type = 'text') {
       account = await update(key, input.value);
       if (key === 'company') companyInput.value = account.company_name;
       notice.textContent =
-        key === 'email' ? 'Lien demandé pour la nouvelle adresse.' : 'Modification enregistrée.';
+        key === 'email' && input.value.trim().toLowerCase() !== (original || '').toLowerCase()
+          ? 'Lien demandé pour la nouvelle adresse.' : 'Modification enregistrée.';
       if (key === 'email') renderAccount();
     } catch (e) {
       report(input, e.message);
@@ -267,7 +268,7 @@ function renderAccount() {
       content,
     );
   if (account.email) el('p', 'Adresse confirmée · ' + account.email, content);
-  if (account.pending_email) el('p', 'En attente de confirmation · ' + account.pending_email, content);
+  if (account.pending_email) el('p', 'Adresse e-mail à confirmer · ' + account.pending_email, content);
   if (!gate && !account.blocked) {
     editText('username', 'Pseudo', account.username);
     companyInput = editText('company', 'Nom de la compagnie', account.company_name);
@@ -337,23 +338,54 @@ function renderAccount() {
   button(content, gate ? 'Continuer vers le jeu' : 'Revenir au jeu', () => finish(), true);
   if (gate) button(content, 'Se déconnecter', () => finish(true));
 }
+function backToGame(label = 'Retour au jeu') {
+  el('a', label, content, {href:'/jeu/'});
+}
+function requestEmail(reset) {
+  title.textContent = reset ? 'Mot de passe oublié ?' : 'Recevoir un nouveau lien';
+  content.replaceChildren();
+  const f = el('form', null, content);
+  const input = field(f, 'address', 'Adresse e-mail du compte', 'email', {required:'', autocomplete:'email'});
+  submit(f, reset ? 'Envoyer le lien de réinitialisation' : 'Recevoir un nouveau lien', async () => {
+    await api('email/' + (reset ? 'forgot' : 'resend'), {email:input.value});
+    complete('Si cette adresse est associée à un compte éligible, un e-mail va arriver. Attends une minute avant un nouvel envoi.');
+    backToGame('Retour à la connexion');
+  });
+  backToGame();
+}
 async function start() {
+  if (action === 'forgot') return requestEmail(true);
+  if (action === 'reset') {
+    title.textContent = 'Choisir un nouveau mot de passe';
+    const f = el('form', null, content);
+    const attrs = {required:'', minlength:8, maxlength:200, autocomplete:'new-password'};
+    const next = field(f, 'new', 'Nouveau mot de passe (8 caractères minimum)', 'password', attrs);
+    const repeat = field(f, 'repeat', 'Confirmer le mot de passe', 'password', attrs);
+    submit(f, 'Enregistrer le mot de passe', async () => {
+      if (next.value !== repeat.value) return report(repeat, 'Les mots de passe ne correspondent pas.');
+      await api('email/reset', {token:launch,password:next.value});
+      complete('Mot de passe modifié. Connecte-toi avec ton nouveau mot de passe.');
+      backToGame('Retour à la connexion');
+    });
+    button(content,'Recevoir un nouveau lien',() => requestEmail(true));
+    backToGame();
+    return;
+  }
   if (action === 'confirm' || action === 'unsubscribe') {
     const label = action === 'confirm' ? 'Confirmer mon adresse' : 'Me désinscrire des offres';
     title.textContent = label;
-    button(
-      content,
-      label,
-      async () => {
-        await api('email/' + action, { token: launch });
-        complete(
-          action === 'confirm'
-            ? 'Adresse confirmée. Tu peux revenir dans le jeu.'
-            : 'Désinscription enregistrée.',
-        );
-      },
-      true,
-    );
+    button(content, label, async () => {
+      try {
+        await api('email/' + action, {token:launch});
+        complete(action === 'confirm' ? 'Adresse confirmée. Tu peux reprendre ta partie.' : 'Désinscription enregistrée.');
+      } catch (e) {
+        if (!['invalid_link','already_confirmed'].includes(e.code)) throw e;
+        complete(e.code === 'already_confirmed' ? 'Cette adresse est déjà confirmée.' : 'Ce lien est invalide ou expiré.');
+        if (action === 'confirm' && e.code === 'invalid_link') button(content,'Recevoir un nouveau lien',() => requestEmail(false),true);
+      }
+      backToGame();
+    }, true);
+    backToGame();
     return;
   }
   const view = await api('account/form');

@@ -30,7 +30,7 @@ La première commande (import) est nécessaire une seule fois : elle génère le
 ```
 empire/
   core/        Logique pure (sans Node) : util (Money, Units, GameRng), sim (GameTime), data (Ruleset, DataValidator)
-  data/        Définitions en JSON : raretés S→H, familles, niveaux et plafonds de parcelles, monde
+  data/        Définitions en JSON : raretés S→H, familles, niveaux, emplacements et prix fonciers, monde
   net/         Protocole (GameCommand, GameEvent, CommandResult) et autorités (GameAuthority, LocalAuthority)
   services/    Autoloads minces : DataRegistry, EventBus, Session, Store, Authority, GameClock
   features/    Un dossier par fonctionnalité visible (boot pour l'instant)
@@ -52,6 +52,8 @@ tools/         Générateur de monde, simulateur d'économie (à venir)
 ## Monde et carte
 
 Le monde reprend la géographie réelle : `empire/data/biome_map.json` (terre/mer et biome tous les 0,25°, projection équirectangulaire) est produit par `tools/build_biome_map.py` à partir de Natural Earth (domaine public). Le climat est une approximation (latitude + zones sèches/humides + déserts et massifs réels).
+Le prix du terrain dépend du rang d’achat dans le monde, de la rareté et de la marge supplémentaire des activités favorisées. Le devis de travaux utilise le bâtiment et le niveau choisis. Les trois emplacements du siège accueillent les bâtiments d’entreprise. [Barème, simulation et vérifications](docs/ATELIER_FONCIER.md)
+
 Le registre `empire/atlas/monde.json` fixe la géographie des 5 250 parcelles nommées dans 32 régions. La parcelle 570 est « Fonte Boa · Forêt du nord-ouest », en Amazonie. L’ancien générateur sert à comparer les emplacements lors de la reprise des sauvegardes. Les propriétaires et l’économie restent sous le contrôle de l’autorité de jeu.
 Sur la carte, dézoomé : une bulle par région avec le nombre de parcelles disponibles ; un clic ouvre la région et fait apparaître les parcelles (des ronds).
 
@@ -72,14 +74,14 @@ godot --headless --path . --script res://tools/world_stats.gd -- --seed 2026 --o
 
 ## Phase 2 — construction et production
 - Données : `empire/data/buildings.json` (produits + 20 bâtiments ; seuls Champ de blé, Moulin et Boulangerie ont une recette pour l'instant).
-- Commandes : `BuildBuilding {parcel_id, building_id}` (parcelle à toi, un bâtiment par parcelle, métier de l'entreprise, niveau, fonds) et `SellProduct {product, qty?}` (prix de base fixe en attendant le marché).
+- Commandes : `BuildBuilding {parcel_id, slot, building_id}` (parcelle à toi, emplacement libre, métier débloqué, niveau, fonds) et `SellProduct {product, qty?}` (prix de base fixe en attendant le marché).
 - Temps : l'horloge (1 h de jeu = 150 s réelles) appelle `Authority.advance(h)` ; chaque bâtiment fabrique désormais **unité par unité** (voir « Production et ventes progressives » plus bas) ; avant, il consommait ses intrants au début d'un cycle (4 h) et livrait ses sorties à la fin. Stock commun à la société.
 - Chaîne actuelle : Champ de blé (100 blé / 4 h) → Moulin (100 blé → 80 farine) → Boulangerie (80 farine → 120 pain). Le moulin et la boulangerie exigent une entreprise de Transformation (donc une parcelle de ce métier).
 - Interface : fiche de parcelle (boutons CONSTRUIRE, état de production) et écran Entreprises (bâtiments, entrepôt, VENDRE).
 
 ## Phase 2b — expérience et niveaux
 - `levels.json` › `xp` : XP pour passer du niveau n au suivant = 100 × n^1,5 (100, 283, 520, 800, 1 118…). Gains : parcelle achetée +20, bâtiment construit +40, cycle de production terminé +10, vente +1 par 10 € encaissés.
-- Le niveau débloque : plafond de parcelles (3 → 6 au niveau 5 → 10 au 15 → 15 au 25 → 20 au 35), bâtiments (`unlock_level`) et raretés de parcelles. Événements `XpGained` / `LevelUp` (fenêtre « NIVEAU X ! » listant les déblocages).
+- Chaque parcelle commence avec un emplacement. Un bâtiment d’activité arrivé au niveau 7 sur le premier ou le deuxième emplacement ouvre le suivant sur cette parcelle. Le niveau du joueur débloque les bâtiments (`unlock_level`) et raretés de parcelles. Événements `XpGained` / `LevelUp` (fenêtre « NIVEAU X ! » listant les déblocages).
 
 ## Phase 2c — marché
 - `MarketRules` : prix = prix de base × fluctuation quotidienne déterministe (±10 % blé, ±8 % farine, ±6 % pain, lissée sur la journée) × facteur de saturation. Vendre sature le marché (prix jusqu'à −40 %), la saturation se résorbe de 1,5 % par heure de jeu. Profondeur et volatilité par produit dans `buildings.json`.

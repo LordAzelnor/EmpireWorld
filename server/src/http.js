@@ -2,6 +2,7 @@
 import { atlasCount, atlasVersion } from './atlas.js';
 import express from 'express';
 import { attachAccountRoutes } from './account_routes.js';
+import { cashHistory } from './finance.js';
 import { attachChat } from './chat.js';
 import { VERSION } from './version.js';
 import { HttpError, CrashSimulated } from './world.js';
@@ -59,6 +60,10 @@ export function createApp({ world, auth, config, log }) {
   app.post('/v1/auth/register', async (req, res) => { limitAuth(req); res.set('Cache-Control','no-store').status(201).json(await auth.register(req.body || {})); auth.wakeMailer(); });
   app.post('/v1/auth/login', async (req, res) => { limitAuth(req); res.set('Cache-Control','no-store').json(await auth.login(req.body?.username, req.body?.password, req.body?.timezone)); });
   app.post('/v1/auth/logout', needAuth, async (req, res) => { await auth.logout(req.account.sessionId); res.json({ ok: true }); });
+
+  app.get('/v1/finance', needGame, async (req, res) => {
+    res.json(await cashHistory(world.pool, world.worldId, req.account.holdingId));
+  });
 
   app.get('/v1/sync', needGame, async (req, res) => {
     const after = Number.parseInt(req.query.after ?? '0', 10);
