@@ -1,3 +1,7 @@
+# EW-011 · Sélecteur de continent
+
+Les captures montrent le cartouche à l’ouverture de l’Afrique de l’Est, après le passage en Amérique du Nord et sur l’exemple Europe de la maquette. [Comparaison avec la référence](captures/ew-011/comparaison.webp) · [Recette Godot et Firefox](docs/EW-011.md)
+
 # EW-010 · Bleu d’atelier et navigation entre continents
 
 Branche `ishidav/ew-010-bleu-atelier`. Code testé sur `6d2d6f5df9aa`, avec Godot 4.7.2 et le rendu Compatibility. Le kit EW-009 a été appliqué après vérification sur `0bd981d`, la révision EW-008 qui inclut les paysages et le correctif du classement. EW-010 définit les critères de cette recette.
