@@ -4,6 +4,7 @@ extends Control
 ## L'interface n'écrit rien : elle demande une session à l'autorité distante et affiche la réponse (refus expliqués).
 
 signal entered()
+signal loading_changed(active: bool)
 
 var _remote: RemoteAuthority
 var _user: LineEdit
@@ -158,6 +159,7 @@ func _submit(create: bool, details: Dictionary = {}) -> void:
 	_create_btn.disabled = true
 	_status.add_theme_color_override("font_color", UiTheme.A_SOFT)
 	_status.text = "Connexion…"
+	loading_changed.emit(true)
 	var out: Dictionary = await _remote.login(name_text, _pass.text, create, details)
 	_busy = false
 	_login_btn.disabled = false
@@ -168,6 +170,7 @@ func _submit(create: bool, details: Dictionary = {}) -> void:
 		return
 	_status.add_theme_color_override("font_color", UiTheme.A_WARN)
 	_status.text = reason_text(str(out["error"]))
+	loading_changed.emit(false)
 
 func _register_form() -> void:
 	if _busy:
@@ -179,10 +182,12 @@ func _register_form() -> void:
 	var result := await _remote.open_account_form("register")
 	var success := false
 	if result.get("token"):
+		loading_changed.emit(true)
 		var resumed := await _remote.resume("", str(result.token))
 		success = bool(resumed.get("ok", false))
 		if not success:
 			set_notice("Compte créé. Reconnecte-toi avec ton pseudo.")
+			loading_changed.emit(false)
 	elif result.has("error"):
 		set_notice(str(result.error))
 	_busy = false

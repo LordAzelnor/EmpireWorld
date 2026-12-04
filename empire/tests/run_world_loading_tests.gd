@@ -1,0 +1,142 @@
+extends SceneTree
+## Recette du chargement. --out <dossier> enregistre les deux modes de progression.
+
+class FixtureAuthority extends LocalAuthority:
+	var fixture_path := ""
+
+	func start(rs: Ruleset, world_seed: int, _path: String = "") -> void:
+		super.start(rs, world_seed, fixture_path)
+
+
+var failures := PackedStringArray()
+
+
+func _initialize() -> void:
+	run.call_deferred()
+
+
+func check(ok: bool, description: String) -> void:
+	if not ok:
+		failures.append(description)
+		printerr(description)
+
+
+func capture(name: String) -> void:
+	var args := OS.get_cmdline_user_args()
+	var i := args.find("--out")
+	if i < 0:
+		return
+	var directory := args[i + 1]
+	await RenderingServer.frame_post_draw
+	check(DirAccess.make_dir_recursive_absolute(directory) == OK, "dossier des captures")
+	check(root.get_texture().get_image().save_png(directory.path_join(name + ".png")) == OK, "capture " + name)
+
+
+func check_draws(screen: WorldLoadingScreen) -> void:
+	var seen := [[], []]
+	for group in 20:
+		var tips := 0
+		for slot in 3:
+			var msg := screen._next_message()
+			var category := 0 if msg in screen.TIPS else 1
+			check(category == 0 or msg in screen.JOKES, "message du catalogue")
+			if seen[category].size() == 5:
+				seen[category].clear()
+			check(msg not in seen[category], "message inédit dans son cycle")
+			seen[category].append(msg)
+			if category == 0:
+				tips += 1
+		check(tips == 2, "deux astuces et une blague par trio")
+
+
+func run() -> void:
+	var settings := root.get_node("GameSettings")
+	if DisplayServer.get_name() == "headless":
+		root.size = Vector2i(1280, 720)
+	var screen: WorldLoadingScreen = load("res://empire/ui/loading/world_loading.tscn").instantiate()
+	var opened_at := Time.get_ticks_msec()
+	root.add_child(screen)
+	check(screen.title_label.text == "Chargement du monde…", "libellé initial")
+	check(not screen.percentage.visible and screen.message.text.is_empty(), "ouverture indéterminée sans message")
+	screen.set_progress(2, 3)
+	await capture("ouverture")
+	screen.set_progress(0, 0)
+	check_draws(screen)
+	var logo_rect := screen.logo.get_rect()
+	var bar_rect := screen.bar.get_rect()
+	while screen.message.text.is_empty() and Time.get_ticks_msec() - opened_at < 3500:
+		await process_frame
+	var first_at := Time.get_ticks_msec()
+	var first_delay := first_at - opened_at
+	check(first_delay >= 1980 and first_delay < 2600, "premier message à deux secondes (%d ms)" % first_delay)
+	var first := screen.message.text
+	check(not first.is_empty(), "premier message après deux secondes")
+	await create_timer(0.24, true, false, true).timeout
+	await capture("attente")
+	check(not screen.percentage.visible, "aucun pourcentage en attente")
+	check(screen.message.text == first, "premier message conservé")
+	while screen.message.text == first and Time.get_ticks_msec() - first_at < 5500:
+		await process_frame
+	check(absi(Time.get_ticks_msec() - first_at - 4000) < 250, "rotation toutes les quatre secondes")
+	check(screen.message.text != first, "message suivant au deuxième déclenchement")
+	var reduced: bool = settings.get_value("reduced_motion")
+	settings.values.reduced_motion = true
+	settings.changed.emit("reduced_motion")
+	check(screen._fade == null and screen.message.modulate.a == 1.0, "réduction du fondu")
+	check(screen.bar.material.get_shader_parameter("reduced_motion"), "barre indéterminée immobile")
+	screen.set_progress(2, 3)
+	check(screen.percentage.visible and screen.percentage.text == "67 %", "pourcentage calculé")
+	screen.message.text = screen.TIPS[1]
+	await process_frame
+	check(screen.message.get_line_count() * screen.message.get_line_height() <= screen.message.size.y + 1, "message entier")
+	check(screen.logo.get_rect() == logo_rect and screen.bar.get_rect() == bar_rect, "composition stable")
+	check(screen.surface.get_rect().encloses(screen.message.get_rect()), "message dans l’écran")
+	check(screen.title_label.get_rect().end.x < screen.percentage.get_rect().end.x - screen.percentage.get_minimum_size().x, "libellé et pourcentage séparés")
+	await capture("progression")
+	screen.stop()
+	check(screen.message_timer.is_stopped() and not screen.visible, "arrêt du chargement")
+	screen.free()
+	settings.values.reduced_motion = reduced
+
+	var authority := root.get_node("Authority")
+	authority.online_default = false
+	var fixture := FixtureAuthority.new()
+	authority._bind(fixture)
+	var main: PackedScene = load("res://main.tscn")
+	var game = main.instantiate()
+	opened_at = Time.get_ticks_msec()
+	root.add_child(game)
+	var first_screen: WorldLoadingScreen = game._loading
+	var deadline := Time.get_ticks_msec() + 10000
+	while not game.is_ready and Time.get_ticks_msec() < deadline:
+		await process_frame
+	check(game.is_ready and game._loading == null, "jeu ouvert dès que la carte est prête")
+	print("Ouverture de la carte en ", Time.get_ticks_msec() - opened_at, " ms")
+	if is_instance_valid(first_screen) and Time.get_ticks_msec() - opened_at < 2000:
+		check(first_screen.message.text.is_empty() and first_screen.message_timer.is_stopped(), "chargement rapide sans attendre une astuce")
+	game.free()
+	var bad_save := FileAccess.create_temp(FileAccess.READ_WRITE)
+	bad_save.store_string('{"version":-1}')
+	bad_save.flush()
+	fixture.fixture_path = bad_save.get_path_absolute()
+	game = main.instantiate()
+	root.add_child(game)
+	for frame in 6:
+		await process_frame
+	check(not game.is_ready and game._loading == null, "échec de chargement")
+	var found_error := false
+	for node in game.get_children():
+		if node is Label and node.is_visible_in_tree() and node.text == "Version ou graine de sauvegarde incompatible.":
+			found_error = true
+	check(found_error, "motif d’erreur de l’autorité affiché")
+	game.free()
+	game = main.instantiate()
+	root.add_child(game)
+	first_screen = game._loading
+	root.remove_child(game)
+	await process_frame
+	await process_frame
+	check(first_screen.message_timer.is_stopped() and not first_screen.visible, "temporisateur arrêté à l’annulation")
+	game.free()
+	print("Chargement du monde — ", "OK" if failures.is_empty() else failures)
+	quit(0 if failures.is_empty() else 1)

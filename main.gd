@@ -5,6 +5,7 @@ extends Control
 
 var SEED: int = 2026   # en ligne : la graine du monde est celle du serveur
 const SAVE_PATH: String = "user://empire_save.json"
+const WORLD_LOADING := preload("res://empire/ui/loading/world_loading.tscn")
 const WORLD_EVENTS := [
 	"LandBidPlaced", "LandBidReleased", "LandAuctionsChanged", "ParcelCeded", "ParcelOwnerChanged",
 	"SocietyFounded", "EnterpriseCreated", "ParcelAcquired", "CashChanged", "GameReset",
@@ -24,7 +25,7 @@ var _parcels_by_id: Dictionary = {}
 var _map: WorldMapView
 var _chat: ChatDock
 var _hud: Hud
-var _loading: Label
+var _loading: WorldLoadingScreen
 var _selected_parcel: int = -1
 var _founding: FoundingDialog = null
 var _open_region_index: int = -1
@@ -65,17 +66,33 @@ func _ready() -> void:
 	back.color = Color("#1b3a5c")
 	back.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(back)
-	_loading = UiTheme.label("Chargement du monde…", 36, UiTheme.TEXT, 8)
-	_loading.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	add_child(_loading)
-	await get_tree().process_frame
-	await get_tree().process_frame
+	_open_loading()
+	for frame in 2:
+		await get_tree().process_frame
+		if not is_inside_tree() or is_queued_for_deletion():
+			return
 	var server_url: String = _online_url()
 	if server_url != "":
 		await _enter_online(server_url)
+		if not is_inside_tree() or is_queued_for_deletion():
+			return
 		if not await _check_entry(Authority.current as RemoteAuthority):
 			return
 	_start()
+
+
+func _open_loading() -> void:
+	if is_instance_valid(_loading):
+		return
+	_loading = WORLD_LOADING.instantiate()
+	add_child(_loading)
+
+
+func _close_loading() -> void:
+	if is_instance_valid(_loading):
+		_loading.stop()
+		_loading.queue_free()
+		_loading = null
 
 
 # --- Monde en ligne ------------------------------------------------------------------------------
@@ -125,19 +142,19 @@ func _enter_online(url: String) -> void:
 	var prefill: String = str(saved.get("username", ""))
 	var notice: String = ""
 	if not saved.is_empty():
-		_loading.text = "Connexion au monde…"
 		var out: Dictionary = await remote.resume(prefill, str(saved.get("token", "")))
-		_loading.text = "Chargement du monde…"
+		if not is_inside_tree() or is_queued_for_deletion():
+			return
 		if bool(out["ok"]):
 			return
 		if str(out["error"]) == "server_unreachable":
 			notice = LoginScreen.reason_text("server_unreachable")
 		else:
 			_clear_session()
-	_loading.visible = false
+	_close_loading()
 	await _show_login(remote, prefill, notice)
 	_save_session(url, remote)
-	_loading.visible = true
+	_open_loading()
 
 
 func _show_login(remote: RemoteAuthority, prefill: String = "", notice: String = "") -> void:
@@ -151,6 +168,13 @@ func _show_login(remote: RemoteAuthority, prefill: String = "", notice: String =
 	var login := LoginScreen.new()
 	login_layer.add_child(login)
 	login.setup(remote, _cmd_arg("--user") if _cmd_arg("--user") != "" else prefill)
+	if not is_ready:
+		login.loading_changed.connect(func(active: bool) -> void:
+			login_layer.visible = not active
+			if active:
+				_open_loading()
+			else:
+				_close_loading())
 	if notice != "":
 		login.set_notice(notice)
 	if _cmd_arg("--user") != "" and _cmd_arg("--password") != "":
@@ -163,9 +187,12 @@ func _check_entry(remote: RemoteAuthority) -> bool:
 	if not remote.account.get("blocked", false) and not remote.account.get("needs_email", false):
 		return true
 	while is_inside_tree():
+		_close_loading()
 		var answer := await remote.open_account_form("verify")
 		if answer.get("logout", false):
 			break
+		if not is_ready:
+			_open_loading()
 		var details := await remote.refresh_account()
 		while details.get("error") == "server_unreachable":
 			await get_tree().create_timer(2.0).timeout
@@ -184,6 +211,7 @@ func _check_entry(remote: RemoteAuthority) -> bool:
 			break
 		if not remote.account.get("blocked", false):
 			return true
+	_close_loading()
 	_clear_session()
 	get_tree().reload_current_scene.call_deferred()
 	return false
@@ -327,11 +355,21 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 func _start() -> void:
 	var rs: Ruleset = DataRegistry.ruleset
+	# Trois étapes locales mesurables : préparer les données, construire la carte, ouvrir le jeu.
+	const STEPS := 3
+	var frame_start := Time.get_ticks_msec()
+	_loading.set_progress(0, STEPS)
 	if Authority.is_remote:
 		SEED = (Authority.current as RemoteAuthority).world_seed
 	Authority.current.start(rs, SEED, SAVE_PATH)
 	if Authority.current is LocalAuthority and not Authority.current.load_error.is_empty():
-		_loading.text = Authority.current.load_error
+		_close_loading()
+		var error_label := UiTheme.label(Authority.current.load_error, 36, UiTheme.TEXT, 8)
+		add_child(error_label)
+		error_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		error_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		error_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		error_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		return
 	if Authority.current.has_method("apply_offline"):
 		_offline_report = Authority.current.apply_offline(Time.get_unix_time_from_system())
@@ -340,6 +378,12 @@ func _start() -> void:
 		var d: Dictionary = p
 		_parcels_by_id[int(d["id"])] = d
 
+	_loading.set_progress(1, STEPS)
+	if Time.get_ticks_msec() - frame_start >= 16:
+		await get_tree().process_frame
+		if not is_inside_tree() or is_queued_for_deletion():
+			return
+		frame_start = Time.get_ticks_msec()
 	_map = WorldMapView.new()
 	_map.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(_map)
@@ -383,7 +427,6 @@ func _start() -> void:
 	_missions_dock = MissionsDock.new()
 	add_child(_missions_dock)
 	_missions_dock.action_pressed.connect(_on_mission_action)
-	_loading.queue_free()
 
 	_hud.parcel_filter().continent_step.connect(_map.step_continent)
 	_map.continent_changed.connect(func(title: String) -> void:
@@ -421,6 +464,11 @@ func _start() -> void:
 	_hud.card_changed.connect(func() -> void: _refresh_tutorial(_state()))
 	_map.set_world(_world, rs)
 
+	_loading.set_progress(2, STEPS)
+	if Time.get_ticks_msec() - frame_start >= 16:
+		await get_tree().process_frame
+		if not is_inside_tree() or is_queued_for_deletion():
+			return
 	for event_type in WORLD_EVENTS:
 		EventBus.subscribe(event_type, _on_game_event)
 	_clock_last = GameClock.tick
@@ -434,6 +482,7 @@ func _start() -> void:
 	elif not OS.get_cmdline_user_args().has("--out"):
 		_offline_summary(_offline_report)
 	is_ready = true
+	_close_loading()
 
 
 func _exit_tree() -> void:

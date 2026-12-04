@@ -1,3 +1,11 @@
+# EW-011 · Chargement du monde
+
+La comparaison avec `maquette-chargement.png` a été faite à 1 672 × 941 pixels. Le logo industriel fourni et la barre occupent la même position que sur la référence. Le halo du globe et le contraste des côtes ont été ajustés après la première capture. Le rendu affiche 67 % pour deux étapes locales terminées sur trois. [Rendu sur ordinateur](captures/chargement/ordinateur.png)
+
+À 390 × 844, une astuce tient sur deux lignes et la barre reste fixe. À 844 × 390, Chrome affiche le segment indéterminé sans pourcentage. Avec la réduction des animations activée dans le navigateur, deux captures prises pendant le même message sont identiques et le texte suivant apparaît à l’heure prévue. [Portrait](captures/chargement/portrait.png) · [Paysage Web](captures/chargement/paysage-web.png)
+
+final result: passed
+
 # EW-011 · Sélecteur de continent
 
 Les captures montrent le cartouche à l’ouverture de l’Afrique de l’Est, après le passage en Amérique du Nord et sur l’exemple Europe de la maquette. [Comparaison avec la référence](captures/ew-011/comparaison.webp) · [Recette Godot et Firefox](docs/EW-011.md)
