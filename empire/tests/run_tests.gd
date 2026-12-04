@@ -699,7 +699,7 @@ func test_listings(rs: Ruleset) -> void:
 			npc_emp += 1
 		else:
 			npc_prod += 1
-	check_eq(npc_emp, 8, "8 employés en vente par des PNJ")
+	check_eq(npc_emp, 50 + int(rs.employees.pool_size), "bureau junior et offres habituelles en solo")
 	check_eq(npc_prod, ListingRules.PRODUCTS_PER_EPOCH, "lots de matières PNJ")
 	# Matières : mise en vente
 	StockRules.give(rs, a.state, "wheat", 500)
@@ -938,7 +938,7 @@ func test_progression(rs: Ruleset) -> void:
 	for l in a.state.listings:
 		if str((l as Dictionary)["kind"]) == "employee" and EmployeeRules.is_manager((l as Dictionary)["employee"]):
 			lid = int((l as Dictionary)["id"])
-	check(lid > 0, "un manager est en vente")
+	check(lid != -1, "un manager est en vente")
 	a.state.society["cash"] = 100000000
 	check_eq(a.submit(GameCommand.make("BuyListing", {"listing_id": lid})).reason_code, "manager_locked", "manager verrouillé au niveau 1")
 	a.state.society["level"] = rs.manager_min_level()
@@ -2034,6 +2034,7 @@ func test_employee_sources() -> void:
 	check(rarities.size() >= 3, "employé gagné : plusieurs raretés basses selon leurs poids")
 	check_eq(EmployeeRules.next_id([{"id": 1000000}, {"id": 2000004}]), 2000005, "identifiant libre : au-dessus du plus grand")
 	check_eq(EmployeeRules.next_id([{"id": 1000000}]), 2000000, "identifiant libre : au moins 2 000 000")
+	check_eq(EmployeeRules.next_id([], [{"seller":"player", "kind":"employee", "employee":{"id":2000003}}]), 2000004, "réserve aussi les identifiants des employés mis en vente")
 	var modulo: int = int(rs.employees["manager"]["index_modulo"])
 	check_eq(str(EmployeeRules.candidate(rs, 2026, 5, modulo - 1)["role"]), "manager", "pool : le dernier candidat d'un groupe est un manager")
 	check_eq(str(EmployeeRules.candidate(rs, 2026, 5, 0)["role"]), "worker", "pool : les autres candidats sont des ouvriers")
@@ -2045,7 +2046,23 @@ func test_employee_sources() -> void:
 	for l in solo.state.listings:
 		if str((l as Dictionary)["seller"]) == "npc" and str((l as Dictionary)["kind"]) == "employee":
 			npc_emp += 1
-	check_eq(npc_emp, int(rs.employees["pool_size"]), "solo : le pool PNJ d'employés est conservé")
+	check_eq(npc_emp, 50 + int(rs.employees["pool_size"]), "solo : les juniors complètent le pool PNJ")
+	var path := "user://test_ew013_solo.json"
+	solo.state.society.erase("junior_market_v1")
+	solo.state.listings = solo.state.listings.filter(func(l: Dictionary) -> bool: return l.id >= 0)
+	solo.save_path = path
+	solo._save()
+	var upgraded := _new_authority(rs, world, path)
+	var offers := upgraded.state.listings.filter(func(l: Dictionary) -> bool: return l.id < -1)
+	check_eq(offers.size(), 50, "ancienne sauvegarde : ajout du Bureau une seule fois")
+	check_eq(upgraded.state.employees[0].name, solo.state.employees[0].name, "ancienne sauvegarde : employé conservé")
+	var lid: int = offers[0].id
+	check(upgraded.submit(GameCommand.make("BuyListing", {"listing_id": lid})).accepted, "embauche dans une sauvegarde mise à jour")
+	var restored := _new_authority(rs, world, path)
+	check(restored.state.listing(lid).is_empty() and restored.state.employees.size() == 2, "reprise solo : recrue en équipe et offre retirée")
+	restored.advance(24)
+	check_eq(restored.state.listings.filter(func(l: Dictionary) -> bool: return l.id < -1).size(), 50, "minuit solo : cinquante nouvelles recrues")
+	DirAccess.remove_absolute(path)
 	var online: LocalAuthority = LocalAuthority.new()
 	online.npc_employee_market = false
 	online.setup(rs, 2026, "", world)

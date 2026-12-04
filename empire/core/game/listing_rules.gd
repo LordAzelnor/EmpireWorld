@@ -44,6 +44,18 @@ static func generate_npc(rs: Ruleset, world_seed: int, tick: int, first_id: int,
 	return out
 
 
+## Identifiants négatifs réservés aux offres du bureau, distincts des annonces privées et publiques.
+## Le pas réserve des emplacements pour une rotation entière. Une offre périmée ne peut viser son successeur.
+static func junior_offers(rs: Ruleset, world_seed: int, tick: int) -> Array:
+	var ep := epoch(tick)
+	var out: Array = []
+	for employee: Dictionary in EmployeeRules.junior_roster(rs, world_seed, ep):
+		var lid := -(ep * 100 + out.size() + 2)
+		out.append({"id": lid, "kind": "employee", "seller": "npc", "seller_name": "Bureau de recrutement",
+			"product": "", "qty": 1, "unit_cents": EmployeeRules.pool_price_cents(rs, employee), "employee": employee})
+	return out
+
+
 ## Chance (‰) par heure qu'un acheteur PNJ prenne une annonce, selon prix / référence (‰).
 static func npc_chance_permille(ratio_permille: int) -> int:
 	if ratio_permille <= 900:

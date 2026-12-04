@@ -68,7 +68,7 @@ export class World {
 
   /** (Re)charge TOUT le monde depuis la base dans le serveur de jeu : c'est la reprise après redémarrage de l'un ou de l'autre. */
   async reloadAll() {
-    const w = (await this.pool.query('SELECT code, seed, epoch_ms, tick_ms, last_tick, event_seq FROM worlds WHERE id=$1', [this.worldId])).rows[0];
+    const w = (await this.pool.query('SELECT code, seed, epoch_ms, tick_ms, last_tick, event_seq, junior_hires FROM worlds WHERE id=$1', [this.worldId])).rows[0];
     if (w.code !== this.config.worldCode) throw new Error('WORLD_ID déjà attribué à un autre WORLD_CODE');
     this.epochMs = w.epoch_ms; this.tickMs = w.tick_ms; this.tick = w.last_tick; this.cursor = w.event_seq;
     const hello = await this.link.request('hello');
@@ -81,7 +81,7 @@ export class World {
     });
     const { holdings, versions } = await loadWorldRows(this.pool, this.worldId);
     this.versions = versions;
-    const r = await this.link.request('reset', { tick: this.tick, tick_ms: this.tickMs, holdings, atlas });
+    const r = await this.link.request('reset', { tick: this.tick, tick_ms: this.tickMs, holdings, atlas, junior_hires: w.junior_hires });
     if (!r.ok) throw new Error('chargement du monde refusé par le serveur de jeu');
     this.atlas = atlas;
     this.log('monde chargé', `tick ${this.tick}, ${holdings.length} société(s)`);
@@ -134,7 +134,7 @@ export class World {
         if (out.to === out.from) return;
         let res;
         try {
-          res = await commitBatch(this.pool, { worldId: this.worldId, rows: out.rows, versions: this.versions, events: out.events, deadlines: out.deadlines, tick: out.to, lastTick: out.to });
+          res = await commitBatch(this.pool, { worldId: this.worldId, rows: out.rows, versions: this.versions, events: out.events, deadlines: out.deadlines, tick: out.to, fromTick: out.from, lastTick: out.to });
         } catch (e) {
           await this.link.request('revert', { token: out.token });
           throw e;

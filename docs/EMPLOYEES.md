@@ -172,13 +172,13 @@ h(expérience) = min(1 + XP_totale / 2000, 1,5) ; tier : opérationnel × 1, cad
 - Le vendeur **fixe librement** son prix dans une fourchette de **50 % à 300 %** de la valeur estimée (anti-blanchiment entre comptes liés, anti-prix absurdes).
 - La valeur estimée est affichée sur chaque annonce ; l'**écart au prix** est visible (« bonne affaire », « cher »).
 
-### 7.3 bis Sources d'employés en ligne (décision du 29/11/2026)
-**En ligne, le marché des employés n'est alimenté que par les joueurs.** Le système ne génère aucune annonce d'employé et aucun acheteur PNJ ne prend une carte. Un employé entre dans le jeu par :
+### 7.3 bis Sources d’employés en ligne
+Le Bureau de recrutement publie chaque jour de jeu 50 juniors communs au monde. Chacune des six spécialités reçoit huit ouvriers H, G ou F. Deux managers H ou G complètent la sélection. Tous commencent au niveau de formation 1. Les joueurs gardent leurs propres annonces et fixent leurs prix. Un employé peut aussi rejoindre la société par les voies suivantes.
 - l'**employé de départ** (rareté E) ;
 - un **gain** : mission ou tutoriel (`empire/data/missions.json`, premier bâtiment construit → un employé ordinaire de rareté E à H, tirage pondéré, déterministe, une seule fois) ;
 - un **achat** à un autre joueur au prix fixé par le vendeur (la future **boutique premium** sera une troisième source, à définir) ;
 puis il est **utilisé** (affecté à un bâtiment, formé) ou **vendu** à un autre joueur. Le vendeur encaisse le prix plein ; l'acheteur reçoit un nouvel identifiant d'employé (≥ 2 000 000) pour éviter les collisions entre sociétés.
-Le mode **solo** garde le pool PNJ ci-dessous (démonstration/entraînement) : seul le monde partagé est 100 % joueurs.
+Le mode **solo** garde le pool PNJ ci-dessous (démonstration/entraînement) en complément des juniors.
 
 ### 7.4 Pool de candidats PNJ (solo uniquement)
 **[DÉCISION D-32]** Le système génère des candidats par région, **achetables au prix de la valeur estimée × 1,15** (marge de convenance). Leur nombre est limité (renouvelé selon la population et la richesse de la région) et leur rareté est **plafonnée à B** pour les achats directs.

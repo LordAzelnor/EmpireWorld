@@ -67,6 +67,16 @@ static func pool_price_cents(rs: Ruleset, e: Dictionary) -> int:
 	return value_cents(rs, e) * int(rs.employees["pool_markup_permille"]) / 1000
 
 
+static func hire_blocked(rs: Ruleset, buyer: GameState, employee: Dictionary, price: int) -> String:
+	if buyer.employees.size() >= rs.max_employees(buyer.level()):
+		return "employee_cap_reached"
+	if is_manager(employee) and buyer.level() < rs.manager_min_level():
+		return "manager_locked"
+	if buyer.cash() < price:
+		return "insufficient_funds"
+	return ""
+
+
 ## Efficacité brute dans un bâtiment de la famille `family` : (compétence/100)^γ × (1 + affinité).
 static func efficiency(rs: Ruleset, e: Dictionary, family: String) -> float:
 	var skill: float = float((e["skills"] as Dictionary).get(family, 0)) / 100.0
@@ -115,9 +125,9 @@ static func candidate(rs: Ruleset, world_seed: int, epoch: int, index: int) -> D
 
 
 ## Construit un employé de rareté `rar` à partir du générateur `rng` (même ordre de tirage pour tous les appelants).
-static func _build(rs: Ruleset, rng: RandomNumberGenerator, cid: int, rar: Dictionary, is_mgr: bool) -> Dictionary:
+static func _build(rs: Ruleset, rng: RandomNumberGenerator, cid: int, rar: Dictionary, is_mgr: bool, specialty: String = "") -> Dictionary:
 	var avg: float = rng.randf_range(float(rar["avg_min"]), float(rar["avg_max"]))
-	var spec: String = FAMILIES[rng.randi_range(0, FAMILIES.size() - 1)]
+	var spec: String = specialty if specialty != "" else str(FAMILIES[rng.randi_range(0, FAMILIES.size() - 1)])
 	var skills: Dictionary = {}
 	for f in FAMILIES:
 		var v: float = avg + rng.randf_range(-12.0, 8.0)
@@ -140,6 +150,30 @@ static func _build(rs: Ruleset, rng: RandomNumberGenerator, cid: int, rar: Dicti
 		"train_level": 1,
 		"training": {},
 	}
+
+
+## Huit recrues par famille, puis deux managers. L’identité et le prix sont stables pendant la rotation.
+static func junior_roster(rs: Ruleset, world_seed: int, ep: int) -> Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([world_seed, ep, "junior_market_v1"])
+	var names: Array[String] = []
+	for first in rs.employees["first_names"]:
+		for last in rs.employees["last_names"]:
+			names.append("%s %s" % [first, last])
+	var workers := 8 * FAMILIES.size()
+	var roster: Array = []
+	for i in workers + 2:
+		var manager := i >= workers
+		var grade: String = ["H", "G"][i - workers] if manager else ["H", "G", "F"][(i / FAMILIES.size()) % 3]
+		var family: String = FAMILIES[(i + ep) % FAMILIES.size()]
+		var employee := _build(rs, rng, i, _rarity_entry(rs, grade), manager, family)
+		if not names.is_empty():
+			var idx := rng.randi_range(0, names.size() - 1)
+			employee.name = names[idx]
+			names[idx] = names.back()
+			names.pop_back()
+		roster.append(employee)
+	return roster
 
 
 ## Employé GAGNÉ (mission, tutoriel) : tiré dans les raretés données (poids de employees.json), toujours un employé ordinaire.
@@ -187,10 +221,13 @@ static func portrait_index(rs: Ruleset, e: Dictionary) -> int:
 
 
 ## Identifiant libre pour un employé qui rejoint une société (acheté à un joueur, gagné) : au-dessus des identifiants de candidats et de départ.
-static func next_id(employees: Array) -> int:
+static func next_id(employees: Array, listings: Array = []) -> int:
 	var best: int = 2000000
 	for e in employees:
 		best = maxi(best, int((e as Dictionary)["id"]) + 1)
+	for offer: Dictionary in listings:
+		if offer.get("seller") == "player" and offer.get("kind") == "employee":
+			best = maxi(best, int(offer.employee.id) + 1)
 	return best
 
 

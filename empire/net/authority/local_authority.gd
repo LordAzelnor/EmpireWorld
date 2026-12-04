@@ -17,8 +17,7 @@ var _rs: Ruleset
 var _seed: int = 2026
 var _world: Dictionary = {}
 var _parcels: Dictionary = {}            # id -> parcelle
-## Vrai (solo) : des vendeurs et acheteurs PNJ alimentent le marché des employés. Faux (monde en ligne) : les employés ne circulent
-## qu'entre joueurs — gagnés (missions), achetés (boutique, plus tard) ou revendus ; ni annonces PNJ, ni acheteur PNJ.
+## En solo, les PNJ et le Bureau alimentent le marché local. En ligne, WorldHost gère le Bureau commun.
 var npc_employee_market: bool = true
 var _results_by_command: Dictionary = {} # command_id -> CommandResult (idempotence)
 var dedupe_commands: bool = true         # solo : mémorise les résultats ; serveur : l'idempotence durable est celle de la base (par monde et par compte)
@@ -550,13 +549,12 @@ func _buy_listing(payload: Dictionary) -> CommandResult:
 	var events: Array = []
 	if str(l["kind"]) == "employee":
 		var price: int = int(l["unit_cents"])
-		if state.employees.size() >= _rs.max_employees(state.level()):
-			return CommandResult.rejected("employee_cap_reached")
-		if EmployeeRules.is_manager(l["employee"]) and state.level() < _rs.manager_min_level():
-			return CommandResult.rejected("manager_locked")
-		if state.cash() < price:
-			return CommandResult.rejected("insufficient_funds")
+		var reason := EmployeeRules.hire_blocked(_rs, state, l.employee, price)
+		if reason != "":
+			return CommandResult.rejected(reason)
 		state.society["cash"] = state.cash() - price
+		if int(l["id"]) <= -2:
+			l.employee.id = EmployeeRules.next_id(state.employees, state.listings)
 		state.employees.append(l["employee"])
 		state.listings.erase(l)
 		events.append(GameEvent.make("EmployeeHired", {"employee": (l["employee"] as Dictionary).duplicate(true), "price": price}, state.tick))
@@ -620,8 +618,9 @@ func apply_player_sale(listing_id: int, qty: int, cost: int, gross: int) -> Arra
 ## Monde partagé — côté ACHETEUR d'une carte d'employé : il paie, l'employé rejoint sa société (nouvel identifiant : ceux des autres sociétés peuvent coïncider).
 func apply_player_employee_purchase(view_listing_id: int, employee: Dictionary, cost: int) -> Array:
 	var e: Dictionary = employee.duplicate(true)
-	e["id"] = EmployeeRules.next_id(state.employees)
+	e["id"] = EmployeeRules.next_id(state.employees, state.listings)
 	e["assigned"] = 0
+	e["line"] = 0
 	e["enterprise"] = 0
 	e["suspended"] = false
 	state.society["cash"] = state.cash() - cost
@@ -659,6 +658,13 @@ func _refresh_npc_listings() -> void:
 		fresh = fresh.filter(func(x: Dictionary) -> bool: return str(x["kind"]) != "employee")
 	state.listings = kept
 	state.listings.append_array(fresh)
+	if npc_employee_market:
+		_add_junior_offers()
+
+
+func _add_junior_offers() -> void:
+	state.listings.append_array(ListingRules.junior_offers(_rs, _seed, state.tick))
+	state.society["junior_market_v1"] = true
 
 
 ## Retire les annonces d'employés PNJ déjà présentes dans l'état (société créée avant que le marché en ligne ne soit réservé aux joueurs).
@@ -906,7 +912,7 @@ func _claim_mission(payload: Dictionary) -> CommandResult:
 			return CommandResult.rejected("employee_cap_reached")   # la mission reste à récupérer
 		var spec: Dictionary = reward["employee"]
 		var key: String = "%s|%s" % [id, str(state.society.get("name", ""))]
-		var e: Dictionary = EmployeeRules.reward(_rs, _seed, key, EmployeeRules.next_id(state.employees), spec.get("rarities", []))
+		var e: Dictionary = EmployeeRules.reward(_rs, _seed, key, EmployeeRules.next_id(state.employees, state.listings), spec.get("rarities", []))
 		state.employees.append(e)
 		events.append(GameEvent.make("EmployeeHired", {"employee": e.duplicate(true), "price": 0}, state.tick))
 	done.append(id)
@@ -1767,8 +1773,12 @@ func _load() -> void:
 		var has_npc: bool = false
 		for l in state.listings:
 			has_npc = has_npc or str((l as Dictionary)["seller"]) == "npc"
-		if not has_npc:
+		if not has_npc and not state.society.has("junior_market_v1"):
 			_refresh_npc_listings()
+			_save()
+		elif npc_employee_market and not state.society.has("junior_market_v1"):
+			_add_junior_offers()
+			_save()
 
 	if version < SAVE_VERSION or (_world.has("retired") and not d.has("retired")):
 		_save()

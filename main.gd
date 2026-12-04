@@ -2406,7 +2406,9 @@ func _market_info(st: GameState) -> Dictionary:
 				card["left_text"] = _npc_left_text(st) if str(ld["seller"]) == "npc" else "Expire dans %s" % _hours_text(maxi(int(ld.get("expires", st.tick)) - st.tick, 0))
 				card["price_text"] = Money.format_short(total)
 				card["delta_pct"] = (float(total) / float(maxi(val, 1)) - 1.0) * 100.0
-				card["affordable"] = st.cash() >= total and st.employees.size() < rs.max_employees(st.level()) and (int(card.get("manager_level", 0)) == 0 or st.level() >= rs.manager_min_level())
+				card["affordable"] = EmployeeRules.hire_blocked(rs, st, emp, total).is_empty()
+				if EmployeeRules.is_manager(emp) and st.level() < rs.manager_min_level():
+					card["required_level"] = rs.manager_min_level()
 				offers_e.append(card)
 		else:
 			var title: String
@@ -2417,8 +2419,13 @@ func _market_info(st: GameState) -> Dictionary:
 			else:
 				title = str((ld["employee"] as Dictionary)["name"])
 				detail = "carte employé"
-			mine.append({"product": ld.get("product", ""), "family": rs.product_family(str(ld["product"]), true) if kind == "product" else str((ld["employee"] as Dictionary)["spec"]), "listing_id": int(ld["id"]), "kind": kind, "title": title, "detail": detail, "price_text": Money.format_short(total),
-				"hours_left": maxi(int(ld.get("expires", st.tick)) - st.tick, 0), "left_text": "Expire dans %s" % _hours_text(maxi(int(ld.get("expires", st.tick)) - st.tick, 0))})
+			var own := {"product": ld.get("product", ""), "listing_id": int(ld["id"]), "kind": kind, "title": title, "detail": detail, "price_text": Money.format_short(total),
+				"hours_left": maxi(int(ld.get("expires", st.tick)) - st.tick, 0), "left_text": "Expire dans %s" % _hours_text(maxi(int(ld.get("expires", st.tick)) - st.tick, 0))}
+			if kind == "employee":
+				own.merge(_employee_card(rs, st, ld.employee))
+			else:
+				own.family = rs.product_family(str(ld.product), true)
+			mine.append(own)
 	var stock: Array = []
 	for p in rs.products:
 		var pd: Dictionary = p

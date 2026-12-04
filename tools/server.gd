@@ -106,6 +106,8 @@ func _handle(line: String) -> void:
 			_host = WorldHost.new(rs, _seed, world)
 			_host.tick_milliseconds = maxi(1, int(req.get("tick_ms", 150000)))
 			_host.set_tick(int(req.get("tick", 0)))
+			for lid in req.get("junior_hires", []):
+				_host.recruited_juniors.append(int(lid))
 			for rows in req.get("holdings", []):
 				_host.load_holding(rows)
 			_reply(rid, {"ok": true, "holdings": _host.engines.size(), "tick": _host.tick})

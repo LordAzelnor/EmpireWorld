@@ -141,6 +141,17 @@ export async function commitBatch(pool, batch) {
       if (cash < price) throw new GuardFailed('insufficient_funds', 'fonds insuffisants à la validation');
       if (cash - price !== after.holding.cash_cents) throw new Desync('débit foncier incohérent');
     }
+    const hire = batch.events.find(e => e.type === 'JuniorRecruited');
+    if (hire) {
+      const claimed = await c.query(`UPDATE worlds SET junior_hires = array_append(junior_hires, $2::bigint)
+        WHERE id=$1 AND last_tick=$3 AND NOT ($2::bigint = ANY(junior_hires))`, [worldId, hire.payload.listing_id, batch.tick]);
+      if (claimed.rowCount !== 1) throw new GuardFailed('listing_gone', 'recrue engagée ou rotation périmée');
+    }
+    if (batch.events.some(e => e.type === 'RecruitmentRenewed')) {
+      // Une reprise tardive d'un ancien tick ne doit jamais rouvrir des places déjà prises.
+      if (batch.fromTick !== w.last_tick) throw new StaleState('rotation de recrutement déjà traitée');
+      await c.query(`UPDATE worlds SET junior_hires = '{}' WHERE id=$1`, [worldId]);
+    }
     let expectedAfter = null;
     if (batch.trade) {
       expectedAfter = await guardTrade(c, worldId, batch.trade);

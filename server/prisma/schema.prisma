@@ -20,6 +20,7 @@ model World {
   tickMs    Int      @map("tick_ms")
   lastTick  BigInt   @default(0) @map("last_tick")
   eventSeq  BigInt   @default(0) @map("event_seq")
+  juniorHires BigInt[]  @default([]) @map("junior_hires")
   retiredParcels Json? @map("retired_parcels")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 

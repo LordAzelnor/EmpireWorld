@@ -191,13 +191,13 @@ func refresh(info: Dictionary) -> void:
 
 
 func _in_filter(d: Dictionary) -> bool:
-	if filter == "manager":
-		return int(d.get("manager_level", 0)) > 0
+	if filter == "manager" and int(d.get("manager_level", 0)) <= 0:
+		return false
 	if search != "":
 		var hay: String = "%s %s %s %s" % [str(d.get("name", d.get("title", ""))), str(d.get("seller", "")), str(d.get("spec_name", "")), str(d.get("skills_text", ""))]
 		if not hay.to_lower().contains(search):
 			return false
-	return filter == "" or str(d.get("family", "")) == filter
+	return filter == "" or filter == "manager" or str(d.get("family", "")) == filter
 
 
 ## Tri : par catégorie (ordre des familles, puis nom) ou par prix.
@@ -351,8 +351,13 @@ func _product_offer(o: Dictionary) -> Control:
 	return card
 
 
+func _grade_text(e: Dictionary) -> String:
+	return "Rang %s · Formation niv. %d" % [str(e.rarity), int(e.train_level)]
+
+
 ## e : carte employé (voir main.gd `_employee_card`) + {listing_id, seller, price_text, delta_pct, affordable}
 func _employee_offer(e: Dictionary) -> Control:
+	var compact := UiTheme.compact_mode()
 	var card: PanelContainer = _card()
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 14)
@@ -361,28 +366,39 @@ func _employee_offer(e: Dictionary) -> Control:
 	var info := VBoxContainer.new()
 	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(info)
-	var line := HBoxContainer.new()
-	line.add_theme_constant_override("separation", 10)
+	var line := HFlowContainer.new()
+	line.add_theme_constant_override("h_separation", 10)
 	info.add_child(line)
 	line.add_child(UiTheme.label(str(e["name"]), 26, UiTheme.TEXT, 5))
 	line.add_child(UiTheme.chip(str(e["spec_name"]), e["spec_color"], 16))
 	if int(e.get("manager_level", 0)) > 0:
 		line.add_child(UiTheme.chip("Manager niv. %d" % int(e["manager_level"]), UiTheme.GOLD, 16))
-	info.add_child(UiTheme.label("%d ans · %s" % [int(e["age"]), str(e["skills_text"])], 18, UiTheme.TEXT_SOFT, 3))
+	info.add_child(UiTheme.label("%d ans · %s" % [int(e.age), _grade_text(e)], 18, UiTheme.TEXT_SOFT, 3))
+	var skills := UiTheme.label(str(e["skills_text"]), 18, UiTheme.TEXT_SOFT, 3)
+	skills.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	info.add_child(skills)
 	if int(e.get("manager_level", 0)) > 0:
-		info.add_child(UiTheme.label(str(e["bonus_text"]), 17, UiTheme.GOLD, 3))
-	info.add_child(UiTheme.label("%s · %s · %s" % [str(e["wage_text"]), str(e["seller"]), str(e.get("left_text", ""))], 17, UiTheme.TEXT_SOFT, 3))
+		var bonus := UiTheme.label(str(e["bonus_text"]), 17, UiTheme.GOLD, 3)
+		bonus.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		info.add_child(bonus)
+	var seller := UiTheme.label("%s · %s · %s" % [str(e["wage_text"]), str(e["seller"]), str(e.get("left_text", ""))], 17, UiTheme.TEXT_SOFT, 3)
+	seller.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	info.add_child(seller)
 	var pr := VBoxContainer.new()
 	pr.custom_minimum_size = Vector2(190, 0)
 	h.add_child(pr)
 	pr.add_child(UiTheme.label(str(e["price_text"]), 28, UiTheme.GOLD, 5))
 	pr.add_child(_delta_chip(float(e["delta_pct"]), "vs valeur"))
 	var lid: int = int(e["listing_id"])
-	var buy: Button = _btn("Acheter", UiTheme.GREEN if bool(e["affordable"]) else UiTheme.GREY, 150, 56, func() -> void: buy_pressed.emit(lid, 1), 21)
+	var action := "Société niv. %d" % int(e.required_level) if e.has("required_level") else "Acheter"
+	var buy: Button = _btn(action, UiTheme.GREEN if bool(e["affordable"]) else UiTheme.GREY, 150, 56, func() -> void: buy_pressed.emit(lid, 1), 21)
 	if bool(e["affordable"]):
 		buy.set_meta("tut", "hire")
 	buy.disabled = not bool(e["affordable"])
-	h.add_child(buy)
+	if compact:
+		pr.add_child(buy)
+	else:
+		h.add_child(buy)
 	return card
 
 
@@ -436,7 +452,10 @@ func _team_row(e: Dictionary) -> Control:
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(left)
 	left.add_child(UiTheme.label(str(e["name"]), 22, UiTheme.TEXT, 4))
-	left.add_child(UiTheme.label("%s · %s" % [str(e["spec_name"]), str(e["value_text"])], 16, UiTheme.TEXT_SOFT, 3))
+	var role := "Manager · " if int(e.manager_level) > 0 else ""
+	var summary := UiTheme.label("%s%s · %s\n%s" % [role, str(e.spec_name), str(e.value_text), _grade_text(e)], 16, UiTheme.TEXT_SOFT, 3)
+	summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	left.add_child(summary)
 	var id: int = int(e["id"])
 	h.add_child(_btn("Vendre", UiTheme.ORANGE, 118, 50, func() -> void: sell_employee_pressed.emit(id), 20))
 	return card
@@ -454,7 +473,11 @@ func _my_listing_row(l: Dictionary) -> Control:
 	var title := UiTheme.label(str(l.title), 21, UiTheme.TEXT, 4)
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	left.add_child(ProductPortrait.caption(str(l.get("product", "")), title, 46) if l.kind == "product" else title)
-	var detail := UiTheme.label("%s · %s" % [str(l["price_text"]), str(l["detail"])], 16, UiTheme.GOLD, 3)
+	var description := str(l.detail)
+	if l.kind == "employee":
+		var role := "Manager · " if int(l.manager_level) > 0 else ""
+		description = "%s%s · %s" % [role, str(l.spec_name), _grade_text(l)]
+	var detail := UiTheme.label("%s · %s" % [str(l.price_text), description], 16, UiTheme.GOLD, 3)
 	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	left.add_child(detail)
 	left.add_child(UiTheme.label(str(l.get("left_text", "")), 15, UiTheme.ORANGE if int(l.get("hours_left", 99)) <= 12 else UiTheme.TEXT_SOFT, 2))

@@ -16,6 +16,9 @@ var rs: Ruleset
 var seed_value: int = 0
 var world: Dictionary = {}
 var tick: int = 0
+var recruited_juniors: Array[int] = []  # identifiants vendus dans le monde pendant la journée de jeu
+var _junior_epoch: int = -1
+var _junior_catalog: Dictionary = {}
 var engines: Dictionary = {}       # id de société (int) -> LocalAuthority
 var owners_all: Dictionary = {}    # id de parcelle -> { holding, name } : partagé par référence avec chaque GameState (state.world_owners)
 
@@ -39,7 +42,7 @@ func ensure_holding(hid: int) -> LocalAuthority:
 	if engines.has(hid):
 		return engines[hid]
 	var a := LocalAuthority.new()
-	a.npc_employee_market = false   # en ligne : les employés ne circulent qu'entre joueurs
+	a.npc_employee_market = false   # le bureau en ligne est commun au monde, les PNJ ne rachètent pas les cartes des joueurs
 	a.dedupe_commands = false   # l'idempotence durable est celle de la base (par monde et par compte) ; une commande annulée peut être rejouée
 	a.setup(rs, seed_value, "", world)
 	a.state.tick = tick
@@ -97,7 +100,7 @@ func _begin(hids: Array) -> int:
 	var pre: Dictionary = {}
 	for hid in hids:
 		pre[int(hid)] = (engines[hid] as LocalAuthority).state.to_dict()
-	_open = {"token": token, "pre": pre, "tick": tick}
+	_open = {"token": token, "pre": pre, "tick": tick, "junior_hires": recruited_juniors.duplicate()}
 	_sink.clear()
 	return token
 
@@ -119,6 +122,7 @@ func revert(token: int) -> bool:
 		a.state = GameState.from_dict(pre[hid])
 		a.state.world_owners = owners_all
 	tick = int(_open["tick"])
+	recruited_juniors.assign(_open["junior_hires"])
 	_open = {}
 	_sink.clear()
 	_rebuild_owners()
@@ -163,6 +167,8 @@ func process_command(hid: int, cmd: Dictionary, elapsed_ms: int = -1) -> Diction
 				(engines[seller] as LocalAuthority).release_bid(int(payload.parcel_id))
 	elif type == "ResetGame":
 		result = CommandResult.rejected("unsupported_online")   # on n'efface pas une société d'un monde partagé
+	elif type == "BuyListing" and view_lid <= -2:
+		result = _hire_junior(hid, view_lid)
 	elif type == "BuyListing" and TradeRules.is_view_id(view_lid):
 		result = _buy_player_listing(hid, seller, payload)
 	else:
@@ -191,6 +197,34 @@ func process_command(hid: int, cmd: Dictionary, elapsed_ms: int = -1) -> Diction
 	if result.accepted and not _trade.is_empty():
 		out["trade"] = _trade
 	return out
+
+
+func _junior_offers() -> Dictionary:
+	var ep := ListingRules.epoch(tick)
+	if ep != _junior_epoch:
+		_junior_catalog.clear()
+		for offer: Dictionary in ListingRules.junior_offers(rs, seed_value, tick):
+			_junior_catalog[offer.id] = offer
+		_junior_epoch = ep
+	return _junior_catalog
+
+
+func _hire_junior(hid: int, lid: int) -> CommandResult:
+	var buyer: LocalAuthority = engines[hid]
+	var offer: Dictionary = _junior_offers().get(lid, {})
+	if not buyer.state.has_society():
+		return CommandResult.rejected("no_society")
+	if offer.is_empty() or recruited_juniors.has(lid):
+		return CommandResult.rejected("listing_gone")
+	var reason := EmployeeRules.hire_blocked(rs, buyer.state, offer.employee, int(offer.unit_cents))
+	if reason != "":
+		return CommandResult.rejected(reason)
+	var events := buyer.apply_player_employee_purchase(lid, offer.employee, int(offer.unit_cents))
+	for ev: GameEvent in events:
+		buyer.event_emitted.emit(ev)
+	recruited_juniors.append(lid)
+	_sink.append({"holding_id": 0, "type": "JuniorRecruited", "payload": {"listing_id": lid}, "tick": tick})
+	return CommandResult.ok(events)
 
 
 ## Achat d'une annonce d'un autre joueur : contrôle (TradeRules) puis effets sur les deux sociétés (une autorité chacune).
@@ -246,6 +280,9 @@ func advance_to(target: int, max_ticks: int = MAX_CATCHUP_TICKS) -> Dictionary:
 	var token: int = _begin(all)
 	for i in n:
 		tick += 1
+		if ListingRules.epoch(tick) != ListingRules.epoch(tick - 1):
+			recruited_juniors.clear()
+			_sink.append({"holding_id": 0, "type": "RecruitmentRenewed", "payload": {}, "tick": tick})
 		for hid in all:
 			(engines[hid] as LocalAuthority).advance(1)
 	var events: Array = _sink.duplicate()
@@ -297,6 +334,10 @@ func view(hid: int) -> Dictionary:
 		wo[str(pid)] = owners_all[pid]
 	d["world_bids"] = public_bids()
 	d["world_owners"] = wo
+	if a.state.has_society():
+		for offer: Dictionary in _junior_offers().values():
+			if not recruited_juniors.has(int(offer.id)):
+				d["listings"].append(offer.duplicate(true))
 	d["foreign_listings"] = public_listings(hid)
 	d["world_players"] = public_players(hid)
 	d["holding_id"] = hid

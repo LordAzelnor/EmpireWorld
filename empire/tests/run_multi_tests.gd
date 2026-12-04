@@ -28,6 +28,7 @@ func _initialize() -> void:
 	test_revert()
 	test_catchup_and_deadlines()
 	test_employee_market()
+	test_junior_rotation()
 	print("--------------------------------")
 	if _failures.is_empty():
 		print("OK : %d vérifications" % _checks)
@@ -290,7 +291,7 @@ func test_catchup_and_deadlines() -> void:
 	check_eq(((_host.engines[1] as LocalAuthority).state.tick), t0 + 24, "…ni les sociétés")
 
 
-## Marché des employés en ligne : alimenté par les seuls joueurs (gagnés, achetés, revendus), jamais par le système.
+## Revente entre joueurs. Les offres du bureau commun sont ajoutées à la vue du marché.
 func test_employee_market() -> void:
 	_host = WorldHost.new(_rs, 2026)
 	var cheap: Array = ["E", "F", "G", "H"]
@@ -362,3 +363,36 @@ func _player_listing(hid: int) -> int:
 		if str((l as Dictionary)["seller"]) == "player":
 			return int((l as Dictionary)["id"])
 	return -1
+
+
+func test_junior_rotation() -> void:
+	_host = WorldHost.new(_rs, 2026)
+	_do(1, "FoundSociety", {"name": "Atlas", "family": "agriculture"})
+	var offers: Array = _host.view(1).listings.filter(func(l: Dictionary) -> bool: return int(l.id) < -1)
+	check_eq(offers.size(), 50, "bureau : 50 nouvelles recrues")
+	var lid: int = int(offers[0].id)
+	var buyer: LocalAuthority = _host.engines[1]
+	var initial := buyer.state.cash()
+	buyer.state.society.cash = 0
+	check_eq(_reason(_do(1, "BuyListing", {"listing_id": lid})), "insufficient_funds", "fonds insuffisants")
+	buyer.state.society.cash = initial
+	var team := buyer.state.employees.duplicate(true)
+	while buyer.state.employees.size() < _rs.max_employees(buyer.state.level()):
+		buyer.state.employees.append(team[0].duplicate(true))
+	check_eq(_reason(_do(1, "BuyListing", {"listing_id": lid})), "employee_cap_reached", "équipe complète")
+	buyer.state.employees = team
+	var pending := _host.process_command(1, {"type":"BuyListing", "payload":{"listing_id":lid}})
+	check(_ok(pending), "embauche après les refus")
+	_host.revert(int(pending.token))
+	check_eq(buyer.state.cash(), initial, "annulation : aucun débit")
+	check(_ok(_do(1, "BuyListing", {"listing_id":lid})), "annulation : la recrue est disponible")
+	var advance := _host.advance_to(24, 24)
+	check_eq(_events(advance, "RecruitmentRenewed", 0).size(), 1, "rotation à minuit")
+	_host.revert(int(advance.token))
+	check_eq(_reason(_do(1, "BuyListing", {"listing_id":lid})), "listing_gone", "rotation annulée : l’embauche précédente est toujours enregistrée")
+	advance = _host.advance_to(24, 24)
+	_host.confirm(int(advance.token))
+	var next: Array = _host.view(1).listings.filter(func(l: Dictionary) -> bool: return int(l.id) < -1)
+	check_eq(next.size(), 50, "nouvelle journée : cinquante offres")
+	check_eq(_reason(_do(1, "BuyListing", {"listing_id":int(offers[1].id)})), "listing_gone", "une ancienne offre encore affichée ne peut pas être achetée")
+	check_eq(GameState.from_dict(_host.view(1)).listing(int(next[0].id)).employee.train_level, 1, "carte lisible sur le client")

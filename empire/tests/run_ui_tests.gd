@@ -208,6 +208,7 @@ func _initialize() -> void:
 	for size in [Vector2i(1920, 1080), Vector2i(844, 390)]:
 		_gs().set_value("show_tutorial", false)   # les autres scénarios ne doivent pas être verrouillés par le tutoriel
 		await _run(size)
+		await _run_recruitment(size)
 		_gs().set_value("show_tutorial", true)
 		await _run_tutorial(size)
 	_gs().set_value("show_tutorial", tut_before)
@@ -863,6 +864,52 @@ func _boot(size: Vector2i) -> Node:
 		await process_frame
 		waited += 1
 	return scene
+
+
+func _run_recruitment(size: Vector2i) -> void:
+	var scene := await _boot(size)
+	var auth := root.get_node("Authority")
+	auth.submit(GameCommand.make("ResetGame"))
+	auth.submit(GameCommand.make("FoundSociety", {"name": "Bureau Test", "family": "agriculture"}))
+	await _frames(2)
+	var tag := "[%dx%d recrutement] " % [size.x, size.y]
+	await _press(scene._hud._nav_buttons.market)
+	var panel: MarketPanel = scene._market_panel
+	check(is_instance_valid(panel), tag + "ouverture du marché")
+	if is_instance_valid(panel):
+		await _press(panel._tab_employees)
+		await _press(_btn(panel._bar_holder, "Managers"))
+		check(panel.filter == "manager", tag + "filtre Managers")
+		var managers := 0
+		for card in panel._left.get_children():
+			var content := " ".join(_texts(card))
+			if content.contains("Bureau de recrutement"):
+				check(content.contains("Manager niv.") and content.contains("Formation niv. 1"), tag + "manager identifié sur sa fiche")
+				check(content.contains("Société niv. %d" % root.get_node("DataRegistry").ruleset.manager_min_level()), tag + "niveau de société requis affiché")
+				managers += 1
+		check(managers == 2, tag + "deux managers du Bureau")
+		await _press(_btn(panel._bar_holder, "Extraction"))
+		check(panel.filter == "extraction", tag + "filtre par métier")
+		var st: GameState = scene._state()
+		var worker: Dictionary = {}
+		for offer: Dictionary in st.listings:
+			if offer.id <= -2 and offer.employee.role == "worker" and offer.employee.spec == "extraction":
+				worker = offer
+				break
+		var buy: Button
+		for card in panel._left.get_children():
+			var content := _texts(card)
+			if not worker.is_empty() and worker.employee.name in content:
+				check("Extraction" in content and " ".join(content).contains("Rang %s · Formation niv. 1" % worker.employee.rarity), tag + "métier, rang et formation de la recrue")
+				buy = _btn(card, "Acheter")
+				break
+		var balance := st.cash()
+		var count := st.employees.size()
+		await _press(buy)
+		st = scene._state()
+		check(not worker.is_empty() and st.listing(worker.id).is_empty() and st.employees.size() == count + 1 and st.cash() == balance - int(worker.unit_cents), tag + "embauche depuis la fiche")
+	scene.queue_free()
+	await process_frame
 
 
 func _gs() -> Node:
