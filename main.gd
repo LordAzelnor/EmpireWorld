@@ -93,6 +93,11 @@ func _open_loading() -> void:
 	add_child(_loading)
 
 
+## Garde le même écran, y compris le message et son temporisateur, depuis le démarrage.
+func use_loading_screen(screen: WorldLoadingScreen) -> void:
+	_loading = screen
+
+
 func _close_loading() -> void:
 	if is_instance_valid(_loading):
 		_loading.stop()

@@ -17,7 +17,7 @@ const JOKES := [
 ]
 
 @onready var surface: ColorRect = $Surface
-@onready var logo: TextureRect = $Surface/Logo
+@onready var artwork: TextureRect = $Surface/Artwork
 @onready var title_label: Label = $Surface/Title
 @onready var percentage: Label = $Surface/Percentage
 @onready var bar: ColorRect = $Surface/Progress
@@ -52,10 +52,11 @@ func _ready() -> void:
 func _layout() -> void:
 	var view := surface.size
 	var pixel := 1.0 / maxf(get_window().get_final_transform().get_scale().x, 0.01)
-	var unit := minf(view.y, view.x * 0.93)
-	var logo_width := minf(view.x * 1.26, view.y * 1.10)
-	var logo_size := Vector2(logo_width, logo_width * 2.0 / 3.0)
-	var width := minf(view.x - 36.0 * pixel, maxf(330.0 * pixel, logo_width * 0.76))
+	# Même cadrage centré que le splash natif. Les contrôles gardent leur taille de lecture.
+	var source := artwork.texture.get_size()
+	var frame := source * minf(view.x / source.x, view.y / source.y)
+	var unit := frame.y
+	var width := minf(view.x - 36.0 * pixel, maxf(330.0 * pixel, frame.x * 0.47025))
 	var left := (view.x - width) * 0.5
 	var heading := maxi(roundi(13.0 * pixel), roundi(unit * 0.020))
 	var body := maxi(roundi(14.0 * pixel), roundi(unit * 0.020))
@@ -68,17 +69,8 @@ func _layout() -> void:
 	var header_gap := maxf(4.0 * pixel, unit * 0.010)
 	var message_gap := maxf(10.0 * pixel, unit * 0.025)
 	var message_height := ceilf(message.get_theme_font("font").get_height(body) * 2.0) + message.get_theme_constant("line_spacing")
-	var logo_to_header := unit * 0.086
-	var logo_visible_height := logo_size.y * 0.77
-	var block_height := logo_visible_height + logo_to_header + header_height + header_gap + bar_height + message_gap + message_height
-	var top := (view.y - block_height) * 0.5 + unit * 0.016
-	logo.position = Vector2((view.x - logo_width) * 0.5, top - logo_size.y * 0.095)
-	logo.size = logo_size
-	var map_width := maxf(view.x * 0.96, logo_width * 1.42)
-	var coasts: TextureRect = $Surface/Coasts
-	coasts.size = Vector2(map_width, map_width * 0.40)
-	coasts.position = Vector2((view.x - map_width) * 0.5, top + logo_visible_height * 0.45 - coasts.size.y * 0.5)
-	var label_y := top + logo_visible_height + logo_to_header
+	var label_y := (view.y - frame.y) * 0.5 + frame.y * (690.6 / 900.0)
+	label_y = minf(label_y, view.y - header_height - header_gap - bar_height - message_gap - message_height)
 	title_label.position = Vector2(left, label_y)
 	title_label.size = Vector2(title_label.get_minimum_size().x, header_height)
 	percentage.position = Vector2(left, label_y)
@@ -151,6 +143,16 @@ func stop() -> void:
 	message_timer.stop()
 	_stop_fade()
 	hide()
+
+
+func show_error(reason: String) -> void:
+	message_timer.stop()
+	_stop_fade()
+	title_label.hide()
+	percentage.hide()
+	bar.hide()
+	message.modulate.a = 1.0
+	message.text = reason
 
 
 func _exit_tree() -> void:

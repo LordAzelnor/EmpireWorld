@@ -11,10 +11,14 @@ config_version=5
 [application]
 
 config/name="Empire World"
-run/main_scene="res://main.tscn"
+run/main_scene="res://empire/ui/loading/world_start.tscn"
 config/quit_on_go_back=false
 config/features=PackedStringArray("4.7", "Mobile")
-config/icon="res://icon.svg"
+config/icon="res://empire/ui/loading/icon-empire-world.png"
+boot_splash/show_image=true
+boot_splash/image="res://empire/ui/loading/splash-empire-world.png"
+boot_splash/bg_color=Color(0, 0.039216, 0.082353, 1)
+boot_splash/stretch_mode=1
 
 [autoload]
 
@@ -44,6 +48,7 @@ pointing/emulate_touch_from_mouse=true
 
 [rendering]
 
+environment/defaults/default_clear_color=Color(0, 0.039216, 0.082353, 1)
 rendering_device/driver.windows="d3d12"
 renderer/rendering_method="mobile"
 renderer/rendering_method.web="gl_compatibility"

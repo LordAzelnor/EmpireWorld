@@ -62,7 +62,7 @@ func run() -> void:
 	await capture("ouverture")
 	screen.set_progress(0, 0)
 	check_draws(screen)
-	var logo_rect := screen.logo.get_rect()
+	var artwork_rect := screen.artwork.get_rect()
 	var bar_rect := screen.bar.get_rect()
 	while screen.message.text.is_empty() and Time.get_ticks_msec() - opened_at < 3500:
 		await process_frame
@@ -89,7 +89,7 @@ func run() -> void:
 	screen.message.text = screen.TIPS[1]
 	await process_frame
 	check(screen.message.get_line_count() * screen.message.get_line_height() <= screen.message.size.y + 1, "message entier")
-	check(screen.logo.get_rect() == logo_rect and screen.bar.get_rect() == bar_rect, "composition stable")
+	check(screen.artwork.get_rect() == artwork_rect and screen.bar.get_rect() == bar_rect, "composition stable")
 	check(screen.surface.get_rect().encloses(screen.message.get_rect()), "message dans l’écran")
 	check(screen.title_label.get_rect().end.x < screen.percentage.get_rect().end.x - screen.percentage.get_minimum_size().x, "libellé et pourcentage séparés")
 	await capture("progression")
@@ -103,18 +103,28 @@ func run() -> void:
 	var fixture := FixtureAuthority.new()
 	authority._bind(fixture)
 	var main: PackedScene = load("res://main.tscn")
-	var game = main.instantiate()
+	var entry = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
+	var first_screen: WorldLoadingScreen = entry.get_node("WorldLoading")
+	check(first_screen.scene_file_path == "res://empire/ui/loading/world_loading.tscn", "EW-011 présent dès la première scène")
+	var game = null
 	var world_drawn := [false]
 	var observe_map := func(node: Node) -> void:
 		if node is WorldMapView:
 			node.draw.connect(func() -> void:
-				if node._fitted and not node._index.regions.is_empty() and is_instance_valid(game._loading) and game._loading.visible:
+				if is_instance_valid(first_screen) and node._fitted and not node._index.regions.is_empty() and node.get_parent()._loading == first_screen and first_screen.visible:
 					world_drawn[0] = true)
 	node_added.connect(observe_map)
 	opened_at = Time.get_ticks_msec()
-	root.add_child(game)
-	var first_screen: WorldLoadingScreen = game._loading
+	root.add_child(entry)
 	var deadline := Time.get_ticks_msec() + 10000
+	while not entry.has_node("Main") and Time.get_ticks_msec() < deadline:
+		await process_frame
+	game = entry.get_node_or_null("Main")
+	if game == null:
+		printerr("La scène de démarrage n’a pas ouvert le jeu")
+		quit(1)
+		return
+	check(game._loading == first_screen, "même écran et même temporisateur transmis au jeu")
 	while not game.is_ready and Time.get_ticks_msec() < deadline:
 		await process_frame
 	check(game.is_ready and game._loading == null, "jeu ouvert dès que la carte est prête")
@@ -129,7 +139,7 @@ func run() -> void:
 	print("Ouverture de la carte en ", Time.get_ticks_msec() - opened_at, " ms")
 	if is_instance_valid(first_screen) and Time.get_ticks_msec() - opened_at < 2000:
 		check(first_screen.message.text.is_empty() and first_screen.message_timer.is_stopped(), "chargement rapide sans attendre une astuce")
-	game.free()
+	entry.free()
 	var bad_save := FileAccess.create_temp(FileAccess.READ_WRITE)
 	bad_save.store_string('{"version":-1}')
 	bad_save.flush()
