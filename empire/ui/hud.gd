@@ -251,8 +251,8 @@ func is_card_open() -> bool:
 
 ## biomes : Array de [nom, Color].
 func show_region(region_name: String, available: int, biomes: Array) -> void:
-	_layout_card(false)
 	_reset_card()
+	_layout_card(false)
 	_card_box.add_child(_header(region_name, UiTheme.ORANGE, UiIcon.make(UiIcon.Kind.MAP, 54)))
 	var count_row := HBoxContainer.new()
 	count_row.add_theme_constant_override("separation", 12)
@@ -282,8 +282,8 @@ func show_region(region_name: String, available: int, biomes: Array) -> void:
 ## rarity, rarity_color, mode ("purchase"/"system_auction"), required_level, can_acquire.
 ## Fiche « Atlas » : métier / biome, parcelle, disponibilité, détails, aide (emplacement réel), puis actions toujours visibles.
 func show_parcel(info: Dictionary) -> void:
-	_layout_card(true)
 	_reset_card()
+	_layout_card(true)
 	var k: float = _k
 	var pid: int = int(info["id"])
 	var owned_here: bool = bool(info.get("owned", false))
@@ -300,10 +300,16 @@ func show_parcel(info: Dictionary) -> void:
 	pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pad.add_theme_constant_override("margin_right", _s(12 if _compact else 20))
 	scroll.add_child(pad)
-	var body := VBoxContainer.new()
+	var body := ParcelLandscape.new()
+	body.landscape = ParcelLandscape.for_parcel(pid, int(info.get("biome_id", -1)))
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.add_theme_constant_override("separation", _s(3 if _compact else 12))
 	pad.add_child(body)
+	if body.landscape != null:
+		var theme := Theme.new()
+		theme.set_color("font_outline_color", "Label", UiTheme.A_BG)
+		theme.set_constant("outline_size", "Label", _s(2 if _compact else 3))
+		body.theme = theme
 	var top := HBoxContainer.new()
 	body.add_child(top)
 	var crumb: String = str(info["family"]) + ("  /  " + str(info["family2"]) if str(info["family2"]) != "" else "") + "  /  " + str(info["biome"])
@@ -1155,6 +1161,7 @@ func set_version_text(text: String) -> void:
 
 func _reset_card() -> void:
 	if _card_box != null:
+		_card.remove_child(_card_box)
 		_card_box.queue_free()
 	_card_box = VBoxContainer.new()
 	_card_box.add_theme_constant_override("separation", 14)

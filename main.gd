@@ -961,14 +961,15 @@ func _on_parcel_selected(parcel: Dictionary) -> void:
 	var regions: Array = _world["regions"]
 	var rarity: String = str(parcel["rarity"])
 	var pid: int = int(parcel["id"])
+	var biome_id := int(parcel.get("biome", -1))
 	_selected_parcel = pid
 	_refresh_tutorial(st)
 	var info: Dictionary = {
 		"id": pid,
 		"title": ParcelAtlas.title(parcel),
 		"region": str((regions[int(parcel["region"])] as Dictionary)["name"]),
-		"biome": rs.biome_name(int(parcel["biome"])),
-		"biome_color": _biome_color(int(parcel["biome"])),
+		"biome_id": biome_id, "biome": rs.biome_name(biome_id),
+		"biome_color": _biome_color(biome_id),
 		"family": rs.family_name(str(parcel["family"])),
 		"family_color": _family_color(str(parcel["family"])),
 		"family2": rs.family_name(str(parcel["family2"])) if str(parcel["family2"]) != "" else "",
