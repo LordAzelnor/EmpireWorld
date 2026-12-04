@@ -26,21 +26,38 @@ func _init(index: WorldIndex) -> void:
 		var groups: Dictionary = regions[continent]
 		if not groups.has(ri):
 			groups[ri] = {"index":ri, "name":index.regions[ri].name, "bounds":Rect2(point, Vector2.ZERO),
-				"members":PackedInt32Array(), "cx":0.0, "cy":0.0, "available_count":0}
+				"members":PackedInt32Array(), "cx":index.regions[ri].cx, "cy":index.regions[ri].cy, "available_count":0}
 		var group: Dictionary = groups[ri]
 		group.members.append(i)
 		group.bounds = group.bounds.expand(point)
-		group.cx += point.x
-		group.cy += point.y
-	for groups: Dictionary in regions.values():
-		for group: Dictionary in groups.values():
-			group.cx /= group.members.size()
-			group.cy /= group.members.size()
+	for name: String in regions:
+		bounds[name] = _framing_bounds(bounds[name], members[name])
+		for group: Dictionary in regions[name].values():
+			group.bounds = _framing_bounds(group.bounds, group.members)
 	names = bounds.keys()
 	names.sort()
 
 
-## Les régions transcontinentales suivent la parcelle la plus proche du point visé.
+## Le planisphère est coupé à 180°. Cadrer la partie principale, en gardant les îles
+## de l’autre bord accessibles au déplacement et à la recherche.
+func _framing_bounds(area: Rect2, indices: PackedInt32Array) -> Rect2:
+	if area.size.x <= 180.0:
+		return area
+	var longitudes := PackedFloat32Array()
+	for i in indices:
+		longitudes.append(_plots[i].x)
+	longitudes.sort()
+	var middle := longitudes[longitudes.size() >> 1]
+	var frame := Rect2()
+	var first := true
+	for i in indices:
+		var point := Vector2(_plots[i].x, _plots[i].y)
+		if absf(point.x - middle) <= 180.0:
+			frame = Rect2(point, Vector2.ZERO) if first else frame.expand(point)
+			first = false
+	return frame
+
+
 func nearest_plot(point: Vector2, region: int = -1, continent: String = "") -> Dictionary:
 	var nearest := {}
 	var distance := INF

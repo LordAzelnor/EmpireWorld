@@ -112,6 +112,10 @@ var _pies: Dictionary = {}   # région -> [[couleur, part], …] : répartition 
 var _status: Dictionary = {}   # id de parcelle -> "buyable" | "auction" | "locked"
 var _filters: Dictionary = {}   # filtre du HUD : {"state": {…}, "family": {…}, "rarity": {…}} (seuls les éléments masqués y figurent)
 var _anim: bool = false
+var _anim_last_ms := 0
+var _anim_elapsed := 0.0
+var _anim_from_camera := Vector2.ZERO
+var _anim_from_zoom := 1.0
 var _target_camera: Vector2 = Vector2.ZERO
 var _target_zoom: float = 4.0
 
@@ -156,6 +160,9 @@ func set_world(world: Dictionary, rs: Ruleset) -> void:
 	_region_bounds.clear()
 	for i in _index.regions.size():
 		_region_bounds.append(_index.region_bounds(i))
+	for groups: Dictionary in continents.regions.values():
+		for group: Dictionary in groups.values():
+			_region_bounds[group.index] = group.bounds
 	_selected = -1
 	_open_region = -1
 	_fitted = false
@@ -341,8 +348,21 @@ func _region_at_focus(screen_pos: Vector2, world_pos: Vector2) -> int:
 		return bubble
 	if not BiomeMap.load_default().is_land(world_pos.x, -world_pos.y):
 		return -1
+	if not continents.names.is_empty():
+		var plot := _atlas_plot_at(world_pos)
+		return int(plot.get("region", -1))
 	var index: int = WorldGenerator.region_for_block(_rules, world_pos.x, -world_pos.y)
 	return index if _index.by_region.has(index) else -1
+
+
+func _atlas_plot_at(point: Vector2) -> Dictionary:
+	var nearby := _index.parcel_at(point, 4.0)
+	var ink := _detail_ink()
+	if nearby >= 0 and ink.cell_at(point, _index.parcels, PackedInt32Array([nearby])) >= 0:
+		return _index.parcels[nearby]
+	# Frontières continentales, îles et coupure du méridien : le contour fait foi.
+	var found := ink.cell_at(point, _index.parcels, PackedInt32Array(range(_index.parcels.size())))
+	return _index.parcels[found] if found >= 0 else {}
 
 
 func zoom_by(factor: float, around: Vector2 = Vector2(-1, -1), previous: Vector2 = Vector2(-1, -1)) -> void:
@@ -372,7 +392,7 @@ func zoom_by(factor: float, around: Vector2 = Vector2(-1, -1), previous: Vector2
 			continent_parcels = false
 			_set_continent("")
 		elif continent.is_empty() and _zoom_region >= 0 and _zoom >= _fit_zoom * 1.25:
-			_set_continent(continents.continent_at(_zoom_world))
+			_set_continent(continents.continent_at(_zoom_world, _zoom_region))
 	queue_redraw()
 
 
@@ -434,6 +454,10 @@ func focus_parcel(index: int, zoom: float = 90.0) -> void:
 func _animate_to(cam: Vector2, zoom: float) -> void:
 	_zoom_pointer = Vector2.INF
 	_fling = Vector2.ZERO
+	_anim_last_ms = Time.get_ticks_msec()
+	_anim_elapsed = 0.0
+	_anim_from_camera = _camera
+	_anim_from_zoom = _zoom
 	_target_camera = _bounded_camera(cam, zoom)
 	_target_zoom = zoom
 	_anim = true
@@ -450,11 +474,17 @@ func _process(delta: float) -> void:
 		if _fling == Vector2.ZERO:
 			set_process(false)
 		return
-	var w: float = 1.0 - exp(-9.0 * delta)
-	_camera = _camera.lerp(_target_camera, w)
-	_zoom = exp(lerpf(log(_zoom), log(_target_zoom), w))
+	# Le chargement du cadastre peut coûter une image lors du premier passage.
+	# Le temps réel borne la durée du trajet même sur une grande étendue continentale.
+	var now := Time.get_ticks_msec()
+	_anim_elapsed += maxf(delta, (now - _anim_last_ms) / 1000.0)
+	_anim_last_ms = now
+	var progress := minf(_anim_elapsed / 0.8, 1.0)
+	var w := 1.0 - pow(1.0 - progress, 3.0)
+	_camera = _anim_from_camera.lerp(_target_camera, w)
+	_zoom = exp(lerpf(log(_anim_from_zoom), log(_target_zoom), w))
 	_camera = _bounded_camera(_camera, _zoom)
-	if _camera.distance_to(_target_camera) * _zoom < 0.5 and absf(_zoom / _target_zoom - 1.0) < 0.003:
+	if progress >= 1.0:
 		_camera = _target_camera
 		_zoom = _target_zoom
 		_anim = false
@@ -664,7 +694,7 @@ func _click_at(pos: Vector2) -> void:
 		elif continent.is_empty():
 			var point := _screen_to_world(pos)
 			if BiomeMap.load_default().is_land(point.x, -point.y):
-				show_continent(continents.continent_at(point))
+				show_continent(str(_atlas_plot_at(point).get("continent", "")))
 		return
 	var i: int = _parcel_at_screen(pos)
 	if i < 0:   # double appui dans le vide : zoom avant

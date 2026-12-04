@@ -43,9 +43,9 @@ Pour régénérer uniquement les terrains, lancer `python3 tools/import_atlas_ar
 
 ## Parties existantes et multijoueur
 
-Le serveur et le client utilisent 5 250 identifiants, 5 250 noms et 32 régions. Les contours proviennent du même kit. Pour la géographie historique de graine 2026, les 4 200 identifiants précédents conservent leurs coordonnées et leur région. Les 1 050 suivants complètent le registre. Le nombre disponible par région est recalculé à partir des propriétaires.
+Le serveur et le client utilisent la version 2 du registre. Les 5 250 identifiants conservent leur continent. Le placement couvre les terres des 32 régions, et le cadastre et les noms suivent les nouvelles positions. Le nombre de parcelles disponibles par région est recalculé à partir des propriétaires. [Carte avant et après](../captures/atlas-repartition/avant-apres.png)
 
-Le fichier de sauvegarde solo passe en version 4 après comparaison avec l’ancienne géographie. Une collision bloque le chargement avant l’écriture et laisse le fichier d’origine disponible. En multijoueur, la migration SQL crée le registre géographique. Au démarrage, la passerelle verrouille le monde dans une transaction, vérifie les lignes connues puis complète les identifiants manquants. Les tables des parties, des comptes et des transactions gardent leurs données. Le client vérifie la version et l’effectif annoncés par la passerelle avant de reprendre une session.
+En solo, les propriétés sont reprises par numéro. La correspondance avec les sauvegardes antérieures au format 4 concerne le monde historique de graine 2026. En multijoueur, la passerelle vérifie d’abord la version de l’atlas du serveur Godot, verrouille le monde dans une transaction puis fait migrer les anciennes lignes reconnues. La comparaison couvre la version publiée et le correctif local des 69 régions de parcelles. Une ligne géographique inconnue provoque l’annulation de la transaction. Le client vérifie la version et l’effectif annoncés par la passerelle avant de reprendre une session.
 
 Les recettes ont utilisé une copie synthétique de sauvegarde et des bases PostgreSQL temporaires. Pour la recette multijoueur, démarrer le service Node et le serveur Godot issus du même commit, puis indiquer leur URL au client avec `-- --server URL`. Le guide du dépôt donne les commandes de démarrage. [Guide multijoueur](MULTIJOUEUR.md)
 

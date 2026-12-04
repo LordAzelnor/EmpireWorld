@@ -46,7 +46,8 @@ func rest() -> void:
 	var deadline := Time.get_ticks_msec() + 4000
 	while map._anim and Time.get_ticks_msec() < deadline:
 		await process_frame
-	check(not map._anim, "fin du cadrage animé")
+	check(not map._anim, "fin du cadrage %s, caméra %s vers %s, zoom %.2f vers %.2f" % [
+		map.continent, map._camera, map._target_camera, map._zoom, map._target_zoom])
 	await settle()
 
 
@@ -169,7 +170,7 @@ func navigation() -> void:
 			for i: int in group.members:
 				if map._index.parcels[i].continent != name:
 					check(false, "appartenance continentale individuelle")
-	check(members == 5250 and split.values().max() > 1, "régions partagées partitionnées")
+	check(members == 5250 and split.size() == 32 and split.values().max() == 1, "chaque région appartient à un seul continent")
 	await press(next)
 	await press(next)
 	await rest()
@@ -191,16 +192,17 @@ func navigation() -> void:
 	var plot: Dictionary = a._parcels[570]
 	var group: Dictionary = map.continents.regions["Amérique du Sud"][int(plot.region)]
 	var target := screen_for(Vector2(group.cx, group.cy))
-	# Sur téléphone, le filtre peut couvrir la pastille après le pincement.
-	if filter._button.get_global_rect().has_point(target):
-		var slide := start + Vector2(0, map.size.y * 0.23)
+	# Amener la pastille dans une zone libre si le HUD, le cartouche ou le filtre la recouvre.
+	var safe_zone := Rect2(map.size * Vector2(0.20, 0.48), map.size * Vector2(0.56, 0.27))
+	if not safe_zone.has_point(target) or filter._button.get_global_rect().has_point(target):
+		var slide := start + safe_zone.get_center() - target
 		await _finger(0, start, true)
 		await _drag(0, start, slide)
 		await _finger(0, slide, false)
 		target = screen_for(Vector2(group.cx, group.cy))
 	await tap(target)
 	await rest()
-	check(map._open_region == int(plot.region), "toucher la pastille Amazonie")
+	check(map._open_region == int(plot.region), "toucher la pastille Amazonie à %s, région ouverte %d" % [target, map._open_region])
 	check(a.submit(GameCommand.make("AcquireParcel",{"parcel_id":570, "rank":1, "price_cents":a._rs.purchase_price(plot,0)})).accepted,"première acquisition")
 	check(a.submit(GameCommand.make("BuildBuilding",{"parcel_id":570, "slot":0, "building_id":"orchard"})).accepted,"verger")
 	var index := map._index.parcels.find_custom(func(p: Dictionary) -> bool: return int(p.id) == 570)

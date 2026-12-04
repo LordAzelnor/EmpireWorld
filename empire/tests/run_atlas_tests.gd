@@ -26,6 +26,8 @@ func _run() -> void:
 	var region_continents := {}   # région → continents de ses parcelles (une région ne mélange pas deux continents)
 	var names := DataLoader.load_json(ParcelAtlas.ROOT + "noms.json")
 	var shapes := DataLoader.load_json(ParcelAtlas.ROOT + "parcelles.json")
+	var ink := AtlasInk.new()
+	var biomes := BiomeMap.load_default()
 	for plot: Dictionary in world.parcels:
 		ids[plot.id] = true
 		continents[plot.continent] = true
@@ -33,6 +35,10 @@ func _run() -> void:
 			region_continents[plot.region] = {}
 		region_continents[plot.region][plot.continent] = true
 		check(plot.name != "" and names.has(str(plot.id)) and shapes.has(str(plot.id)), "données de la parcelle %d" % plot.id)
+		var point := Vector2(plot.x, plot.y)
+		check(plot.biome > 0 and plot.biome == biomes.biome_at(point.x, -point.y), "terrain réel %d" % plot.id)
+		var i := int(plot.id) - 1
+		check(ink.cell_at(point, world.parcels, PackedInt32Array([i])) == i, "cadastre au point de sélection %d" % plot.id)
 	check(ids.size() == 5250 and names.size() == 5250 and shapes.size() == 5250 and world.regions.size() == 32, "compte atlas client")
 	check(continents.size() == 6 and continents.has_all(["Afrique", "Amérique du Nord", "Amérique du Sud", "Asie", "Europe", "Océanie"]), "les six continents de l’atlas")
 	var mixed: Array = []
@@ -40,6 +46,15 @@ func _run() -> void:
 		if (region_continents[region] as Dictionary).size() != 1:
 			mixed.append(world.regions[region].id)
 	check(mixed.is_empty(), "chaque région ne contient que des parcelles de son continent " + str(mixed))
+	# Terres auparavant peu couvertes, dans le repère du planisphère (latitude inversée).
+	var map: WorldMapView = game._map
+	for sample: Array in [[Vector2(-42, -74), "Amérique du Nord"], [Vector2(47, 19), "Afrique"],
+			[Vector2(-174, -66), "Asie"], [Vector2(-8, -53), "Europe"],
+			[Vector2(-68, 54), "Amérique du Sud"], [Vector2(-155.5, -19.5), "Océanie"]]:
+		var parcel := map._atlas_plot_at(sample[0])
+		check(parcel.get("continent") == sample[1], "continent du cadastre à %s" % sample[0])
+		check(map._region_at_focus(Vector2(-1000, -1000), sample[0]) == int(parcel.get("region", -2)),
+				"zoom vers la région cadastrale à %s" % sample[0])
 	check(p.continent == "Amérique du Sud" and p.family == "agriculture", "classement géographique de Fonte Boa")
 	check(p.id == 570 and p.name == "Fonte Boa · Forêt du nord-ouest" and world.regions[p.region].id == "amazonie", "jointure Fonte Boa")
 	var rs: Ruleset = root.get_node("DataRegistry").ruleset

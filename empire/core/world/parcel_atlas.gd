@@ -3,7 +3,7 @@ extends RefCounted
 ## La géographie est commune à toutes les parties ; chaque autorité conserve son état économique.
 const ROOT := "res://empire/atlas/"
 const COUNT := 5250
-const VERSION := 1
+const VERSION := 2
 static var _parcels: Array = []
 static var _regions: Array = []
 
@@ -28,14 +28,10 @@ static func world(seed_value: int) -> Dictionary:
 	return {"seed": seed_value, "atlas_version": VERSION, "regions": _regions.duplicate(true), "parcels": _parcels}
 
 ## Le format historique persistait la graine et les identifiants, jamais les coordonnées.
-static func legacy_collision(rs: Ruleset, seed_value: int) -> String:
-	var reference := world(seed_value)
-	var old := WorldGenerator.generate(rs, seed_value, 4200)
-	for parcel: Dictionary in old.parcels:
-		var current: Dictionary = reference.parcels[int(parcel.id) - 1]
-		if current.region != parcel.region or absf(current.x - parcel.x) > 0.00005 or absf(current.y - parcel.y) > 0.00005:
-			return "Collision de la parcelle %d : ancien emplacement %.5f, %.5f ; atlas %.5f, %.5f" % [
-				parcel.id, parcel.x, -parcel.y, current.x, -current.y]
+static func legacy_collision(seed_value: int) -> String:
+	# Les numéros 1 à 4200 de l’atlas ont été importés du monde historique 2026.
+	if seed_value != 2026:
+		return "Collision géographique : la graine %d ne possède pas de correspondance historique." % seed_value
 	return ""
 
 static func title(parcel: Dictionary) -> String:

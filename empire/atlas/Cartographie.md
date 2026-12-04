@@ -1,26 +1,29 @@
-# Noms de parcelles
+# Géographie des parcelles
 
-Chaque nom de jeu associe un toponyme réel à un terrain et une direction. Le numéro de parcelle reste son identifiant. Le nom composé est une création pour Empire World.
+L’atlas v2 répartit 5 250 numéros persistants sur les terres des six continents jouables. Chaque numéro conserve son continent, sa rareté et ses activités. Les exploitations de référence de Shasta (1), Youbou (5) et Fonte Boa (570) gardent leur point cartographique et leur nom. [Comparaison des deux atlas](../../captures/atlas-repartition/avant-apres.png)
 
-Le générateur rattache les coordonnées à la subdivision administrative correspondante. Lorsqu’une côte du jeu et la côte du fond géographique diffèrent, il utilise le marqueur terrestre déjà corrigé par l’atlas ou une côte voisine sans ambiguïté entre deux pays. Il vérifie l’appartenance spatiale des localités à la même subdivision et le code du pays. Le seuil de recherche est de 55 km. La direction est l’azimut géographique depuis le repère.
+## Placement et cadastre
 
-Dans les zones peu habitées, il cherche ensuite un cours d’eau à moins de 8 km dont le point le plus proche appartient à la subdivision, ou un relief, bassin, plateau, désert ou autre région naturelle qui contient effectivement la parcelle. La subdivision fournit le dernier repère. Pour une région étendue, la direction est donnée par rapport au point représentatif de cette région. Une distance, une subdivision ou un repère de latitude et longitude distingue les noms encore identiques. Les 5 250 noms sont rattachés aux identifiants persistants du jeu.
+Le générateur croise les polygones continentaux Esri avec les terres et les lacs dessinés par le jeu. Il échantillonne les centres terrestres de la grille de biomes au quart de degré et retient les points situés dans une subdivision administrative. Pour chaque continent, il place successivement un point dans la zone la moins desservie, puis rapproche les points du centre de leur zone en pondérant les surfaces par la latitude. Chaque parcelle rejoint la région de jeu dont le repère est le plus proche sur son continent. Les chiffres de couverture avant et après figurent dans `provenance_noms.json` et portent sur cette grille. Les très petites îles peuvent se trouver entre deux points de la grille.
 
-## Données
+Le contour sélectionnable provient d’une cellule de Voronoï découpée aux limites des terres du continent, lacs exclus. La construction tient compte des voisins de l’autre côté du méridien 180°. La position du marqueur, le biome, la recherche et le cadastre utilisent les mêmes coordonnées.
 
-- Les localités et leurs coordonnées proviennent de GeoNames, extractions cities1000 et cities500 du 30 novembre 2026. La sélection, le rapprochement avec les parcelles et les noms descriptifs sont des adaptations pour le jeu. [GeoNames](https://www.geonames.org/) · [Données](https://www.geonames.org/export/) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
-- Les subdivisions, les pays et les formes françaises disponibles proviennent de Natural Earth, cartes culturelles au 1:10 millions, couches Admin 1 et Admin 0 v5.1.1 et Populated Places v5.1.2. La sélection et les rapprochements sont propres à la maquette. [Données culturelles](https://www.naturalearthdata.com/downloads/10m-cultural-vectors/)
-- Les cours d’eau et régions naturelles utilisent Natural Earth, couches physiques au 1:10 millions v5.0.0. [Données physiques](https://www.naturalearthdata.com/downloads/10m-physical-vectors/) · [Domaine public](https://www.naturalearthdata.com/about/terms-of-use/)
+## Noms
 
-Les références et les empreintes des données sources figurent dans provenance_noms.json. Les géométries, les noms et la grille utilisés par cette version sont livrés dans le dossier carte.
+Le toponyme vient d’une localité GeoNames à 55 km au plus, située dans le même pays et la même subdivision que la parcelle, ou du nom de la subdivision Natural Earth. Le nom de jeu ajoute le terrain et sa direction géographique depuis le repère. Les coordonnées distinguent les homonymes restants. Les noms français des subdivisions et pays sont privilégiés lorsqu’ils sont disponibles. GeoNames est utilisé sous licence [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). [Données GeoNames](https://www.geonames.org/) · [Données Natural Earth](https://www.naturalearthdata.com/downloads/10m-cultural-vectors/)
 
-## Continents des propriétés
+## Reconstruction
 
-Chaque numéro possède un continent dans `continents.json`. Le classement utilise le point affiché dans l’atlas, en longitude et latitude WGS84. Une région ne regroupe que des parcelles d’un même continent : les 69 parcelles qui se trouvaient dans une région d’un autre continent ont été rattachées à la région de leur continent la plus proche (`tools/fix_region_continents.py`, positions et noms inchangés). Parmi les 5 250 points, 17 tombent entre le littoral de l’atlas et celui du fond de référence. Ces points sont rattachés au segment côtier le plus proche. La table livrée avec le jeu fixe les résultats pour tous les clients. Les polygones de référence proviennent de la couche [World Continents d’Esri](https://services.arcgis.com/P3ePLMYs2RVChkJx/arcgis/rest/services/World_Continents/FeatureServer/0).
+Depuis une copie Git incluant le commit `f8d6066` et son parent, installer NumPy, SciPy 1.16.3, Shapely 2.1.2 (GEOS 3.12 ou ultérieur) et PyShp 2.3.1. Réunir ces quatre fichiers dans un dossier de sources. Les empreintes SHA-256 de l’édition utilisée sont dans `provenance_noms.json`. Le téléchargement GeoNames évolue au fil du temps.
 
-Pour reconstruire la table avec Python et NumPy depuis la racine du dépôt, utiliser le fond GeoJSON suivant. L’empreinte SHA-256 du téléchargement de référence figure dans `continents.json`.
+- `continents.geojson` — [polygones Esri World Continents](https://services.arcgis.com/P3ePLMYs2RVChkJx/arcgis/rest/services/World_Continents/FeatureServer/0/query?where=1%3D1&outFields=CONTINENT&outSR=4326&maxAllowableOffset=0.01&f=geojson).
+- `admin.zip` — [subdivisions Natural Earth](https://naturalearth.s3.amazonaws.com/10m_cultural/ne_10m_admin_1_states_provinces.zip).
+- `countries.zip` — [pays Natural Earth](https://naturalearth.s3.amazonaws.com/10m_cultural/ne_10m_admin_0_countries.zip).
+- `cities500.zip` — [localités GeoNames](https://download.geonames.org/export/dump/cities500.zip).
 
 ```sh
-curl -fsSL 'https://services.arcgis.com/P3ePLMYs2RVChkJx/arcgis/rest/services/World_Continents/FeatureServer/0/query?where=1%3D1&outFields=CONTINENT&outSR=4326&maxAllowableOffset=0.01&f=geojson' -o /tmp/empire-continents.geojson
-python3 tools/build_parcel_continents.py /tmp/empire-continents.geojson
+python tools/redistribute_atlas.py /chemin/vers/sources
+godot --headless --path . --script res://empire/tests/run_atlas_tests.gd
 ```
+
+La commande régénère également le registre v1 utilisé pour migrer les deux versions antérieures connues. PostgreSQL reconnaît les anciennes coordonnées, le nom et la région de chaque numéro avant de mettre à jour sa géographie dans une transaction.

@@ -1731,7 +1731,7 @@ func _load() -> void:
 		load_error = "État de partie illisible."
 		return
 	if version < 4 and _world.has("atlas_version"):
-		load_error = ParcelAtlas.legacy_collision(_rs, _seed)
+		load_error = ParcelAtlas.legacy_collision(_seed)
 		if not load_error.is_empty():
 			return
 	var loaded: GameState = GameState.from_dict(d.get("state", {}))
