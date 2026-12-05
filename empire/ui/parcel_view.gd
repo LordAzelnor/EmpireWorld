@@ -1220,10 +1220,15 @@ func _sec_parcels() -> void:
 		var v := VBoxContainer.new()
 		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		h.add_child(v)
-		v.add_child(UiTheme.label(str(d["title"]), 24, UiTheme.TEXT, 5))
+		var title := UiTheme.label(str(d["title"]), 24, UiTheme.TEXT, 5)
+		if mobile_landscape():
+			title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		v.add_child(title)
 		_line(v, "%s · %s" % [str(d["region"]), str(d["summary"])], 17)
 		var pid: int = int(d["id"])
 		var ob := _btn("Ici" if d.current else "Ouvrir", UiTheme.BLUE, 150, 52, func() -> void: parcel_picked.emit(pid), 19)
+		if mobile_landscape():
+			ob.custom_minimum_size = Vector2(UiTheme.sp(64), UiTheme.tap())
 		ob.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		h.add_child(ob)
 		_right.add_child(card)

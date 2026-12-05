@@ -260,5 +260,16 @@ func _run() -> void:
 	game._go_back()
 	await settle()
 	check(not v._sheet_open and v._scene == scene and scene._inspected_slot == 0 and scene._open_button.visible, "retour du stock sur le bâtiment sélectionné")
+	await click(game._hud._nav_buttons["p:parcels"])
+	var listing: Dictionary = game._parcel_view_info(authority.state, free_id, 0)
+	listing.parcels[0].title = "Équateur · Forêt au nord (3.88°N, 21.38°E) · n° 1774"
+	listing.parcels[0].current = false
+	v.refresh(listing)
+	await settle()
+	var open_plot := button_named(v._right, "Ouvrir")
+	var safe := UiTheme.safe_rect(v.size)
+	check(open_plot != null and safe.encloses(open_plot.get_global_rect()), "nom long : bouton Ouvrir dans la zone sûre")
+	check(safe.encloses(v._close_sheet.get_global_rect()), "nom long : fermeture du volet accessible")
+	check(v._actions.size.x <= clampf(safe.size.x * 0.42, UiTheme.sp(300), UiTheme.sp(510)) + 2, "le nom ne repousse pas le bord du volet")
 	print("EW-015 ", root.size, " · ", failures.size(), " échec(s)")
 	quit(1 if not failures.is_empty() else 0)
