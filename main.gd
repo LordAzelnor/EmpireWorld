@@ -262,8 +262,9 @@ func _refresh_reminder() -> void:
 	if not is_instance_valid(_email_reminder):
 		return
 	var data := (Authority.current as RemoteAuthority).account
-	_email_reminder.visible = not data.is_empty() and not data.get("email")
-	if _email_reminder.visible:
+	var pending: bool = not data.is_empty() and not data.get("email")
+	_email_reminder.visible = pending and not (is_instance_valid(_parcel_view) and _parcel_view.mobile_landscape())
+	if pending:
 		var seconds := int(float(data.due_ms) / 1000.0)
 		var local: String
 		if OS.has_feature("web"):
@@ -271,6 +272,10 @@ func _refresh_reminder() -> void:
 		else:
 			local = Time.get_datetime_string_from_unix_time(seconds + int(Time.get_time_zone_from_system().bias)*60,true)
 		_email_reminder.text = "Confirme ton adresse e-mail avant le %s." % local
+	else:
+		_email_reminder.text = ""
+	if is_instance_valid(_notif_panel):
+		_notif_panel.set_account_reminder(_email_reminder.text)
 
 
 func _on_session_lost() -> void:
@@ -663,6 +668,9 @@ func _open_notifications() -> void:
 	get_tree().root.add_child(_notif_panel)
 	_notif_panel.activated.connect(_on_notification_activated)
 	_notif_panel.open(_notifications)
+	if is_instance_valid(_email_reminder):
+		_notif_panel.set_account_reminder(_email_reminder.text)
+		_notif_panel.account_requested.connect(_settings_account)
 
 
 func _on_notification_activated(item: Dictionary) -> void:
@@ -2072,6 +2080,18 @@ func _buy_parcel(parcel_id: int, quote: int, rank: int) -> void:
 					_on_parcel_selected(_parcels_by_id[parcel_id]))
 
 
+func _confirm_parcel_purchase(pid: int, price: int, rank: int) -> void:
+	if not _parcel_view.mobile_landscape():
+		_buy_parcel(pid, price, rank)
+		return
+	var form := _land_form("Acheter la parcelle", pid)
+	form.add_child(UiTheme.a_label("Prix du terrain · " + Money.format(price), UiTheme.sp(16), UiTheme.A_ACTION, true))
+	form.add_child(UiTheme.a_label("Trésorerie · " + Money.format(_state().cash()), UiTheme.sp(13)))
+	_form_button(form, "Confirmer l’achat", func() -> void:
+		_close_info()
+		_buy_parcel(pid, price, rank))
+
+
 # --- Entreprises, production, vente ----------------------------------------------------------
 
 func _building_info(rs: Ruleset, st: GameState, b: Dictionary) -> Dictionary:
@@ -2582,6 +2602,7 @@ func _parcel_view_info(st: GameState, pid: int, slot: int = 0) -> Dictionary:
 		"tick_s": GameClock.tick_real_seconds(), "max_hours": rs.max_order_hours(),
 		"id": pid, "title": ParcelAtlas.title(parcel), "place_name": parcel.get("name", ParcelAtlas.title(parcel)),
 		"coords": _coords_text(parcel), "region": str((regions[int(parcel["region"])] as Dictionary)["name"]),
+		"enterprise_family": rs.family_name(owner_family) if eid >= 0 else "",
 		"biome": rs.biome_name(int(parcel["biome"])), "biome_color": _biome_color(int(parcel["biome"])),
 		"family": rs.family_name(str(parcel["family"])), "family_color": _family_color(str(parcel["family"])),
 		"family2": rs.family_name(str(parcel["family2"])) if str(parcel["family2"]) != "" else "", "family2_color": _family_color(str(parcel["family2"])),
@@ -3301,10 +3322,10 @@ func _update_parcel_nav(st: GameState) -> void:
 	if _parcel_view == null or not is_instance_valid(_parcel_view):
 		return
 	var mode: int = _parcel_mode(st, _parcel_view_id)
-	if mode != _parcel_nav_mode or _parcel_nav_section != _parcel_view.section:
+	if mode != _parcel_nav_mode or _parcel_nav_section != _parcel_view.nav_section():
 		_parcel_nav_mode = mode
-		_parcel_nav_section = _parcel_view.section
-		_hud.set_nav(_parcel_nav(mode), "p:" + _parcel_view.section)
+		_parcel_nav_section = _parcel_view.nav_section()
+		_hud.set_nav(_parcel_nav(mode), "p:" + _parcel_nav_section)
 
 
 ## Ouvre la vue détaillée de n'importe quelle parcelle (possédée : interactive ; libre : consultation + acquisition).
@@ -3371,7 +3392,7 @@ func _open_parcel_view(pid: int, slot: int = -1) -> void:
 	_parcel_view.parcel_picked.connect(func(pid2: int) -> void:
 		var first := _state().building_on(pid2)
 		_open_parcel_view(pid2, _activity_slot if pid2 == _parcel_view_id else int(first.get("slot", 0))))
-	_parcel_view.purchase_requested.connect(_buy_parcel)
+	_parcel_view.purchase_requested.connect(_confirm_parcel_purchase)
 	_parcel_view.action_pressed.connect(func(kind: String) -> void: _on_action_pressed(kind, _parcel_view_id))
 	_parcel_view.section_changed.connect(func() -> void: _update_parcel_nav(_state()))
 	_parcel_view.market_pressed.connect(func() -> void:
@@ -3382,8 +3403,10 @@ func _open_parcel_view(pid: int, slot: int = -1) -> void:
 	_parcel_view.refresh(_parcel_view_info(st, pid, _activity_slot))
 	if slot >= 0 and _parcel_view.mobile_landscape():
 		_parcel_view.set_section(_parcel_view.section)
-	_parcel_nav_section = _parcel_view.section
-	_hud.set_nav(_parcel_nav(_parcel_nav_mode), "p:" + _parcel_view.section)
+	_parcel_nav_section = _parcel_view.nav_section()
+	_hud.set_nav(_parcel_nav(_parcel_nav_mode), "p:" + _parcel_nav_section)
+	_parcel_view.resized.connect(_sync_parcel_chrome)
+	_sync_parcel_chrome()
 	_refresh_tutorial(st)
 
 
@@ -3398,6 +3421,7 @@ func _close_parcel_view(back_to_sheet: bool = false) -> void:
 		_hud.set_parcel_mode(false)
 		_hud.set_nav(Hud.NAV)
 	_parcel_view = null
+	_sync_parcel_chrome()
 	_parcel_view_id = -1
 	_return_stack.clear()
 	_refresh_tutorial(_state())
@@ -3408,6 +3432,15 @@ func _close_parcel_view(back_to_sheet: bool = false) -> void:
 		_hud.set_back_visible(_open_region_index >= 0 or not _map.continent.is_empty())
 		_selected_parcel = pid
 		_on_parcel_selected(_parcels_by_id[pid])
+
+
+func _sync_parcel_chrome() -> void:
+	var compact := is_instance_valid(_parcel_view) and _parcel_view.mobile_landscape()
+	if is_instance_valid(_chat):
+		_chat.set_parcel_mode(compact)
+	if is_instance_valid(_search):
+		_search.set_parcel_mode(compact)
+	_refresh_reminder()
 
 
 # --- Employés ---------------------------------------------------------------------------------

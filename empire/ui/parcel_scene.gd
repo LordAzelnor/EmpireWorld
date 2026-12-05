@@ -11,11 +11,15 @@ const FRAME := Vector2(384, 288)
 const WALK := preload("res://empire/atlas/marche.svg")
 const PAD_CENTERS := [Vector2(243, 156), Vector2(193, 184), Vector2(143, 212)]
 const ACTIVITY_CENTERS := [Vector2(386, 180), Vector2(525, 240), Vector2(348, 286)]
+const LANDSCAPE_CENTERS := [Vector2(400, 216), Vector2(539, 250), Vector2(420, 305)]
 const SITE_SCALE := 0.53
 const MODEL_ANCHOR := Vector2(400, 227)
 var _sites: Array = []
 var _inspected_slot := -1
 var _open_button := Button.new()
+var _outline := Sprite2D.new()
+var _bubble_face := Label.new()
+var _pin := StyleBoxFlat.new()
 var _zoom := 1.0
 var _pan := Vector2.ZERO
 var _contacts := {}
@@ -38,12 +42,28 @@ var _elapsed := 0.0
 var _pid := -1
 var _built := false
 var _hover := ""
-var mobile_landscape := false
+var mobile_landscape := false:
+	set(value):
+		mobile_landscape = value
+		_bubble_face.visible = value
+		_open_button.flat = value
+		_open_button.text = "" if value else "Ouvrir"
+		_open_button.custom_minimum_size = Vector2(UiTheme.sp(70) if value else 0, UiTheme.tap())
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	clip_contents = true
 	set_process(false)
+	var outline_material := ShaderMaterial.new()
+	outline_material.shader = preload("res://empire/ui/parcel_outline.gdshader")
+	_outline.material = outline_material
+	_outline.region_enabled = true
+	_outline.hide()
+	add_child(_outline)
+	_pin.bg_color = Color("#405242df")
+	_pin.border_color = Color("#d5d6b7")
+	_pin.set_border_width_all(1)
+	_pin.set_corner_radius_all(5)
 	_open_button.text = "Ouvrir"
 	_open_button.accessibility_name = "Ouvrir le bâtiment sélectionné"
 	UiTheme.atlas_button(_open_button, "primary", UiTheme.tap(), UiTheme.fs(20, 12))
@@ -51,6 +71,25 @@ func _init() -> void:
 	_open_button.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_open_button.pressed.connect(_open_selected)
 	add_child(_open_button)
+	_bubble_face.text = "Ouvrir"
+	_bubble_face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bubble_face.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_bubble_face.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_bubble_face.add_theme_font_override("font", UiTheme.bold_font())
+	_bubble_face.add_theme_font_size_override("font_size", UiTheme.sp(13))
+	_bubble_face.add_theme_color_override("font_color", Color("#253343"))
+	var gold := UiTheme.a_box(Color("#ffe0a2"), Color("#ffe6af"), 0, 4, UiTheme.sp(9))
+	_bubble_face.add_theme_stylebox_override("normal", gold)
+	_open_button.add_child(_bubble_face)
+	_bubble_face.set_anchors_and_offsets_preset(PRESET_FULL_RECT, PRESET_MODE_MINSIZE, UiTheme.sp(3))
+	_bubble_face.offset_top = UiTheme.sp(7)
+	_bubble_face.offset_bottom = -UiTheme.sp(7)
+	var pointer := Polygon2D.new()
+	var k := UiTheme.design_k()
+	pointer.polygon = PackedVector2Array([Vector2(23, 28)*k, Vector2(33, 28)*k, Vector2(28, 35)*k])
+	pointer.color = gold.bg_color
+	_bubble_face.add_child(pointer)
+	_bubble_face.hide()
 	_open_button.hide()
 	resized.connect(_view_changed)
 
@@ -145,7 +184,7 @@ func configure(info: Dictionary, selected: int, preview: String = "") -> void:
 	if _sites.is_empty() and _model:
 		_layers.append({"model": true, "y": MODEL_ANCHOR.y})
 	for i in _sites.size():
-		_layers.append({"site": i, "y": ACTIVITY_CENTERS[i].y})
+		_layers.append({"site": i, "y": site_center(i).y})
 	for i in _pads.size():
 		_layers.append({"pad": i, "y": PAD_CENTERS[i].y})
 	_layers.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.y < b.y)
@@ -168,14 +207,18 @@ func _activity_art(kind: String, level: int, active: bool, workers: int, crop: S
 
 
 func _scale_factor() -> float:
-	var frame := BOARD.size
 	if mobile_landscape:
-		frame = Vector2(730, 390) if _sites.is_empty() else Vector2(700, 330)
-	return maxf(0.001, minf(size.x / frame.x, size.y / frame.y)) * _zoom
+		return maxf(0.001, minf(size.x * 0.72 / BOARD.size.x, size.y / 414.0)) * _zoom
+	return maxf(0.001, minf(size.x / BOARD.size.x, size.y / BOARD.size.y)) * _zoom
 
 
 func _origin() -> Vector2:
-	return (size - BOARD.size * _scale_factor()) * 0.5 + _pan
+	var center := Vector2(0.537, 0.47) if mobile_landscape else Vector2(0.5, 0.5)
+	return size * center - BOARD.size * _scale_factor() * 0.5 + _pan
+
+
+func site_center(slot: int) -> Vector2:
+	return LANDSCAPE_CENTERS[slot] if mobile_landscape else ACTIVITY_CENTERS[slot]
 
 func _spot(pos: Vector2) -> String:
 	var p := (pos - _origin()) / _scale_factor()
@@ -185,9 +228,10 @@ func _spot(pos: Vector2) -> String:
 				return "hq:%d" % i
 	if not _sites.is_empty():
 		for i in range(_sites.size() - 1, -1, -1):
-			var center: Vector2 = ACTIVITY_CENTERS[i]
+			var center := site_center(i)
+			var factor := _site_scale() / SITE_SCALE if _sites[i].tex != null else 1.0
 			var above := 91 if _sites[i].tex != null else 26
-			if Rect2(center - Vector2(63, above), Vector2(126, above + 26)).has_point(p):
+			if Rect2(center - Vector2(63, above) * factor, Vector2(126, above + 26) * factor).has_point(p):
 				return "activity:%d" % i
 		if mobile_landscape:
 			# Les formes exactes restent prioritaires quand les cibles de 44 px se recouvrent.
@@ -195,7 +239,7 @@ func _spot(pos: Vector2) -> String:
 			var nearest := ""
 			var distance := INF
 			for i in _sites.size():
-				var delta := p - Vector2(ACTIVITY_CENTERS[i])
+				var delta := p - site_center(i)
 				if maxf(absf(delta.x), absf(delta.y)) <= radius and delta.length_squared() < distance:
 					nearest = "activity:%d" % i
 					distance = delta.length_squared()
@@ -228,11 +272,21 @@ func _view_changed() -> void:
 	var limit := (extent - size).max(Vector2.ZERO) * 0.5 + size * 0.22
 	_pan = _pan.clamp(-limit, limit)
 	_open_button.visible = _inspected_slot >= 0 and _inspected_slot < _sites.size() and _sites[_inspected_slot].occupied
+	_outline.visible = mobile_landscape and _open_button.visible and _sites[_inspected_slot].tex != null
 	if _open_button.visible:
 		_open_button.accessibility_name = "Ouvrir · " + str(_sites[_inspected_slot].name)
 		_open_button.reset_size()
-		var anchor := _origin() + Vector2(ACTIVITY_CENTERS[_inspected_slot]) * _scale_factor()
+		var anchor := _origin() + site_center(_inspected_slot) * _scale_factor()
 		var offset := Vector2(32 * _scale_factor(), -_open_button.size.y - 20 * _scale_factor())
+		if mobile_landscape:
+			offset = Vector2(-_open_button.size.x * 0.21, -_open_button.size.y - 52 * _scale_factor())
+		if _outline.visible:
+			var site: Dictionary = _sites[_inspected_slot]
+			var scale_art := _scale_factor() * _site_scale()
+			_outline.texture = site.tex
+			_outline.region_rect = site.frame
+			_outline.scale = BUILDING.size / FRAME * scale_art
+			_outline.position = anchor + (BUILDING.get_center() - MODEL_ANCHOR) * scale_art
 		_open_button.position = (anchor + offset).clamp(Vector2.ZERO, (size - _open_button.size).max(Vector2.ZERO))
 	queue_redraw()
 
@@ -247,7 +301,8 @@ func _tap_at(point: Vector2) -> void:
 		if _sites[slot].occupied:
 			select_site(slot)
 			return
-	select_site(-1)
+	if spot == "" or not mobile_landscape:
+		select_site(-1)
 	if not spot.is_empty():
 		spot_pressed.emit(spot)
 
@@ -314,10 +369,7 @@ func _gui_input(event: InputEvent) -> void:
 
 func _draw() -> void:
 	var bounds := Rect2(Vector2.ZERO, size)
-	if mobile_landscape:
-		draw_rect(bounds, Color("#244457"))
-		draw_texture_rect(preload("res://empire/atlas/blueprint/quadrillage.svg"), bounds, true, Color(1, 1, 1, 0.36))
-	else:
+	if not mobile_landscape:
 		draw_rect(bounds, Color("#e8e2ce"))
 	draw_set_transform(_origin(), 0, Vector2.ONE * _scale_factor())
 	if _ground:
@@ -350,7 +402,7 @@ func _draw_pad(i: int) -> void:
 
 func _draw_site(slot: int) -> void:
 	var site: Dictionary = _sites[slot]
-	var c: Vector2 = ACTIVITY_CENTERS[slot]
+	var c := site_center(slot)
 	var k := _scale_factor()
 	draw_set_transform(_origin(), 0, Vector2.ONE * k)
 	var points := PackedVector2Array([c + Vector2(-72, 0), c - Vector2(0, 34), c + Vector2(72, 0), c + Vector2(0, 34), c + Vector2(-72, 0)])
@@ -358,13 +410,23 @@ func _draw_site(slot: int) -> void:
 	draw_colored_polygon(points.slice(0, 4), Color("#e6dabb99") if site.open else Color("#81786170"))
 	draw_polyline(points, UiTheme.GOLD if selected else Color("#82764f"), 3 if selected else 1.4, true)
 	if site.tex == null:
+		if mobile_landscape:
+			var pin_size := Vector2(23, 21) * UiTheme.design_k() / k
+			draw_style_box(_pin, Rect2(c - pin_size * 0.5, pin_size))
+			var icon_size := Vector2.ONE * UiTheme.sp(13) / k
+			draw_texture_rect(UiIcon.atlas_texture(UiIcon.Kind.PLUS if site.open else UiIcon.Kind.LOCK), Rect2(c - icon_size / 2, icon_size), false)
+			return
 		var mark := "+" if site.open else "Verrouillé"
 		draw_string(ThemeDB.fallback_font, c + Vector2(-55, 6), mark, HORIZONTAL_ALIGNMENT_CENTER, 110, 18, UiTheme.NAVY)
 		return
-	draw_set_transform(_origin() + (c - MODEL_ANCHOR * SITE_SCALE) * k, 0, Vector2.ONE * k * SITE_SCALE)
+	draw_set_transform(_origin() + (c - MODEL_ANCHOR * _site_scale()) * k, 0, Vector2.ONE * k * _site_scale())
 	draw_texture_rect_region(site.tex, BUILDING, site.frame, Color(1.12, 1.10, 0.88) if selected else Color.WHITE)
 	if site.active:
 		_draw_activity(site.smoke, site.workers)
+
+
+func _site_scale() -> float:
+	return 0.86 if mobile_landscape else SITE_SCALE
 
 
 func _draw_activity(smoke: Vector2, workers: int) -> void:

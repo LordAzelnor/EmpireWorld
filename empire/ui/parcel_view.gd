@@ -68,6 +68,8 @@ var _mobile: MobileOverview
 var _shade := ColorRect.new()
 var _close_sheet: Button
 var _sheet_open := false
+var _expanded_stats := {"Ce bâtiment": true}
+var _shade_press := Vector2.INF
 
 
 ## Emplacement réel de l'aide du tutoriel dans le panneau de droite (jamais par-dessus le menu du bas).
@@ -86,15 +88,17 @@ func _init() -> void:
 		_k = (1.0 / maxf(minf(win.x / 1920.0, win.y / 1080.0), 0.1)) if _compact else 1.0
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var bg := ColorRect.new()
-	bg.color = UiTheme.NAVY_DARK
+	bg.color = Color("#152e3f") if mobile_landscape() else UiTheme.NAVY_DARK
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
-	_shade.color = Color(0.02, 0.06, 0.10, 0.78)
+	_shade.color = Color(0.025, 0.075, 0.12, 0.43)
+	_shade.gui_input.connect(_on_shade_input)
 	_shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(_shade)
 	_shade.hide()
 	var margin := MarginContainer.new()
 	_margin = margin
+	_margin.mouse_filter = MOUSE_FILTER_IGNORE
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	margin.add_theme_constant_override("margin_top", 120)
 	margin.add_theme_constant_override("margin_bottom", 178)
@@ -103,6 +107,7 @@ func _init() -> void:
 	add_child(margin)
 	var cols := BoxContainer.new()
 	_columns = cols
+	_columns.mouse_filter = MOUSE_FILTER_IGNORE
 	cols.add_theme_constant_override("separation", 20)
 	margin.add_child(cols)
 	_left = VBoxContainer.new()
@@ -155,7 +160,14 @@ func _init() -> void:
 	rv.add_child(heading)
 	_section_title.size_flags_horizontal = SIZE_EXPAND_FILL
 	heading.add_child(_section_title)
-	_close_sheet = _abtn("Fermer", "secondary", _close_mobile_sheet)
+	_close_sheet = Button.new()
+	_close_sheet.flat = true
+	_close_sheet.icon = UiIcon.atlas_texture(UiIcon.Kind.CLOSE)
+	_close_sheet.custom_minimum_size = Vector2.ONE * UiTheme.tap()
+	_close_sheet.add_theme_constant_override("icon_max_width", UiTheme.sp(17))
+	_close_sheet.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_close_sheet.accessibility_name = "Fermer le volet"
+	_close_sheet.pressed.connect(_close_mobile_sheet)
 	heading.add_child(_close_sheet)
 	var scroll := ScrollContainer.new()
 	_scroll = scroll
@@ -186,7 +198,6 @@ func _layout() -> void:
 		_mobile = MobileOverview.new()
 		add_child(_mobile)
 		move_child(_mobile, _shade.get_index())
-		_mobile.slot_picked.connect(_pick_site)
 		_mobile.action_requested.connect(_mobile_action)
 	if _mobile != null:
 		_mobile.visible = mobile
@@ -200,26 +211,36 @@ func _layout() -> void:
 	_actions.size_flags_horizontal = SIZE_EXPAND_FILL if mobile else SIZE_FILL
 	if mobile:
 		var safe := UiTheme.available_rect(size)
-		var top := safe.position.y + UiTheme.sp(59)
-		var bottom := size.y - safe.end.y + UiTheme.sp(65)
+		var top := safe.position.y + UiTheme.sp(46)
+		var bottom := size.y - safe.end.y + UiTheme.sp(53)
 		_mobile.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		_mobile.offset_top = top
 		_mobile.offset_bottom = -bottom
-		_mobile.offset_left = safe.position.x + UiTheme.sp(7)
-		_mobile.offset_right = safe.end.x - size.x - UiTheme.sp(7)
-		var side := maxi(UiTheme.sp(10), roundi((safe.size.x - UiTheme.sp(610)) * 0.5))
+		_mobile.offset_left = safe.position.x
+		_mobile.offset_right = safe.end.x - size.x
+		var width := minf(safe.size.x, clampf(safe.size.x * 0.42, UiTheme.sp(300), UiTheme.sp(510)))
 		_margin.add_theme_constant_override("margin_top", roundi(top))
 		_margin.add_theme_constant_override("margin_bottom", roundi(bottom))
-		_margin.add_theme_constant_override("margin_left", roundi(safe.position.x) + side)
-		_margin.add_theme_constant_override("margin_right", roundi(size.x - safe.end.x) + side)
+		_margin.add_theme_constant_override("margin_left", roundi(safe.end.x - width))
+		_margin.add_theme_constant_override("margin_right", roundi(size.x - safe.end.x))
 		_columns.vertical = false
 		_actions.custom_minimum_size = Vector2.ZERO
 		_scene.custom_minimum_size = Vector2.ZERO
+		var paper := UiTheme.a_box(Color("#162e3e"), Color("#ac9875"), 0, 0, UiTheme.sp(12))
+		paper.set_border_width_all(0)
+		paper.border_width_left = UiTheme.sp(1)
+		_actions.add_theme_stylebox_override("panel", paper)
+		_section_title.add_theme_font_override("font", MobileOverview.SERIF)
+		_section_title.add_theme_font_size_override("font_size", UiTheme.sp(21))
 	else:
 		_sheet_open = false
 		_margin.add_theme_constant_override("margin_left", 30)
 		_margin.add_theme_constant_override("margin_right", 30)
 		_layout_regular()
+		if was_mobile:
+			_actions.add_theme_stylebox_override("panel", UiTheme.a_box(UiTheme.A_PANEL, UiTheme.A_BORDER, 0, 4, _s(16)))
+			_section_title.add_theme_font_override("font", UiTheme.bold_font())
+			_section_title.add_theme_font_size_override("font_size", _s(11 if _compact else 20))
 	_sync_sheet()
 	if mobile != was_mobile and not _info.is_empty():
 		_render()
@@ -255,6 +276,22 @@ func _close_mobile_sheet() -> void:
 	section_changed.emit()
 
 
+func _on_shade_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			_shade_press = event.position
+		elif not event.canceled and event.position.distance_to(_shade_press) <= UiTheme.sp(6):
+			_close_mobile_sheet()
+	elif event is InputEventMouseMotion and event.position.distance_to(_shade_press) > UiTheme.sp(6):
+		_shade_press = Vector2.INF
+
+
+func nav_section() -> String:
+	if mobile_landscape() and not _sheet_open:
+		return "production" if _info.get("owned", false) else "zone"
+	return section
+
+
 func _mobile_action(id: String) -> void:
 	match id:
 		"acquire": purchase_requested.emit(int(_info.id), int(_info.price), int(_info.rank))
@@ -288,6 +325,8 @@ func set_section(id: String) -> void:
 
 
 func refresh(info: Dictionary) -> void:
+	if info.owned and not _info.is_empty() and not _info.owned:
+		_sheet_open = false
 	if info.id != _info.get("id", -1) or info.built:
 		_preview = ""
 	_info = info
@@ -295,7 +334,7 @@ func refresh(info: Dictionary) -> void:
 	if _return_line >= 0 and section == "team" and info.has("building"):
 		var lines: Array = (info["building"] as Dictionary).get("lines", [])
 		if _return_line < lines.size() and not ((lines[_return_line] as Dictionary)["staff"] as Array).is_empty() and not _hist.is_empty():
-			go_back()
+			_back_context()
 			return
 	_render()
 
@@ -486,7 +525,7 @@ func _render_section(i: Dictionary, keep_scroll: int) -> void:
 			_section_title.text = "Bâtiment d'entreprise"
 			_sec_hq()
 		"stats":
-			_section_title.text = "L'entreprise"
+			_section_title.text = "Entreprise" if mobile_landscape() else "L'entreprise"
 			_sec_stats()
 		"parcels":
 			_section_title.text = "Mes parcelles"
@@ -513,6 +552,9 @@ func _terrain_details() -> void:
 		families += " · " + str(_info.family2)
 	_kv2(_right, "Activités favorisées", families)
 	if not _info.owned:
+		if _info.action in ["acquire", "bid"]:
+			var text := "Acheter" if _info.action == "acquire" else "Enchérir"
+			_right.add_child(_abtn("%s · %s" % [text, _info.price_text], "primary", func() -> void: _mobile_action(str(_info.action))))
 		_right.add_child(_abtn("Devis de travaux", "secondary", func() -> void: action_pressed.emit("quote")))
 		_zone_possibilities()
 
@@ -614,16 +656,20 @@ func _push() -> void:
 
 ## Retour à la vue précédente (ligne, produit, flux) ; faux s'il n'y en a pas.
 func go_back() -> bool:
+	if mobile_landscape() and _sheet_open:
+		_close_mobile_sheet()
+		return true
 	if _hist.is_empty():
-		if mobile_landscape() and _sheet_open and not _can_return:
-			_close_mobile_sheet()
-			return true
 		return false
+	_back_context()
+	return true
+
+
+func _back_context() -> void:
 	_return_line = -1
 	_apply_ctx(_hist.pop_back())
 	_render()
 	section_changed.emit()
-	return true
 
 
 func set_can_return(v: bool) -> void:
@@ -669,7 +715,7 @@ func reset_qty(pid: String) -> void:
 
 func _back_bar() -> void:
 	if not _hist.is_empty():
-		_right.add_child(_abtn("← Retour", "secondary", func() -> void: go_back()))
+		_right.add_child(_abtn("← Retour", "secondary", _back_context))
 	elif _can_return and section == "production":
 		_right.add_child(_abtn("← Retour à la vue précédente", "secondary", func() -> void: return_pressed.emit()))
 
@@ -1114,6 +1160,28 @@ func _sec_upgrade(b: Dictionary) -> void:
 # --- Entreprise (stats) ------------------------------------------------------------------------
 
 func _sec_stats() -> void:
+	if mobile_landscape():
+		var banner := _acard(MobileOverview.GOLD)
+		var content := _vbox(banner)
+		content.add_child(_lbl(str(_info.owner_text), 24, 13, UiTheme.A_TEXT, true))
+		content.add_child(_lbl("%s · %s" % [str(_info.place_name).get_slice(" · ", 0), _info.get("enterprise_family", _info.family)], 20, 11))
+		_right.add_child(banner)
+		for group: Dictionary in _info.stats:
+			var title := str(group.title)
+			var expanded := bool(_expanded_stats.get(title, false))
+			var toggle := _abtn(title, "secondary", func() -> void:
+				_expanded_stats[title] = not expanded
+				_render())
+			toggle.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			toggle.icon = UiIcon.atlas_texture(UiIcon.Kind.MINUS if expanded else UiIcon.Kind.PLUS)
+			toggle.icon_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			toggle.add_theme_constant_override("icon_max_width", UiTheme.sp(12))
+			_right.add_child(toggle)
+			if expanded:
+				for row: Array in group.rows:
+					_kv2(_right, str(row[0]), str(row[1]))
+		_right.add_child(_abtn("Devis de travaux", "secondary", func() -> void: action_pressed.emit("quote")))
+		return
 	_right.add_child(_abtn("Devis de travaux", "secondary", func() -> void: action_pressed.emit("quote")))
 	for sec in _info.get("stats", []):
 		var d: Dictionary = sec
@@ -1207,7 +1275,8 @@ func _sec_build() -> void:
 	for e in list:
 		var d: Dictionary = e
 		var card: PanelContainer = _card()
-		var h := HBoxContainer.new()
+		var h := BoxContainer.new()
+		h.vertical = mobile_landscape()
 		h.add_theme_constant_override("separation", 12)
 		card.add_child(h)
 		var v := VBoxContainer.new()
@@ -1227,6 +1296,8 @@ func _sec_build() -> void:
 		else:
 			label = "Construire · %s" % str(d["cost_text"])
 		var b: Button = _btn(label, UiTheme.GREEN if can else UiTheme.GREY, 280, 60, func() -> void: build_pressed.emit(bid), 20)
+		if mobile_landscape():
+			b.custom_minimum_size = Vector2(0, UiTheme.tap())
 		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		b.disabled = not can
 		if can:

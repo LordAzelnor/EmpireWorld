@@ -743,10 +743,12 @@ func _run(size: Vector2i) -> void:
 		check(str(pv.get("_view")) == "flow" and str((pv.get("_flow_sel") as Dictionary)["prod"]) == "vegetables", tag + "le retour retrouve le flux et le produit")
 		await _press(_btn(pv, "Ligne de production"))
 		check(str(pv.get("_view")) == "prod", tag + "l'étape Ligne ouvre la production")
-		# échap / retour Android : revient d'abord au flux
 		scene.call("_go_back")
 		await process_frame
-		check(str(pv.get("_view")) == "flow", tag + "Échap : retour au flux avant de quitter la parcelle")
+		if UiTheme.compact_mode():
+			check(not pv.get("_sheet_open"), tag + "retour Android ferme le volet de gestion")
+		else:
+			check(str(pv.get("_view")) == "flow", tag + "Échap : retour au flux avant de quitter la parcelle")
 		check(scene.get("_parcel_view") != null, tag + "la parcelle reste ouverte")
 		# --- disponibilité des canaux d'après le catalogue et les bâtiments possédés
 		var rs2: Ruleset = root.get_node("DataRegistry").ruleset

@@ -160,7 +160,7 @@ func _run() -> void:
 	quit(0 if failures.is_empty() else 1)
 
 func _site_point(scene: ParcelScene, slot: int) -> Vector2:
-	return scene._origin() + Vector2(scene.ACTIVITY_CENTERS[slot]) * scene._scale_factor()
+	return scene._origin() + scene.site_center(slot) * scene._scale_factor()
 
 
 func _screen(control: Control, point: Vector2) -> Vector2:

@@ -133,7 +133,8 @@ func set_identity(pseudo: String, avatar: int = 0) -> void:
 
 ## Énergie commune du joueur : « solde/plafond » dans la barre du haut.
 func set_energy_text(text: String) -> void:
-	_energy_label.text = text
+	_energy_label.tooltip_text = text
+	_energy_label.text = text.trim_prefix("Énergie ") if _landscape_parcel() else text
 
 
 ## Emplacement réservé au champ de recherche (au centre de la barre du haut).
@@ -784,8 +785,12 @@ func _build_nav() -> void:
 
 ## Remplace les boutons du menu du bas : items = [[id, texte, UiIcon.Kind, "#couleur"], …].
 func set_nav(items: Array, active: String = "") -> void:
+	var landscape := _landscape_parcel()
+	_anchor_bottom_center(_nav_row, 0 if landscape else 18)
+	_nav_row.add_theme_constant_override("separation", 0 if landscape else 14)
 	_base_nav = active if active != "" else "map"
 	for c in _nav_row.get_children():
+		_nav_row.remove_child(c)
 		c.queue_free()
 	_nav_buttons.clear()
 	# Téléphone : tous les boutons s'élargissent juste assez pour que le plus long libellé tienne dans sa boîte.
@@ -797,9 +802,9 @@ func set_nav(items: Array, active: String = "") -> void:
 	for spec in items:
 		var id: String = str((spec as Array)[0])
 		var b := Button.new()
-		b.custom_minimum_size = Vector2(nav_w, UiTheme.fs(136,47))
+		b.custom_minimum_size = Vector2(UiTheme.sp(minf(100, UiTheme.window_size().x / items.size())), UiTheme.sp(53)) if landscape else Vector2(nav_w, UiTheme.fs(136,47))
 		UiTheme.style_button(b, UiTheme.NAVY_LIGHT)
-		UiTheme.tab_face(b, id == _base_nav)
+		_nav_face(b, id == _base_nav)
 		var col := VBoxContainer.new()
 		col.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 8)
 		col.offset_bottom -= 6.0
@@ -816,12 +821,18 @@ func set_nav(items: Array, active: String = "") -> void:
 			illustration.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			icon = illustration
 		else:
-			icon = UiIcon.make((spec as Array)[2], UiTheme.fs(66,22))
+			var kind: UiIcon.Kind = (spec as Array)[2]
+			if landscape and id in ["p:upgrade", "p:zone", "p:build"]:
+				kind = UiIcon.Kind.PICKAXE
+			icon = UiIcon.make(kind, UiTheme.sp(18) if landscape else UiTheme.fs(66,22))
 		icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		col.add_child(icon)
 		var name_label: Label = UiTheme.label(str((spec as Array)[1]), UiTheme.fs(18,9), UiTheme.A_ACTION if id == _base_nav else UiTheme.A_TEXT, 4)
 		name_label.name = "Caption"
 		name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		if landscape:
+			name_label.add_theme_font_size_override("font_size", UiTheme.sp(12))
+			name_label.add_theme_constant_override("outline_size", 0)
 		col.add_child(name_label)
 		b.accessibility_name = name_label.text
 		b.add_child(col)
@@ -836,7 +847,7 @@ func highlight_nav(id: String = "") -> void:
 	var active := id if _nav_buttons.has(id) else _base_nav
 	for key: String in _nav_buttons:
 		var button: Button = _nav_buttons[key]
-		UiTheme.tab_face(button, key == active)
+		_nav_face(button, key == active)
 		var caption := button.find_child("Caption", true, false) as Label
 		caption.add_theme_color_override("font_color", UiTheme.A_ACTION if key == active else UiTheme.A_TEXT)
 
@@ -844,6 +855,7 @@ func highlight_nav(id: String = "") -> void:
 ## Mode « vue parcelle » : la carte n'est plus visible, donc ni zoom, ni retour, ni fiche flottante.
 func set_parcel_mode(on: bool) -> void:
 	_parcel_mode = on
+	_skin_parcel_bar()
 	_fit_parcel_safe_area()
 	_update_filter()
 	_zoom_col.visible = not on
@@ -862,6 +874,70 @@ func _fit_parcel_safe_area() -> void:
 	offset_top = safe.position.y
 	offset_right = safe.end.x - full.x
 	offset_bottom = safe.end.y - full.y
+
+
+func _landscape_parcel() -> bool:
+	return _parcel_mode and UiTheme.compact_mode() and UiTheme.window_size().aspect() > 1
+
+
+func _nav_face(button: Button, active: bool) -> void:
+	if not _landscape_parcel():
+		UiTheme.tab_face(button, active)
+		return
+	var face := UiTheme.a_box(Color("#283e49") if active else Color("#142e40"), Color("#354c59"), 0, 0, 0)
+	face.set_border_width_all(0)
+	face.border_width_left = 1
+	if active:
+		face.border_color = Color("#e8cb94")
+		face.border_width_top = UiTheme.sp(2)
+	for state in ["normal", "hover", "pressed"]:
+		button.add_theme_stylebox_override(state, face)
+
+
+func _skin_parcel_bar() -> void:
+	var on := _landscape_parcel()
+	_version_label.visible = not on
+	_top_bar.set_anchors_and_offsets_preset(PRESET_TOP_WIDE, PRESET_MODE_MINSIZE, 16)
+	if on:
+		_top_bar.offset_top = 0
+		_top_bar.offset_bottom = UiTheme.sp(46)
+		_top_bar.offset_left = UiTheme.sp(12)
+		_top_bar.offset_right = -UiTheme.sp(12)
+	_name_label.custom_minimum_size.x = UiTheme.sp(90) if on else UiTheme.fs(190, 57)
+	_avatar_slot.custom_minimum_size = Vector2.ONE * (UiTheme.sp(34) if on else UiTheme.fs(56,36))
+	for control in _top_bar.find_children("*", "Control", true, false):
+		var styles: Array = ["normal", "hover", "pressed"] if control is Button else ["panel"]
+		if not (control is Button or control is PanelContainer):
+			continue
+		for state: String in styles:
+			var key := "parcel_style_" + state
+			if on and not control.has_meta(key):
+				control.set_meta(key, control.get_theme_stylebox(state))
+				if control is PanelContainer and _top_resources.is_ancestor_of(control):
+					var separator := UiTheme.a_box(Color.TRANSPARENT, Color("#486371"), 0, 0, UiTheme.sp(5))
+					separator.set_border_width_all(0)
+					separator.border_width_left = 1
+					separator.content_margin_top = 0
+					separator.content_margin_bottom = 0
+					control.add_theme_stylebox_override(state, separator)
+				else:
+					control.add_theme_stylebox_override(state, StyleBoxEmpty.new())
+			elif not on and control.has_meta(key):
+				control.add_theme_stylebox_override(state, control.get_meta(key))
+				control.remove_meta(key)
+	if _energy_label.tooltip_text != "":
+		set_energy_text(_energy_label.tooltip_text)
+	queue_redraw()
+
+
+func _draw() -> void:
+	if _landscape_parcel():
+		var top := UiTheme.sp(46)
+		var bottom := size.y - UiTheme.sp(53)
+		draw_rect(Rect2(0, 0, size.x, top), Color("#1b3548"))
+		draw_rect(Rect2(0, bottom, size.x, size.y - bottom), Color("#142e40"))
+		for y: float in [float(top), bottom]:
+			draw_line(Vector2(0, y), Vector2(size.x, y), Color("#647d86"), UiTheme.sp(1))
 
 
 func _build_zoom() -> void:

@@ -53,13 +53,13 @@ func tap(scene: ParcelScene, point: Vector2) -> void:
 
 
 func site(scene: ParcelScene, slot: int) -> Vector2:
-	return scene._origin() + Vector2(scene.ACTIVITY_CENTERS[slot]) * scene._scale_factor()
+	return scene._origin() + scene.site_center(slot) * scene._scale_factor()
 
 
 func capture(stem: String) -> void:
-	if "--captures" in OS.get_cmdline_user_args():
+	if "--captures" in OS.get_cmdline_user_args() and ((stem == "terrain-libre") == (root.size.x == 740)):
 		await RenderingServer.frame_post_draw
-		var dir := ProjectSettings.globalize_path("res://captures/ew-014")
+		var dir := ProjectSettings.globalize_path("res://captures/ew-015")
 		DirAccess.make_dir_recursive_absolute(dir)
 		var img := root.get_texture().get_image()
 		check(img.get_size() == root.size, "dimensions de la capture")
@@ -93,8 +93,12 @@ func layout(view: ParcelView) -> void:
 			check(get_root().get_visible_rect().encloses(b.get_global_rect()), "bouton dans la fenêtre · " + b.text)
 	check(mobile.get_global_rect().end.y <= game._hud._nav_row.get_global_rect().position.y, "navigation dégagée")
 	check(view._scene.size.y * zoom.y >= 100, "terrain tactile")
-	if not view._info.owned:
-		check(mobile._coords.get_line_count() == 1 and mobile.get_global_rect().encloses(mobile._coords.get_global_rect()), "coordonnées lisibles en pied de terrain")
+
+func button_named(parent: Node, caption: String) -> Button:
+	for b: Button in parent.find_children("*", "Button", true, false):
+		if b.text == caption and b.is_visible_in_tree() and not b.is_queued_for_deletion():
+			return b
+	return null
 
 
 func _run() -> void:
@@ -107,73 +111,116 @@ func _run() -> void:
 	authority = root.get_node("Authority").current
 	authority.save_path = ""
 	command("ResetGame", {})
-	command("FoundSociety", {"name":"Atelier du Levant", "family":"agriculture"})
+	command("FoundSociety", {"name":"Levant", "family":"agriculture"})
 	game._refresh_all()
-	var free_id := -1
-	var locked_id := -1
-	for p: Dictionary in authority.world().parcels:
-		var action: Dictionary = game._acquire_action(authority._rs, authority.state, p)
-		if action.action == "acquire" and (free_id == -1 or p.biome_key == "temperate"):
-			free_id = p.id
-		elif str(action.blocked_text).begins_with("Niveau") and (locked_id == -1 or p.biome_key == "desert"):
-			locked_id = p.id
-		if free_id > 0 and locked_id > 0 and authority._parcels[locked_id].biome_key == "desert" and authority._parcels[free_id].biome_key == "temperate":
-			break
-	check(free_id > 0 and locked_id > 0, "terrains réels éligibles et verrouillés")
-	if free_id < 0 or locked_id < 0:
-		quit(1)
-		return
-	game._open_parcel_view(locked_id)
+	var locked_id := 1645
+	game._on_action_pressed("view", locked_id)
 	await settle()
 	var v: ParcelView = game._parcel_view
-	check(v._info.blocked_text == v._mobile._status.text and v._mobile._action == "quote", "raison de verrouillage et devis")
-	await layout(v)
-	await capture("terrain-verrouille")
+	check(v._info.action == "blocked" and v._info.blocked_text == v._mobile._status.text, "verrou réel à Mopti")
+	check(v._mobile._title.text == v._info.price_text, "prix du terrain verrouillé")
+	layout(v)
+	await capture("terrain-libre")
 	await click(v._mobile._primary)
-	check(is_instance_valid(game._info_panel) and game._info_panel.title_text() == "Devis de travaux", "devis du terrain verrouillé")
+	check(v._sheet_open, "le cartouche verrouillé donne les détails")
+	var quote := button_named(v._right, "Devis de travaux")
+	v._scroll.ensure_control_visible(quote)
+	await settle()
+	await click(quote)
+	check(is_instance_valid(game._info_panel), "devis du terrain verrouillé")
 	game._go_back()
 	await settle()
-	game._open_parcel_view(free_id)
+	await click(v._close_sheet)
+	var free_id := -1
+	authority.state.society.level = 15
+	authority.state.society.cash = 3000000
+	for p: Dictionary in authority.world().parcels:
+		if p.biome_key == "rainforest" and game._acquire_action(authority._rs, authority.state, p).action == "acquire":
+			if free_id < 0 or str(p.name).begins_with("Équateur ·"):
+				free_id = p.id
+			if free_id == p.id and str(p.name).begins_with("Équateur · Forêt au nord"):
+				break
+	if free_id < 0:
+		check(false, "terrain tropical achetable pour le scénario agricole")
+		quit(1)
+		return
+	game._on_action_pressed("view", free_id)
 	await settle()
 	v = game._parcel_view
-	check(v._mobile._primary.text == "Acheter · " + str(v._info.price_text), "prix de l’achat")
+	check(v._mobile._action == "acquire" and v._mobile._title.text == v._info.price_text, "terrain achetable et prix réel")
 	check(game._hud._nav_buttons.size() == 3, "navigation du terrain libre")
-	await capture("terrain-achetable")
 	await details(v)
-	await click(v._mobile._secondary)
-	check(is_instance_valid(game._info_panel), "devis du terrain achetable")
-	game._go_back()
-	await settle()
 	var balance := authority.state.cash()
 	var price := int(v._info.price)
 	await click(v._mobile._primary)
-	check(authority.state.owners.has(free_id) and balance - authority.state.cash() == price, "achat au prix affiché")
-	check(v._mobile._action == "build" and v._info.activity_slot == 0, "premier emplacement constructible")
+	check(authority.state.cash() == balance and not authority.state.owners.has(free_id), "aucun achat avant confirmation")
+	game._go_back()
+	await settle()
+	check(not authority.state.owners.has(free_id), "annulation sans débit")
 	await click(v._mobile._primary)
-	check(v.section == "build" and v._sheet_open, "accès à la construction")
+	await click(button_named(game._info_panel, "Confirmer l’achat"))
+	check(authority.state.owners.has(free_id) and balance - authority.state.cash() == price, "achat confirmé au prix affiché")
+	check(v._mobile._action == "build" and v._info.activity_slot == 0, "premier emplacement constructible")
+	await tap(v._scene, site(v._scene, 0))
+	check(v.section == "build" and v._sheet_open, "ouverture de la construction depuis le terrain")
+	var build: Button
+	for card in v._right.get_children():
+		if button_named(card, "Champ de blé"):
+			for b: Button in card.find_children("*", "Button", true, false):
+				if b.text.begins_with("Construire"):
+					build = b
+	check(is_instance_valid(build), "construction de champ accessible")
+	if not is_instance_valid(build):
+		quit(1)
+		return
+	v._scroll.ensure_control_visible(build)
+	await settle()
+	await click(build)
+	var field := authority.state.building_on(free_id, 0)
+	check(field.get("type") == "field_wheat", "première construction par le bouton du jeu")
+	if field.is_empty():
+		quit(1)
+		return
 	await click(v._close_sheet)
-	authority.state.society.level = 15
-	authority.state.society.cash = 3000000
-	command("BuildBuilding", {"parcel_id":free_id, "building_id":"orchard", "slot":0})
-	var orchard := authority.state.building_on(free_id, 0)
-	orchard.level = 7
-	authority.state.record_site_progress(orchard)
+	field.level = 3
+	command("AssignEmployee", {"employee_id":LocalAuthority.STARTER_ID, "building_id":field.id})
+	command("StartProduction", {"parcel_id":free_id, "building_id":field.id, "line":0, "recipe":0, "count":80})
+	authority.advance(1)
+	v.refresh(game._parcel_view_info(authority.state, free_id, 0))
+	await create_timer(2.7).timeout
+	var scene := v._scene
+	await tap(scene, site(scene, 0))
+	check(scene._inspected_slot == 0 and scene._outline.visible and scene._open_button.visible and not v._sheet_open, "premier toucher et silhouette")
+	check(v._mobile._progress.visible, "progression réelle visible")
+	layout(v)
+	await capture("batiment-selectionne")
+	var origin := scene._origin()
+	var scale_factor := scene._scale_factor()
+	await click(game._hud._nav_buttons["p:stats"])
+	check(v._sheet_open and v._section_title.text == "Entreprise", "volet Entreprise")
+	check(scene._origin() == origin and scene._scale_factor() == scale_factor, "cadrage constant sous le volet")
+	check(absf(v._actions.size.x / v.size.x - 0.42) < 0.03 and v._actions.get_global_rect().end.x >= v.size.x - UiTheme.sp(2), "volet superposé à droite")
+	await capture("entreprise")
+	await click(button_named(v._right, "Société"))
+	check(v._expanded_stats.get("Société", false), "rubrique Société dépliée")
+	await click(v._close_sheet)
+	check(not v._sheet_open and scene._inspected_slot == 0, "croix conserve la sélection")
+	await tap(scene, site(scene, 1))
+	check(game._hud._toast_label.text == authority.state.site_requirement(authority._rs,free_id,1), "premier cadenas")
+	field.level = 7
+	authority.state.record_site_progress(field)
 	command("BuildBuilding", {"parcel_id":free_id, "building_id":"supermarket", "slot":1})
-	command("AssignEmployee", {"employee_id":LocalAuthority.STARTER_ID, "building_id":orchard.id})
-	command("StartProduction", {"parcel_id":free_id, "building_id":orchard.id, "line":0, "recipe":0, "count":80})
-	var eid := int(orchard.enterprise_id)
-	StockRules.deposit(authority.state, eid, "fruit", StockRules.room(authority._rs, authority.state, eid, "fruit"))
+	var eid := int(field.enterprise_id)
+	StockRules.deposit(authority.state, eid, "wheat", StockRules.room(authority._rs, authority.state, eid, "wheat"))
 	authority.advance(2)
 	v.refresh(game._parcel_view_info(authority.state, free_id, 0))
 	await settle()
-	var scene := v._scene
 	await tap(scene, site(scene, 1))
-	check(v._info.activity_slot == 1 and scene._inspected_slot == 1 and not v._sheet_open, "sélection au toucher du supermarché")
+	check(v._info.activity_slot == 1 and scene._inspected_slot == 1 and not v._sheet_open, "sélection du supermarché")
 	await tap(scene, site(scene, 0))
-	check(v._info.activity_slot == 0 and scene._inspected_slot == 0 and scene._open_button.visible, "déplacement de la sélection au verger")
-	check(v._mobile._action == "stock" and v._mobile._status.text.contains("entrepôt plein"), "priorité au stock réel")
+	check(v._info.activity_slot == 0 and scene._inspected_slot == 0, "déplacement de la sélection au champ")
+	check(v._mobile._action == "stock" and v._mobile._status.text.contains("Voir le stock"), "priorité au stock réel")
 	check(game._hud._nav_buttons.size() == 6, "six destinations de la parcelle achetée")
-	await layout(v)
 	await details(v)
 	var bubble := scene._open_button.get_rect().get_center()
 	touch(scene, bubble, true)
@@ -185,25 +232,18 @@ func _run() -> void:
 	await settle()
 	check(not v._sheet_open and scene._inspected_slot == 0, "glisser sur Ouvrir conserve la sélection")
 	await tap(scene, scene._open_button.get_rect().get_center())
-	check(v._sheet_open and v.section == "production" and v._view == "prod", "Ouvrir affiche la gestion du verger")
+	check(v._sheet_open and v.section == "production" and v._view == "prod", "Ouvrir affiche la gestion")
 	for tab_name in ["Stock et vente", "Vue des flux", "Production"]:
-		var found := false
-		for button: Button in v._right.find_children("*", "Button", true, false):
-			if button.text == tab_name:
-				await click(button)
-				found = true
-				break
-		check(found and v._section_title.text == tab_name, "onglet de gestion · " + tab_name)
+		await click(button_named(v._right, tab_name))
+		check(v._section_title.text == tab_name, "onglet de gestion · " + tab_name)
 	game._go_back()
 	await settle()
-	await click(v._mobile._slots_buttons[2])
-	check(game._hud._toast_label.text == authority.state.site_requirement(authority._rs, free_id, 2), "cadenas et bâtiment requis au niveau 7")
+	await tap(scene, site(scene, 2))
+	check(game._hud._toast_label.text == authority.state.site_requirement(authority._rs,free_id,2), "deuxième cadenas et bâtiment requis au niveau 7")
 	await click(v._mobile._primary)
-	check(v._sheet_open and v._view == "sale" and v._prod == "fruit", "stock du produit du verger")
+	check(v._sheet_open and v._view == "sale" and v._prod == "wheat", "stock du produit du champ")
 	game._go_back()
 	await settle()
 	check(not v._sheet_open and v._scene == scene and scene._inspected_slot == 0 and scene._open_button.visible, "retour du stock sur le bâtiment sélectionné")
-	await create_timer(2.6).timeout
-	await capture("parcelle-equipee")
-	print("EW-014 ", root.size, " · ", failures.size(), " échec(s)")
+	print("EW-015 ", root.size, " · ", failures.size(), " échec(s)")
 	quit(1 if not failures.is_empty() else 0)

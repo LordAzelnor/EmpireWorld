@@ -1,231 +1,219 @@
-extends HBoxContainer
-## Les commandes et la sélection restent en place pendant les mises à jour de la simulation.
-
+extends Control
+## Surface paysage. Les contrôles sont indépendants du terrain et restent stables pendant les ticks.
 signal action_requested(action: String)
-signal slot_picked(slot: int)
 
-const Paper := preload("res://empire/ui/blueprint_paper.gd")
+const SERIF := preload("res://empire/fonts/tchat_serif.ttf")
+const CREAM := Color("#fff2d6")
+const GOLD := Color("#efd098")
 var terrain := VBoxContainer.new()
-var _region: Label
-var _place: Label
-var _coords: Label
-var _slots := HBoxContainer.new()
-var _slots_buttons: Array[Button] = []
-var _eyebrow: Label
-var _title: Label
-var _icon: UiIcon
-var _status: Label
-var _price: Label
-var _product := HBoxContainer.new()
-var _product_name: Label
 var product_id := ""
-var _primary: Button
-var _secondary: Button
-var _secondary_action := ""
+var _region := Label.new()
+var _place := Label.new()
+var _locality := Label.new()
+var _biome := Label.new()
+var _number := Label.new()
+var _primary := Button.new()
+var _title := Label.new()
+var _status := Label.new()
+var _thumb := TextureRect.new()
+var _progress := ProgressBar.new()
 var _action := ""
 
 
-func _label(px: int, color: Color, bold := false) -> Label:
-	var label := UiTheme.a_label("", UiTheme.sp(px), color, bold)
-	label.size_flags_horizontal = SIZE_EXPAND_FILL
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	return label
-
-
-func _button(caption: String, role: String, cb: Callable) -> Button:
-	var button := Button.new()
-	button.text = caption
-	UiTheme.atlas_button(button, role, UiTheme.tap(), UiTheme.sp(13))
-	button.alignment = HORIZONTAL_ALIGNMENT_CENTER
-	button.pressed.connect(cb)
-	return button
-
-
-func _panel(ratio: float, pad: int) -> PanelContainer:
-	var panel := PanelContainer.new()
-	panel.size_flags_horizontal = SIZE_EXPAND_FILL
-	panel.size_flags_stretch_ratio = ratio
-	panel.add_theme_stylebox_override("panel", UiTheme.a_box(UiTheme.A_PANEL, UiTheme.A_BORDER, 0, 4, UiTheme.sp(pad)))
-	add_child(panel)
-	Paper.frame(panel)
-	return panel
+func _label(parent: Control, label: Label, px: int, color: Color, bold := false) -> void:
+	label.add_theme_font_size_override("font_size", UiTheme.sp(px))
+	label.add_theme_color_override("font_color", color)
+	if bold:
+		label.add_theme_font_override("font", UiTheme.bold_font())
+	label.mouse_filter = MOUSE_FILTER_IGNORE
+	parent.add_child(label)
 
 
 func _init() -> void:
-	add_theme_constant_override("separation", UiTheme.sp(7))
-	var stage := _panel(1.55, 5)
-	var left := VBoxContainer.new()
-	left.add_theme_constant_override("separation", UiTheme.sp(2))
-	stage.add_child(left)
-	var plot := Control.new()
-	plot.size_flags_vertical = SIZE_EXPAND_FILL
-	left.add_child(plot)
-	plot.add_child(terrain)
+	clip_contents = true
+	var paper := ColorRect.new()
+	var ink := ShaderMaterial.new()
+	ink.shader = preload("res://empire/ui/parcel_paper.gdshader")
+	paper.material = ink
+	paper.mouse_filter = MOUSE_FILTER_IGNORE
+	add_child(paper)
+	paper.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	resized.connect(func() -> void:
+		ink.set_shader_parameter("logical_size", size / UiTheme.design_k())
+		queue_redraw())
+	var curves := TextureRect.new()
+	curves.texture = preload("res://empire/atlas/blueprint/courbes_parcelle.svg")
+	curves.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	curves.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	curves.modulate.a = 0.15
+	curves.mouse_filter = MOUSE_FILTER_IGNORE
+	add_child(curves)
+	curves.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	add_child(terrain)
 	terrain.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
-	var head := HBoxContainer.new()
-	plot.add_child(head)
-	head.set_anchors_and_offsets_preset(PRESET_TOP_WIDE)
+	var frame := Panel.new()
+	frame.mouse_filter = MOUSE_FILTER_IGNORE
+	frame.add_theme_stylebox_override("panel", UiTheme.a_box(Color.TRANSPARENT, Color("#abccd31c"), 0, 0, 0))
+	add_child(frame)
+	frame.set_anchors_and_offsets_preset(PRESET_FULL_RECT, PRESET_MODE_MINSIZE, UiTheme.sp(8))
+
+	var head := VBoxContainer.new()
 	head.mouse_filter = MOUSE_FILTER_IGNORE
-	var heading := VBoxContainer.new()
-	heading.size_flags_horizontal = SIZE_EXPAND_FILL
-	heading.size_flags_vertical = SIZE_SHRINK_CENTER
-	heading.mouse_filter = MOUSE_FILTER_IGNORE
-	heading.add_theme_constant_override("separation", 0)
-	head.add_child(heading)
-	_region = _label(11, UiTheme.A_SOFT, true)
-	heading.add_child(_region)
-	_place = _label(18, UiTheme.A_TEXT, true)
+	head.add_theme_constant_override("separation", 0)
+	add_child(head)
+	head.anchor_right = 0.30
+	head.offset_left = UiTheme.sp(16)
+	head.offset_top = UiTheme.sp(10)
+	_label(head, _region, 11, GOLD, true)
+	_region.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_label(head, _place, 27, CREAM)
+	_place.add_theme_font_override("font", SERIF)
+	_place.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_place.max_lines_visible = 2
 	_place.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	heading.add_child(_place)
-	head.add_child(_button("Détails", "secondary", func() -> void: action_requested.emit("details")))
-	# Le terrain passe sous l'en-tête, ses zones actives restent sous le titre.
-	terrain.offset_top = UiTheme.sp(27)
-	_coords = _label(11, UiTheme.A_SOFT, true)
-	_coords.autowrap_mode = TextServer.AUTOWRAP_OFF
-	plot.add_child(_coords)
-	_coords.set_anchors_and_offsets_preset(PRESET_BOTTOM_WIDE)
-	_coords.offset_left = UiTheme.sp(4)
-	_coords.grow_vertical = GROW_DIRECTION_BEGIN
-	_coords.mouse_filter = MOUSE_FILTER_IGNORE
-	_slots.add_theme_constant_override("separation", UiTheme.sp(3))
-	left.add_child(_slots)
-	for slot in GameState.ACTIVITY_SLOTS:
-		var b := _button("", "secondary", func() -> void: slot_picked.emit(slot))
-		b.size_flags_horizontal = SIZE_EXPAND_FILL
-		b.clip_text = true
-		b.add_theme_font_size_override("font_size", UiTheme.sp(12))
-		_slots.add_child(b)
-		_slots_buttons.append(b)
-
-	var summary := _panel(1, 10)
-	var body := VBoxContainer.new()
-	body.add_theme_constant_override("separation", UiTheme.sp(3))
-	summary.add_child(body)
-	var identity := HBoxContainer.new()
-	identity.add_theme_constant_override("separation", UiTheme.sp(7))
-	body.add_child(identity)
-	_icon = UiIcon.make(UiIcon.Kind.PIN, UiTheme.sp(32))
-	_icon.size_flags_vertical = SIZE_SHRINK_CENTER
-	identity.add_child(_icon)
+	_label(head, _locality, 14, Color("#d2e0e1"))
+	_locality.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	var bio := HBoxContainer.new()
+	bio.mouse_filter = MOUSE_FILTER_IGNORE
+	head.add_child(bio)
+	bio.add_child(UiIcon.make(UiIcon.Kind.LEAF, UiTheme.sp(12)))
+	_label(bio, _biome, 12, Color("#c1d9d3"))
+	var details := Button.new()
+	details.text = "Détails"
+	details.flat = true
+	details.icon = UiIcon.atlas_texture(UiIcon.Kind.MAP)
+	details.add_theme_constant_override("icon_max_width", UiTheme.sp(15))
+	details.add_theme_font_size_override("font_size", UiTheme.sp(13))
+	details.custom_minimum_size = Vector2(UiTheme.sp(76), UiTheme.tap())
+	add_child(details)
+	details.set_anchors_and_offsets_preset(PRESET_TOP_RIGHT)
+	details.offset_left = -UiTheme.sp(90)
+	details.offset_right = -UiTheme.sp(12)
+	details.offset_top = UiTheme.sp(6)
+	details.offset_bottom = UiTheme.sp(6) + UiTheme.tap()
+	details.pressed.connect(func() -> void: action_requested.emit("details"))
+	var compass := TextureRect.new()
+	compass.texture = preload("res://empire/atlas/blueprint/boussole.svg")
+	compass.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	compass.modulate.a = 0.48
+	compass.mouse_filter = MOUSE_FILTER_IGNORE
+	add_child(compass)
+	compass.set_anchors_and_offsets_preset(PRESET_CENTER_RIGHT)
+	compass.offset_left = -UiTheme.sp(66)
+	compass.offset_right = -UiTheme.sp(28)
+	compass.offset_top = -UiTheme.sp(30)
+	compass.offset_bottom = UiTheme.sp(8)
+	_label(self, _number, 11, Color("#c7d4d3"))
+	_number.set_anchors_and_offsets_preset(PRESET_BOTTOM_RIGHT)
+	_number.grow_horizontal = GROW_DIRECTION_BEGIN
+	_number.grow_vertical = GROW_DIRECTION_BEGIN
+	_number.offset_bottom = -UiTheme.sp(15)
+	_number.offset_right = -UiTheme.sp(16)
+	var shape := UiTheme.a_box(Color("#142f3bf4"), Color("#547177"), 0, 4, UiTheme.sp(9))
+	shape.border_width_left = UiTheme.sp(3)
+	for state in ["normal", "pressed", "hover"]:
+		_primary.add_theme_stylebox_override(state, shape)
+	add_child(_primary)
+	_primary.set_anchors_and_offsets_preset(PRESET_BOTTOM_LEFT)
+	_primary.grow_vertical = GROW_DIRECTION_BEGIN
+	_primary.offset_left = UiTheme.sp(16)
+	_primary.offset_bottom = -UiTheme.sp(12)
+	_primary.pressed.connect(func() -> void: action_requested.emit(_action))
+	var strip := ColorRect.new()
+	strip.color = Color("#c0a376")
+	strip.mouse_filter = MOUSE_FILTER_IGNORE
+	_primary.add_child(strip)
+	strip.set_anchors_and_offsets_preset(PRESET_LEFT_WIDE)
+	strip.offset_right = UiTheme.sp(3)
+	var row := HBoxContainer.new()
+	row.mouse_filter = MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", UiTheme.sp(7))
+	_primary.add_child(row)
+	row.set_anchors_and_offsets_preset(PRESET_FULL_RECT, PRESET_MODE_MINSIZE, UiTheme.sp(7))
+	_thumb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_thumb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_thumb.mouse_filter = MOUSE_FILTER_IGNORE
+	row.add_child(_thumb)
 	var labels := VBoxContainer.new()
 	labels.size_flags_horizontal = SIZE_EXPAND_FILL
+	labels.alignment = BoxContainer.ALIGNMENT_CENTER
 	labels.add_theme_constant_override("separation", 0)
-	identity.add_child(labels)
-	_eyebrow = _label(11, UiTheme.A_SOFT, true)
-	labels.add_child(_eyebrow)
-	_title = _label(19, UiTheme.A_TEXT, true)
-	labels.add_child(_title)
-	body.add_child(HSeparator.new())
-	_price = _label(17, UiTheme.A_ACTION, true)
-	body.add_child(_price)
-	_status = _label(15, UiTheme.A_ACTION, true)
-	body.add_child(_status)
-	_product.add_theme_constant_override("separation", UiTheme.sp(6))
-	body.add_child(_product)
-	_product_name = _label(13, UiTheme.A_TEXT)
-	_product.add_child(_product_name)
-	var space := Control.new()
-	space.size_flags_vertical = SIZE_EXPAND_FILL
-	body.add_child(space)
-	_primary = _button("", "primary", func() -> void: action_requested.emit(_action))
-	body.add_child(_primary)
-	_secondary = _button("", "secondary", func() -> void: action_requested.emit(_secondary_action))
-	body.add_child(_secondary)
-
-
-func _show_product(id: String, caption: String) -> void:
-	if product_id != id:
-		product_id = id
-		if _product.get_child_count() > 1:
-			var old := _product.get_child(0)
-			_product.remove_child(old)
-			old.queue_free()
-		if id != "":
-			var portrait := ProductPortrait.make(id, UiTheme.sp(30))
-			_product.add_child(portrait)
-			_product.move_child(portrait, 0)
-	_product_name.text = caption
-	_product.visible = not caption.is_empty()
-
-
-func _cta(action: String, caption: String) -> void:
-	_action = action
-	_primary.text = caption
+	labels.mouse_filter = MOUSE_FILTER_IGNORE
+	row.add_child(labels)
+	_label(labels, _title, 14, CREAM, true)
+	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_label(labels, _status, 11, Color("#c6ddd4"))
+	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_progress.show_percentage = false
+	_progress.mouse_filter = MOUSE_FILTER_IGNORE
+	_progress.custom_minimum_size.y = UiTheme.sp(3)
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = Color("#a2d496")
+	_progress.add_theme_stylebox_override("fill", fill)
+	var track := StyleBoxFlat.new()
+	track.bg_color = Color("#3c5960")
+	_progress.add_theme_stylebox_override("background", track)
+	labels.add_child(_progress)
 
 
 func refresh(info: Dictionary, line: Dictionary, state_text: String) -> void:
-	_region.text = "%s  ·  N° %d  ·  %s" % [info.region.to_upper(), info.id, info.biome]
-	_place.text = info.get("place_name", info.title)
-	_slots.visible = info.owned
-	_coords.visible = not info.owned
-	_coords.text = info.get("coords", "")
-	_price.visible = not info.owned
-	_secondary.visible = false
-	_icon.kind = UiIcon.family_kind(info.family_id) if info.owned else UiIcon.Kind.PIN
-	_icon.queue_redraw()
+	var place := str(info.get("place_name", info.title)).split(" · ", true, 1)
+	_region.text = "—  " + str(info.region).to_upper()
+	_place.text = place[0]
+	_locality.text = place[1] if place.size() > 1 else ""
+	_locality.visible = _locality.text != ""
+	_biome.text = info.biome
+	_number.text = "N° %d" % info.id
+	_progress.hide()
+	product_id = ""
+	var icon := UiIcon.Kind.COINS
 	if not info.owned:
-		_eyebrow.text = info.family if info.family2 == "" else "%s · %s" % [info.family, info.family2]
-		_title.text = "Terrain occupé" if info.foreign_owner else "Terrain libre"
-		_price.text = "Prix · %s" % info.price_text
-		_status.text = {"acquire":"Disponible à l’achat", "bid":"Aux enchères"}.get(info.action, info.blocked_text)
-		_show_product("", "")
-		_secondary.visible = info.action != "blocked"
-		_secondary_action = "quote"
-		_secondary.text = "Devis de travaux"
-		match str(info.action):
-			"acquire": _cta("acquire", "Acheter · " + str(info.price_text))
-			"bid": _cta("bid", "Enchérir · " + str(info.price_text))
-			_: _cta("quote", "Devis de travaux")
-		return
-	for slot in _slots_buttons.size():
-		var site: Dictionary = info.sites[slot]
-		var b := _slots_buttons[slot]
-		var role := "locked" if not site.open else ("primary" if slot == info.activity_slot else "secondary")
-		if b.get_meta("role", "") != role:
-			b.set_meta("role", role)
-			UiTheme.atlas_button(b, role, UiTheme.tap(), UiTheme.sp(12))
-			b.add_theme_color_override("icon_normal_color", UiTheme.A_BG if role == "primary" else Color.WHITE)
-			b.alignment = HORIZONTAL_ALIGNMENT_CENTER
-		var caption := str(site.get("name", "Libre")) if site.open else "Verrouillé"
-		b.icon = UiIcon.atlas_texture(UiIcon.Kind.LOCK if not site.open else (UiIcon.Kind.FACTORY if site.has("id") else UiIcon.Kind.PLUS))
-		b.add_theme_constant_override("icon_max_width", UiTheme.sp(16))
-		b.text = "Activité %d\n%s" % [slot + 1, caption]
-		b.tooltip_text = caption if site.open else str(site.requirement)
-		b.accessibility_name = "Activité %d · %s" % [slot + 1, b.tooltip_text]
-	_eyebrow.text = "ACTIVITÉ %d  ·  PARCELLE ACHETÉE" % (int(info.activity_slot) + 1)
-	if not info.built:
+		_title.text = info.price_text
+		_action = str(info.action)
+		_status.text = {"acquire":"Acheter la parcelle", "bid":"Enchérir"}.get(_action, info.blocked_text)
+		if _action == "blocked":
+			_action = "details"
+			icon = UiIcon.Kind.LOCK
+	elif not info.built:
+		icon = UiIcon.Kind.PLUS
 		_title.text = "Emplacement libre"
-		_status.text = "Disponible pour construire"
-		_show_product("", str(info.owner_text))
-		_cta("build", "Construire")
-		return
-	var building: Dictionary = info.building
-	_eyebrow.text = "ACTIVITÉ %d  ·  NIVEAU %d/%d" % [int(info.activity_slot) + 1, building.level, building.max_level]
-	_title.text = building.name
-	_status.text = str(building.status) if building.upgrading else state_text
-	_cta("production", "Ouvrir la gestion")
-	if info.has("sales_lines"):
-		for shelf: Dictionary in info.sales_lines:
-			if shelf.busy:
-				if not building.upgrading:
-					_status.text = "Vente en cours" if shelf.speed_ok else "Vente à l’arrêt"
-				_show_product(str(shelf.product_id), "%s · %d / %d vendus" % [shelf.product, shelf.sold, shelf.qty])
-				return
-		_status.text = str(building.status) if building.upgrading else "Rayons libres"
-		_show_product("", "")
-	elif not line.get("queue", []).is_empty():
-		var order: Dictionary = line.queue[0]
-		var amount := "%d / %d" % [order.made, order.total] if order.total > 0 else "%d produits" % order.made
-		_show_product(str(order.product_id), "%s · %s" % [order.product, amount])
-		if line.state == "storage_full":
-			_cta("stock", "Voir le stock")
-		elif line.state == "no_staff":
-			_cta("team", "Affecter un employé")
-		if _action != "production":
-			_secondary_action = "production"
-			_secondary.text = "Gérer la production"
-			_secondary.visible = true
+		_status.text = "Construire un bâtiment"
+		_action = "build"
 	else:
-		_status.text = str(building.status) if building.upgrading else "Aucune production en cours"
-		_show_product("", "")
+		var b: Dictionary = info.building
+		_title.text = b.name
+		icon = UiIcon.family_kind(info.family_id)
+		if not UiIcon.ATLAS_ICONS.has(icon):
+			icon = UiIcon.Kind.FACTORY
+		_action = "production"
+		var status := state_text if not line.get("queue", []).is_empty() else "À l’arrêt"
+		var ratio := -1.0
+		if not line.get("queue", []).is_empty():
+			product_id = line.queue[0].product_id
+			if line.state == "storage_full":
+				_action = "stock"
+				status = "Entrepôt plein · Voir le stock"
+			elif line.state == "running":
+				status = "En production"
+				ratio = line.order_ratio if line.order_ratio >= 0 else line.ratio
+		if info.has("sales_lines"):
+			status = "Rayons libres"
+			for shelf: Dictionary in info.sales_lines:
+				if shelf.busy:
+					product_id = shelf.product_id
+					status = "En vente" if shelf.speed_ok else "Vente en pause"
+					ratio = shelf.ratio
+					break
+		if b.upgrading:
+			status = str(b.status)
+			ratio = b.up_ratio
+		_status.text = "%s · niv. %d/%d" % [status, b.level, b.max_level]
+		_progress.visible = ratio >= 0
+		_progress.value = 100.0 * ratio
+	_thumb.texture = ParcelArtCatalog.texture(product_id) if product_id != "" else UiIcon.atlas_texture(icon)
+	_thumb.custom_minimum_size.x = UiTheme.sp(34 if info.built else 21)
+	_thumb.modulate = Color.WHITE if product_id != "" else GOLD
+	_primary.accessibility_name = _title.text + " · " + _status.text
+	var width := UiTheme.sp(218 if info.owned else 158)
+	_primary.offset_right = _primary.offset_left + width
+	_primary.offset_top = _primary.offset_bottom - UiTheme.sp(62 if info.owned else 49)

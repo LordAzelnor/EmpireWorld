@@ -5,10 +5,12 @@ extends Control
 
 signal activated(item: Dictionary)
 signal closed()
+signal account_requested()
 
 var _center: NotificationCenter
 var _list: VBoxContainer
 var _read_all: Button
+var _account := Button.new()
 
 
 func _init() -> void:
@@ -60,6 +62,13 @@ func open(center: NotificationCenter) -> void:
 	close.set_meta("tut", "modal_close")
 	close.pressed.connect(close_dialog)
 	head.add_child(close)
+	UiTheme.atlas_button(_account, "secondary", UiTheme.tap(), UiTheme.fs(20, 12))
+	_account.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_account.hide()
+	_account.pressed.connect(func() -> void:
+		close_dialog()
+		account_requested.emit())
+	v.add_child(_account)
 	var scroll := ScrollContainer.new()
 	UiTheme.touch_scroll(scroll)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -72,6 +81,11 @@ func open(center: NotificationCenter) -> void:
 	scroll.add_child(_list)
 	_center.changed.connect(_render)
 	_render()
+
+
+func set_account_reminder(message: String) -> void:
+	_account.text = message
+	_account.visible = not message.is_empty()
 
 
 func _render() -> void:

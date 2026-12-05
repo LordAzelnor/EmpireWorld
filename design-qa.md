@@ -1,3 +1,19 @@
+# EW-015 · Parcelles sur téléphone en paysage
+
+La maquette interactive `EW-015_Parcelles_Paysage.html` a été parcourue dans Chrome. Les trois JPEG du kit et les captures natives de Godot 4.7.2 ont été comparés à dimensions identiques, à un pixel de capture par pixel de fenêtre.
+
+| État | Référence du kit | Capture Godot | Contrôle visuel |
+| --- | --- | --- | --- |
+| Terrain libre, 740 × 360 | `EW-015_Parcelle_libre.jpg` | [Mopti](captures/ew-015/terrain-libre-740x360.png) | Le relief tient entre les deux barres. Le cartouche affiche le prix du terrain et le niveau requis. |
+| Bâtiment sélectionné, 844 × 390 | `EW-015_Parcelle_achetee.jpg` | [Champ de blé](captures/ew-015/batiment-selectionne-844x390.png) | Le contour doré suit le champ. La bulle « Ouvrir » lui est rattachée et les deux cadenas restent visibles. |
+| Entreprise, 844 × 390 | `EW-015_Entreprise.jpg` | [Volet ouvert](captures/ew-015/entreprise-844x390.png) | Le volet occupe la droite. La route, le champ et la rivière gardent leur position à l’arrière-plan. |
+
+Le cadrage du champ et la hauteur du HUD ont été ajustés après la première comparaison. À 740 × 360, les cartes de construction s’empilent dans le volet pour rendre le bouton de construction accessible. Les prix, les lieux et les statistiques proviennent des parcelles jouées.
+
+Dans les deux formats, les essais en émulation ont couvert l’achat avec annulation puis confirmation, la première construction, le passage entre deux bâtiments, les cadenas, le stock et le retour à la sélection. Un glissement laisse le volet fermé. Le test de parcelle sur ordinateur a également réussi à 1 440 × 810 avec la gestion en colonne.
+
+final result: passed
+
 # EW-011 · Chargement du monde
 
 La comparaison avec `maquette-chargement.png` a été faite à 1 672 × 941 pixels. Le logo industriel fourni et la barre occupent la même position que sur la référence. Le halo du globe et le contraste des côtes ont été ajustés après la première capture. La capture utilise deux unités de travail sur trois pour vérifier l’affichage de 67 %. En jeu, la progression tient compte des ressources graphiques chargées, des blocs de géométrie lus et des régions préparées. La carte et son interface sont dessinées sous l’écran avant son retrait. [Rendu sur ordinateur](captures/chargement/ordinateur.png)

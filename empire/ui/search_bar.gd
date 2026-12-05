@@ -113,6 +113,15 @@ func _bar_h() -> float:
 	return UiTheme.tap() if _compact() else 56.0
 
 
+var _parcel_mode := false
+
+
+func set_parcel_mode(on: bool) -> void:
+	if _parcel_mode != on:
+		_parcel_mode = on
+		_apply_layout(false)
+
+
 func _apply_layout(animate: bool) -> void:
 	if _bar == null:
 		return
@@ -121,6 +130,8 @@ func _apply_layout(animate: bool) -> void:
 	if _compact() and not _active and not _hover:
 		want = wv.x   # repos mobile : simple icône, sans prendre la place des pastilles du HUD
 	_bar.add_theme_stylebox_override("panel", UiTheme.a_box(UiTheme.A_PANEL, UiTheme.A_FOCUS if _active else UiTheme.A_BORDER, 0, 4, UiTheme.sp(6) if _compact() else 14))
+	if _parcel_mode and want == wv.x:
+		_bar.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	_edit.add_theme_font_size_override("font_size", UiTheme.fs(22, 14))
 	_edit.visible = not (_compact() and want <= wv.x + 1.0)
 	_bar.custom_minimum_size = Vector2(want, _bar_h())

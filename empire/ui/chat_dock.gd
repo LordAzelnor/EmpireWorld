@@ -39,6 +39,8 @@ var _status: Label
 var _status_dot: Label
 var _private_count: Label
 var _global_dot: Panel
+var _parcel_mode := false
+var _tab_symbols := HBoxContainer.new()
 
 func setup(authority: RemoteAuthority) -> void:
 	remote = authority
@@ -66,7 +68,7 @@ func setup(authority: RemoteAuthority) -> void:
 		shape.corner_radius_bottom_left = 0
 		shape.border_color = ChatSkin.GOLD
 		shape.set_border_width_all(1)
-	var symbols := HBoxContainer.new()
+	var symbols := _tab_symbols
 	symbols.mouse_filter = MOUSE_FILTER_IGNORE
 	symbols.add_theme_constant_override("separation", UiTheme.sp(5))
 	_tab.add_child(symbols)
@@ -413,9 +415,20 @@ func _layout(rect: Rect2) -> void:
 	_drawer.scale = Vector2.ONE * unit
 	_drawer.size = Vector2(width, minf(845, maxf(1, area.y - top - bottom)))
 	_drawer.position = rect.position + Vector2(lerpf(-width - 10, inset, _slide), top) * unit
-	_tab.custom_minimum_size = tab_target()
+	_tab.custom_minimum_size = Vector2.ONE * UiTheme.tap() if _parcel_mode else tab_target()
 	_tab.reset_size()
 	_tab.position = rect.position + Vector2(0, (rect.size.y - _tab.size.y) / 2)
+
+
+func set_parcel_mode(on: bool) -> void:
+	if _parcel_mode == on:
+		return
+	_parcel_mode = on
+	_tab_symbols.visible = not on
+	_tab.icon = UiIcon.atlas_texture(UiIcon.Kind.CHAT) if on else null
+	_tab.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_tab.add_theme_constant_override("icon_max_width", UiTheme.sp(18))
+	_layout(UiTheme.safe_rect(size))
 
 func _clear_private() -> void:
 	_release_edit(_private_holder)
