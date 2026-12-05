@@ -325,7 +325,7 @@ func show_parcel(info: Dictionary) -> void:
 	_card.add_theme_stylebox_override("panel", UiTheme.a_box(UiTheme.A_PANEL, UiTheme.A_BORDER, 0, 4, _s(7 if narrow else 16)))
 	_card_box.add_theme_constant_override("separation", _s(4 if _compact else 8))
 	# --- zone défilante : métier, parcelle, disponibilité, détails
-	var scroll := ScrollContainer.new()
+	var scroll := ParcelLandscape.PreviewScroll.new()
 	_terrain_scroll = scroll
 	if scroll_pos > 0:
 		scroll.set_deferred("scroll_vertical", scroll_pos)
@@ -338,14 +338,17 @@ func show_parcel(info: Dictionary) -> void:
 	pad.add_theme_constant_override("margin_right", _s(3 if narrow else (12 if _compact else 20)))
 	scroll.add_child(pad)
 	var body := ParcelLandscape.new()
-	body.landscape = ParcelLandscape.for_parcel(pid, int(info.get("biome_id", -1)))
+	var art := ParcelLandscape.for_parcel(pid, int(info.get("biome_id", -1)))
+	if narrow:
+		scroll.landscape = art
+		if art != null:
+			pad.add_theme_constant_override("margin_left", _s(5))
+	else:
+		body.landscape = art
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.add_theme_constant_override("separation", _s(3 if _compact else 12))
 	pad.add_child(body)
-	var art := body.landscape
-	if narrow:
-		body.landscape = null
-	if body.landscape != null:
+	if art != null:
 		var theme := Theme.new()
 		theme.set_color("font_outline_color", "Label", UiTheme.A_BG)
 		theme.set_constant("outline_size", "Label", _s(2 if _compact else 3))
@@ -358,15 +361,6 @@ func show_parcel(info: Dictionary) -> void:
 	cl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	if not narrow:
 		top.add_child(cl)
-	if narrow and art != null:
-		var thumb := TextureRect.new()
-		thumb.name = "BiomePreview"
-		thumb.texture = art
-		thumb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		thumb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		thumb.custom_minimum_size = Vector2(_s(45), _s(22))
-		thumb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		top.add_child(thumb)
 	var close: Button = Button.new()
 	close.text = "✕"
 	close.tooltip_text = "Fermer la fiche"

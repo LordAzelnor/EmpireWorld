@@ -40,3 +40,27 @@ func _draw() -> void:
 	var right := Color(0.94, 0.97, 0.95, 0.64)
 	draw_polygon(corners, PackedColorArray([left, right, right, left]),
 		PackedVector2Array([Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN]), landscape)
+
+## Sur téléphone, le paysage couvre la fenêtre du résumé. Le texte peut défiler au-dessus.
+class PreviewScroll extends ScrollContainer:
+	var landscape: Texture2D:
+		set(value):
+			landscape = value
+			queue_redraw()
+
+	func _ready() -> void:
+		resized.connect(queue_redraw)
+
+	func _draw() -> void:
+		if landscape == null or size.x <= 0 or size.y <= 0:
+			return
+		var pixels := landscape.get_size()
+		var scale_to_cover := maxf(size.x / pixels.x, size.y / pixels.y)
+		var uv_span := size / (pixels * scale_to_cover)
+		var uv := Rect2((Vector2.ONE - uv_span) * 0.5, uv_span)
+		var points := PackedVector2Array([Vector2.ZERO, Vector2(size.x, 0), size, Vector2(0, size.y)])
+		var coords := PackedVector2Array([uv.position, Vector2(uv.end.x, uv.position.y), uv.end, Vector2(uv.position.x, uv.end.y)])
+		# Le bleu de la fiche transparaît davantage sous les libellés, à gauche.
+		var left := Color(0.9, 0.94, 1, 0.27)
+		var right := Color(1, 1, 1, 0.76)
+		draw_polygon(points, PackedColorArray([left, right, right, left]), coords, landscape)

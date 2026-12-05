@@ -62,9 +62,10 @@ func _check_sheet(pid: int) -> void:
 	var path := "res://empire/atlas/paysages/%s_%02d.svg" % [plot.biome_key, posmod(pid, 3) + 1]
 	var art := _selected_art()
 	var texture := art.landscape
-	var thumb := art.find_child("BiomePreview", true, false) as TextureRect
-	if thumb != null:
-		texture = thumb.texture
+	var preview := game._hud._terrain_scroll as ParcelLandscape.PreviewScroll
+	if UiTheme.compact_mode() and UiTheme.window_size().aspect() > 1:
+		texture = preview.landscape
+		check(art.landscape == null, "un seul fond pour le résumé mobile")
 	check(texture != null and texture.resource_path == path, "variante n° %d" % pid)
 	var title := ParcelAtlas.title(plot)
 	check(art.find_children("*", "Label", true, false).any(func(label): return label.text == title), title)
@@ -137,7 +138,8 @@ func run() -> void:
 	unknown.erase("biome")
 	game._on_parcel_selected(unknown)
 	await settle()
-	check(_selected_art().landscape == null and _button(game._hud._card_box, "atlas_action", "view") != null, "fiche sans illustration exploitable")
+	var preview := game._hud._terrain_scroll as ParcelLandscape.PreviewScroll
+	check(_selected_art().landscape == null and preview.landscape == null and _button(game._hud._card_box, "atlas_action", "view") != null, "fiche sans illustration exploitable")
 	await _navigation()
 	var pid := 414
 	var plot: Dictionary = a._parcels[pid]

@@ -145,6 +145,10 @@ func check_preview(pid: int, expected: String) -> void:
 	game._on_parcel_selected(authority._parcels[pid])
 	await create_timer(0.35).timeout
 	var hud = game._hud
+	var preview := hud._terrain_scroll as ParcelLandscape.PreviewScroll
+	var plot: Dictionary = authority._parcels[pid]
+	var expected_art := ParcelLandscape.for_parcel(pid, int(plot.biome))
+	check(expected_art != null and preview != null and preview.landscape == expected_art, "paysage du biome dans le fond de l’aperçu")
 	var rect: Rect2 = hud._card.get_global_rect()
 	check(rect.size.x <= hud.size.x * 0.36, "aperçu compact n° %d" % pid)
 	check(rect.end.y <= hud._nav_row.global_position.y, "aperçu au-dessus du menu")
@@ -153,6 +157,7 @@ func check_preview(pid: int, expected: String) -> void:
 		check(not rect.intersects(control.get_global_rect()), "sélecteur et filtre entièrement accessibles")
 	for b: Button in hud._card_box.find_children("*", "Button", true, false):
 		if b.get_meta("atlas_action", "") == expected:
+			check(preview.get_global_rect().end.y <= b.global_position.y, "la photo s’arrête au-dessus des actions")
 			check(b.is_visible_in_tree() and rect.encloses(b.get_global_rect()), "action de la carte " + expected)
 			var toggle := button_named(hud._card_box, "Détails du terrain ›")
 			if toggle:
