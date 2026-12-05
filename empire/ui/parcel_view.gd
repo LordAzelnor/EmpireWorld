@@ -1459,7 +1459,8 @@ func _sec_team(b: Dictionary) -> void:
 		h.add_child(v)
 		var eid: int = int(p.id)
 		var release := _btn("Libérer", UiTheme.ORANGE, 140, 48, func() -> void: unassign_pressed.emit(eid), 19)
-		var inline_action := narrow and n_lines == 1 and _scroll.size.x >= UiTheme.sp(245)
+		var sheet_width := size.x - _margin.get_theme_constant("margin_left") - _margin.get_theme_constant("margin_right")
+		var inline_action := narrow and n_lines == 1 and sheet_width >= UiTheme.sp(285)
 		var line: Container
 		if narrow:
 			line = EmployeePortrait.heading(v, p, "", release if inline_action else null)

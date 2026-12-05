@@ -29,17 +29,25 @@ static func make(card: Dictionary, px: float = 72.0) -> EmployeePortrait:
 
 ## En largeur réduite, le portrait et le nom précèdent les badges qui reviennent à la ligne.
 static func heading(parent: Control, employee: Dictionary, prefix: String = "", action: Button = null) -> HFlowContainer:
+	var content := parent
+	if action != null:
+		var row := HBoxContainer.new()
+		parent.add_child(row)
+		var identity := VBoxContainer.new()
+		identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(identity)
+		action.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		row.add_child(action)
+		content = identity
 	var head := HBoxContainer.new()
-	parent.add_child(head)
+	content.add_child(head)
 	head.add_child(make(employee, UiTheme.sp(27)))
 	var title := UiTheme.a_label(prefix + str(employee.name), UiTheme.sp(14), UiTheme.A_TEXT, true)
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(title)
-	if action != null:
-		head.add_child(action)
 	var badges := HFlowContainer.new()
-	parent.add_child(badges)
+	content.add_child(badges)
 	badges.add_child(UiTheme.chip(str(employee.spec_name), employee.spec_color, UiTheme.sp(11)))
 	return badges
 
