@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
 	<meta charset="utf-8">
-	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-visual">
 	<title>$GODOT_PROJECT_NAME</title>
 	<link rel="preload" as="image" href="$GODOT_SPLASH">
 	<style>
@@ -14,6 +14,9 @@
 		#status { position: fixed; inset: 0; }
 		#status img { display: block; width: 100%; height: 100%; object-fit: contain; }
 		#notice { position: absolute; inset: auto 5% 5%; margin: 0; white-space: pre-line; text-align: center; }
+		#mobile-view { position: fixed; inset: 0; }
+		#mobile-view iframe { position: absolute; display: block; border: 0; transform-origin: center; }
+		:root.game-frame { --safe-left: 0px; --safe-right: 0px; --safe-top: 0px; --safe-bottom: 0px; }
 	</style>
 	$GODOT_HEAD_INCLUDE
 </head>
@@ -32,17 +35,110 @@
 		// startGame peut se terminer avant que le canvas présente sa première image.
 		window.empireWorldFirstFrame = () => requestAnimationFrame(() => statusOverlay.remove());
 	</script>
-	<script src="$GODOT_URL" onerror="showFailure('Le moteur de jeu n’a pas pu être téléchargé.')"></script>
 	<script>
-		const GODOT_CONFIG = $GODOT_CONFIG;
-		if (typeof Engine !== 'undefined') {
+		function startGame() {
 			const missing = Engine.getMissingFeatures({threads: $GODOT_THREADS_ENABLED});
 			if (missing.length) {
 				showFailure('Fonctionnalités manquantes dans ce navigateur : ' + missing.join(', '));
 			} else {
-				const engine = new Engine(GODOT_CONFIG);
+				const engine = new Engine($GODOT_CONFIG);
 				engine.startGame({}).catch(showFailure);
 			}
+		}
+
+		function mountLandscapeGame() {
+			// Le navigateur transpose lui-même les coordonnées tactiles dans ce repère.
+			// La carte, les champs du clavier et le portail de compte partagent le même cadre.
+			const view = document.createElement('div');
+			view.id = 'mobile-view';
+			const frame = document.createElement('iframe');
+			frame.name = 'empire-world-landscape';
+			frame.title = 'Empire World';
+			const childURL = new URL(location.href);
+			childURL.searchParams.append('ew-frame', '1');
+			frame.src = childURL.href;
+			view.append(frame);
+			document.body.replaceChildren(view);
+
+			const portrait = matchMedia('(orientation: portrait)');
+			const viewport = window.visualViewport;
+			let primaryLandscapeAngle;
+			let landscapeSize;
+			let insets;
+			function syncInsets() {
+				const root = frame.contentDocument?.documentElement;
+				if (!root || !insets) return;
+				['left', 'top', 'right', 'bottom'].forEach((side, i) => root.style.setProperty('--safe-' + side, insets[i]));
+			}
+			frame.addEventListener('load', syncInsets);
+			function layout() {
+				const area = view.getBoundingClientRect();
+				const left = Math.max(area.left, viewport?.offsetLeft ?? 0);
+				const top = Math.max(area.top, viewport?.offsetTop ?? 0);
+				const right = Math.min(area.right, (viewport?.offsetLeft ?? 0) + (viewport?.width ?? innerWidth));
+				const bottom = Math.min(area.bottom, (viewport?.offsetTop ?? 0) + (viewport?.height ?? innerHeight));
+				const w = Math.max(1, right - left);
+				const h = Math.max(1, bottom - top);
+				const orientation = screen.orientation;
+				const angle = orientation?.angle ?? window.orientation;
+				const upright = area.height > area.width;
+				const type = orientation?.type;
+				let turn;
+				if (!upright) {
+					const reversed = type === 'landscape-secondary' || (!type && angle === -90);
+					if (Number.isFinite(angle) && (type?.startsWith('landscape') || !type)) {
+						primaryLandscapeAngle = (angle + (reversed ? 180 : 0) + 360) % 360;
+					}
+					turn = reversed ? 180 : 0;
+				} else {
+					const delta = (primaryLandscapeAngle - angle + 360) % 360;
+					turn = delta === 270 || (delta !== 90 && (type === 'portrait-secondary' || (!type && Math.abs(angle) === 180))) ? -90 : 90;
+				}
+				// Godot reçoit la surface paysage d'origine, avant application des encoches.
+				// Un quart de tour déplace ce même cadre, sans redimensionner son contenu.
+				if (!upright || !landscapeSize) {
+					landscapeSize = upright ? [area.height, area.width] : [area.width, area.height];
+					const css = getComputedStyle(document.documentElement);
+					const edges = ['left', 'top', 'right', 'bottom'].map(side => css.getPropertyValue('--safe-' + side).trim() || '0px');
+					insets = turn === 90 ? [edges[1], edges[2], edges[3], edges[0]]
+						: turn === -90 ? [edges[3], edges[0], edges[1], edges[2]]
+						: turn === 180 ? [edges[2], edges[3], edges[0], edges[1]] : edges;
+					syncInsets();
+				}
+				let [width, height] = landscapeSize;
+				// Seule la saisie utilise la surface dégagée par le clavier virtuel.
+				const field = frame.contentDocument?.activeElement;
+				if (field?.matches('input, textarea, [contenteditable="true"], iframe') && viewport?.scale === 1 && area.height - h > 80) {
+					width = Math.min(width, upright ? h : w);
+					height = Math.min(height, upright ? w : h, Math.max(1, width - 1));
+				}
+				frame.style.width = width + 'px';
+				frame.style.height = height + 'px';
+				frame.style.left = (left - area.left + w / 2) + 'px';
+				frame.style.top = (top - area.top + h / 2) + 'px';
+				frame.style.transform = 'translate(-50%, -50%) rotate(' + turn + 'deg)';
+			}
+			window.addEventListener('resize', layout);
+			window.addEventListener('pageshow', layout);
+			portrait.addEventListener('change', layout);
+			screen.orientation?.addEventListener('change', layout);
+			viewport?.addEventListener('resize', layout);
+			viewport?.addEventListener('scroll', layout);
+			layout();
+		}
+
+		const mobile = navigator.userAgentData?.mobile || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
+			|| (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+		const inGameFrame = window.parent !== window && window.name === 'empire-world-landscape';
+		if (mobile && !inGameFrame) {
+			mountLandscapeGame();
+		} else {
+			if (inGameFrame) document.documentElement.classList.add('game-frame');
+			const loader = document.createElement('script');
+			loader.src = '$GODOT_URL';
+			loader.onload = startGame;
+			loader.onerror = () => showFailure('Le moteur de jeu n’a pas pu être téléchargé.');
+			document.head.append(loader);
 		}
 	</script>
 </body>
