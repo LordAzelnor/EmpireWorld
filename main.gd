@@ -50,7 +50,8 @@ var _search_layer: CanvasLayer = null
 var _search_parcel_index: Array = []   # index des données stables (types de parcelles), construit une fois
 var _emp_panel: EmployeesPanel = null
 var _info_panel: InfoPanel = null
-var _shop_balance: Label
+var _shop_layer: CanvasLayer
+var _shop_pending := ""
 var _offline_report: Dictionary = {}
 var _missions_dock: MissionsDock = null
 var _tut_flags: Dictionary = {}
@@ -300,6 +301,10 @@ func _on_session_lost() -> void:
 ## Retourne false si on est déjà au niveau le plus haut (carte du monde).
 func _go_back() -> bool:
 	if _relogin_open:
+		return true
+	if _info_panel is PremiumShop:
+		if not (_info_panel as PremiumShop).cancel_confirmation():
+			_close_info()
 		return true
 	if _hud != null and _hud.close_filter():
 		return true
@@ -758,10 +763,12 @@ func _daily_check_in() -> void:
 		Authority.send(GameCommand.make("CheckIn", {"date": day}))
 
 
-func _refresh_wallet(tokens: int) -> void:
+func _refresh_wallet(tokens: int, state: GameState = null) -> void:
 	_hud.set_empire_tokens(tokens)
-	if is_instance_valid(_shop_balance):
-		_shop_balance.text = Money.grouped(tokens)
+	if _info_panel is PremiumShop:
+		if state == null:
+			state = _state()
+		(_info_panel as PremiumShop).update_wallet(state.cash(), tokens, state.owned_skins, _shop_pending)
 
 
 func _refresh_all() -> void:
@@ -769,7 +776,7 @@ func _refresh_all() -> void:
 	var st: GameState = _state()
 	_daily_check_in()
 	_refresh_missions()
-	_refresh_wallet(st.empire_tokens)
+	_refresh_wallet(st.empire_tokens, st)
 	if st.has_society():
 		_hud.set_money_text(Money.amount(st.cash()))
 		_hud.set_energy_text("Énergie %d/%d" % [EnergyRules.now_milli(rs, st) / 1000, EnergyRules.total_cap_milli(rs, st) / 1000])
@@ -799,6 +806,11 @@ func _refresh_all() -> void:
 
 func _reason_text(code: String) -> String:
 	match code:
+		"skin_owned": return "Ce skin est déjà dans ta collection."
+		"insufficient_tokens": return "Solde de jetons insuffisant."
+		"offer_unavailable": return "Cette offre est indisponible."
+		"offer_changed": return "Le prix a changé. Rouvre la boutique."
+		"save_failed": return "La sauvegarde a échoué. Réessaie l’achat."
 		"no_society": return "Fonde d'abord ta société."
 		"bad_role": return "Rôle de contrat invalide."
 		"bad_qty": return "Quantité invalide."
@@ -1575,12 +1587,32 @@ func _show_player_sheet(pid: int, back_metric: String) -> void:
 
 func _open_shop() -> void:
 	_close_info()
-	_info_panel = InfoPanel.new("Boutique")
-	add_child(_info_panel)
-	_info_panel.closed.connect(_close_info)
-	var wallet := _info_panel.form_card("Jetons d’Empire")
-	_shop_balance = UiTheme.a_label(Money.grouped(_state().empire_tokens), UiTheme.fs(30, 18), UiTheme.GOLD)
-	wallet.add_child(_shop_balance)
+	if not is_instance_valid(_shop_layer):
+		_shop_layer = CanvasLayer.new()
+		_shop_layer.layer = 38  # Le panneau recouvre aussi la loupe et le tchat de la carte.
+		add_child(_shop_layer)
+	var shop := PremiumShop.new(DataRegistry.ruleset.premium_offers)
+	_info_panel = shop
+	_shop_layer.add_child(shop)
+	shop.closed.connect(_close_info)
+	shop.purchase_requested.connect(_buy_shop_offer)
+	_refresh_wallet(_state().empire_tokens)
+
+
+func _buy_shop_offer(offer_id: String, price: int) -> void:
+	if not _shop_pending.is_empty():
+		return
+	_shop_pending = offer_id
+	_refresh_wallet(_state().empire_tokens)
+	var command := GameCommand.make("BuyPremiumOffer", {"offer_id": offer_id, "price": price})
+	Authority.send(command, func(result: CommandResult) -> void:
+		_shop_pending = ""
+		_refresh_all()
+		var message := "Achat confirmé" if result.accepted else _reason_text(result.reason_code)
+		if _info_panel is PremiumShop:
+			(_info_panel as PremiumShop).purchase_result(message, result.accepted)
+		else:
+			_hud.toast(message))
 
 
 func _open_settings() -> void:

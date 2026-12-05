@@ -339,7 +339,7 @@ func _mobile_panels(tag: String) -> void:
 		panel.queue_free()
 
 
-## Onglet « Boutique » : coin inférieur droit, plus gros que les onglets du bas, sans contenu (message « Bientôt disponible »).
+## Accès à la boutique depuis le coin inférieur droit de la carte.
 func _shop_tab(scene: Node, hud: Control, chat: Node, tag: String) -> void:
 	var shop: Button = hud.get("_shop_tab")
 	check(shop != null and shop.is_visible_in_tree() and shop.text == "" and "Boutique" in _texts(shop), tag + "onglet Boutique présent")

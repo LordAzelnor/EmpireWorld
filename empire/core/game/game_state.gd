@@ -6,7 +6,9 @@ extends RefCounted
 ## Modèle (validé) : Joueur -> Société (liquidités communes, niveau) -> Entreprises (une par
 ## famille d'activité) -> Parcelles (appartiennent à l'entreprise).
 
-## Solde privé du joueur, conservé dans la sauvegarde et dans les données de son holding.
+## Portefeuille et collection privés, conservés dans la sauvegarde et les données de la société.
+var owned_skins: Array = []
+var shop_receipts: Dictionary = {}  # Achats solo confirmés, conservés avec le débit et les récompenses.
 var empire_tokens: int = 0:
 	set(value):
 		empire_tokens = maxi(0, value)
@@ -214,6 +216,8 @@ func to_dict() -> Dictionary:
 	return {
 		"society": society.duplicate(true),
 		"empire_tokens": empire_tokens,
+		"owned_skins": owned_skins.duplicate(),
+		"shop_receipts": shop_receipts.duplicate(),
 		"enterprises": enterprises.duplicate(true),
 		"owners": o,
 		"parcel_tiers": parcel_tiers.duplicate(),
@@ -234,6 +238,8 @@ func to_dict() -> Dictionary:
 
 static func from_dict(d: Dictionary) -> GameState:
 	var s := GameState.new()
+	s.owned_skins = d.get("owned_skins", []).duplicate()
+	s.shop_receipts = d.get("shop_receipts", {}).duplicate()
 	s.empire_tokens = int(d.get("empire_tokens", 0))
 	var soc: Dictionary = d.get("society", {})
 	for k in soc:

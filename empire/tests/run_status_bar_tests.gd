@@ -128,7 +128,7 @@ func _run() -> void:
 	remote._apply_update({"cursor":3, "tick":1, "state":{"empire_tokens":125}}, true)
 	remote._apply_update({"cursor":2, "tick":1, "state":{"empire_tokens":2}}, true)
 	remote.dispose()
-	check(hud._tokens_label.text == "125" and is_instance_valid(game._shop_balance) and game._shop_balance.text == "125", "solde confirmé actualisé dans le HUD et la Boutique")
+	check(hud._tokens_label.text == "125" and game._info_panel is PremiumShop and game._info_panel.token_balance.text == "125", "solde confirmé actualisé dans le HUD et la Boutique")
 	game._go_back()
 	await settle()
 	check(hud._unread_badge.visible, "badge sur la cloche")

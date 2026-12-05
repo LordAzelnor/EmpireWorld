@@ -83,6 +83,8 @@ func submit(command: GameCommand) -> CommandResult:
 				state.society.avatar = avatar
 				_save()
 				result = CommandResult.ok([GameEvent.make("AvatarChanged", {"avatar": avatar}, state.tick)])
+		"BuyPremiumOffer":
+			result = _buy_premium_offer(command)
 		"AcquireParcel":
 			result = _acquire_parcel(command.payload)
 		"PlaceLandBid":
@@ -137,7 +139,7 @@ func submit(command: GameCommand) -> CommandResult:
 			result = _reset()
 		_:
 			result = CommandResult.rejected("unknown_command")
-	if dedupe_commands:
+	if dedupe_commands and result.reason_code != "save_failed":
 		_results_by_command[command.command_id] = result
 	if result.accepted:
 		for e in result.events:
@@ -168,6 +170,70 @@ func _found_society(payload: Dictionary) -> CommandResult:
 		GameEvent.make("SocietyFounded", {"society": state.society.duplicate(true), "enterprise": enterprise.duplicate(true)}, state.tick),
 		GameEvent.make("CashChanged", {"cash": state.cash()}, state.tick),
 	])
+
+
+func _buy_premium_offer(command: GameCommand) -> CommandResult:
+	var offer_id := str(command.payload.get("offer_id", ""))
+	if dedupe_commands and state.shop_receipts.has(command.command_id):
+		if state.shop_receipts[command.command_id] != offer_id:
+			return CommandResult.rejected("command_conflict")
+		var replay := CommandResult.ok()
+		replay.replayed = true
+		return replay
+	if not state.has_society():
+		return CommandResult.rejected("no_society")
+	var offer: Dictionary = {}
+	for entry: Dictionary in _rs.premium_offers:
+		if entry.id == offer_id:
+			offer = entry
+			break
+	if offer.is_empty() or offer.currency != "tokens":
+		return CommandResult.rejected("offer_unavailable")
+	var cost := int(offer.price)
+	if cost <= 0 or command.payload.get("price", -1) != cost:
+		return CommandResult.rejected("offer_changed")
+	var skins := state.owned_skins.duplicate()
+	var employees := state.employees.duplicate()
+	var society := state.society.duplicate()
+	var tokens := state.empire_tokens - cost
+	if offer.rewards.is_empty():
+		return CommandResult.rejected("offer_unavailable")
+	for reward: Dictionary in offer.rewards:
+		var qty := int(reward.qty)
+		if qty <= 0:
+			return CommandResult.rejected("offer_unavailable")
+		match reward.type:
+			"skin":
+				if qty != 1 or str(reward.get("id", "")).is_empty():
+					return CommandResult.rejected("offer_unavailable")
+				if skins.has(reward.id):
+					return CommandResult.rejected("skin_owned")
+				skins.append(reward.id)
+			"employee":
+				if not _rs.family_ids().has(str(reward.get("family", ""))) or str(reward.get("name", "")).is_empty():
+					return CommandResult.rejected("offer_unavailable")
+				for i in qty:
+					var eid := EmployeeRules.next_id(employees, state.listings)
+					employees.append(EmployeeRules.starter(_rs, reward.family, eid, reward.name))
+			"ducats":
+				society.cash += qty * Money.CENTS_PER_UNIT
+			"tokens":
+				tokens += qty
+			_:
+				return CommandResult.rejected("offer_unavailable")
+	if state.empire_tokens < cost:
+		return CommandResult.rejected("insufficient_tokens")
+	var receipts := state.shop_receipts.duplicate()
+	if dedupe_commands:
+		receipts[command.command_id] = offer_id
+	if not _save({"society": society, "empire_tokens": tokens, "owned_skins": skins, "employees": employees, "shop_receipts": receipts}):
+		return CommandResult.rejected("save_failed")
+	state.society = society
+	state.employees = employees
+	state.owned_skins = skins
+	state.empire_tokens = tokens
+	state.shop_receipts = receipts
+	return CommandResult.ok([GameEvent.make("PremiumOfferBought", {"offer_id": offer_id}, state.tick)])
 
 
 func _acquire_parcel(payload: Dictionary) -> CommandResult:
@@ -1710,15 +1776,19 @@ func _new_enterprise(family: String) -> Dictionary:
 
 # --- Sauvegarde ------------------------------------------------------------------
 
-func _save() -> void:
-	if save_path == "" or not load_error.is_empty():
-		return
+func _save(overrides: Dictionary = {}) -> bool:
+	if save_path == "":
+		return true
+	if not load_error.is_empty():
+		return false
 	var temp := save_path + ".tmp"
 	var f: FileAccess = FileAccess.open(temp, FileAccess.WRITE)
 	if f == null:
 		push_warning("Sauvegarde impossible : " + save_path)
-		return
-	var data := {"version": SAVE_VERSION, "world_seed": _seed, "state": state.to_dict()}
+		return false
+	var snapshot_data := state.to_dict()
+	snapshot_data.merge(overrides, true)
+	var data := {"version": SAVE_VERSION, "world_seed": _seed, "state": snapshot_data}
 	if _world.has("retired"):
 		data["retired"] = _world.retired
 	f.store_string(JSON.stringify(data))
@@ -1727,6 +1797,8 @@ func _save() -> void:
 	f.close()
 	if err != OK or DirAccess.rename_absolute(temp, save_path) != OK:
 		push_error("Écriture incomplète de la sauvegarde")
+		return false
+	return true
 
 
 func _load() -> void:

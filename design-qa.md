@@ -79,3 +79,27 @@ Les captures proviennent de fenêtres du client Godot 4.7.2 sous Windows. Les en
 Les changements portent sur [le HUD](empire/ui/hud.gd), [la recherche](empire/ui/search_bar.gd) et [les tests du bandeau](empire/tests/run_status_bar_tests.gd).
 
 final result: passed
+
+## EW-027 · Boutique premium
+
+La maquette de 1 857 × 847 a été comparée côte à côte avec le client Godot à la même résolution, sur l’onglet Packs. Les trois illustrations, les filets et l’ornement proviennent de la maquette. Les onglets, les quantités, les monnaies et les prix sont des contrôles Godot. Le jeu conserve sa carte interactive autour du panneau. [Boutique sur ordinateur](captures/ew-027/boutique-1857x847.png)
+
+La première comparaison a révélé une pièce superposée au prix de l’Atelier, une croix décentrée et des illustrations de hauteurs différentes. La version corrigée centre la croix, sépare le pictogramme du montant et aligne les illustrations et les prix. À 568 × 320, la première disposition laissait moins de 45 pixels de hauteur aux images. Les récompenses du pack occupent désormais deux lignes et les cartes défilent au toucher. Le test vérifie que le glissement dévoile les autres offres sans déclencher d’achat. [Paysage à 740 × 360](captures/ew-027/boutique-740x360.png) · [Paysage à 568 × 320](captures/ew-027/boutique-568x320.png) · [Après le glissement](captures/ew-027/boutique-defilee-568x320.png)
+
+| Vérification exécutée | Résultat |
+| --- | --- |
+| `run_premium_shop_tests` sous Godot 4.7.2 | 0 échec à 568 × 320, 740 × 360, 844 × 390 et 1 857 × 847. Ouverture par les deux accès, cinq filtres, retour aux mêmes coordonnées et au même zoom, confirmation, annulation et refus faute de jetons. [Confirmation d’achat](captures/ew-027/confirmation-740x360.png) |
+| Inventaire et sauvegarde solo | De 120 à 30 jetons pour un seul skin, y compris après un double appui. Un pack de recette combinant quatre types de récompenses a également été relu sur disque. Un échec d’écriture et un skin déjà acquis laissent les soldes et l’équipe intacts. |
+| `server/test/premium_shop.test.js` | 1 scénario réussi avec le serveur Godot, la passerelle Node et PostgreSQL. Deux requêtes simultanées avec le même identifiant produisent un seul achat. Après redémarrage, le compte retrouve 30 jetons et le skin, le second compte garde son propre inventaire. |
+| Suites de régression | `run_tests` 2 071 vérifications, `run_multi_tests` 154 et `run_ui_tests` 488. Le test du bandeau et du portefeuille passe également. |
+
+Les captures proviennent du client natif sous Windows avec entrées tactiles simulées. Les offres en euros affichent « Bientôt disponible ». Le dépôt ne contient pas de prestataire de paiement intégré.
+
+**Fichiers concernés**
+
+- [Catalogue des offres](empire/data/boutique.json) et [chargement des règles](empire/core/data/ruleset.gd).
+- [Fenêtre de boutique](empire/ui/premium_shop.gd), [ressources graphiques](empire/atlas/boutique/), [panneau commun](empire/ui/info_panel.gd) et [raccordement au jeu](main.gd).
+- [État privé du joueur](empire/core/game/game_state.gd) et [commande d’achat et sauvegarde](empire/net/authority/local_authority.gd).
+- [Tests de boutique Godot](empire/tests/run_premium_shop_tests.gd), [tests du bandeau](empire/tests/run_status_bar_tests.gd), [suite d’interface](empire/tests/run_ui_tests.gd) et [test multijoueur PostgreSQL](server/test/premium_shop.test.js).
+
+final result: passed

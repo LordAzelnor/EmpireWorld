@@ -14,8 +14,10 @@ var _title: Label
 var _scroll: ScrollContainer
 
 
-func _init(title: String = "") -> void:
+func _init(title: String = "", standard_layout: bool = true) -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if not standard_layout:
+		return
 	var dim := ModalBackdrop.new()
 	dim.dismissed.connect(closed.emit)
 	dim.color = Color(0.03, 0.06, 0.12, 0.72)

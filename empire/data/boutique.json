@@ -1,0 +1,56 @@
+{
+	"offers": [
+		{
+			"id": "fondateur",
+			"name": "Pack Fondateur",
+			"illustration": "res://empire/atlas/boutique/fondateur.webp",
+			"currency": "eur_cents",
+			"price": 499,
+			"rewards": [
+				{
+					"type": "employee",
+					"qty": 1,
+					"label": "ingénieure",
+					"family": "manufacturing",
+					"name": "Élise Moreau"
+				},
+				{
+					"type": "ducats",
+					"qty": 2000
+				},
+				{
+					"type": "tokens",
+					"qty": 50
+				}
+			]
+		},
+		{
+			"id": "atelier_art_deco",
+			"name": "Atelier Art déco",
+			"illustration": "res://empire/atlas/boutique/atelier_art_deco.webp",
+			"currency": "tokens",
+			"price": 90,
+			"rewards": [
+				{
+					"type": "skin",
+					"id": "atelier_art_deco",
+					"qty": 1,
+					"label": "skin de bâtiment"
+				}
+			]
+		},
+		{
+			"id": "bourse_imperiale",
+			"name": "Bourse impériale",
+			"illustration": "res://empire/atlas/boutique/bourse_imperiale.webp",
+			"currency": "eur_cents",
+			"price": 299,
+			"rewards": [
+				{
+					"type": "tokens",
+					"qty": 250
+				}
+			]
+		}
+	]
+}
