@@ -45,7 +45,6 @@ var _search_slot: Control
 var _parcels_label: Label
 var _modal: Control
 var _tokens_label: Label
-var _top_background: ColorRect
 var _back_button: Button
 var _card: PanelContainer
 var _card_box: VBoxContainer
@@ -147,7 +146,7 @@ func set_energy_text(text: String) -> void:
 	_energy_label.text = text.trim_prefix("Énergie ")
 
 
-## Emplacement de la loupe dans le groupe des actions.
+## Emplacement du bouton de recherche indépendant.
 func search_slot() -> Control:
 	return _search_slot
 
@@ -686,61 +685,101 @@ func _icon_button(kind: UiIcon.Kind, color: Color, px: float, icon_px: float = 0
 func _narrow_status_bar() -> bool:
 	var viewport_size := get_viewport_rect().size
 	var safe_width := UiTheme.safe_rect(viewport_size).size.x
-	return safe_width * UiTheme.window_size().x / maxf(viewport_size.x, 1.0) <= 635.0
+	return safe_width * UiTheme.window_size().x / maxf(viewport_size.x, 1.0) <= 690.0
+
+
+func _build_profile() -> Button:
+	var portrait := HBoxContainer.new()
+	portrait.add_theme_constant_override("separation", 12)
+	_avatar_slot = Control.new()
+	_avatar_slot.custom_minimum_size = Vector2.ONE * UiTheme.fs(56, 36)
+	_avatar_slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	portrait.add_child(_avatar_slot)
+
+	var identity := VBoxContainer.new()
+	identity.alignment = BoxContainer.ALIGNMENT_CENTER
+	identity.add_theme_constant_override("separation", 4)
+	portrait.add_child(identity)
+	_name_label = UiTheme.label("Joueur", UiTheme.fs(22, 12))
+	_name_label.custom_minimum_size.x = UiTheme.fs(190, 57)
+	_name_label.clip_text = true
+	_name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	identity.add_child(_name_label)
+	var progress := HBoxContainer.new()
+	progress.add_theme_constant_override("separation", 8)
+	identity.add_child(progress)
+	_level_label = UiTheme.label("Niv. 1", UiTheme.fs(16, 10), UiTheme.TEXT_SOFT)
+	progress.add_child(_level_label)
+	_xp_bar = ProgressBar.new()
+	_xp_bar.custom_minimum_size = Vector2(UiTheme.fs(100, 24), UiTheme.fs(14, 4))
+	_xp_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_xp_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_xp_bar.show_percentage = false
+	_xp_bar.value = 0.0
+	_xp_bar.add_theme_stylebox_override("background", _flat(Color("#526173"), 7))
+	_xp_bar.add_theme_stylebox_override("fill", _flat(UiTheme.GREEN, 7))
+	progress.add_child(_xp_bar)
+
+	var inset := MarginContainer.new()
+	# Marges du cartouche de profil d’origine.
+	inset.add_theme_constant_override("margin_left", 14)
+	inset.add_theme_constant_override("margin_right", 14)
+	inset.add_theme_constant_override("margin_top", 10)
+	inset.add_theme_constant_override("margin_bottom", 10)
+	inset.add_child(portrait)
+	var player := _resource_button("PlayerPill", "Profil du joueur", "hud_profile", inset, nav_pressed.emit.bind("profile"))
+	player.flat = false
+	UiTheme.atlas_button(player, "secondary", 0, 0)
+	return player
 
 
 func _build_top_bar() -> void:
 	var narrow := _narrow_status_bar()
-	_top_background = ColorRect.new()
-	_top_background.color = Color("#0e2037")
-	add_child(_top_background)
 	_top_bar = HBoxContainer.new()
 	_top_bar.name = "StatusBar"
 	_top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_top_bar)
 	_top_bar.set_anchors_and_offsets_preset(PRESET_TOP_WIDE)
 
-	var profile := HBoxContainer.new()
-	profile.alignment = BoxContainer.ALIGNMENT_CENTER
-	profile.add_theme_constant_override("separation", UiTheme.sp(1) if narrow else UiTheme.fs(12, 4))
-	_avatar_slot = Control.new()
-	_avatar_slot.custom_minimum_size = Vector2.ONE * UiTheme.fs(55, 20 if narrow else 25)
-	_avatar_slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	profile.add_child(_avatar_slot)
-	_name_label = UiTheme.label("Joueur", UiTheme.fs(34, 13))
-	_name_label.clip_text = true
-	_name_label.custom_minimum_size.x = UiTheme.sp(13)
-	_name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	profile.add_child(_name_label)
-	_level_label = UiTheme.label("Niv. 1", UiTheme.fs(29, 10 if narrow else 11), UiTheme.A_TEXT)
-	profile.add_child(_level_label)
-	_xp_bar = ProgressBar.new()
-	_xp_bar.custom_minimum_size = Vector2(UiTheme.fs(76, 13 if narrow else 19), UiTheme.fs(11, 4))
-	_xp_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_xp_bar.show_percentage = false
-	_xp_bar.value = 0.0
-	_xp_bar.add_theme_stylebox_override("background", _flat(Color("#425064"), 5))
-	_xp_bar.add_theme_stylebox_override("fill", _flat(Color("#eac16e"), 5))
-	profile.add_child(_xp_bar)
-	if not UiTheme.compact_mode():
-		var space := Control.new()
-		space.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		profile.add_child(space)
-	var player := _resource_button("PlayerPill", "Profil du joueur", "hud_profile", profile, nav_pressed.emit.bind("profile"))
-	player.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var player := _build_profile()
+	player.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	_top_bar.add_child(player)
-	_top_bar.add_child(_bar_separator())
+	_search_slot = Control.new()
+	_search_slot.name = "SearchSlot"
+	_search_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_search_slot.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_top_bar.add_child(_search_slot)
+	var size_search := func() -> void:
+		var side := UiTheme.tap() if narrow else player.get_combined_minimum_size().y
+		_search_slot.custom_minimum_size = Vector2.ONE * side
+	player.minimum_size_changed.connect(size_search)
+	size_search.call()
 
+	var strip := PanelContainer.new()
+	strip.name = "ResourceStrip"
+	strip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	strip.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	strip.custom_minimum_size.y = UiTheme.tap() if UiTheme.compact_mode() else 76.0
+	var panel := UiTheme.a_box(Color("#0e2037"), UiTheme.OUTLINE, 0, 8, 0)
+	panel.content_margin_top = 0
+	panel.content_margin_bottom = 0
+	strip.add_theme_stylebox_override("panel", panel)
+	_top_bar.add_child(strip)
 	_top_resources = HBoxContainer.new()
-	_top_resources.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_top_resources.size_flags_stretch_ratio = 2.3 if UiTheme.compact_mode() else 2.0
-	_top_bar.add_child(_top_resources)
+	_top_resources.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	strip.add_child(_top_resources)
 	_energy_label = UiTheme.label("—", UiTheme.fs(34, 11 if narrow else 12))
 	_energy_label.name = "EnergyLabel"
 	_parcels_label = UiTheme.label("0", UiTheme.fs(34, 11 if narrow else 12))
 	_money_label = UiTheme.label("—", UiTheme.fs(35, 11 if narrow else 13))
 	_tokens_label = UiTheme.label("0", UiTheme.fs(35, 11 if narrow else 13), Color("#eac16e"))
+	if narrow:
+		# Sur les petits téléphones, resserrer les chiffres garde les centimes et les cibles de 44 unités.
+		var figures := FontVariation.new()
+		figures.base_font = UiTheme.bold_font()
+		figures.spacing_glyph = -UiTheme.sp(0.8)
+		for label: Label in [_energy_label, _money_label, _tokens_label]:
+			label.add_theme_font_override("font", figures)
 	var icon_side := UiTheme.fs(40, 13 if narrow else 16)
 	_top_resources.add_child(_resource_button("EnergyPill", "Énergie", "hud_energy", _counter(UiIcon.make(UiIcon.Kind.BOLT, icon_side), _energy_label), energy_pressed.emit))
 	_top_resources.add_child(_resource_button("ParcelPill", "Mes parcelles", "hud_parcels", _counter(UiIcon.make(UiIcon.Kind.PIN, icon_side), _parcels_label), properties_pressed.emit))
@@ -753,19 +792,9 @@ func _build_top_bar() -> void:
 	_top_resources.add_child(_resource_button("EmpireTokens", "Jetons d’Empire · Boutique", "hud_tokens", premium, nav_pressed.emit.bind("shop")))
 	for counter: Control in _top_resources.get_children():
 		counter.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_top_bar.add_child(_bar_separator())
-
-	var actions := HBoxContainer.new()
-	actions.add_theme_constant_override("separation", UiTheme.fs(16, 1))
-	_top_bar.add_child(actions)
-	_search_slot = Control.new()
-	_search_slot.name = "SearchSlot"
-	_search_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_search_slot.custom_minimum_size.x = _top_action_size()
-	actions.add_child(_search_slot)
 	var mail := _top_action(UiIcon.Kind.BELL, "Notifications", "notifications")
 	mail.name = "NotificationsButton"
-	actions.add_child(mail)
+	_top_resources.add_child(mail)
 	_unread_badge = UiTheme.a_label("", UiTheme.fs(16, 10), Color.WHITE, true)
 	_unread_badge.add_theme_stylebox_override("normal", UiTheme.a_box(UiTheme.RED, UiTheme.RED, 0, 32, 2))
 	_unread_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -774,7 +803,11 @@ func _build_top_bar() -> void:
 	_unread_badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_unread_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_unread_badge.hide()
-	actions.add_child(_top_action(UiIcon.Kind.GEAR, "Paramètres", "settings"))
+	_top_resources.add_child(_top_action(UiIcon.Kind.GEAR, "Paramètres", "settings"))
+	for index in range(_top_resources.get_child_count() - 1, 0, -1):
+		var divider := _bar_separator()
+		_top_resources.add_child(divider)
+		_top_resources.move_child(divider, index)
 	resized.connect(_fit_status_bar)
 	_fit_status_bar()
 
@@ -804,15 +837,13 @@ func _fit_status_bar() -> void:
 	var compact := UiTheme.compact_mode()
 	var narrow := _narrow_status_bar()
 	var margin := UiTheme.sp(2 if narrow else 5) if compact else 40
-	_top_bar.add_theme_constant_override("separation", UiTheme.sp(1 if narrow else 3) if compact else 22)
-	_top_resources.add_theme_constant_override("separation", UiTheme.sp(0 if narrow else 2) if compact else 20)
+	var gap := UiTheme.sp(2 if narrow else 5) if compact else clampi(roundi(size.x * 0.04), 16, 100)
+	_top_bar.add_theme_constant_override("separation", gap)
+	_top_resources.add_theme_constant_override("separation", 0 if compact else 10)
 	_top_bar.offset_left = margin
 	_top_bar.offset_right = -margin
-	_top_bar.offset_top = 0
-	_top_bar.offset_bottom = UiTheme.tap() if compact else 76.0
-	# Le contenu du HUD respecte la zone sûre ; son fond couvre aussi les encoches.
-	_top_background.position = -global_position
-	_top_background.size = Vector2(get_viewport_rect().size.x, global_position.y + _top_bar.offset_bottom)
+	_top_bar.offset_top = UiTheme.sp(2) if compact else 12
+	_top_bar.offset_bottom = _top_bar.offset_top + _top_bar.get_combined_minimum_size().y
 
 
 ## Total de notifications non lues, sur la cloche.

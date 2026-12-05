@@ -9,6 +9,38 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 
+func top_blocks() -> Array[Rect2]:
+	var profile: Control = hud.find_child("PlayerPill", true, false)
+	var strip: Control = hud.find_child("ResourceStrip", true, false)
+	return [profile.get_global_rect(), game._search._glass.get_global_rect(), strip.get_global_rect()]
+
+
+func check_top_layout() -> void:
+	var blocks := top_blocks()
+	var profile := blocks[0]
+	var search := blocks[1]
+	var strip := blocks[2]
+	var safe := hud.get_global_rect()
+	for rect: Rect2 in blocks:
+		check(safe.encloses(rect), "bloc entièrement dans la zone sûre · " + str(rect))
+		check(absf(rect.position.y - profile.position.y) <= 1, "trois blocs alignés en haut")
+	check(profile.end.x < search.position.x and search.end.x < strip.position.x, "carte visible entre les trois blocs")
+	check(search.size.x >= UiTheme.tap() - 1 and search.size.y >= UiTheme.tap() - 1, "cible tactile de la loupe")
+	check(hud.search_slot().get_global_rect().is_equal_approx(search), "bouton de recherche à son emplacement réservé")
+	var portrait: Rect2 = hud._avatar_slot.get_global_rect()
+	var name_rect: Rect2 = hud._name_label.get_global_rect()
+	var level: Rect2 = hud._level_label.get_global_rect()
+	var xp: Rect2 = hud._xp_bar.get_global_rect()
+	check(portrait.size.is_equal_approx(Vector2.ONE * UiTheme.fs(56, 36)) and name_rect.size.x >= UiTheme.fs(190, 57), "dimensions du profil d’origine")
+	check(portrait.end.x <= name_rect.position.x and name_rect.end.y <= level.position.y, "avatar à gauche, pseudo en première ligne")
+	check(level.end.x <= xp.position.x and absf(level.get_center().y - xp.get_center().y) < 2, "niveau et XP en deuxième ligne")
+	var last_x := strip.position.x
+	for item: Control in [hud._energy_label, hud._parcels_label, hud._money_label, hud._tokens_label, hud.find_child("NotificationsButton", true, false), hud.find_child("Settings", true, false)]:
+		var rect := item.get_global_rect()
+		check(strip.encloses(rect) and rect.position.x >= last_x, "ordre du bandeau · " + str(item.name))
+		last_x = rect.end.x
+
+
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
 	if "--captures" in args:
@@ -44,7 +76,7 @@ func _run() -> void:
 			check(buy.accepted and build.accepted, "terrain et champ pour vérifier la réserve d’énergie")
 			break
 	check(st.owned_count() == 1 and not st.buildings.is_empty(), "parcelle équipée")
-	st.society.merge({"level":4, "avatar":1, "xp":50, "cash":164403}, true)
+	st.society.merge({"level":4, "avatar":1, "xp":roundi(auth._rs.xp_to_next(4)*0.65), "cash":164403}, true)
 	st.energy_ready = true
 	st.energy_pool = EnergyRules.total_cap_milli(auth._rs, st)
 	game._refresh_all()
@@ -58,6 +90,8 @@ func _run() -> void:
 	game._notifications.push("event", "Production terminée", "Champ de blé")
 	await settle()
 	await snap("bandeau-%dx%d" % [root.size.x, root.size.y])
+	check_top_layout()
+	var initial := top_blocks()
 	var bar: Rect2 = hud._top_bar.get_global_rect()
 	var filter: ParcelFilter = hud.parcel_filter()
 	check(absf(filter._button.get_global_rect().get_center().x - bar.get_center().x) < 2, "filtre centré")
@@ -67,10 +101,21 @@ func _run() -> void:
 	filter.close()
 	await press(game._search._glass)
 	check(game._search.field().is_visible_in_tree() and game._search.field().has_focus(), "loupe ouvre la recherche")
-	check(bar == hud._top_bar.get_global_rect(), "barre immobile pendant la recherche")
+	check(initial == top_blocks(), "trois blocs immobiles à l’ouverture de la recherche")
+	game._search.set_text("agri")
+	await create_timer(0.35).timeout
+	await settle()
+	check(game._search.state() == "results" and game._search._drop.is_visible_in_tree(), "résultats de recherche affichés")
+	check(initial == top_blocks(), "trois blocs immobiles après les résultats")
+	await snap("recherche-%dx%d" % [root.size.x, root.size.y])
+	await press(game._search.find_child("Group_parcels", true, false))
+	check(game._search.is_modal_open() and initial == top_blocks(), "liste complète ouverte sans déplacement")
 	game._go_back()
 	await settle()
-	check(game._search._glass.is_visible_in_tree(), "retour à la loupe")
+	if game._search.field().is_visible_in_tree():
+		game._go_back()
+		await settle()
+	check(not game._search.is_modal_open() and not game._search.field().is_visible_in_tree() and initial == top_blocks(), "retour à la carte avec la loupe en place")
 	for entry in [["PlayerPill", "Profil"], ["EmpireTokens", "Boutique"], ["Settings", "Paramètres"]]:
 		await press(hud.find_child(entry[0], true, false))
 		check(is_instance_valid(game._info_panel) and game._info_panel.title_text() == entry[1], "action du bandeau · " + str(entry[1]))
@@ -97,14 +142,19 @@ func _run() -> void:
 	st.empire_tokens = 123456789
 	game._refresh_all()
 	await settle()
+	check_top_layout()
+	check(hud._money_label.text == Money.amount(st.cash()) and hud._tokens_label.text == Money.grouped(st.empire_tokens), "soldes longs exacts")
+	var strip := top_blocks()[2]
 	var safe := hud.get_global_rect()
 	for ctrl: Control in hud._top_bar.find_children("*", "Button", true, false):
 		var rect := ctrl.get_global_rect()
 		check(safe.encloses(rect) and rect.size.x >= UiTheme.tap() - 1 and rect.size.y >= UiTheme.tap() - 1, "zone tactile · " + str(ctrl.name))
 	for label: Label in [hud._tokens_label, hud._money_label, hud._energy_label, hud._parcels_label]:
 		check(safe.encloses(label.get_global_rect()) and label.size.x >= label.get_minimum_size().x, "chiffres entiers visibles · " + label.text)
-		check(absf(label.get_global_rect().get_center().y - bar.get_center().y) < 2, "compteur aligné · " + label.text)
+		check(absf(label.get_global_rect().get_center().y - strip.get_center().y) < 2, "compteur aligné · " + label.text)
 	check(hud._name_label.text_overrun_behavior == TextServer.OVERRUN_TRIM_ELLIPSIS and hud._name_label.size.x > 0, "le pseudo conserve un espace et une ellipse")
 	await snap("grands-soldes-%dx%d" % [root.size.x, root.size.y])
-	print("EW025 ", root.size, " · ", errors, " échec(s)")
+	await press(hud.find_child("Settings", true, false))
+	check(is_instance_valid(game._info_panel) and game._info_panel.title_text() == "Paramètres", "paramètres accessibles avec les grands soldes")
+	print("EW026 ", root.size, " · ", errors, " échec(s)")
 	quit(1 if errors else 0)

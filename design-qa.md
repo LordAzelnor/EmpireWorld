@@ -61,3 +61,21 @@ Les illustrations, les icônes de navigation et les pictogrammes proviennent du 
 Les gestes tactiles ont été simulés dans des fenêtres Godot et Firefox sur Linux. La prise en main sur téléphone physique reste à vérifier.
 
 final result: passed
+
+## EW-026 · Profil, recherche et compteurs
+
+En 1 859 × 846, le bandeau du jeu reprend les trois blocs de la maquette. Le profil utilise les dimensions de la version précédant EW-025 pour l’avatar, le pseudo et la deuxième ligne avec le niveau et la jauge d’XP. La loupe dispose de son propre bouton. Le fond bleu nuit commence au compteur d’énergie et s’étend jusqu’aux paramètres. Le filtre reste centré sur la carte. [Capture sur ordinateur](captures/ew-026/bandeau-1859x846.png) · [Capture en paysage à 740 × 360](captures/ew-026/bandeau-740x360.png)
+
+À 568 × 320, la première version repoussait les paramètres au bord de l’écran avec deux soldes longs. L’espacement des chiffres a été réduit sur les petits écrans. Les montants de 1 234 567 890,12 ducats et 123 456 789 pièces premium restent entièrement lisibles et le bouton Paramètres répond au toucher. La recherche affiche les suggestions puis les résultats en gardant les trois blocs à leur position. [Soldes longs à 568 × 320](captures/ew-026/grands-soldes-568x320.png) · [Recherche à 740 × 360](captures/ew-026/recherche-740x360.png)
+
+| Vérification | Résultat |
+| --- | --- |
+| `run_status_bar_tests` | 0 échec à 568 × 320, 640 × 360, 740 × 360, 844 × 390 et 1 859 × 846. La simulation Android à 2 400 × 1 080 et 480 dpi passe également. |
+| `run_ui_tests` | 488 vérifications d’interface réussies à chaque exécution, sur ordinateur et en paysage mobile. |
+| `run_parcel_mobile_tests` et `run_continent_selector_tests` | 0 échec, respectivement à 740 × 360 et 844 × 390. |
+
+Les captures proviennent de fenêtres du client Godot 4.7.2 sous Windows. Les entrées tactiles et la densité Android ont été simulées. Les exécutions sans fenêtre ont signalé un problème de lecture du magasin de certificats Windows et ont terminé leurs vérifications.
+
+Les changements portent sur [le HUD](empire/ui/hud.gd), [la recherche](empire/ui/search_bar.gd) et [les tests du bandeau](empire/tests/run_status_bar_tests.gd).
+
+final result: passed

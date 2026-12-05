@@ -1,6 +1,6 @@
 class_name SearchBar
 extends Control
-## Loupe du bandeau. Un clic,
+## Bouton de recherche du HUD. Un clic,
 ## le focus clavier ou un toucher l'active et déplie les suggestions (quatre groupes : nombre de résultats + aperçus).
 ## Choisir un groupe OU un aperçu ouvre la modale de TOUS les résultats de la famille.
 ## Recherche asynchrone : ~200 ms après la dernière frappe ; seule la dernière requête met à jour un champ encore ouvert.
@@ -12,7 +12,7 @@ signal modal_changed()
 const DEBOUNCE_S: float = 0.2
 
 var provider: Callable = Callable()
-var anchor: Control = null          # emplacement réservé dans la barre du HUD (le champ y est centré)
+var anchor: Control = null          # emplacement stable du bouton entre profil et compteurs
 
 var _bar: PanelContainer
 var _edit: LineEdit
@@ -37,22 +37,19 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_bar = PanelContainer.new()
 	_bar.name = "Bar"
+	_bar.add_theme_stylebox_override("panel", UiTheme.a_box(UiTheme.A_PANEL, UiTheme.A_FOCUS, 0, 4, UiTheme.sp(6)))
 	_bar.mouse_filter = Control.MOUSE_FILTER_PASS
 	add_child(_bar)
-	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 10)
-	_bar.add_child(h)
 	_glass = _Glass.new()
-	_glass.flat = true
+	UiTheme.atlas_button(_glass, "secondary", 0, 0)
 	_glass.tooltip_text = "Rechercher"
 	_glass.accessibility_name = "Rechercher"
-	_glass.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_glass.pressed.connect(func() -> void:
 		_active = true
 		_apply_layout()
 		_edit.grab_focus()
 		_edit.edit())
-	h.add_child(_glass)
+	add_child(_glass)
 	_edit = LineEdit.new()
 	_edit.name = "Field"
 	_edit.placeholder_text = "Rechercher"
@@ -69,7 +66,7 @@ func _ready() -> void:
 	_edit.focus_entered.connect(_on_focus_in)
 	_edit.focus_exited.connect(_on_focus_out)
 	_edit.gui_input.connect(_on_edit_input)
-	h.add_child(_edit)
+	_bar.add_child(_edit)
 	_drop = PanelContainer.new()
 	_drop.name = "Suggestions"
 	_drop.visible = false
@@ -108,16 +105,9 @@ func _bar_h() -> float:
 func _apply_layout() -> void:
 	if _bar == null:
 		return
-	var expanded := _active or _modal != null
-	var width := _bar_h()
-	if expanded:
-		width = UiTheme.sp(UiTheme.window_size().x * 0.9) if _compact() else 590.0
-		_bar.add_theme_stylebox_override("panel", UiTheme.a_box(UiTheme.A_PANEL, UiTheme.A_FOCUS, 0, 4, UiTheme.sp(6)))
-	else:
-		_bar.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
-	_glass.visible = not expanded
-	_edit.visible = expanded
+	_bar.visible = _active or _modal != null
 	_edit.add_theme_font_size_override("font_size", UiTheme.fs(22, 14))
+	var width: float = UiTheme.sp(UiTheme.window_size().x * 0.9) if _compact() else 590.0
 	_bar.custom_minimum_size = Vector2(width, _bar_h())
 	_bar.size = _bar.custom_minimum_size
 	_follow_anchor()
@@ -125,16 +115,19 @@ func _apply_layout() -> void:
 
 
 func _follow_anchor() -> void:
-	if _bar == null:
+	if not is_instance_valid(anchor) or not anchor.is_inside_tree():
+		_glass.hide()
 		return
-	var vp: Vector2 = get_viewport_rect().size
-	var cx: float = vp.x * 0.5
-	var top: float = 18.0 * (UiTheme.design_k() if _compact() else 1.0)
-	if anchor != null and is_instance_valid(anchor) and anchor.is_inside_tree():
-		var r: Rect2 = anchor.get_global_rect()
-		cx = r.position.x + r.size.x * 0.5
-		top = r.end.y + UiTheme.sp(3) if _active or _modal != null else r.position.y + maxf((r.size.y - _bar_h()) * 0.5, 0.0)
-	if _compact() and (_active or _modal != null):
+	_glass.show()
+	var r := anchor.get_global_rect()
+	_glass.position = r.position
+	_glass.size = r.size
+	if not _bar.visible:
+		return
+	var vp := get_viewport_rect().size
+	var cx := r.get_center().x
+	var top := r.end.y + UiTheme.sp(3)
+	if _compact():
 		cx = vp.x * 0.5
 	var w: float = _bar.size.x
 	var x: float = clampf(cx - w * 0.5, 4.0, maxf(vp.x - w - 4.0, 4.0))
@@ -253,9 +246,9 @@ func field() -> LineEdit:
 	return _edit
 
 
-## Conteneur visible de la barre (cible du tutoriel).
+## Bouton visible de recherche (cible du tutoriel).
 func bar_control() -> Control:
-	return _bar
+	return _glass
 
 
 func state() -> String:
@@ -480,7 +473,7 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseButton and (event as InputEventMouseButton).pressed:
 		var p: Vector2 = (event as InputEventMouseButton).global_position
-		if not _bar.get_global_rect().has_point(p) and not (_drop.visible and _drop.get_global_rect().has_point(p)):
+		if not _glass.get_global_rect().has_point(p) and not _bar.get_global_rect().has_point(p) and not (_drop.visible and _drop.get_global_rect().has_point(p)):
 			_drop.visible = false
 			_active = false
 			if _edit.has_focus():
@@ -497,5 +490,5 @@ class _Glass extends Button:
 	func _draw() -> void:
 		var r: float = minf(size.x, size.y) * 0.35
 		var c: Vector2 = size * 0.5 - Vector2(r * 0.15, r * 0.15)
-		draw_arc(c, r * 0.55, 0.0, TAU, 24, UiTheme.A_TEXT, maxf(r * 0.16, 2.0), true)
-		draw_line(c + Vector2(r * 0.4, r * 0.4), c + Vector2(r * 0.85, r * 0.85), UiTheme.A_TEXT, maxf(r * 0.2, 2.5), true)
+		draw_arc(c, r * 0.55, 0.0, TAU, 24, UiTheme.A_ACTION, maxf(r * 0.16, 2.0), true)
+		draw_line(c + Vector2(r * 0.4, r * 0.4), c + Vector2(r * 0.85, r * 0.85), UiTheme.A_ACTION, maxf(r * 0.2, 2.5), true)
