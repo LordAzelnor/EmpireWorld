@@ -1,5 +1,7 @@
 extends SceneTree
 ## Lancer en paysage avec --resolution 740x360 ou 844x390. -- --captures enregistre les trois vues.
+## Pour le cas Android haute densité : --resolution 2400x1080 -- --android-480dpi.
+## En mode headless, la fenêtre simulée fait 740x360 par défaut ou 844x390 avec -- --844x390.
 
 var failures := PackedStringArray()
 var game: Node
@@ -85,7 +87,7 @@ func details(view: ParcelView) -> void:
 
 func layout(view: ParcelView) -> void:
 	var mobile := view._mobile
-	var zoom := root.get_final_transform().get_scale()
+	var zoom := root.get_final_transform().get_scale() / UiTheme.pixel_ratio()
 	for b: Button in mobile.find_children("*", "Button", true, false):
 		if b.is_visible_in_tree():
 			var real_size := b.size * zoom
@@ -102,6 +104,19 @@ func button_named(parent: Node, caption: String) -> Button:
 
 
 func _run() -> void:
+	var options := OS.get_cmdline_user_args()
+	if DisplayServer.get_name() == "headless":
+		# Le serveur sans écran ignore l’option moteur --resolution.
+		root.size = Vector2i(844, 390) if "--844x390" in options else Vector2i(740, 360)
+		if "--android-480dpi" in options:
+			root.size = Vector2i(2400, 1080)
+	if "--android-480dpi" in options:
+		# Même modèle de métriques que l’APK en paysage : le moteur annonce 1,8,
+		# mais le système utilise 480 dpi, soit 3 pixels par unité logique.
+		UiTheme._pixel_ratio = UiTheme._android_density_ratio(480, 1.8)
+		check(UiTheme.window_size().is_equal_approx(Vector2(800, 360)), "Android 2400 × 1080 à 480 dpi → 800 × 360")
+		check(is_equal_approx(UiTheme._android_density_ratio(420, 1.8), 2.625), "densité Android intermédiaire")
+		check(is_equal_approx(UiTheme._android_density_ratio(0, 1.8), 1.8), "repli si la densité est indisponible")
 	root.get_node("Authority").online_default = false
 	root.get_node("GameSettings").values.show_tutorial = false
 	game = load("res://main.tscn").instantiate()

@@ -278,16 +278,29 @@ static func physical_window_size() -> Vector2:
 
 static var _pixel_ratio: float = 0.0
 
+## Android expose la densité logique du système en dpi (160 dpi = 1 dp par pixel).
+## screen_get_scale() est bridé par la hauteur du rendu, notamment en paysage.
+static func _android_density_ratio(density_dpi: int, fallback: float) -> float:
+	return float(density_dpi) / 160.0 if density_dpi > 0 else maxf(1.0, fallback)
+
+
 ## Pixels physiques par unité logique sur le Web et les téléphones à haute densité.
 static func pixel_ratio() -> float:
-	if _pixel_ratio <= 0.0:
+	if _pixel_ratio > 0.0:
+		return _pixel_ratio
+	if OS.has_feature("web"):
+		var r: Variant = JavaScriptBridge.eval("window.devicePixelRatio || 1", true)
+		_pixel_ratio = clampf(float(r), 1.0, 4.0) if r is float or r is int else 1.0
+	elif OS.has_feature("android"):
+		var dpi := DisplayServer.screen_get_dpi()
+		var ratio := _android_density_ratio(dpi, DisplayServer.screen_get_scale())
+		if dpi > 0:
+			_pixel_ratio = ratio
+		return ratio
+	elif OS.has_feature("mobile"):
+		_pixel_ratio = maxf(1.0, DisplayServer.screen_get_scale())
+	else:
 		_pixel_ratio = 1.0
-		if OS.has_feature("web"):
-			var r: Variant = JavaScriptBridge.eval("window.devicePixelRatio || 1", true)
-			if (r is float or r is int) and float(r) >= 1.0:
-				_pixel_ratio = minf(float(r), 4.0)
-		elif OS.has_feature("mobile"):
-			_pixel_ratio = maxf(1, DisplayServer.screen_get_scale())
 	return _pixel_ratio
 
 
