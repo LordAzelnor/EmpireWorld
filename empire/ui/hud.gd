@@ -60,7 +60,7 @@ var _nav_row: HBoxContainer
 var _nav_buttons: Dictionary = {}
 var _base_nav := "map"
 var _nav_badges: Dictionary = {}
-var _zoom_col: VBoxContainer
+var _zoom_col: GridContainer
 var _help_slot: VBoxContainer = null
 var _card_pid := -1
 var _terrain_details_open := false
@@ -84,7 +84,9 @@ func _ready() -> void:
 	_build_connection_banner()
 	_build_version_label()
 	_build_shop_tab()
+	resized.connect(_fit_preview, CONNECT_DEFERRED)
 	get_viewport().size_changed.connect(_fit_parcel_safe_area)
+	_fit_parcel_safe_area()
 
 
 # --- API ---------------------------------------------------------------------
@@ -231,7 +233,16 @@ func _s(px: float) -> int:
 func _layout_card(docked: bool) -> void:
 	_measure()
 	_parcel_card = docked
-	if docked:
+	if docked and _compact and UiTheme.window_size().aspect() > 1:
+		var w := roundf(size.x * 0.33)
+		_card.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+		_card.custom_minimum_size = Vector2(w, 0)
+		_card.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+		_card.grow_vertical = Control.GROW_DIRECTION_BEGIN
+		_card.offset_right = -_s(5)
+		_card.offset_left = _card.offset_right - w
+		_card.offset_bottom = _nav_row.position.y - size.y - _s(4)
+	elif docked:
 		var w: float = 360.0 * _k if _compact else 570.0
 		_card.custom_minimum_size = Vector2(w, 0)
 		_card.anchor_left = 1.0
@@ -308,7 +319,8 @@ func show_parcel(info: Dictionary) -> void:
 	var pid: int = int(info["id"])
 	var owned_here: bool = bool(info.get("owned", false))
 	var action: String = str(info.get("action", "blocked"))
-	_card.add_theme_stylebox_override("panel", UiTheme.a_box(UiTheme.A_PANEL, UiTheme.A_BORDER, 0, 4, _s(16)))
+	var narrow := _compact and UiTheme.window_size().aspect() > 1
+	_card.add_theme_stylebox_override("panel", UiTheme.a_box(UiTheme.A_PANEL, UiTheme.A_BORDER, 0, 4, _s(7 if narrow else 16)))
 	_card_box.add_theme_constant_override("separation", _s(4 if _compact else 8))
 	# --- zone défilante : métier, parcelle, disponibilité, détails
 	var scroll := ScrollContainer.new()
@@ -321,13 +333,16 @@ func show_parcel(info: Dictionary) -> void:
 	_card_box.add_child(scroll)
 	var pad := MarginContainer.new()
 	pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	pad.add_theme_constant_override("margin_right", _s(12 if _compact else 20))
+	pad.add_theme_constant_override("margin_right", _s(3 if narrow else (12 if _compact else 20)))
 	scroll.add_child(pad)
 	var body := ParcelLandscape.new()
 	body.landscape = ParcelLandscape.for_parcel(pid, int(info.get("biome_id", -1)))
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.add_theme_constant_override("separation", _s(3 if _compact else 12))
 	pad.add_child(body)
+	var art := body.landscape
+	if narrow:
+		body.landscape = null
 	if body.landscape != null:
 		var theme := Theme.new()
 		theme.set_color("font_outline_color", "Label", UiTheme.A_BG)
@@ -340,6 +355,15 @@ func show_parcel(info: Dictionary) -> void:
 	cl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	top.add_child(cl)
+	if narrow and art != null:
+		var thumb := TextureRect.new()
+		thumb.name = "BiomePreview"
+		thumb.texture = art
+		thumb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		thumb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		thumb.custom_minimum_size = Vector2(_s(45), _s(22))
+		thumb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		top.add_child(thumb)
 	var close: Button = Button.new()
 	close.text = "✕"
 	close.tooltip_text = "Fermer la fiche"
@@ -350,7 +374,7 @@ func show_parcel(info: Dictionary) -> void:
 	close.visible = not _compact   # écran compact : on referme par la carte, le menu ou Retour
 	top.add_child(close)
 	var heading := str(info.get("short_title", info.title)) if _compact else str(info.title)
-	var tl: Label = UiTheme.a_label(heading, _s(22 if _compact else 52), UiTheme.A_TEXT, true)
+	var tl: Label = UiTheme.a_label(heading, _s(16 if narrow else (22 if _compact else 52)), UiTheme.A_TEXT, true)
 	tl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.add_child(tl)
 	# disponibilité : pictogramme + texte (information, pas un bouton)
@@ -378,15 +402,22 @@ func show_parcel(info: Dictionary) -> void:
 	if not _compact:
 		body.add_child(srow)
 	# bâtiments : phrase courte + détail à la demande
+	var details := VBoxContainer.new()
+	var extended := details if narrow else body
 	var buildings: Array = info.get("adapted", [])
 	for bonus: String in info.get("bonuses", []):
 		var bonus_label := UiTheme.a_label(bonus, _s(13 if _compact else 22), UiTheme.A_ACTION, true)
 		bonus_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		body.add_child(bonus_label)
+		extended.add_child(bonus_label)
 	var built: Dictionary = info.get("building", {})
 	if owned_here and not built.is_empty():
-		body.add_child(_a_row("Bâtiment", str(built["name"])))
-		body.add_child(_a_row("État", str(built["status"])))
+		if narrow:
+			var activity := UiTheme.a_label("%s · %s" % [built.name, built.status], _s(13), UiTheme.A_TEXT)
+			activity.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			body.add_child(activity)
+		else:
+			body.add_child(_a_row("Bâtiment", str(built["name"])))
+			body.add_child(_a_row("État", str(built["status"])))
 		var bar := ProgressBar.new()
 		bar.custom_minimum_size = Vector2(0, _s(6))
 		bar.show_percentage = false
@@ -395,24 +426,23 @@ func show_parcel(info: Dictionary) -> void:
 		bar.add_theme_stylebox_override("background", _flat(UiTheme.A_BG, 2))
 		bar.add_theme_stylebox_override("fill", _flat(UiTheme.A_ACTION, 2))
 		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		body.add_child(bar)
+		extended.add_child(bar)
 		var recipe_font := _s(12 if _compact else 20)
 		if built.get("recipe", {}).is_empty():
 			var rt := UiTheme.a_label(str(built["recipe_text"]), recipe_font, UiTheme.A_SOFT)
 			rt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			body.add_child(rt)
+			extended.add_child(rt)
 		else:
-			body.add_child(ProductPortrait.recipe(built.recipe, built.recipe_suffix, recipe_font))
-		body.add_child(_a_row("Équipe", "%s · niveau %d" % [str(built.get("team_text", "")), int(built.get("level", 1))]))
+			extended.add_child(ProductPortrait.recipe(built.recipe, built.recipe_suffix, recipe_font))
+		extended.add_child(_a_row("Équipe", "%s · niveau %d" % [str(built.get("team_text", "")), int(built.get("level", 1))]))
 	elif not buildings.is_empty():
-		body.add_child(UiTheme.a_label("Bâtiments adaptés", _s(12 if _compact else 20), UiTheme.A_SOFT, true))
+		extended.add_child(UiTheme.a_label("Bâtiments adaptés", _s(12 if _compact else 20), UiTheme.A_SOFT, true))
 		var bl := UiTheme.a_label(str(info.recommendation), _s(16 if _compact else 24), UiTheme.A_TEXT, true)
 		bl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		body.add_child(bl)
+		extended.add_child(bl)
 	if _compact:
 		body.add_child(srow)
 	# détails du terrain (repliés sur écran compact)
-	var details := VBoxContainer.new()
 	details.add_theme_constant_override("separation", _s(4))
 	details.visible = not _compact or _terrain_details_open
 	body.add_child(details)
@@ -460,6 +490,8 @@ func show_parcel(info: Dictionary) -> void:
 		_terrain_details_open = details.visible
 		toggle.text = "Masquer les détails ‹" if details.visible else "Détails du terrain ›")
 	body.add_child(toggle)
+	if narrow:
+		body.move_child(toggle, details.get_index())
 	# --- aide (emplacement réel du layout) puis actions
 	_help_slot = VBoxContainer.new()
 	_help_slot.add_theme_constant_override("separation", 0)
@@ -481,8 +513,30 @@ func show_parcel(info: Dictionary) -> void:
 				var lock: Button = _a_action(str(info["blocked_text"]), "", UiIcon.Kind.LOCK, "locked", min_h, Callable(), "locked")
 				lock.disabled = true
 				actions.add_child(lock)
-	_pop()
+	if narrow:
+		# La barre d’actions reste fixe. Seul le résumé et ses détails peuvent défiler.
+		body.minimum_size_changed.connect(_fit_preview, CONNECT_DEFERRED)
+		_card_box.minimum_size_changed.connect(_fit_preview, CONNECT_DEFERRED)
+		_fit_preview.call_deferred()
+	if not same_parcel or not _card.visible:
+		_pop()
 	card_changed.emit()
+
+
+func _fit_preview() -> void:
+	if not _parcel_card or not is_instance_valid(_terrain_scroll) or not _card_box.is_ancestor_of(_terrain_scroll):
+		return
+	if not UiTheme.compact_mode() or UiTheme.window_size().aspect() <= 1:
+		return
+	var bottom := _nav_row.position.y - _s(4)
+	var max_height := maxf(_s(96), bottom - (top_inset() - global_position.y) - _s(4))
+	var content := _terrain_scroll.get_child(0) as Control
+	var height := minf(max_height, _card.get_combined_minimum_size().y + content.get_combined_minimum_size().y + _s(3))
+	_card.offset_right = -_s(5)
+	_card.custom_minimum_size.x = roundf(size.x * 0.33)
+	_card.offset_left = _card.offset_right - _card.custom_minimum_size.x
+	_card.offset_bottom = bottom - size.y
+	_card.offset_top = _card.offset_bottom - height
 
 
 func _add_construction_rows(parent: Control, rows: Array) -> void:
@@ -497,6 +551,10 @@ func _a_row(key: String, value: String) -> HBoxContainer:
 	kl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	r.add_child(kl)
 	var vl: Label = UiTheme.a_label(value, _s(12 if _compact else 21), UiTheme.A_TEXT, true)
+	if _compact:
+		vl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		vl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		kl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	r.add_child(vl)
 	return r
@@ -912,7 +970,7 @@ func set_parcel_mode(on: bool) -> void:
 
 func _fit_parcel_safe_area() -> void:
 	var full := get_viewport_rect().size
-	var safe := UiTheme.safe_rect(full) if _parcel_mode and UiTheme.compact_mode() else Rect2(Vector2.ZERO, full)
+	var safe := UiTheme.safe_rect(full) if UiTheme.compact_mode() else Rect2(Vector2.ZERO, full)
 	offset_left = safe.position.x
 	offset_top = safe.position.y
 	offset_right = safe.end.x - full.x
@@ -984,7 +1042,7 @@ func _draw() -> void:
 
 
 func _build_zoom() -> void:
-	var col := VBoxContainer.new()
+	var col := GridContainer.new()
 	_zoom_col = col
 	UiTheme.ignore_mouse(col)
 	col.add_theme_constant_override("separation", 12)
@@ -1002,6 +1060,7 @@ func _build_zoom() -> void:
 	var legend_btn := Button.new()
 	legend_btn.custom_minimum_size = Vector2(zp, zp)
 	UiTheme.style_button(legend_btn, UiTheme.PURPLE, 20)
+	legend_btn.name = "MapLegend"
 	legend_btn.text = "?"
 	legend_btn.add_theme_font_size_override("font_size", UiTheme.fs(34, 16))
 	legend_btn.pressed.connect(toggle_legend)
@@ -1019,26 +1078,22 @@ func _build_zoom() -> void:
 	col.offset_right = 24.0
 	col.offset_top = -24.0
 	col.offset_bottom = -24.0
-	var gap := Control.new()
-	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	col.add_child(gap)
 	var arrange := func() -> void:
 		var landscape := UiTheme.compact_mode() and UiTheme.window_size().aspect() > 1
-		var side := UiTheme.fs(70, 35 if landscape else 32)
+		col.columns = 2 if landscape else 1
+		var sep := UiTheme.sp(4) if landscape else 12
+		col.add_theme_constant_override("h_separation", sep)
+		col.add_theme_constant_override("v_separation", sep)
+		var side := ceilf(UiTheme.tap()) if landscape else float(UiTheme.fs(70, 32))
 		for button in [plus, minus, home, legend_btn]:
 			button.custom_minimum_size = Vector2(side, side)
-		gap.hide()
-		if not landscape:
-			return
-		var sep := col.get_theme_constant("separation")
-		var chat_height := ChatDock.tab_target().y
-		var below := (size.y - chat_height) / 2.0 - 24.0 - UiTheme.sp(3)
-		var count := clampi(floori((below + sep) / (side + sep)), 0, 4)
-		if count < 4:
-			col.move_child(gap, 4 - count)
-			var bottom_group := count * (side + sep)
-			gap.custom_minimum_size.y = maxf(0, size.y / 2 + chat_height / 2 + UiTheme.sp(3) - 24 - bottom_group - sep)
-			gap.show()
+		var left := UiTheme.sp(6) if landscape else 24
+		var bottom := UiTheme.sp(7) if landscape else 24
+		col.offset_left = left
+		col.offset_right = left
+		col.offset_bottom = -bottom
+		col.offset_top = -bottom
+		col.reset_size()
 	resized.connect(arrange)
 	arrange.call()
 

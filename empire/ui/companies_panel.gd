@@ -175,6 +175,7 @@ func _enterprise_card(e: Dictionary) -> Control:
 	v.add_child(head)
 	head.add_child(UiIcon.make(UiIcon.family_kind(str(e["family_id"])), 40))
 	var n: Label = UiTheme.label(str(e["name"]), 28, UiTheme.TEXT, 5)
+	n.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	n.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(n)
 	var count_chip := UiTheme.chip("%d parcelle(s)" % int(e["parcel_count"]), UiTheme.NAVY_DARK)
@@ -183,7 +184,9 @@ func _enterprise_card(e: Dictionary) -> Control:
 	head.add_child(count_chip)
 	var buildings: Array = e["buildings"]
 	if buildings.is_empty():
-		v.add_child(UiTheme.label("Aucun bâtiment : choisis une de tes parcelles sur la carte et construis.", 20, UiTheme.TEXT_SOFT, 3))
+		var empty := UiTheme.label("Aucun bâtiment : choisis une de tes parcelles sur la carte et construis.", 20, UiTheme.TEXT_SOFT, 3)
+		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		v.add_child(empty)
 	for b in buildings:
 		var bd: Dictionary = b
 		var row := HBoxContainer.new()
@@ -191,6 +194,7 @@ func _enterprise_card(e: Dictionary) -> Control:
 		v.add_child(row)
 		row.add_child(UiIcon.make(UiIcon.Kind.HAMMER, 30))
 		var bn: Label = UiTheme.label("%s · niveau %d" % [str(bd["name"]), int(bd["level"])], 24, UiTheme.TEXT, 4)
+		bn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		bn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(bn)
 		row.add_child(UiTheme.label("Parcelle n° %d" % int(bd["parcel_id"]), 18, UiTheme.TEXT_SOFT, 3))
@@ -204,6 +208,7 @@ func _enterprise_card(e: Dictionary) -> Control:
 		v.add_child(row2)
 		row2.add_child(UiIcon.make(UiIcon.Kind.PIN, 30))
 		var bl: Label = UiTheme.label("%s · terrain nu" % str(bpd["name"]), 22, UiTheme.TEXT_SOFT, 4)
+		bl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		bl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row2.add_child(bl)
 		row2.add_child(_see_button(int(bpd["parcel_id"])))
@@ -263,8 +268,9 @@ func _line_row(ln: Dictionary) -> Control:
 	var panel := PanelContainer.new()
 	var locked: bool = bool(ln["locked"])
 	panel.add_theme_stylebox_override("panel", UiTheme.box(UiTheme.NAVY_DARK.darkened(0.25) if locked else UiTheme.NAVY_DARK, 14, 3, UiTheme.OUTLINE, false))
-	var row := HBoxContainer.new()
+	var row := BoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
+	row.vertical = UiTheme.compact_mode()
 	panel.add_child(row)
 	row.add_child(UiIcon.make(UiIcon.Kind.LOCK if locked else UiIcon.Kind.GEAR, 28))
 	var nm: Label = UiTheme.label("Ligne %d" % (int(ln["index"]) + 1), 20, UiTheme.TEXT_SOFT if locked else UiTheme.GOLD, 4)
@@ -272,11 +278,13 @@ func _line_row(ln: Dictionary) -> Control:
 	row.add_child(nm)
 	if locked:
 		var lt: Label = UiTheme.label("Verrouillée · débloquée au niveau %d du bâtiment" % int(ln["unlock_level"]), 19, UiTheme.TEXT_SOFT, 3)
+		lt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		lt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(lt)
 		return panel
 	var pl: Label = UiTheme.label(str(ln["product"]), 21, UiTheme.TEXT, 4)
-	pl.custom_minimum_size = Vector2(250, 0)
+	pl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	pl.custom_minimum_size.x = 0 if UiTheme.compact_mode() else 250
 	row.add_child(pl)
 	var bar := ProgressBar.new()
 	bar.custom_minimum_size = Vector2(200, 16)
@@ -294,6 +302,7 @@ func _line_row(ln: Dictionary) -> Control:
 	bar.add_theme_stylebox_override("fill", fb)
 	row.add_child(bar)
 	var st: Label = UiTheme.label(str(ln["status"]), 18, UiTheme.GREEN if bool(ln["running"]) else UiTheme.TEXT_SOFT, 3)
+	st.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	st.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(st)
 	return panel

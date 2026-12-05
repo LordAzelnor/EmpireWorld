@@ -102,11 +102,14 @@ func _run() -> void:
 	game._hud.hide_card()
 	await settle()
 	await snap("01-eclair")
+	await press(game._hud.find_child("EnergyPill", true, false))
+	panel = game._info_panel
+	check(panel._energy_label != null and panel._energy_label.text.contains("Régénération"), "onglet énergie et solde du HUD")
+	check(panel._box.get_child_count() == 1, "fenêtre réservée à l’énergie")
+	game._close_info()
+	await settle()
 	await press(pill)
 	panel = game._info_panel
-	await press(panel._tabs.get_child(1))
-	check(panel._energy_label != null and panel._energy_label.text.contains("Régénération"), "onglet énergie et solde du HUD")
-	await press(panel._tabs.get_child(0))
 	var continent := "Amérique du Sud"
 	var family := continent + "/Agriculture"
 	var cont_button := meta_button(panel, "group", continent)

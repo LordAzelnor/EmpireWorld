@@ -61,7 +61,11 @@ func _check_sheet(pid: int) -> void:
 	var plot: Dictionary = a._parcels[pid]
 	var path := "res://empire/atlas/paysages/%s_%02d.svg" % [plot.biome_key, posmod(pid, 3) + 1]
 	var art := _selected_art()
-	check(art.landscape != null and art.landscape.resource_path == path, "variante n° %d" % pid)
+	var texture := art.landscape
+	var thumb := art.find_child("BiomePreview", true, false) as TextureRect
+	if thumb != null:
+		texture = thumb.texture
+	check(texture != null and texture.resource_path == path, "variante n° %d" % pid)
 	var title := ParcelAtlas.title(plot)
 	check(art.find_children("*", "Label", true, false).any(func(label): return label.text == title), title)
 	var buy := _button(game._hud._card_box, "atlas_action", "acquire")

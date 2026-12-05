@@ -31,6 +31,7 @@ func _init(host: Control) -> void:
 	var top := HBoxContainer.new()
 	add_child(top)
 	_count_label = UiTheme.a_label("", UiTheme.fs(24, 13), UiTheme.TEXT_SOFT)
+	_count_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_count_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(_count_label)
 	_market_btn = Button.new()
@@ -83,7 +84,9 @@ func _render() -> void:
 		if _filter == "" or (_filter == "manager" and int((e as Dictionary).get("manager_level", 0)) > 0) or str((e as Dictionary)["family"]) == _filter:
 			list.append(e)
 	if list.is_empty():
-		_box.add_child(UiTheme.label("Aucun employé dans cette catégorie : recrute des cartes au Marché." if _filter != "" else "Aucun employé : recrute des cartes au Marché.", 22, UiTheme.TEXT_SOFT, 3))
+		var empty := UiTheme.label("Aucun employé dans cette catégorie : recrute des cartes au Marché." if _filter != "" else "Aucun employé : recrute des cartes au Marché.", 22, UiTheme.TEXT_SOFT, 3)
+		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_box.add_child(empty)
 	for e in list:
 		_box.add_child(_row(e, true))
 
@@ -93,20 +96,26 @@ func _row(e: Dictionary, team: bool) -> Control:
 	card.name = "Employee%d" % int(e.id)
 	card.add_theme_stylebox_override("panel", UiTheme.box(UiTheme.NAVY_DARK, 22, 5, UiTheme.OUTLINE, false))
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 16)
+	var narrow := UiTheme.compact_mode()
+	var h := BoxContainer.new()
+	h.vertical = narrow
+	h.add_theme_constant_override("separation", UiTheme.sp(3) if narrow else 16)
 	card.add_child(h)
-	h.add_child(EmployeePortrait.make(e, 80))
-
 	var info := VBoxContainer.new()
-	info.custom_minimum_size = Vector2(430, 0)
 	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if not narrow:
+		h.add_child(EmployeePortrait.make(e, 80))
+		info.custom_minimum_size.x = 430
 	h.add_child(info)
-	var line := HBoxContainer.new()
-	line.add_theme_constant_override("separation", 10)
-	info.add_child(line)
-	line.add_child(UiTheme.label(str(e["name"]), 26, UiTheme.TEXT, 5))
-	line.add_child(UiTheme.chip(str(e["spec_name"]), e["spec_color"], 16))
+	var line: Container
+	if narrow:
+		line = EmployeePortrait.heading(info, e)
+	else:
+		line = HBoxContainer.new()
+		line.add_theme_constant_override("separation", 10)
+		info.add_child(line)
+		line.add_child(UiTheme.label(str(e.name), 26, UiTheme.TEXT, 5))
+		line.add_child(UiTheme.chip(str(e.spec_name), e.spec_color, 16))
 	if int(e.get("manager_level", 0)) > 0:
 		line.add_child(UiTheme.chip("Manager niv. %d" % int(e["manager_level"]), UiTheme.GOLD, 16))
 	info.add_child(UiTheme.label("%d ans · %s · niv. %d" % [int(e["age"]), str(e["skills_text"]), int(e.get("train_level", 1))], 18, UiTheme.TEXT_SOFT, 3))
@@ -120,17 +129,24 @@ func _row(e: Dictionary, team: bool) -> Control:
 		var wage: Label = UiTheme.label(str(e["wage_text"]), 20, UiTheme.GOLD, 4)
 		wage.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		h.add_child(wage)
-		h.add_child(_btn("Affecter", UiTheme.BLUE, 150, func() -> void: assign_pressed.emit(id)))
+		var actions: Container = h
+		if narrow:
+			actions = HFlowContainer.new()
+			h.add_child(actions)
+		actions.add_child(_btn("Affecter", UiTheme.BLUE, 150, func() -> void: assign_pressed.emit(id)))
 		if bool(e["assigned"]):
-			h.add_child(_btn("Libérer", UiTheme.ORANGE, 130, func() -> void: unassign_pressed.emit(id)))
+			actions.add_child(_btn("Libérer", UiTheme.ORANGE, 130, func() -> void: unassign_pressed.emit(id)))
 		var training: bool = bool(e.get("training", false))
 		var tb: Button = _btn("Former", UiTheme.TEAL, 130, func() -> void: train_pressed.emit(id))
 		tb.name = "Train_%d" % id
 		tb.disabled = training
-		h.add_child(tb)
+		actions.add_child(tb)
 		var sb: Button = _btn("Vendre", UiTheme.ORANGE, 130, func() -> void: sell_pressed.emit(id))
 		sb.disabled = training   # formation et mise en vente s'excluent
-		h.add_child(sb)
+		actions.add_child(sb)
+	if narrow:
+		for label: Label in info.get_children().filter(func(node): return node is Label):
+			label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	return card
 
 

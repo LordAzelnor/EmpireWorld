@@ -25,9 +25,10 @@ func online_url() -> String:
 		return args[i + 1]
 	if OS.get_environment("EMPIRE_SERVER") != "":
 		return OS.get_environment("EMPIRE_SERVER")
-	var configured: String = str(GameSettings.get_value("server_url")) if GameSettings.values.has("server_url") else ""
-	if configured != "":
-		return configured
+	if GameSettings.values.has("server_url"):
+		var configured := str(GameSettings.get_value("server_url"))
+		if configured != "" or OS.is_debug_build():
+			return configured
 	var f: FileAccess = FileAccess.open("res://empire/data/online.json", FileAccess.READ)
 	if f != null:
 		var parsed: Variant = JSON.parse_string(f.get_as_text())

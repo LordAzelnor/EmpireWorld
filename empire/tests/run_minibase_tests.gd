@@ -143,7 +143,7 @@ func _run() -> void:
 	game._hud.hide_card()
 	var chat: ChatDock = game._chat
 	var tab := chat._tab
-	var zoom: VBoxContainer = game._hud._zoom_col
+	var zoom: GridContainer = game._hud._zoom_col
 	for button in zoom.get_children():
 		if button is Button:
 			check(not tab.get_global_rect().intersects(button.get_global_rect()), "cibles zoom et tchat distinctes")

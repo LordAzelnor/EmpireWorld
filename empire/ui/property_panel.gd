@@ -1,9 +1,8 @@
 class_name PropertyPanel
 extends InfoPanel
-## Liste privée des titres du joueur. Les onglets restent accessibles pendant le défilement.
+## Liste privée des titres du joueur. Chaque raccourci du HUD ouvre sa propre destination.
 signal parcel_chosen(id: int)
 signal first_requested()
-signal energy_shown()
 
 var owners: Dictionary = {}
 var works: Dictionary = {}
@@ -11,28 +10,16 @@ var _work_plots: Array = []
 var _work_rows: Dictionary = {}
 var _groups: Dictionary = {}
 var _expanded: Dictionary = {}
-var _energy_tab := false
+var energy_only: bool
 var _energy_text := ""
 var _energy_label: Label
-var _list_y := 0
 var _revision := 0
-var _tabs: HBoxContainer
 
 
-func _init() -> void:
-	super("Mes parcelles")
-	_tabs = HBoxContainer.new()
+func _init(energy: bool = false) -> void:
+	super("Énergie" if energy else "Mes parcelles")
+	energy_only = energy
 	var parent := _scroll.get_parent()
-	parent.add_child(_tabs)
-	parent.move_child(_tabs, _scroll.get_index())
-	for caption: String in ["Mes parcelles", "Énergie"]:
-		var button := _button(caption, "secondary")
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.alignment = HORIZONTAL_ALIGNMENT_CENTER
-		button.toggle_mode = true
-		button.set_pressed_no_signal(caption == "Mes parcelles")
-		button.pressed.connect(_switch.bind(caption == "Énergie"))
-		_tabs.add_child(button)
 	resized.connect(_fit_layout.bind(parent))
 	_fit_layout(parent)
 	_render()
@@ -64,15 +51,12 @@ func _button(caption: String, role: String) -> Button:
 
 
 func context() -> Dictionary:
-	return {"expanded": _expanded.duplicate(), "scroll": _list_y if _energy_tab else _scroll.scroll_vertical}
+	return {"expanded": _expanded.duplicate(), "scroll": _scroll.scroll_vertical}
 
 
-func restore(saved: Dictionary, energy: bool = false) -> void:
+func restore(saved: Dictionary) -> void:
 	_expanded = saved.get("expanded", {}).duplicate()
-	if energy:
-		_switch(true)
-	else:
-		_render(int(saved.get("scroll", 0)))
+	_render(int(saved.get("scroll", 0)))
 
 
 func set_properties(rows: Array, titles: Dictionary, jobs: Dictionary) -> void:
@@ -96,7 +80,7 @@ func set_properties(rows: Array, titles: Dictionary, jobs: Dictionary) -> void:
 			group.families[family] = []
 		group.families[family].append(plot)
 		group.total += 1
-	if not _energy_tab:
+	if not energy_only:
 		_render(_scroll.scroll_vertical)
 
 
@@ -128,18 +112,6 @@ func set_energy(detail: String) -> void:
 		_energy_label.text = detail
 
 
-func _switch(energy: bool) -> void:
-	if not _energy_tab:
-		_list_y = _scroll.scroll_vertical
-	_energy_tab = energy
-	_title.text = "Énergie" if energy else "Mes parcelles"
-	if energy:
-		energy_shown.emit()
-	for index in _tabs.get_child_count():
-		(_tabs.get_child(index) as Button).set_pressed_no_signal(index == int(energy))
-	_render(0 if energy else _list_y)
-
-
 func _group_row(label: String, key: String, count: int, initially_open: bool = false) -> void:
 	var open := bool(_expanded.get(key, initially_open))
 	var button := _button("%s %s (%d)" % ["▾" if open else "▸", label, count], "secondary")
@@ -157,7 +129,7 @@ func _render(y: int = 0) -> void:
 		_box.remove_child(child)
 		child.queue_free()
 	_energy_label = null
-	if _energy_tab:
+	if energy_only:
 		_energy_label = UiTheme.a_label(_energy_text, UiTheme.fs(24, 13))
 		_energy_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_box.add_child(_energy_label)

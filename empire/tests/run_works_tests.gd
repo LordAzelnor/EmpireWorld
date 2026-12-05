@@ -58,13 +58,13 @@ func _run() -> void:
 	game._hud.properties_pressed.connect(func() -> void: count[1] += 1)
 	check(not pin.get_global_rect().intersects(energy.get_global_rect()), "cibles séparées")
 	await press(energy)
-	check(game._info_panel is PropertyPanel and game._info_panel._energy_tab and count == [1,0], "éclair vers Énergie, une action")
+	check(game._info_panel is PropertyPanel and game._info_panel.energy_only and count == [1,0], "éclair vers Énergie, une action")
 	game._close_info()
 	await settle()
 	for child: Control in pin.get_child(0).get_child(0).get_children():
 		var previous := int(count[1])
 		await press(child)
-		check(game._info_panel is PropertyPanel and not game._info_panel._energy_tab and count == [1,previous+1], "icône et compteur vers Mes parcelles")
+		check(game._info_panel is PropertyPanel and not game._info_panel.energy_only and count == [1,previous+1], "icône et compteur vers Mes parcelles")
 		game._close_info()
 		await settle()
 	if root.size.x >= 1100:

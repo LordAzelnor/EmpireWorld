@@ -103,6 +103,38 @@ func button_named(parent: Node, caption: String) -> Button:
 	return null
 
 
+func check_resource_destinations() -> void:
+	for name_text: String in ["EnergyPill", "ParcelPill"]:
+		await click(game._hud.find_child(name_text, true, false))
+		var panel := game._info_panel as PropertyPanel
+		check(panel != null and panel.energy_only == (name_text == "EnergyPill"), "destination du bandeau %s · parcelle %d" % [name_text, game._parcel_view_id])
+		if panel != null:
+			check(panel.title_text() == ("Énergie" if panel.energy_only else "Mes parcelles"), "titre unique")
+			game._go_back()
+			await settle()
+
+
+func check_width(content: Control, bounds: Rect2) -> void:
+	for node: Control in content.find_children("*", "Control", true, false):
+		if node.is_visible_in_tree() and (node is Label or node is Button):
+			var rect := node.get_global_rect()
+			check(rect.position.x >= bounds.position.x - 2 and rect.end.x <= bounds.end.x + 2, "largeur · " + str(node.get("text")))
+
+
+func check_preview(pid: int, expected: String) -> void:
+	game._on_parcel_selected(authority._parcels[pid])
+	await create_timer(0.35).timeout
+	var hud = game._hud
+	var rect: Rect2 = hud._card.get_global_rect()
+	check(rect.size.x <= hud.size.x * 0.36, "aperçu compact n° %d" % pid)
+	check(rect.end.y <= hud._nav_row.global_position.y, "aperçu au-dessus du menu")
+	for b: Button in hud._card_box.find_children("*", "Button", true, false):
+		if b.get_meta("atlas_action", "") == expected:
+			check(b.is_visible_in_tree() and rect.encloses(b.get_global_rect()), "action de la carte " + expected)
+			return
+	check(false, "action attendue " + expected)
+
+
 func _run() -> void:
 	var options := OS.get_cmdline_user_args()
 	if DisplayServer.get_name() == "headless":
@@ -128,7 +160,33 @@ func _run() -> void:
 	command("ResetGame", {})
 	command("FoundSociety", {"name":"Levant", "family":"agriculture"})
 	game._refresh_all()
+	game._refresh_all()
+	await settle()
+	await check_resource_destinations()
+	var grid: GridContainer = game._hud._zoom_col
+	check(grid.columns == 2 and grid.mouse_filter == Control.MOUSE_FILTER_IGNORE, "grille tactile transparente entre les boutons")
+	for b: Button in grid.get_children():
+		check(b.size.x >= UiTheme.tap() and b.size.y >= UiTheme.tap(), "cible de carte · " + str(b.name))
+		check(not b.get_global_rect().intersects(game._chat._tab.get_global_rect()), "tchat dégagé")
+	for pass_index in 2:
+		if pass_index == 1:
+			await click(game._chat._tab)
+			check(game._chat._open, "languette de tchat distincte")
+			game._chat.close_top()
+			await create_timer(0.3).timeout
+		var initial_zoom: float = game._map._zoom
+		await click(grid.get_node("ZoomIn"))
+		await create_timer(0.3).timeout
+		check(game._map._zoom > initial_zoom, "zoom avant")
+		await click(grid.get_node("ZoomOut"))
+		await click(grid.get_node("WorldHome"))
+		await click(grid.get_node("MapLegend"))
+		check(is_instance_valid(game._hud._legend), "légende ouverte")
+		await click(grid.get_node("MapLegend"))
+		check(not is_instance_valid(game._hud._legend), "légende fermée")
 	var locked_id := 1645
+	await check_preview(locked_id, "locked")
+	game._hud.hide_card()
 	game._on_action_pressed("view", locked_id)
 	await settle()
 	var v: ParcelView = game._parcel_view
@@ -159,6 +217,17 @@ func _run() -> void:
 		check(false, "terrain tropical achetable pour le scénario agricole")
 		quit(1)
 		return
+	await check_preview(free_id, "acquire")
+	authority.state.society.level = 100
+	var saw_auction := false
+	for plot: Dictionary in authority.world().parcels:
+		if game._acquire_action(authority._rs, authority.state, plot).action == "bid":
+			await check_preview(int(plot.id), "bid")
+			saw_auction = true
+			break
+	check(saw_auction, "parcelle aux enchères disponible")
+	authority.state.society.level = 15
+	game._hud.hide_card()
 	game._on_action_pressed("view", free_id)
 	await settle()
 	v = game._parcel_view
@@ -271,5 +340,35 @@ func _run() -> void:
 	check(open_plot != null and safe.encloses(open_plot.get_global_rect()), "nom long : bouton Ouvrir dans la zone sûre")
 	check(safe.encloses(v._close_sheet.get_global_rect()), "nom long : fermeture du volet accessible")
 	check(v._actions.size.x <= clampf(safe.size.x * 0.42, UiTheme.sp(300), UiTheme.sp(510)) + 2, "le nom ne repousse pas le bord du volet")
-	print("EW-015 ", root.size, " · ", failures.size(), " échec(s)")
+	await check_resource_destinations()
+	check(game._parcel_view == v and v.section == "parcels", "retour à la parcelle précédente")
+	var second := EmployeeRules.starter(authority._rs, "services_tech", 1000001, "Camille Marchand")
+	authority.state.employees.append(second)
+	field.level = 2
+	command("AssignEmployee", {"employee_id": 1000001, "building_id": field.id})
+	game._refresh_all()
+	v.set_section("team")
+	await settle()
+	check(v._info.building.team_text == "2/2 postes", "deux affectations réelles")
+	check_width(v._right, v._scroll.get_global_rect())
+	check(safe.encloses(v._close_sheet.get_global_rect()), "fermeture du volet Employés")
+	v.set_section("stats")
+	await settle()
+	check_width(v._right, v._scroll.get_global_rect())
+	var fixture := options.find("--save-fixture")
+	if fixture >= 0:
+		authority.save_path = options[fixture + 1]
+		authority._save()
+		authority.save_path = ""
+	game._close_parcel_view(false)
+	await check_preview(free_id, "open")
+	game._hud.hide_card()
+	authority.state.enterprises[0].name = "Compagnie agricole des grandes plaines et des hautes vallées équatoriales"
+	game._on_nav_pressed("companies")
+	await settle()
+	check_width(game._panel._box, game._panel._scroll.get_global_rect())
+	game._open_panel("employees")
+	await settle()
+	check_width(game._panel._employees, game._panel._scroll.get_global_rect())
+	print("EW-015 / EW-018 ", root.size, " · ", failures.size(), " échec(s)")
 	quit(1 if not failures.is_empty() else 0)

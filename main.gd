@@ -1196,11 +1196,12 @@ func _energy_detail(st: GameState) -> String:
 
 func _open_properties(saved: Dictionary = {}, energy: bool = false) -> void:
 	_close_info()
-	var panel := PropertyPanel.new()
+	var panel := PropertyPanel.new(energy)
 	_info_panel = panel
 	add_child(panel)
 	panel.closed.connect(_close_info)
-	panel.energy_shown.connect(_tut_flag.bind("energy"))
+	if energy:
+		_tut_flag("energy")
 	panel.first_requested.connect(func() -> void:
 		_close_all_screens()
 		_map.go_home()
@@ -1217,19 +1218,21 @@ func _open_properties(saved: Dictionary = {}, energy: bool = false) -> void:
 		_open_parcel_view(pid)
 		_return_to_properties = restore)
 	_refresh_properties(_state())
-	panel.restore(saved, energy)
+	panel.restore(saved)
 
 
 func _refresh_properties(st: GameState) -> void:
 	if not _info_panel is PropertyPanel:
 		return
 	var panel := _info_panel as PropertyPanel
+	if panel.energy_only:
+		panel.set_energy(_energy_detail(st))
+		return
 	var works := _parcel_works(st)
 	if panel.owners != st.owners or works.size() != panel.works.size() or not works.has_all(panel.works.keys()):
 		panel.set_properties(_owned_parcels_list(st, DataRegistry.ruleset, _parcel_view_id), st.owners, works)
 	else:
 		panel.update_works(works)
-	panel.set_energy(_energy_detail(st))
 
 
 ## Un chantier est soit une amélioration d'activité, soit le chantier localisé d'un siège.

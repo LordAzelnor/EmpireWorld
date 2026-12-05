@@ -43,6 +43,9 @@ func load_settings() -> void:
 	if cfg.load(PATH) == OK:
 		for k in DEFAULTS:
 			values[k] = cfg.get_value("settings", k, DEFAULTS[k])
+		# L’APK de test peut utiliser le même monde solo que --solo sur ordinateur.
+		if OS.is_debug_build() and cfg.has_section_key("settings", "server_url"):
+			values.server_url = cfg.get_value("settings", "server_url", "")
 
 
 func get_value(key: String) -> Variant:

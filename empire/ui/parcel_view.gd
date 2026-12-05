@@ -1447,26 +1447,33 @@ func _sec_team(b: Dictionary) -> void:
 			free_posts += 1
 			continue
 		var card: PanelContainer = _card()
-		var h := HBoxContainer.new()
-		h.add_theme_constant_override("separation", 12)
+		var narrow := mobile_landscape()
+		var h := BoxContainer.new()
+		h.vertical = narrow
+		h.add_theme_constant_override("separation", UiTheme.sp(2) if narrow else 12)
 		card.add_child(h)
-		h.add_child(EmployeePortrait.make(p, 72))
 		var v := VBoxContainer.new()
 		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		if not narrow:
+			h.add_child(EmployeePortrait.make(p, 72))
 		h.add_child(v)
-		var line := HBoxContainer.new()
-		line.add_theme_constant_override("separation", 10)
-		v.add_child(line)
-		line.add_child(UiTheme.label(str(p["name"]), 26, UiTheme.TEXT, 5))
-		line.add_child(UiTheme.chip(str(p["spec_name"]), p["spec_color"], 16))
-		line.add_child(UiTheme.chip("Ligne %d" % (int(p["line"]) + 1), UiTheme.GOLD, 16))
-		v.add_child(UiTheme.label("%s · salaire %s" % [str(p["yield_text"]), str(p["wage_text"])], 18, UiTheme.GREEN if not bool(p["suspended"]) else UiTheme.RED, 3))
+		var line: Container
+		if narrow:
+			line = EmployeePortrait.heading(v, p)
+		else:
+			line = HBoxContainer.new()
+			line.add_theme_constant_override("separation", 10)
+			v.add_child(line)
+			line.add_child(UiTheme.label(str(p.name), 26, UiTheme.TEXT, 5))
+			line.add_child(UiTheme.chip(str(p.spec_name), p.spec_color, 16))
+		line.add_child(UiTheme.chip("Ligne %d" % (int(p.line) + 1), UiTheme.GOLD, UiTheme.sp(11) if narrow else 16))
+		_line(v, "%s · salaire %s" % [p.yield_text, p.wage_text], 18, UiTheme.RED if bool(p.suspended) else UiTheme.GREEN)
 		_line(v, "Compétences : %s" % str(p.get("skills_text", "")), 16)
-		var eid: int = int(p["id"])
-		var col := VBoxContainer.new()
+		var eid: int = int(p.id)
+		var col: Container = HFlowContainer.new() if narrow else VBoxContainer.new()
 		h.add_child(col)
 		if n_lines > 1:
-			var mv := HBoxContainer.new()
+			var mv: Container = HFlowContainer.new() if narrow else HBoxContainer.new()
 			mv.add_theme_constant_override("separation", 6)
 			col.add_child(mv)
 			for li in n_lines:
@@ -1478,10 +1485,10 @@ func _sec_team(b: Dictionary) -> void:
 		_right.add_child(card)
 	if free_posts > 0:
 		var empty: PanelContainer = _card(Color(0.1, 0.16, 0.3))
-		empty.add_child(UiTheme.label("%d poste%s libre%s : choisis un employé ci-dessous (et sa ligne)." % [free_posts, "s" if free_posts > 1 else "", "s" if free_posts > 1 else ""], 20, UiTheme.TEXT_SOFT, 3))
+		_line(empty, "%d poste%s libre%s : choisis un employé ci-dessous (et sa ligne)." % [free_posts, "s" if free_posts > 1 else "", "s" if free_posts > 1 else ""], 20)
 		_right.add_child(empty)
 	_line(_right, "Tous les employés sur une même ligne la rendent plus rapide (rendements dégressifs) ; un par ligne permet de lancer plusieurs productions. Plus de niveaux = plus de postes et de lignes.", 16)
-	_right.add_child(UiTheme.label("Employés disponibles · classés par rendement ici (★ = spécialiste)", 22, UiTheme.GOLD, 4))
+	_line(_right, "Employés disponibles · classés par rendement ici (★ = spécialiste)", 22, UiTheme.GOLD)
 	_right.add_child(FilterBar.build(_info.get("filters", []), _filter, func(id: String) -> void:
 		_filter = id
 		_render()))
@@ -1492,20 +1499,27 @@ func _sec_team(b: Dictionary) -> void:
 			continue
 		n += 1
 		var row: PanelContainer = _card()
-		var h2 := HBoxContainer.new()
+		var h2 := BoxContainer.new()
 		h2.add_theme_constant_override("separation", 12)
 		row.add_child(h2)
-		h2.add_child(EmployeePortrait.make(d, 64))
+		var narrow := mobile_landscape()
+		h2.vertical = narrow
 		var info := VBoxContainer.new()
 		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		if not narrow:
+			h2.add_child(EmployeePortrait.make(d, 64))
 		h2.add_child(info)
-		var line2 := HBoxContainer.new()
-		line2.add_theme_constant_override("separation", 10)
-		info.add_child(line2)
-		line2.add_child(UiTheme.label(("★ " if bool(d["star"]) else "") + str(d["name"]), 24, UiTheme.TEXT, 5))
-		line2.add_child(UiTheme.chip(str(d["spec_name"]), d["spec_color"], 15))
-		info.add_child(UiTheme.label("%s · %s" % [str(d["where"]), str(d["wage_text"])], 17, UiTheme.TEXT_SOFT, 3))
-		h2.add_child(UiTheme.label("%d %%" % int(d["yield_pct"]), 30, UiTheme.GOLD, 6))
+		var prefix := "★ " if bool(d.star) else ""
+		if narrow:
+			EmployeePortrait.heading(info, d, prefix)
+		else:
+			var line2 := HBoxContainer.new()
+			line2.add_theme_constant_override("separation", 10)
+			info.add_child(line2)
+			line2.add_child(UiTheme.label(prefix + str(d.name), 24, UiTheme.TEXT, 5))
+			line2.add_child(UiTheme.chip(str(d.spec_name), d.spec_color, 15))
+		_line(info, "%s · %s" % [d.where, d.wage_text], 17)
+		h2.add_child(UiTheme.label("%d %%" % int(d.yield_pct), 30, UiTheme.GOLD, 6))
 		var eid2: int = int(d["id"])
 		var full: bool = int(b["free_slots"]) <= 0
 		if n_lines == 1:
@@ -1515,7 +1529,7 @@ func _sec_team(b: Dictionary) -> void:
 				assign.set_meta("tut", "assign")
 			h2.add_child(assign)
 		else:
-			var lb := HBoxContainer.new()
+			var lb: Container = HFlowContainer.new() if narrow else HBoxContainer.new()
 			lb.add_theme_constant_override("separation", 6)
 			h2.add_child(lb)
 			for li2 in n_lines:
@@ -1527,5 +1541,5 @@ func _sec_team(b: Dictionary) -> void:
 				lb.add_child(ab)
 		_right.add_child(row)
 	if n == 0:
-		_right.add_child(UiTheme.label("Aucun employé disponible dans cette catégorie.", 20, UiTheme.TEXT_SOFT, 3))
+		_line(_right, "Aucun employé disponible dans cette catégorie.", 20)
 		_right.add_child(_btn("Aller au marché pour recruter", UiTheme.TEAL, 0, 56, func() -> void: market_pressed.emit(), 20))
