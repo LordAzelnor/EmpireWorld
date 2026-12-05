@@ -127,7 +127,11 @@ func purchase_price(parcel: Dictionary, owned: int) -> int:
 
 
 func site_effects(parcel: Dictionary, family: String) -> Dictionary:
-	return land_class(parcel).effects.get(family, {})
+	var grade := str(parcel.get("rarity", ""))
+	var secondary: bool = family == str(parcel.get("family2", "")) and grade in atelier.secondary_from_grades
+	if family != "" and (family == parcel.get("family") or secondary):
+		return land.sector_effects.get(grade, {}).get(family, {})
+	return {}
 
 
 func effects_text(effects: Dictionary) -> String:
@@ -164,6 +168,45 @@ func works_quote(kind: String, current: int, target: int, discount: int = 0) -> 
 
 func terrain_favors(parcel: Dictionary, family: String) -> bool:
 	return not site_effects(parcel, family).is_empty()
+
+
+func site_bonus_text(parcel: Dictionary, family: String) -> String:
+	var effects := effects_text(site_effects(parcel, family))
+	return "Rang %s · %s · %s" % [parcel.rarity, family_name(family), effects] if not effects.is_empty() else ""
+
+
+func building_required_level(def: Dictionary) -> int:
+	return maxi(family_unlock_level(str(def.family)), int(def.unlock_level))
+
+
+func is_activity_building(def: Dictionary) -> bool:
+	return def.get("recipe") != null or is_sales(def)
+
+
+## Les bâtiments de gestion ont leur propre catalogue et leurs propres emplacements.
+func parcel_catalogue(parcel: Dictionary, level: int) -> Dictionary:
+	var primary := []
+	var secondary := []
+	var others := []
+	for def: Dictionary in buildings:
+		if not is_activity_building(def):
+			continue
+		if def.family == parcel.family:
+			primary.append(def)
+		elif def.family == parcel.get("family2", ""):
+			secondary.append(def)
+		else:
+			others.append(def)
+	var adapted := primary + secondary
+	var recommended := {}
+	for def: Dictionary in adapted:
+		var required := building_required_level(def)
+		if required <= level:
+			recommended = def
+			break
+		if recommended.is_empty() or required < building_required_level(recommended):
+			recommended = def
+	return {"adapted": adapted, "others": others, "recommended": recommended}
 
 
 # --- Familles et monde ---------------------------------------------------------
@@ -376,13 +419,12 @@ func recipe_at(def: Dictionary, idx: int) -> Dictionary:
 
 ## Recette en cours sur la ligne 0 d'un bâtiment (ou la recette par défaut) : sert aux aperçus.
 func recipe_for(b: Dictionary) -> Dictionary:
-	var def: Dictionary = building(str(b["type"]))
 	var lines: Array = b.get("lines", [])
 	if not lines.is_empty():
 		var q: Array = (lines[0] as Dictionary)["queue"]
 		if not q.is_empty():
-			return recipe_at(def, int((q[0] as Dictionary)["recipe"]))
-	return recipe_at(def, 0)
+			return ProductionRules.recipe_at(self, b, int((q[0] as Dictionary)["recipe"]))
+	return ProductionRules.recipe_at(self, b, 0)
 
 
 func upgrade_min_player_level(to_level: int) -> int:
@@ -403,7 +445,7 @@ func xp_for_sale(revenue_cents: int) -> int:
 func unlocks_at(level: int) -> PackedStringArray:
 	var result := PackedStringArray()
 	for b in buildings:
-		if int((b as Dictionary)["unlock_level"]) == level and level > 1:
+		if building_required_level(b) == level and level > 1:
 			result.append("Bâtiment : %s%s" % [str((b as Dictionary)["name"]), "" if (b as Dictionary)["recipe"] != null or is_sales(b) else " (bientôt)"])
 	for r in rarities:
 		if int((r as Dictionary).get("min_level_to_acquire", 1)) == level and level > 1:
@@ -458,7 +500,9 @@ func _energy_family_mult(family: String) -> int:
 
 ## Énergie consommée par un cycle de production (unités entières).
 func energy_cycle_cost(family: String, recipe: Dictionary) -> int:
-	return maxi(1, int(recipe["cycle_hours"]) * _energy("per_cycle_hour") * _energy_family_mult(family) / 1000)
+	var cycles := int(recipe.get("reference_cycles", 1))
+	var hours := int(recipe.cycle_hours) / cycles
+	return cycles * maxi(1, hours * _energy("per_cycle_hour") * _energy_family_mult(family) / 1000)
 
 
 ## Capacité d'énergie d'une parcelle selon le niveau de son bâtiment (unités entières).

@@ -1,7 +1,7 @@
 // Scénario « Concurrence » : deux acheteurs visent en même temps le dernier lot d'un troisième compte.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { freePort, startDb, startGodot, startNode, pickParcels, parcelOffers, Player, waitFor, rawQuery, setupProducer, assertOk } from './helpers/stack.js';
+import { purchaseQuote, freePort, startDb, startGodot, startNode, pickParcels, parcelOffers, Player, waitFor, rawQuery, setupProducer, assertOk } from './helpers/stack.js';
 
 let db, godot, svc, parcels;
 before(async () => {
@@ -16,7 +16,7 @@ async function makeBuyer(name, parcel) {
   const P = new Player(svc.base, name);
   await P.register();
   assertOk(await P.cmd('FoundSociety', { name: `Soc-${name}`, family: 'agriculture' }), 'fondation acheteur');
-  assertOk(await P.cmd('AcquireParcel', { parcel_id: parcel }), 'parcelle acheteur');
+  assertOk(await P.cmd('AcquireParcel', purchaseQuote(parcel)), 'parcelle acheteur');
   await P.sync();
   return P;
 }

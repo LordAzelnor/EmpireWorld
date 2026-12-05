@@ -1070,7 +1070,7 @@ func _parcel_sheet_rows(rs: Ruleset, st: GameState, parcel: Dictionary) -> Array
 		elif str(check["reason"]) == "auction_only":
 			status = "Libre · enchère système"
 		else:
-			status = "Libre · " + _blocked_text(str(check["reason"]), rs.min_level_for_rarity(rarity)).to_lower()
+			status = "Libre · " + _parcel_blocked_text(rs, parcel, str(check.reason)).to_lower()
 	rows.append([UiIcon.Kind.LOCK if status.contains("niveau") else UiIcon.Kind.STAR, "Statut", status])
 	if owned:
 		rows.append([UiIcon.Kind.FACTORY, "Entreprise", str(st.enterprise(int(st.owners[pid])).get("name", "?"))])
@@ -1095,7 +1095,46 @@ func _acquire_action(rs: Ruleset, st: GameState, parcel: Dictionary) -> Dictiona
 		return {"action": "acquire", "blocked_text": ""}
 	if str(check["reason"]) == "auction_only" and st.has_society() and rs.can_acquire_rarity(st.level(), rarity):
 		return {"action": "bid", "blocked_text": ""}
-	return {"action": "blocked", "blocked_text": _blocked_text(str(check["reason"]), rs.min_level_for_rarity(rarity))}
+	return {"action": "blocked", "blocked_text": _parcel_blocked_text(rs, parcel, str(check.reason))}
+
+
+func _parcel_blocked_text(rs: Ruleset, parcel: Dictionary, reason: String) -> String:
+	if reason == "family_locked":
+		var first := str(parcel.family)
+		var second := str(parcel.get("family2", ""))
+		if second != "" and rs.family_unlock_level(second) < rs.family_unlock_level(first):
+			first = second
+		return "%s · niveau %d requis" % [rs.family_name(first), rs.family_unlock_level(first)]
+	return _blocked_text(reason, rs.min_level_for_rarity(parcel.rarity))
+
+
+func _parcel_construction_info(rs: Ruleset, st: GameState, parcel: Dictionary) -> Dictionary:
+	var catalogue := rs.parcel_catalogue(parcel, st.level())
+	var recommendation: Dictionary = catalogue.recommended
+	var caption := ""
+	if not recommendation.is_empty():
+		var required := rs.building_required_level(recommendation)
+		caption = "%s · accessible" % recommendation.name if required <= st.level() else "%s · dès le niveau %d" % [recommendation.name, required]
+	var info := {"recommendation": caption}
+	for group: String in ["adapted", "others"]:
+		var rows := []
+		for def: Dictionary in catalogue[group]:
+			var required := rs.building_required_level(def)
+			rows.append({"id": def.id, "name": def.name, "family": rs.family_name(def.family), "level": required,
+				"level_ok": st.level() >= required, "affordable": st.cash() >= int(def.cost_cents),
+				"cost_text": Money.format_short(int(def.cost_cents)), "bonus_text": rs.site_bonus_text(parcel, def.family),
+				"recipe": def.recipe})
+		info[group] = rows
+	return info
+
+
+func _parcel_bonuses(rs: Ruleset, parcel: Dictionary) -> PackedStringArray:
+	var bonuses := PackedStringArray()
+	for family: String in [parcel.family, parcel.get("family2", "")]:
+		var description := rs.site_bonus_text(parcel, family)
+		if not description.is_empty():
+			bonuses.append(description)
+	return bonuses
 
 
 func _on_parcel_selected(parcel: Dictionary) -> void:
@@ -1110,6 +1149,7 @@ func _on_parcel_selected(parcel: Dictionary) -> void:
 	var info: Dictionary = {
 		"id": pid,
 		"title": ParcelAtlas.title(parcel),
+		"short_title": "%s · n° %d" % [str(parcel.get("name", "Parcelle")).get_slice(" · ", 0), pid],
 		"region": str((regions[int(parcel["region"])] as Dictionary)["name"]),
 		"biome_id": biome_id, "biome": rs.biome_name(biome_id),
 		"biome_color": _biome_color(biome_id),
@@ -1124,19 +1164,9 @@ func _on_parcel_selected(parcel: Dictionary) -> void:
 		"rank":st.owned_count()+1, "price": rs.purchase_price(parcel, st.owned_count()), "price_text": _land_price_text(rs.purchase_price(parcel, st.owned_count())),
 		"owned": false, "foreign_owner": st.taken_by_other(pid), "owner_text": str(st.world_owners.get(pid,{}).get("name","")), "action": "blocked", "blocked_text": "",
 	}
-	var level: int = st.level() if st.has_society() else 1
 	info["rows"] = _parcel_sheet_rows(rs, st, parcel)
-	var buildings: Array = []
-	for fam in rs.family_ids():
-		for bdef in rs.buildings_for(fam):
-			var cost: int = int(bdef["cost_cents"])
-			buildings.append({
-				"id": str(bdef["id"]), "name": str(bdef["name"]), "level": int(bdef["unlock_level"]),
-				"color": _family_color(fam), "ok": rs.family_unlocked(level, fam) and int(bdef["unlock_level"]) <= level,
-				"available": bdef["recipe"] != null or rs.is_sales(bdef), "cost_text": Money.format_short(cost),
-				"affordable": st.cash() >= cost,
-			})
-	info["buildings"] = buildings
+	info["bonuses"] = _parcel_bonuses(rs, parcel)
+	info.merge(_parcel_construction_info(rs, st, parcel))
 	var built: Dictionary = st.building_on(pid)
 	if not built.is_empty():
 		info["building"] = _building_info(rs, st, built)
@@ -2020,18 +2050,31 @@ func _open_land_project(pid: int, preview: String = "") -> void:
 	var eid := int(st.owners.get(pid,-1))
 	var discount := mini(500,EmployeeRules.manager_bonus_permille(rs,st.manager_of(eid),"upgrade_cost"))
 	var land_cost := 0 if eid >= 0 else rs.purchase_price(plot,st.owned_count())
+	var catalogue := rs.parcel_catalogue(plot, st.level())
+	var groups := [catalogue.adapted, catalogue.others, rs.hq_kinds()]
+	var group := OptionButton.new()
+	for title in ["Bâtiments adaptés", "Autres activités autorisées", "Gestion · emplacements réservés"]:
+		group.add_item(title)
+	form.add_child(group)
 	var choice := OptionButton.new()
-	for def: Dictionary in rs.buildings:
-		if int(def.get("cost_cents",0)) > 0:
-			choice.add_item(str(def.name))
-			choice.set_item_metadata(choice.item_count-1, def.id)
+	choice.name = "ProjectBuilding"
+	if selected_kind.is_empty():
+		selected_kind = str(catalogue.recommended.get("id", ""))
+	for gi in groups.size():
+		if groups[gi].any(func(def: Dictionary) -> bool: return def.id == selected_kind):
+			group.select(gi)
+			break
+	var fill_choices := func(gi: int) -> void:
+		choice.clear()
+		for def: Dictionary in groups[gi]:
+			var title := str(def.name)
+			if gi < 2:
+				title += " · niv. %d" % rs.building_required_level(def)
+			choice.add_item(title)
+			choice.set_item_metadata(choice.item_count - 1, def.id)
 			if def.id == selected_kind:
-				choice.select(choice.item_count-1)
-	for def: Dictionary in rs.hq_kinds():
-		choice.add_item(str(def.name))
-		choice.set_item_metadata(choice.item_count-1,def.id)
-		if def.id == selected_kind:
-			choice.select(choice.item_count-1)
+				choice.select(choice.item_count - 1)
+	fill_choices.call(group.selected)
 	form.add_child(choice)
 	form.add_child(UiTheme.label("Niveau visé", 24))
 	var level := SpinBox.new()
@@ -2042,6 +2085,9 @@ func _open_land_project(pid: int, preview: String = "") -> void:
 	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	form.add_child(detail)
 	var render := func() -> void:
+		if choice.selected < 0:
+			detail.text = "Aucun bâtiment dans cette catégorie."
+			return
 		var kind := str(choice.get_item_metadata(choice.selected))
 		var def := rs.building(kind)
 		var management := def.is_empty()
@@ -2058,8 +2104,14 @@ func _open_land_project(pid: int, preview: String = "") -> void:
 		lines.append("Travaux · " + Money.format(quote.total))
 		lines.append("Total du projet · " + _land_price_text(land_cost+int(quote.total) if land_cost >= 0 and land_cost <= Ruleset.MAX_SAFE_CENTS-int(quote.total) else -1))
 		if not management:
+			var bonus := rs.site_bonus_text(plot, str(def.family))
+			if not bonus.is_empty():
+				lines.append(bonus)
 			lines.append("Gain du site pour ce bâtiment au niveau 1 · +%s/h de jeu" % Money.format(roundi(rs.project_gain(plot,def))))
 		detail.text = "\n".join(lines)
+	group.item_selected.connect(func(gi: int) -> void:
+		fill_choices.call(gi)
+		render.call())
 	choice.item_selected.connect(func(_i: int) -> void: render.call())
 	level.value_changed.connect(func(_v: float) -> void: render.call())
 	render.call()
@@ -2549,19 +2601,6 @@ func _on_sell_pressed(product_id: String) -> void:
 
 # --- Vue de la parcelle --------------------------------------------------------------------------
 
-func _recipe_text(rs: Ruleset, def: Dictionary) -> String:
-	if rs.is_sales(def):
-		return "Vend tes produits finis aux clients PNJ"
-	var recipe: Dictionary = def["recipe"]
-	var ins: PackedStringArray = PackedStringArray()
-	for i in recipe["inputs"]:
-		ins.append("%d %s" % [int((i as Dictionary)["qty"]), rs.product_name(str((i as Dictionary)["product"]))])
-	var outs: PackedStringArray = PackedStringArray()
-	for o in recipe["outputs"]:
-		outs.append("%d %s" % [int((o as Dictionary)["qty"]), rs.product_name(str((o as Dictionary)["product"]))])
-	return "%s → %s · %d h" % [", ".join(ins) if not ins.is_empty() else "Rien", ", ".join(outs), int(recipe["cycle_hours"])]
-
-
 ## État visuel des trois sites. Les bâtiments voisins suivent leur propre ligne active.
 func _activity_sites(rs: Ruleset, st: GameState, pid: int) -> Array:
 	var sites := []
@@ -2571,7 +2610,7 @@ func _activity_sites(rs: Ruleset, st: GameState, pid: int) -> Array:
 		var site := {"open": open, "requirement": "" if open else st.site_requirement(rs, pid, slot)}
 		if not b.is_empty():
 			site.merge({"id": b.id, "type": b.type, "family": rs.building(str(b.type)).family, "name": rs.building(str(b.type)).name, "level": b.level,
-				"bonus_text": rs.effects_text(b.get("effects",{})), "favored": b.get("favored", false), "active": false, "workers": 0})
+				"bonus_text": rs.site_bonus_text(_parcels_by_id[pid], str(rs.building(str(b.type)).family)), "favored": b.get("favored", false), "active": false, "workers": 0})
 			var def := rs.building(str(b.type))
 			for li in b.lines.size():
 				var line: Dictionary = b.lines[li]
@@ -2607,7 +2646,7 @@ func _parcel_view_info(st: GameState, pid: int, slot: int = 0) -> Dictionary:
 		"family": rs.family_name(str(parcel["family"])), "family_color": _family_color(str(parcel["family"])),
 		"family2": rs.family_name(str(parcel["family2"])) if str(parcel["family2"]) != "" else "", "family2_color": _family_color(str(parcel["family2"])),
 		"rarity": rarity, "rarity_color": WorldMapView.RARITY_COLORS.get(rarity, UiTheme.GREY),
-		"owner_text": str(st.enterprise(eid).get("name", "?")), "filters": _family_filters(), "built": false, "buildable": [], "pool": [],
+		"owner_text": str(st.enterprise(eid).get("name", "?")), "filters": _family_filters(), "built": false, "bonuses": _parcel_bonuses(rs, parcel), "pool": [],
 		"owned": eid >= 0, "foreign_owner": st.taken_by_other(pid), "has_activity": not st.building_on(pid).is_empty(), "rows": _parcel_sheet_rows(rs, st, parcel), "rank":st.owned_count()+1, "price": rs.purchase_price(parcel, st.owned_count()), "price_text": _land_price_text(rs.purchase_price(parcel, st.owned_count())),
 		"action": "owned", "blocked_text": "", "biome_key": parcel.get("biome_key", "temperate"), "family_id": str(parcel["family"]) if eid < 0 else owner_family,
 		"parcels": _owned_parcels_list(st, rs, pid),
@@ -2629,13 +2668,7 @@ func _parcel_view_info(st: GameState, pid: int, slot: int = 0) -> Dictionary:
 	info["hq_list"] = hq_list
 	var built := st.building_on(pid, slot)
 	if built.is_empty():
-		var buildable: Array = []
-		for fam in rs.family_ids():
-			for bdef in rs.buildings_for(fam):
-				buildable.append({"id": str(bdef["id"]), "name": str(bdef["name"]), "level": maxi(rs.family_unlock_level(fam), int(bdef["unlock_level"])), "level_ok": maxi(rs.family_unlock_level(fam), int(bdef["unlock_level"])) <= st.level(),
-					"available": bdef["recipe"] != null or rs.is_sales(bdef), "cost_text": Money.format_short(int(bdef["cost_cents"])), "affordable": st.cash() >= int(bdef["cost_cents"]),
-					"bonus_text": rs.effects_text(rs.site_effects(parcel,fam)), "favored": rs.terrain_favors(parcel, fam), "recipe": bdef.recipe, "recipe_text": _recipe_text(rs, bdef) if bdef["recipe"] != null or rs.is_sales(bdef) else "Bientôt disponible"})
-		info["buildable"] = buildable
+		info.merge(_parcel_construction_info(rs, st, parcel))
 		info["stats"] = _stats_sections(rs, st, eid, {}, "") if eid >= 0 else []
 		return info
 	info["built"] = true

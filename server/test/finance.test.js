@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
-import { startDb, startGodot, startNode, freePort, Player, assertOk, newId } from './helpers/stack.js';
+import { purchaseQuote, startDb, startGodot, startNode, freePort, Player, assertOk, newId } from './helpers/stack.js';
 
 test('EW-005 · clôtures réelles, vente, salaire hors connexion, rejeu et frontière de monde', async t => {
   const db = await startDb(), engine = await startGodot(await freePort()), engine2 = await startGodot(await freePort());
@@ -28,11 +28,11 @@ test('EW-005 · clôtures réelles, vente, salaire hors connexion, rejeu et fron
   const moveDay = async (days) => svc.pool.query('UPDATE daily_cash SET day=day-$1::int WHERE world_id=1 AND holding_id=$2 AND day=$3::date',[days,a.holdingId,first.since]);
   // Vieillir les observations entre les vraies commandes, sans attendre 91 jours.
   await moveDay(91);
-  const buyId = newId(), payload = {parcel_id:46,rank:1,price_cents:70000};
+  const buyId = newId(), payload = purchaseQuote(46);
   assertOk(await a.cmd('AcquireParcel',payload,buyId),'achat');
   assert.ok((await a.cmd('AcquireParcel',payload,buyId)).replayed);
   await a.sync();
-  assert.equal(a.cash,initial-70000);
+  assert.equal(a.cash,initial-payload.price_cents);
   await moveDay(14);
   let report = await history(a);
   assert.equal(report.points.length,90);
@@ -47,7 +47,7 @@ test('EW-005 · clôtures réelles, vente, salaire hors connexion, rejeu et fron
   await b.sync();
   assertOk(await b.cmd('BuyListing',{listing_id:b.state.foreign_listings[0].id,qty:10}),'vente');
   await a.sync(); await b.sync();
-  assert.equal(a.cash,initial-70000+1188);
+  assert.equal(a.cash,initial-payload.price_cents+1188);
   assert.equal((await history(b)).points.at(-1).cents,b.cash);
   await moveDay(4);
   const before = a.cash;
@@ -64,7 +64,7 @@ test('EW-005 · clôtures réelles, vente, salaire hors connexion, rejeu et fron
     const window = report.points.slice(-days);
     assert.equal(window.length,days);
     assert.equal(window.at(-1).cents,a.cash);
-    assert.equal(window[0].opening_cents,days===5 ? initial-70000 : initial);
+    assert.equal(window[0].opening_cents,days===5 ? initial-payload.price_cents : initial);
   }
   assert.deepEqual((await a.http('GET','/v1/finance?holding_id='+b.holdingId+'&world_id=2')).points,report.points);
   const same = new Player(other.base,a.name);

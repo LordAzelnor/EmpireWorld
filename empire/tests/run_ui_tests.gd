@@ -604,7 +604,7 @@ func _run(size: Vector2i) -> void:
 	if pv != null:
 		scene.call("_open_land_project", pid, "orchard")
 		var details: InfoPanel = scene.get("_info_panel")
-		var selector := details.find_children("*","OptionButton",true,false)[0] as OptionButton
+		var selector := details.find_child("ProjectBuilding", true, false) as OptionButton
 		var target := details.find_children("*","SpinBox",true,false)[0] as SpinBox
 		target.value = 10
 		var summary := " ".join(_texts(details))

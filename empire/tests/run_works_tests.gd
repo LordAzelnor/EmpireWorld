@@ -40,7 +40,7 @@ func _run() -> void:
 	command("FoundSociety", {"name":"Atelier des rives", "family":"agriculture"})
 	a.state.society.level = 15
 	a.state.society.cash = 100000000
-	command("AcquireParcel", {"parcel_id":46, "price_cents":70000, "rank":1})
+	command("AcquireParcel", {"parcel_id":46, "price_cents":71493, "rank":1})
 	command("AcquireParcel", {"parcel_id":570, "price_cents":193633, "rank":2})
 	a.state.parcel_tiers["570"] = 2
 	command("BuildBuilding", {"parcel_id":570, "slot":0, "building_id":"orchard"})

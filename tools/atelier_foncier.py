@@ -59,21 +59,20 @@ def floor_prices(reference):
         yield previous
 
 
+def sector_effects(grade, family):
+    effect = CONFIG["effect_by_sector"][family]
+    traits = {effect: CONFIG["grade_rate_permille"][grade]}
+    if grade in CONFIG["compound_grades"] and effect in ("yield", "saving"):
+        traits["speed"] = 50
+    return traits
+
+
 def site_effects(plot):
     grade = plot["rarity"]
-    rate = CONFIG["grade_rate_permille"][grade]
-    if not rate:
-        return {}
     families = [plot["type"]]
     if plot["type2"] and grade in CONFIG["secondary_from_grades"]:
         families.append(plot["type2"])
-    traits = {}
-    for family in families:
-        effect = CONFIG["effect_by_sector"][family]
-        traits[family] = {effect: rate}
-        if grade in CONFIG["compound_grades"] and effect in ("yield", "saving"):
-            traits[family]["speed"] = 50
-    return traits
+    return {family: sector_effects(grade, family) for family in families}
 
 
 def reference_flows(building):
@@ -147,6 +146,8 @@ def generate():
         "version": 1,
         "r95_daily_cents": [cents(reference_income(n)) for n in range(WORLD_SIZE)],
         "base": base,
+        "sector_effects": {grade: {family: sector_effects(grade, family) for family in CONFIG["effect_by_sector"]}
+                           for grade in GRADES},
         "plots": by_id,
         "classes": classes,
         "project_hourly_cents": {b["id"]: [float(v * 100) for v in reference_flows(b)]

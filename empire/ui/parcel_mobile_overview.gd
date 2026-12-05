@@ -11,6 +11,7 @@ var _region := Label.new()
 var _place := Label.new()
 var _locality := Label.new()
 var _biome := Label.new()
+var _bonus := Label.new()
 var _number := Label.new()
 var _primary := Button.new()
 var _title := Label.new()
@@ -78,6 +79,8 @@ func _init() -> void:
 	head.add_child(bio)
 	bio.add_child(UiIcon.make(UiIcon.Kind.LEAF, UiTheme.sp(12)))
 	_label(bio, _biome, 12, Color("#c1d9d3"))
+	_label(head, _bonus, 12, GOLD)
+	_bonus.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var details := Button.new()
 	details.text = "Détails"
 	details.flat = true
@@ -163,6 +166,8 @@ func refresh(info: Dictionary, line: Dictionary, state_text: String) -> void:
 	_locality.text = place[1] if place.size() > 1 else ""
 	_locality.visible = _locality.text != ""
 	_biome.text = info.biome
+	_bonus.text = str(info.sites[info.activity_slot].get("bonus_text", "")) if info.built else "\n".join(info.bonuses)
+	_bonus.visible = not _bonus.text.is_empty()
 	_number.text = "N° %d" % info.id
 	_progress.hide()
 	product_id = ""

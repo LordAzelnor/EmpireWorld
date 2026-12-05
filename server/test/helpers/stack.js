@@ -39,6 +39,13 @@ export async function startGodot(port, seed = 2026) {
   return { port, child, stop: () => new Promise((r) => { if (child.exitCode !== null) return r(); child.once('exit', r); child.kill('SIGKILL'); }) };
 }
 
+const landPrices = JSON.parse(fs.readFileSync(new URL('../../../empire/data/foncier_prix.json', import.meta.url)));
+
+export function purchaseQuote(parcelId, rank = 1) {
+  const landClass = landPrices.classes[landPrices.plots[parcelId - 1]];
+  return { parcel_id: parcelId, rank, price_cents: landClass.prices[rank - 1] };
+}
+
 /** Parcelles bon marché d'un métier (outil de test du serveur de jeu). */
 export async function pickParcels(godotPort, family, count, skip = []) {
   return (await parcelOffers(godotPort, family, count, skip, 0)).ids;
@@ -123,7 +130,7 @@ export async function rawQuery(dbUrl, sql, params = []) {
 /** Fonde une société d'agriculture avec une parcelle, un champ de blé et son employé : elle produit du blé tout de suite. */
 export async function setupProducer(P, name, parcel) {
   assertOk(await P.cmd('FoundSociety', { name, family: 'agriculture' }), 'fondation');
-  assertOk(await P.cmd('AcquireParcel', { parcel_id: parcel }), 'acquisition');
+  assertOk(await P.cmd('AcquireParcel', purchaseQuote(parcel)), 'acquisition');
   assertOk(await P.cmd('BuildBuilding', { parcel_id: parcel, building_id: 'field_wheat' }), 'construction');
   await P.sync();
   assertOk(await P.cmd('AssignEmployee', { employee_id: 1000000, building_id: P.state.buildings[0].id }), 'affectation');

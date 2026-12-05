@@ -1,10 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { startDb, startGodot, startNode, freePort, Player, assertOk, newId } from './helpers/stack.js';
-
-const prices = JSON.parse(readFileSync(new URL('../../empire/data/foncier_prix.json', import.meta.url)));
-const quote = (id, rank) => ({ parcel_id: id, rank, price_cents: prices.classes[prices.plots[id - 1]].prices[rank - 1] });
+import { purchaseQuote, startDb, startGodot, startNode, freePort, Player, assertOk, newId } from './helpers/stack.js';
 
 test('EW-002 : seuils locaux, travaux, devis et reprise PostgreSQL', async t => {
   const db = await startDb();
@@ -21,7 +17,7 @@ test('EW-002 : seuils locaux, travaux, devis et reprise PostgreSQL', async t => 
   const A = 570, B = 46;
   const buy = async (id, rank) => {
     await a.sync();
-    const before = a.cash, terms = quote(id, rank), cmdId = newId();
+    const before = a.cash, terms = purchaseQuote(id, rank), cmdId = newId();
     const result = await a.cmd('AcquireParcel', terms, cmdId);
     assertOk(result, 'achat');
     const acquired = result.events.find(e => e.type === 'ParcelAcquired').payload;
@@ -32,9 +28,9 @@ test('EW-002 : seuils locaux, travaux, devis et reprise PostgreSQL', async t => 
     assert.equal(before - a.cash, terms.price_cents);
     t.diagnostic('Parcelle '+id+' · rang '+rank+' · devis/débit '+terms.price_cents+' centimes');
   };
-  assert.notEqual(quote(A,1).price_cents,quote(B,1).price_cents);
+  assert.notEqual(purchaseQuote(A,1).price_cents,purchaseQuote(B,1).price_cents);
   await buy(B, 1);
-  assert.equal((await a.cmd('AcquireParcel', quote(A, 1))).reason, 'land_price_changed');
+  assert.equal((await a.cmd('AcquireParcel', purchaseQuote(A, 1))).reason, 'land_price_changed');
   await buy(A, 2);
   const visitor = new Player(svc.base, 'VisiteurAtlas');
   await visitor.register();
@@ -125,4 +121,21 @@ test('EW-002 : seuils locaux, travaux, devis et reprise PostgreSQL', async t => 
   await session.sync(-1);
   assert.equal(session.state.buildings.find(b => b.id === second).upgrade_to, 0);
   assert.equal(session.state.enterprises.find(e => e.id === session.state.owners[A]).hq.upgrade_to, 0);
+
+  // EW-016 : le serveur récupère aussi l'avantage d'une carrière déjà bâtie.
+  await buy(1629, 3);
+  assertOk(await build(1629, 0, 'quarry'), 'carrière à Tombouctou');
+  await a.sync();
+  const quarry = a.state.buildings.find(b => b.parcel_id === 1629);
+  assert.deepEqual(quarry.effects, {yield:20});
+  assertOk(await a.cmd('AssignEmployee',{employee_id:1000000,building_id:quarry.id}), 'équipe de la carrière');
+  assertOk(await a.cmd('StartProduction',{parcel_id:1629,building_id:quarry.id,recipe:1,line:0,count:12}), 'extraction');
+  const effectsPath = ['buildings', String(a.state.buildings.indexOf(quarry)), 'effects'];
+  await sql("UPDATE holdings SET extra=jsonb_set(extra,$2::text[],'{}') WHERE id=$1", [a.holdingId,effectsPath]);
+  await reload();
+  await reload();
+  await advance(12);
+  await a.sync(-1);
+  assert.deepEqual(a.state.buildings.find(b => b.id === quarry.id).effects, {yield:20});
+  assert.equal(a.stock('iron_ore'), 12);
 });

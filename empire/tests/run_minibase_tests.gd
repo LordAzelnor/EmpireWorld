@@ -32,7 +32,7 @@ func _run() -> void:
 	action(a, "FoundSociety", {"name":"Fonte Boa", "family":"agriculture"})
 	# Deux achats par les boutons de la fiche du monde, avec les mêmes témoins que le test PostgreSQL.
 	for pid: int in [46, 570]:
-		var expected := 70000 if pid == 46 else 193633
+		var expected := 71493 if pid == 46 else 193633
 		var balance := a.state.cash()
 		game._on_parcel_selected(a._parcels[pid])
 		await process_frame

@@ -1,7 +1,7 @@
 // Scénario « Deux joueurs » : A produit, met en vente, B achète. Vraie base PostgreSQL + vrai serveur Godot headless + vrai service.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { freePort, startDb, startGodot, startNode, pickParcels, Player, waitFor, rawQuery, sleep } from './helpers/stack.js';
+import { purchaseQuote, freePort, startDb, startGodot, startNode, pickParcels, Player, waitFor, rawQuery, sleep } from './helpers/stack.js';
 
 let db, godot, svc, parcels;
 before(async () => {
@@ -19,10 +19,10 @@ test('deux joueurs : A produit 10 blés, les met en vente, B les achète', async
 
   assert.equal((await A.cmd('FoundSociety', { name: 'Alpha', family: 'agriculture' })).accepted, true);
   assert.equal((await B.cmd('FoundSociety', { name: 'Beta', family: 'agriculture' })).accepted, true);
-  assert.equal((await A.cmd('AcquireParcel', { parcel_id: parcels[0] })).accepted, true);
-  const taken = await B.cmd('AcquireParcel', { parcel_id: parcels[0] });
+  assert.equal((await A.cmd('AcquireParcel', purchaseQuote(parcels[0]))).accepted, true);
+  const taken = await B.cmd('AcquireParcel', purchaseQuote(parcels[0]));
   assert.equal(taken.accepted, false); assert.equal(taken.reason, 'parcel_taken');
-  assert.equal((await B.cmd('AcquireParcel', { parcel_id: parcels[1] })).accepted, true);
+  assert.equal((await B.cmd('AcquireParcel', purchaseQuote(parcels[1]))).accepted, true);
 
   assert.equal((await A.cmd('BuildBuilding', { parcel_id: parcels[0], building_id: 'field_wheat' })).accepted, true);
   await A.sync();

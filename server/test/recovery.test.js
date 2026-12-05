@@ -1,7 +1,7 @@
 // Scénario « Reconnexion » : coupure après la validation d'un achat et avant la réponse ; rejeu du même command_id, y compris après redémarrage.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { freePort, startDb, startGodot, startNode, crashNode, pickParcels, Player, waitFor, rawQuery, setupProducer, assertOk, newId } from './helpers/stack.js';
+import { purchaseQuote, freePort, startDb, startGodot, startNode, crashNode, pickParcels, Player, waitFor, rawQuery, setupProducer, assertOk, newId } from './helpers/stack.js';
 
 let db, godot, parcels, gport;
 before(async () => {
@@ -22,7 +22,7 @@ async function seller(svc, name, parcel, qty = 10) {
 async function buyer(svc, name, parcel) {
   const B = new Player(svc.base, name); await B.register();
   assertOk(await B.cmd('FoundSociety', { name: `Soc-${name}`, family: 'agriculture' }), 'fondation');
-  assertOk(await B.cmd('AcquireParcel', { parcel_id: parcel }), 'parcelle');
+  assertOk(await B.cmd('AcquireParcel', purchaseQuote(parcel)), 'parcelle');
   await B.sync();
   return B;
 }

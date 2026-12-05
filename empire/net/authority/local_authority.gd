@@ -299,18 +299,19 @@ func _build_building(payload: Dictionary) -> CommandResult:
 	var def: Dictionary = _rs.building(str(payload.get("building_id", "")))
 	if def.is_empty():
 		return CommandResult.rejected("unknown_building")
-	if def["recipe"] == null and not _rs.is_sales(def):
+	if not _rs.is_activity_building(def):
 		return CommandResult.rejected("building_unavailable")
 	var eid: int = int(state.owners[pid])
 	if not _rs.family_unlocked(state.level(), str(def["family"])):
 		return CommandResult.rejected("family_locked")
-	if state.level() < int(def["unlock_level"]):
+	if state.level() < _rs.building_required_level(def):
 		return CommandResult.rejected("level_too_low")
 	var cost: int = int(def["cost_cents"])
 	if state.cash() < cost:
 		return CommandResult.rejected("insufficient_funds")
 	state.society["cash"] = state.cash() - cost
-	var b: Dictionary = {"id": state.next_building_id, "parcel_id": pid, "slot": slot, "effects":_rs.site_effects(_parcels[pid], str(def.family)), "favored": _rs.terrain_favors(_parcels[pid], str(def.family)), "enterprise_id": eid, "type": str(def["id"]), "level": 1, "progress": 0, "running": false, "lines": [{"queue": [], "acc": 0, "running": false, "e_paid": 0, "cyc": 0}], "upgrade_to": 0, "upgrade_left": 0, "cycles": 0}
+	var b: Dictionary = {"id": state.next_building_id, "parcel_id": pid, "slot": slot, "enterprise_id": eid, "type": str(def["id"]), "level": 1, "progress": 0, "running": false, "lines": [{"queue": [], "acc": 0, "running": false, "e_paid": 0, "cyc": 0}], "upgrade_to": 0, "upgrade_left": 0, "cycles": 0}
+	_apply_site_effects(b, _parcels[pid], str(def.family))
 	state.next_building_id += 1
 	state.buildings.append(b)
 	_init_energy()
@@ -1805,17 +1806,21 @@ func _drop_continuous_orders() -> void:
 		_sync_building(b)
 
 
+func _apply_site_effects(b: Dictionary, parcel: Dictionary, family: String) -> void:
+	b.effects = _rs.site_effects(parcel, family)
+	b.favored = not b.effects.is_empty()
+
+
+func restore_activity_sites() -> void:
+	for b: Dictionary in state.buildings:
+		_apply_site_effects(b, _parcels.get(int(b.parcel_id), {}), str(_rs.building(str(b.type)).family))
+
+
 ## Migration des anciennes sauvegardes (idempotente : charger deux fois donne le même état).
 ## - inventaire global -> entrepôt de l'entreprise de la famille du produit, sinon de la plus ancienne ; sans entreprise,
 ##   le stock reste en réserve (clé 0) jusqu'à la première création. Quantités historiques conservées, même au-delà d'un plafond ;
 ## - énergie par parcelle -> réserve commune : somme des soldes valides, bornée par la somme des plafonds ;
 ## - annonces et rayons déjà engagés -> provenance = entrepôt par défaut du produit ; cycles en cours et files conservés.
-func restore_activity_sites() -> void:
-	for b: Dictionary in state.buildings:
-		b.effects = _rs.site_effects(_parcels.get(int(b.parcel_id),{}),str(_rs.building(str(b.type)).family))
-		b.favored = _rs.terrain_favors(_parcels.get(int(b.parcel_id), {}), str(_rs.building(str(b.type)).family))
-
-
 func _migrate_state() -> void:
 	restore_activity_sites()
 	for e in state.enterprises:

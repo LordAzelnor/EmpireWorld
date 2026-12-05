@@ -68,6 +68,7 @@ var _mobile: MobileOverview
 var _shade := ColorRect.new()
 var _close_sheet: Button
 var _sheet_open := false
+var _show_other_activities := false
 var _expanded_stats := {"Ce bâtiment": true}
 var _shade_press := Vector2.INF
 
@@ -327,6 +328,8 @@ func set_section(id: String) -> void:
 func refresh(info: Dictionary) -> void:
 	if info.owned and not _info.is_empty() and not _info.owned:
 		_sheet_open = false
+	if info.id != _info.get("id", -1) or info.activity_slot != _info.get("activity_slot", -1):
+		_show_other_activities = false
 	if info.id != _info.get("id", -1) or info.built:
 		_preview = ""
 	_info = info
@@ -551,6 +554,8 @@ func _terrain_details() -> void:
 	if _info.family2 != "":
 		families += " · " + str(_info.family2)
 	_kv2(_right, "Activités favorisées", families)
+	for bonus: String in _info.bonuses:
+		_right.add_child(_lbl(bonus, 20, 13, UiTheme.A_ACTION, true))
 	if not _info.owned:
 		if _info.action in ["acquire", "bid"]:
 			var text := "Acheter" if _info.action == "acquire" else "Enchérir"
@@ -750,6 +755,9 @@ func _tabs(_b: Dictionary) -> void:
 
 
 func _sec_production(b: Dictionary) -> void:
+	var site: Dictionary = _info.sites[_info.activity_slot]
+	if site.get("favored", false):
+		_right.add_child(_lbl(str(site.bonus_text), 20, 13, UiTheme.A_ACTION, true))
 	_tabs(b)
 	match _view:
 		"sale":
@@ -1247,14 +1255,25 @@ func _sec_zone() -> void:
 
 func _zone_possibilities() -> void:
 	_section_head(_right, "Possibilités après acquisition")
-	for e in _info.get("buildable", []):
-		var d: Dictionary = e
-		var card: PanelContainer = _card()
-		var bv := VBoxContainer.new()
-		card.add_child(bv)
-		bv.add_child(_preview_button(str(d.id), "%s · %s" % [d.name, d.cost_text]))
-		_build_recipe(bv, d)
-		_right.add_child(card)
+	_construction_list(false)
+
+
+func _construction_list(build: bool) -> void:
+	_section_head(_right, "Bâtiments adaptés")
+	if _info.recommendation != "":
+		_right.add_child(_lbl(str(_info.recommendation), 24, 15, UiTheme.A_ACTION, true))
+	for item: Dictionary in _info.adapted:
+		_construction_card(item, build)
+	if not _info.others.is_empty():
+		var toggle := _abtn("Autres activités autorisées", "secondary", func() -> void:
+			_show_other_activities = not _show_other_activities
+			_render())
+		toggle.toggle_mode = true
+		toggle.set_pressed_no_signal(_show_other_activities)
+		_right.add_child(toggle)
+		if _show_other_activities:
+			for item: Dictionary in _info.others:
+				_construction_card(item, build)
 
 
 func _build_recipe(parent: Control, item: Dictionary) -> void:
@@ -1262,40 +1281,34 @@ func _build_recipe(parent: Control, item: Dictionary) -> void:
 	if raw is Dictionary and not raw.is_empty():
 		parent.add_child(ProductPortrait.recipe(raw, "· %d h" % raw.cycle_hours, UiTheme.fs(18, 12)))
 	else:
-		_line(parent, str(item.recipe_text), 18)
+		_line(parent, "Vend tes produits finis aux clients PNJ", 18)
 
 
 func _sec_build() -> void:
 	_right.add_child(_abtn("Devis de travaux", "secondary", func() -> void: action_pressed.emit("quote")))
 	if not _info.get("has_activity",false):
 		_right.add_child(_abtn("Céder le terrain nu", "secondary", func() -> void: action_pressed.emit("cede")))
-	var list: Array = _info["buildable"]
-	if list.is_empty():
-		_right.add_child(UiTheme.label("Aucun bâtiment constructible ici.", 22, UiTheme.TEXT_SOFT, 3))
-	for e in list:
-		var d: Dictionary = e
-		var card: PanelContainer = _card()
-		var h := BoxContainer.new()
-		h.vertical = mobile_landscape()
-		h.add_theme_constant_override("separation", 12)
-		card.add_child(h)
-		var v := VBoxContainer.new()
-		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		h.add_child(v)
-		v.add_child(_preview_button(str(d.id), str(d.name)))
-		_build_recipe(v, d)
-		if d.get("favored", false):
-			_line(v, str(d.bonus_text), 18, UiTheme.GREEN)
-		var bid: String = str(d["id"])
-		var can: bool = bool(d["available"]) and bool(d["level_ok"]) and bool(d["affordable"])
-		var label: String
-		if not bool(d["available"]):
-			label = "Bientôt"
-		elif not bool(d["level_ok"]):
-			label = "Niveau %d requis" % int(d["level"])
-		else:
-			label = "Construire · %s" % str(d["cost_text"])
-		var b: Button = _btn(label, UiTheme.GREEN if can else UiTheme.GREY, 280, 60, func() -> void: build_pressed.emit(bid), 20)
+	_construction_list(true)
+
+
+func _construction_card(d: Dictionary, build: bool) -> void:
+	var card := _card()
+	var h := BoxContainer.new()
+	h.vertical = mobile_landscape() or not build
+	h.add_theme_constant_override("separation", 12)
+	card.add_child(h)
+	var v := VBoxContainer.new()
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(v)
+	v.add_child(_preview_button(str(d.id), str(d.name)))
+	_line(v, "%s · niv. %d · %s" % [d.family, d.level, d.cost_text], 18)
+	_build_recipe(v, d)
+	if not d.bonus_text.is_empty():
+		_line(v, str(d.bonus_text), 18, UiTheme.GREEN)
+	if build:
+		var can: bool = d.level_ok and d.affordable
+		var label := "Construire · %s" % d.cost_text if d.level_ok else "Niveau %d requis" % d.level
+		var b := _btn(label, UiTheme.GREEN if can else UiTheme.GREY, 280, 60, func() -> void: build_pressed.emit(str(d.id)), 20)
 		if mobile_landscape():
 			b.custom_minimum_size = Vector2(0, UiTheme.tap())
 		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -1303,7 +1316,7 @@ func _sec_build() -> void:
 		if can:
 			b.set_meta("tut", "build")
 		h.add_child(b)
-		_right.add_child(card)
+	_right.add_child(card)
 
 
 # --- Bâtiments d'entreprise (emplacements de la parcelle) ----------------------------------------

@@ -62,6 +62,10 @@ var _base_nav := "map"
 var _nav_badges: Dictionary = {}
 var _zoom_col: VBoxContainer
 var _help_slot: VBoxContainer = null
+var _card_pid := -1
+var _terrain_details_open := false
+var _other_activities_open := false
+var _terrain_scroll: ScrollContainer
 var _parcel_card: bool = false
 var _k: float = 1.0          # facteur d'unités : 1 sur grand écran, 1/échelle sur écran compact (pour garder des cibles de 44 px)
 var _compact: bool = false
@@ -189,6 +193,7 @@ func toast(text: String) -> void:
 
 
 func hide_card() -> void:
+	_card_pid = -1
 	_card.visible = false
 	_parcel_card = false
 	_help_slot = null
@@ -291,6 +296,12 @@ func show_region(region_name: String, available: int, biomes: Array) -> void:
 ## rarity, rarity_color, mode ("purchase"/"system_auction"), required_level, can_acquire.
 ## Fiche « Atlas » : métier / biome, parcelle, disponibilité, détails, aide (emplacement réel), puis actions toujours visibles.
 func show_parcel(info: Dictionary) -> void:
+	var same_parcel := _card_pid == int(info.id) and _parcel_card
+	var scroll_pos := _terrain_scroll.scroll_vertical if same_parcel and is_instance_valid(_terrain_scroll) else 0
+	if not same_parcel:
+		_other_activities_open = false
+		_terrain_details_open = false
+	_card_pid = int(info.id)
 	_reset_card()
 	_layout_card(true)
 	var k: float = _k
@@ -301,6 +312,9 @@ func show_parcel(info: Dictionary) -> void:
 	_card_box.add_theme_constant_override("separation", _s(4 if _compact else 8))
 	# --- zone défilante : métier, parcelle, disponibilité, détails
 	var scroll := ScrollContainer.new()
+	_terrain_scroll = scroll
+	if scroll_pos > 0:
+		scroll.set_deferred("scroll_vertical", scroll_pos)
 	UiTheme.touch_scroll(scroll)
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -335,7 +349,8 @@ func show_parcel(info: Dictionary) -> void:
 	close.pressed.connect(hide_card)
 	close.visible = not _compact   # écran compact : on referme par la carte, le menu ou Retour
 	top.add_child(close)
-	var tl: Label = UiTheme.a_label(str(info["title"]), _s(24 if _compact else 52), UiTheme.A_TEXT, true)
+	var heading := str(info.get("short_title", info.title)) if _compact else str(info.title)
+	var tl: Label = UiTheme.a_label(heading, _s(22 if _compact else 52), UiTheme.A_TEXT, true)
 	tl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.add_child(tl)
 	# disponibilité : pictogramme + texte (information, pas un bouton)
@@ -360,9 +375,14 @@ func show_parcel(info: Dictionary) -> void:
 	var sl: Label = UiTheme.a_label(st_text, _s(14 if _compact else 26), UiTheme.A_ACTION, true)
 	sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	srow.add_child(sl)
-	body.add_child(srow)
+	if not _compact:
+		body.add_child(srow)
 	# bâtiments : phrase courte + détail à la demande
-	var buildings: Array = info.get("buildings", [])
+	var buildings: Array = info.get("adapted", [])
+	for bonus: String in info.get("bonuses", []):
+		var bonus_label := UiTheme.a_label(bonus, _s(13 if _compact else 22), UiTheme.A_ACTION, true)
+		bonus_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		body.add_child(bonus_label)
 	var built: Dictionary = info.get("building", {})
 	if owned_here and not built.is_empty():
 		body.add_child(_a_row("Bâtiment", str(built["name"])))
@@ -385,31 +405,48 @@ func show_parcel(info: Dictionary) -> void:
 			body.add_child(ProductPortrait.recipe(built.recipe, built.recipe_suffix, recipe_font))
 		body.add_child(_a_row("Équipe", "%s · niveau %d" % [str(built.get("team_text", "")), int(built.get("level", 1))]))
 	elif not buildings.is_empty():
-		var first: Dictionary = buildings[0]
-		var sentence: String = "%s disponible au niveau %d" % [str(first["name"]), int(first["level"])]
-		if owned_here:
-			sentence = "Constructible ici : " + sentence
-		var bl: Label = UiTheme.a_label(sentence, _s(14 if _compact else 22), UiTheme.A_TEXT)
+		body.add_child(UiTheme.a_label("Bâtiments adaptés", _s(12 if _compact else 20), UiTheme.A_SOFT, true))
+		var bl := UiTheme.a_label(str(info.recommendation), _s(16 if _compact else 24), UiTheme.A_TEXT, true)
 		bl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		body.add_child(bl)
+	if _compact:
+		body.add_child(srow)
 	# détails du terrain (repliés sur écran compact)
 	var details := VBoxContainer.new()
 	details.add_theme_constant_override("separation", _s(4))
-	details.visible = not _compact
+	details.visible = not _compact or _terrain_details_open
 	body.add_child(details)
+	if heading != str(info.title):
+		var full_title := UiTheme.a_label(str(info.title), _s(14), UiTheme.A_TEXT)
+		full_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		details.add_child(full_title)
 	details.add_child(_a_row("Région", str(info.get("region", ""))))
 	details.add_child(_a_row("Rareté", "Rareté " + str(info["rarity"])))
 	details.add_child(_a_row("Propriétaire", str(info.get("owner_text", "")) if owned_here or info.get("foreign_owner",false) else "Aucun"))
 	details.add_child(_a_row("Niveau requis", str(info.get("required_level", 1))))
-	if buildings.size() > 1:
-		details.add_child(UiTheme.a_label("Constructions possibles", _s(12 if _compact else 20), UiTheme.A_SOFT, true))
-		for b in buildings:
-			var bd: Dictionary = b
-			var tag: String = "bientôt" if not bool(bd["available"]) else ("niveau %d" % int(bd["level"]))
-			details.add_child(_a_row(str(bd["name"]), tag))
+	if not buildings.is_empty():
+		details.add_child(UiTheme.a_label("Bâtiments adaptés", _s(12 if _compact else 20), UiTheme.A_SOFT, true))
+		_add_construction_rows(details, buildings)
+	var others: Array = info.get("others", [])
+	if not others.is_empty():
+		var more := Button.new()
+		more.text = "Autres activités autorisées"
+		more.toggle_mode = true
+		more.button_pressed = _other_activities_open
+		UiTheme.atlas_button(more, "secondary", UiTheme.tap(), _s(13 if _compact else 20))
+		details.add_child(more)
+		var other_rows := VBoxContainer.new()
+		details.add_child(other_rows)
+		if _other_activities_open:
+			_add_construction_rows(other_rows, others)
+		more.toggled.connect(func(open: bool) -> void:
+			_other_activities_open = open
+			if open and other_rows.get_child_count() == 0:
+				_add_construction_rows(other_rows, others)
+			other_rows.visible = open)
 	var toggle: Button = Button.new()
 	toggle.flat = true
-	toggle.text = "Détails du terrain ›"
+	toggle.text = "Masquer les détails ‹" if details.visible else "Détails du terrain ›"
 	toggle.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	toggle.custom_minimum_size.y = UiTheme.min_target(1.0 / k if _compact else 1.0)
 	UiTheme.atlas_button(toggle, "secondary", toggle.custom_minimum_size.y, _s(13 if _compact else 20))
@@ -420,6 +457,7 @@ func show_parcel(info: Dictionary) -> void:
 	toggle.visible = _compact
 	toggle.pressed.connect(func() -> void:
 		details.visible = not details.visible
+		_terrain_details_open = details.visible
 		toggle.text = "Masquer les détails ‹" if details.visible else "Détails du terrain ›")
 	body.add_child(toggle)
 	# --- aide (emplacement réel du layout) puis actions
@@ -445,6 +483,11 @@ func show_parcel(info: Dictionary) -> void:
 				actions.add_child(lock)
 	_pop()
 	card_changed.emit()
+
+
+func _add_construction_rows(parent: Control, rows: Array) -> void:
+	for building: Dictionary in rows:
+		parent.add_child(_a_row(str(building.name), "Niv. %d" % building.level))
 
 
 func _a_row(key: String, value: String) -> HBoxContainer:
