@@ -12,10 +12,16 @@ var _pass: LineEdit
 var _login_btn: Button
 var _create_btn: Button
 var _status: Label
-var _center := CenterContainer.new()
+var _surface := Control.new()
+var _art := preload("res://empire/ui/login/atlas_backdrop.gd").new()
+var _scroll := ScrollContainer.new()
+var _form := VBoxContainer.new()
 var _fields := GridContainer.new()
-var _heading := VBoxContainer.new()
+var _links := GridContainer.new()
+var _heading: Label
+var _host: Label
 var _bounds := Rect2()
+var _window := Vector2()
 var _busy: bool = false
 
 
@@ -35,81 +41,122 @@ func setup(remote: RemoteAuthority, prefill_user: String = "") -> void:
 	_remote = remote
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var back := ColorRect.new()
-	back.color = UiTheme.A_BG
-	back.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	back.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(back)
-	_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_center)
-	var card := PanelContainer.new()
-	card.add_theme_stylebox_override("panel", UiTheme.a_panel())
-	_center.add_child(card)
-	var box := VBoxContainer.new()
-	box.custom_minimum_size = Vector2(maxf(560, UiTheme.sp(280)), 0)
-	box.add_theme_constant_override("separation", 12)
-	card.add_child(box)
-
-	box.add_child(_heading)
-	_heading.add_child(UiTheme.a_label("EMPIRE WORLD", 40, UiTheme.A_ACTION, true))
-	_heading.add_child(UiTheme.a_label("Monde en ligne · %s" % _host_of(remote.base_url), 20, UiTheme.A_SOFT))
-
-	box.add_child(_fields)
+	var base := ColorRect.new()
+	base.color = Color("#0c1a28")
+	base.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	base.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(base)
+	add_child(_surface)
+	_surface.oversampling_with_scale = CanvasItem.OVERSAMPLING_WITH_SCALE_ENABLED
+	_surface.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_surface.add_child(_art)
+	_surface.add_child(_scroll)
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll.follow_focus = true
+	UiTheme.touch_scroll(_scroll)
+	var center := CenterContainer.new()
+	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_scroll.add_child(center)
+	_form.add_theme_constant_override("separation", 10)
+	center.add_child(_form)
+	_heading = UiTheme.a_label("Connexion", 40, Color("#f7edda"), true)
+	_heading.add_theme_font_override("font", preload("res://empire/fonts/tchat_serif.ttf"))
+	_form.add_child(_heading)
+	_fields.add_theme_constant_override("h_separation", 12)
+	_fields.add_theme_constant_override("v_separation", 9)
+	_form.add_child(_fields)
 	_user = _field(false)
 	_pass = _field(true)
 	_user.text = prefill_user
-	for field: LineEdit in [_user, _pass]:
-		var col := VBoxContainer.new()
-		col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_fields.add_child(col)
-		var caption := "Mot de passe" if field.secret else "Pseudo"
-		field.accessibility_name = caption
-		col.add_child(UiTheme.a_label(caption, UiTheme.fs(18, 12), UiTheme.A_SOFT))
-		col.add_child(field)
-
-	_status = UiTheme.a_label("", 20, UiTheme.A_WARN)
+	for entry: LineEdit in [_user, _pass]:
+		var group := VBoxContainer.new()
+		group.add_theme_constant_override("separation", 4)
+		group.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_fields.add_child(group)
+		var caption := "Mot de passe" if entry.secret else "Pseudo"
+		entry.accessibility_name = caption
+		group.add_child(UiTheme.a_label(caption, 14, Color("#ced9df"), true))
+		group.add_child(entry)
+	_status = UiTheme.a_label("", 14, UiTheme.A_WARN)
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_status.hide()
-	box.add_child(_status)
-
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
-	box.add_child(row)
+	_form.add_child(_status)
 	_login_btn = Button.new()
 	_login_btn.text = "Se connecter"
-	_login_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	UiTheme.atlas_button(_login_btn, "primary", 56.0, 24)
+	UiTheme.atlas_button(_login_btn, "primary", 48, 16)
+	_login_btn.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_login_btn.pressed.connect(func() -> void: _submit(false))
-	row.add_child(_login_btn)
-	_create_btn = Button.new()
-	_create_btn.text = "Créer un compte"
-	_create_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	UiTheme.atlas_button(_create_btn, "secondary", 56.0, 24)
+	_form.add_child(_login_btn)
+	_links.add_theme_constant_override("h_separation", 6)
+	_links.add_theme_constant_override("v_separation", 2)
+	_form.add_child(_links)
+	_create_btn = _link("Créer un compte", Color("#f0cf91"))
 	_create_btn.pressed.connect(_register_form)
-	row.add_child(_create_btn)
-	var forgot := Button.new()
-	forgot.text = "Mot de passe oublié ?"
-	UiTheme.atlas_button(forgot, "secondary", maxf(48.0, UiTheme.tap()), UiTheme.fs(20, 14))
+	var forgot := _link("Mot de passe oublié ?", Color("#cad6df"))
 	forgot.pressed.connect(func() -> void: OS.shell_open(_remote.base_url + "/v1/account/ui/?action=forgot"))
-	box.add_child(forgot)
+	_host = UiTheme.a_label("Serveur · " + _host_of(remote.base_url), 12, Color("#a7bac7"))
+	_host.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_form.add_child(_host)
 	_user.text_submitted.connect(func(_t: String) -> void: _pass.grab_focus())
 	_pass.text_submitted.connect(func(_t: String) -> void: _submit(false))
-	# Sur écran tactile, seul le toucher du joueur commence la session de saisie.
 	if not DisplayServer.is_touchscreen_available():
 		(_user if prefill_user == "" else _pass).grab_focus()
 	_process(0)
 
 
+func _link(caption: String, tint: Color) -> Button:
+	var button := Button.new()
+	button.text = caption
+	button.flat = true
+	button.add_theme_font_size_override("font_size", 14)
+	button.add_theme_color_override("font_color", tint)
+	button.custom_minimum_size.y = 44
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_links.add_child(button)
+	return button
+
+
 func _process(_delta: float) -> void:
+	if not is_instance_valid(_heading) or size.x < 1:
+		return
 	var rect := UiTheme.available_rect(size)
-	if rect == _bounds:
+	var logical := UiTheme.window_size().max(Vector2.ONE)
+	if rect == _bounds and logical == _window:
 		return
 	_bounds = rect
-	var shallow := rect.size.y < 540 or rect.size.y < size.y * 0.8
-	_heading.visible = not shallow
-	_fields.columns = 2 if shallow else 1
-	_center.position = rect.position
-	_center.size = rect.size
+	_window = logical
+	var unit := size / logical
+	var area := rect.size / unit
+	var small := logical.x < 1000 or area.y < 480
+	var low := area.y < 265
+	var outside := 10.0 if small else 40.0
+	var frame_size := (area - Vector2.ONE * outside * 2).max(Vector2.ONE).min(Vector2(1256, 636))
+	var frame := Rect2((area - frame_size) * 0.5, frame_size)
+	var image_width := floorf(frame.size.x * (0.39 if small else 0.56))
+	if low or area.x < 580:
+		image_width = 0.0
+	var art := Rect2(frame.position, Vector2(image_width, frame.size.y))
+	_surface.position = rect.position
+	_surface.size = area
+	_surface.scale = unit
+	_art.arrange(area, frame, art, small)
+	var pad := 8 if low else (14 if small else 36)
+	var panel := Rect2(frame.position + Vector2(image_width, 0), frame.size - Vector2(image_width, 0)).grow(-pad)
+	_scroll.position = panel.position
+	_scroll.size = panel.size.max(Vector2.ONE)
+	# Une petite marge reste disponible pour la barre de défilement d'un avis long.
+	_form.custom_minimum_size.x = clampf(panel.size.x - 16, 1, 370)
+	_fields.columns = 2 if low and _form.custom_minimum_size.x >= 300 else 1
+	_links.columns = 2 if _form.custom_minimum_size.x >= 267 else 1
+	_heading.add_theme_font_size_override("font_size", 23 if low else (30 if small else 46))
+	_heading.text = "Empire World · Connexion" if image_width == 0 and not low else "Connexion"
+	_heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_form.add_theme_constant_override("separation", 3 if low else (5 if small else 14))
+	_host.visible = not low
+	var focused := get_viewport().gui_get_focus_owner()
+	if focused and _scroll.is_ancestor_of(focused):
+		_scroll.ensure_control_visible.call_deferred(focused)
 
 
 ## Message affiché d'emblée (ex. serveur injoignable au lancement) ; la connexion se retente avec le bouton.
@@ -131,12 +178,12 @@ func _field(secret: bool) -> LineEdit:
 	e.secret = secret
 	e.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_PASSWORD if secret else LineEdit.KEYBOARD_TYPE_DEFAULT
 	e.max_length = 200 if secret else 24
-	e.custom_minimum_size = Vector2(0, maxf(56, UiTheme.tap()))
-	e.add_theme_font_size_override("font_size", UiTheme.fs(24, 16))
+	e.custom_minimum_size = Vector2(0, 46)
+	e.add_theme_font_size_override("font_size", 16)
 	e.add_theme_color_override("font_color", UiTheme.A_TEXT)
-	var normal: StyleBoxFlat = UiTheme.a_box(UiTheme.NAVY_DARK, UiTheme.A_BORDER, 0)
-	var focus: StyleBoxFlat = UiTheme.a_box(UiTheme.NAVY_DARK, UiTheme.A_FOCUS, 0)
-	focus.set_border_width_all(3)
+	var normal: StyleBoxFlat = UiTheme.a_box(Color("#0e2030"), Color("#536c7d"), 0, 3, 10)
+	var focus: StyleBoxFlat = UiTheme.a_box(Color("#0e2030"), Color("#e9bf73"), 0, 3, 10)
+	focus.set_border_width_all(2)
 	e.add_theme_stylebox_override("normal", normal)
 	e.add_theme_stylebox_override("focus", focus)
 	return e
