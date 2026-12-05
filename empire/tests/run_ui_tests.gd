@@ -349,7 +349,8 @@ func _shop_tab(scene: Node, hud: Control, chat: Node, tag: String) -> void:
 	var nav: Button = (hud.get("_nav_buttons") as Dictionary).values()[0]
 	check(r.size.x * r.size.y > nav.size.x * nav.size.y, tag + "onglet Boutique plus gros que les onglets du bas")
 	shop.pressed.emit()
-	check((hud.get("_toast_label") as Label).text == "Bientôt disponible", tag + "boutique vide : « Bientôt disponible »")
+	check(is_instance_valid(scene._info_panel) and scene._info_panel.title_text() == "Boutique", tag + "accès à la Boutique")
+	scene.call("_go_back")
 	hud.call("set_parcel_mode", true)
 	check(not shop.visible, tag + "onglet Boutique masqué dans la vue parcelle")
 	hud.call("set_parcel_mode", false)
@@ -710,7 +711,7 @@ func _run(size: Vector2i) -> void:
 			check(" ".join(_texts(pv)).contains("2 décimales"), tag + "prix à 3 décimales refusé avec explication")
 			unit_edit.text = "0,65"
 			unit_edit.text_changed.emit("0,65")
-			check(" ".join(_texts(pv)).contains("32,50" + Money.NBSP + "$"), tag + "50 blés à 0,65 $ : total potentiel 32,50 $")
+			check(" ".join(_texts(pv)).contains("32,50" + Money.NBSP + "ducats"), tag + "50 blés à 0,65 ducat : total potentiel 32,50 ducats")
 			# stabilité de la saisie pendant un tick
 			qty_edit.grab_focus()
 			qty_edit.caret_column = 1
@@ -820,7 +821,7 @@ func _run_training_and_search(scene: Node, tag: String, auth: Node) -> void:
 	if sb != null:
 		scene.call("_close_all_screens")
 		await process_frame
-		sb.call("field").grab_focus()
+		await _press(sb.get("_glass"))
 		sb.call("set_text", "a")
 		await process_frame
 		check(str(sb.call("state")) == "short", tag + "moins de 2 caractères : invite à continuer")

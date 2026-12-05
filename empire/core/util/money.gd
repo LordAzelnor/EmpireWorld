@@ -32,15 +32,17 @@ static func mul_ratio(cents: int, numerator: int, denominator: int) -> int:
 
 
 @warning_ignore("integer_division")
-static func format(cents: int, symbol: String = "$") -> String:
+static func amount(cents: int, trim_zeros: bool = false) -> String:
 	var sign_str: String = "-" if cents < 0 else ""
-	var abs_cents: int = absi(cents)
-	var units: int = abs_cents / CENTS_PER_UNIT
-	var frac: int = abs_cents % CENTS_PER_UNIT
-	return "%s%s,%02d%s%s" % [sign_str, _group(units), frac, NBSP, symbol]
+	var units: int = absi(cents / CENTS_PER_UNIT)
+	var frac: int = absi(cents % CENTS_PER_UNIT)
+	var whole := sign_str + grouped(units)
+	if trim_zeros and frac == 0:
+		return whole
+	return "%s,%02d" % [whole, frac]
 
 
-static func _group(value: int) -> String:
+static func grouped(value: int) -> String:
 	var digits: String = str(value)
 	var out: String = ""
 	var count: int = 0
@@ -52,6 +54,13 @@ static func _group(value: int) -> String:
 	return out
 
 
-## Comme format(), mais sans « ,00 » quand le montant est rond (1 500 $).
-static func format_short(cents: int, symbol: String = "$") -> String:
-	return format(cents, symbol).replace(",00", "")
+static func format(cents: int, symbol: String = "") -> String:
+	return amount(cents) + NBSP + (_unit(cents) if symbol.is_empty() else symbol)
+
+
+static func format_short(cents: int, symbol: String = "") -> String:
+	return amount(cents, true) + NBSP + (_unit(cents) if symbol.is_empty() else symbol)
+
+
+static func _unit(cents: int) -> String:
+	return "ducat" if cents > -200 and cents < 200 else "ducats"

@@ -1,7 +1,7 @@
 {
 	"time_scale": 24,
 	"tick_game_hours": 1,
-	"currency_symbol": "$",
+	"currency_symbol": "ducat",
 	"min_parcels_per_player": 40,
 	"min_free_parcels_permille": 500,
 	"new_region_occupancy_permille": 500,

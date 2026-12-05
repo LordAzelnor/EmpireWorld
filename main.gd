@@ -50,6 +50,7 @@ var _search_layer: CanvasLayer = null
 var _search_parcel_index: Array = []   # index des données stables (types de parcelles), construit une fois
 var _emp_panel: EmployeesPanel = null
 var _info_panel: InfoPanel = null
+var _shop_balance: Label
 var _offline_report: Dictionary = {}
 var _missions_dock: MissionsDock = null
 var _tut_flags: Dictionary = {}
@@ -445,6 +446,7 @@ func _start() -> void:
 		remote.session_lost.connect(_on_session_lost)
 		remote.verification_required.connect(_on_verification_required)
 		remote.profiles_changed.connect(_refresh_public_sheet)
+		remote.empire_tokens_changed.connect(_refresh_wallet)
 		_email_reminder = Button.new()
 		_email_reminder.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 		_email_reminder.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -519,7 +521,7 @@ func _start() -> void:
 		EventBus.subscribe(event_type, _on_game_event)
 	_clock_last = GameClock.tick
 	GameClock.tick_changed.connect(_on_clock_tick)
-	_update_time(Authority.current.current_tick())
+	_refresh_tick_energy(Authority.current.current_tick())
 	_refresh_all()
 	if not rs.errors.is_empty():
 		_hud.toast("Données : %d erreur(s)" % rs.errors.size())
@@ -582,7 +584,7 @@ func _on_clock_tick(t: int) -> void:
 	_clock_last = t
 	if delta > 0 and _state().has_society():
 		Authority.current.advance(delta)
-	_update_time(Authority.current.current_tick())
+	_refresh_tick_energy(Authority.current.current_tick())
 	if Authority.current.has_method("touch"):
 		Authority.current.touch(Time.get_unix_time_from_system())
 
@@ -590,15 +592,13 @@ func _on_clock_tick(t: int) -> void:
 var _energy_tick: int = -1
 
 
-func _update_time(tick: int) -> void:
+func _refresh_tick_energy(tick: int) -> void:
 	if tick != _energy_tick:
 		_energy_tick = tick   # la réserve d'énergie bouge à chaque heure de jeu : le HUD la suit
 		var st: GameState = _state()
 		if st.has_society():
 			var rs: Ruleset = DataRegistry.ruleset
-			_hud.set_energy_text("Énergie %d/%d" % [EnergyRules.now_milli(rs, st) / 1000, EnergyRules.total_cap_milli(rs, st) / 1000] if not st.buildings.is_empty() else "Énergie —")
-	var d: Dictionary = GameTime.describe(tick)
-	_hud.set_time_text("An %d · Jour %d · %02d h" % [int(d["year"]) + 1, int(d["day_of_year"]) + 1, int(d["hour"])])
+			_hud.set_energy_text("Énergie %d/%d" % [EnergyRules.now_milli(rs, st) / 1000, EnergyRules.total_cap_milli(rs, st) / 1000])
 
 
 # --- Synchronisation interface <- autorité ----------------------------------------------
@@ -758,14 +758,21 @@ func _daily_check_in() -> void:
 		Authority.send(GameCommand.make("CheckIn", {"date": day}))
 
 
+func _refresh_wallet(tokens: int) -> void:
+	_hud.set_empire_tokens(tokens)
+	if is_instance_valid(_shop_balance):
+		_shop_balance.text = Money.grouped(tokens)
+
+
 func _refresh_all() -> void:
 	var rs: Ruleset = DataRegistry.ruleset
 	var st: GameState = _state()
 	_daily_check_in()
 	_refresh_missions()
+	_refresh_wallet(st.empire_tokens)
 	if st.has_society():
-		_hud.set_money_text(Money.format_short(st.cash()))
-		_hud.set_energy_text("Énergie %d/%d" % [EnergyRules.now_milli(rs, st) / 1000, EnergyRules.total_cap_milli(rs, st) / 1000] if not st.buildings.is_empty() else "Énergie —")
+		_hud.set_money_text(Money.amount(st.cash()))
+		_hud.set_energy_text("Énergie %d/%d" % [EnergyRules.now_milli(rs, st) / 1000, EnergyRules.total_cap_milli(rs, st) / 1000])
 		_hud.set_level(st.level(), float(int(st.society.get("xp", 0))) / float(rs.xp_to_next(st.level())))
 		if Authority.is_remote:
 			var rem := Authority.current as RemoteAuthority
@@ -1375,6 +1382,8 @@ func _on_nav_pressed(id: String) -> void:
 		"finance":
 			_notifications.mark_menu_read(id)
 			_open_panel("evolution")
+		"shop":
+			_open_shop()
 		"settings":
 			_open_settings()
 		"profile":
@@ -1562,6 +1571,16 @@ func _show_player_sheet(pid: int, back_metric: String) -> void:
 					["Fortune", Money.format_short(int(ed["wealth"]))]],
 				"buttons": actions}])
 			return
+
+
+func _open_shop() -> void:
+	_close_info()
+	_info_panel = InfoPanel.new("Boutique")
+	add_child(_info_panel)
+	_info_panel.closed.connect(_close_info)
+	var wallet := _info_panel.form_card("Jetons d’Empire")
+	_shop_balance = UiTheme.a_label(Money.grouped(_state().empire_tokens), UiTheme.fs(30, 18), UiTheme.GOLD)
+	wallet.add_child(_shop_balance)
 
 
 func _open_settings() -> void:
@@ -2020,7 +2039,7 @@ func _open_land_bid(pid: int) -> void:
 		var elapsed := int(st.tick * GameClock.tick_real_seconds() * 1000)
 		var remaining := maxi(0, ceili(float(int(active.end_ms) - elapsed) / 60000))
 		form.add_child(UiTheme.label("Clôture dans environ %d h %02d min réelles" % [remaining / 60, remaining % 60], 24))
-	form.add_child(UiTheme.label("Ta mise en dollars",24))
+	form.add_child(UiTheme.label("Ta mise en ducats",24))
 	var offer := SpinBox.new()
 	offer.step = 0.01
 	offer.min_value = rs.minimum_bid(plot, current)/100.0
@@ -3474,8 +3493,6 @@ func _sync_parcel_chrome() -> void:
 	var compact := is_instance_valid(_parcel_view) and _parcel_view.mobile_landscape()
 	if is_instance_valid(_chat):
 		_chat.set_parcel_mode(compact)
-	if is_instance_valid(_search):
-		_search.set_parcel_mode(compact)
 	_refresh_reminder()
 
 

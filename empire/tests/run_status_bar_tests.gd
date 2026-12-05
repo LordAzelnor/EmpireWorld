@@ -1,0 +1,110 @@
+extends "res://empire/tests/gameplay_ui_test.gd"
+## --resolution 740x360 (ou bureau), puis -- --captures <dossier> pour enregistrer le rendu réel.
+
+var game: Node
+var hud: Control
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	var args := OS.get_cmdline_user_args()
+	if "--captures" in args:
+		output = args[args.find("--captures") + 1]
+	if "--android-480dpi" in args:
+		root.size = Vector2i(2400, 1080)
+		UiTheme._pixel_ratio = UiTheme._android_density_ratio(480, 1.8)
+	elif DisplayServer.get_name() == "headless":
+		root.size = Vector2i(740, 360)
+	root.get_node("Authority").online_default = false
+	root.get_node("GameSettings").values.show_tutorial = false
+	game = load("res://main.tscn").instantiate()
+	root.add_child(game)
+	for frame in 1800:
+		if game.is_ready:
+			break
+		await process_frame
+	if not game.is_ready:
+		check(false, "chargement du jeu")
+		quit(1)
+		return
+	var auth: LocalAuthority = root.get_node("Authority").current
+	auth.save_path = ""
+	auth.submit(GameCommand.make("ResetGame", {}))
+	auth.submit(GameCommand.make("FoundSociety", {"name":"Beubeu", "family":"agriculture"}))
+	hud = game._hud
+	var st := auth.state
+	check(st.empire_tokens == 0 and hud._tokens_label.text == "0", "nouveau compte sans jetons")
+	for parcel: Dictionary in auth.world().parcels:
+		if parcel.family == "agriculture" and game._acquire_action(auth._rs, st, parcel).action == "acquire":
+			var buy := auth.submit(GameCommand.make("AcquireParcel", {"parcel_id":parcel.id, "price_cents":auth._rs.purchase_price(parcel, 0)}))
+			var build := auth.submit(GameCommand.make("BuildBuilding", {"parcel_id":parcel.id, "building_id":"field_wheat"}))
+			check(buy.accepted and build.accepted, "terrain et champ pour vérifier la réserve d’énergie")
+			break
+	check(st.owned_count() == 1 and not st.buildings.is_empty(), "parcelle équipée")
+	st.society.merge({"level":4, "avatar":1, "xp":50, "cash":164403}, true)
+	st.energy_ready = true
+	st.energy_pool = EnergyRules.total_cap_milli(auth._rs, st)
+	game._refresh_all()
+	var before: String = hud._energy_label.text
+	st.energy_pool -= 1000
+	game._refresh_tick_energy(game._energy_tick + 1)
+	check(hud._energy_label.text != before, "énergie rafraîchie au tick")
+	check(hud._money_label.text == "1" + Money.NBSP + "644,03", "centimes existants conservés dans le bandeau")
+	check(hud._parcels_label.text == "1", "nombre de parcelles détenues")
+	check(hud.find_child("ClockLabel", true, false) == null, "horloge absente du bandeau")
+	game._notifications.push("event", "Production terminée", "Champ de blé")
+	await settle()
+	await snap("bandeau-%dx%d" % [root.size.x, root.size.y])
+	var bar: Rect2 = hud._top_bar.get_global_rect()
+	var filter: ParcelFilter = hud.parcel_filter()
+	check(absf(filter._button.get_global_rect().get_center().x - bar.get_center().x) < 2, "filtre centré")
+	check(filter._button.global_position.y >= bar.end.y, "filtre sous la barre")
+	await press(filter._button)
+	check(filter.is_open(), "filtre au toucher")
+	filter.close()
+	await press(game._search._glass)
+	check(game._search.field().is_visible_in_tree() and game._search.field().has_focus(), "loupe ouvre la recherche")
+	check(bar == hud._top_bar.get_global_rect(), "barre immobile pendant la recherche")
+	game._go_back()
+	await settle()
+	check(game._search._glass.is_visible_in_tree(), "retour à la loupe")
+	for entry in [["PlayerPill", "Profil"], ["EmpireTokens", "Boutique"], ["Settings", "Paramètres"]]:
+		await press(hud.find_child(entry[0], true, false))
+		check(is_instance_valid(game._info_panel) and game._info_panel.title_text() == entry[1], "action du bandeau · " + str(entry[1]))
+		game._go_back()
+		await settle()
+	await press(hud._shop_tab)
+	check(is_instance_valid(game._info_panel) and game._info_panel.title_text() == "Boutique", "boutique en bas de l’écran")
+	var remote := RemoteAuthority.new(root, "http://127.0.0.1")
+	remote.empire_tokens_changed.connect(game._refresh_wallet)
+	remote._apply_update({"cursor":3, "tick":1, "state":{"empire_tokens":125}}, true)
+	remote._apply_update({"cursor":2, "tick":1, "state":{"empire_tokens":2}}, true)
+	remote.dispose()
+	check(hud._tokens_label.text == "125" and is_instance_valid(game._shop_balance) and game._shop_balance.text == "125", "solde confirmé actualisé dans le HUD et la Boutique")
+	game._go_back()
+	await settle()
+	check(hud._unread_badge.visible, "badge sur la cloche")
+	await press(hud.find_child("NotificationsButton", true, false))
+	check(is_instance_valid(game._notif_panel), "centre de notifications")
+	if is_instance_valid(game._notif_panel):
+		game._notif_panel.close_dialog()
+	await settle()
+	st.society.name = "Compagnie des Hauts Plateaux"
+	st.society.cash = 123456789012
+	st.empire_tokens = 123456789
+	game._refresh_all()
+	await settle()
+	var safe := hud.get_global_rect()
+	for ctrl: Control in hud._top_bar.find_children("*", "Button", true, false):
+		var rect := ctrl.get_global_rect()
+		check(safe.encloses(rect) and rect.size.x >= UiTheme.tap() - 1 and rect.size.y >= UiTheme.tap() - 1, "zone tactile · " + str(ctrl.name))
+	for label: Label in [hud._tokens_label, hud._money_label, hud._energy_label, hud._parcels_label]:
+		check(safe.encloses(label.get_global_rect()) and label.size.x >= label.get_minimum_size().x, "chiffres entiers visibles · " + label.text)
+		check(absf(label.get_global_rect().get_center().y - bar.get_center().y) < 2, "compteur aligné · " + label.text)
+	check(hud._name_label.text_overrun_behavior == TextServer.OVERRUN_TRIM_ELLIPSIS and hud._name_label.size.x > 0, "le pseudo conserve un espace et une ellipse")
+	await snap("grands-soldes-%dx%d" % [root.size.x, root.size.y])
+	print("EW025 ", root.size, " · ", errors, " échec(s)")
+	quit(1 if errors else 0)

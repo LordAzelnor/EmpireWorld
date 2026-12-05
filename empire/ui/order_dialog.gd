@@ -273,7 +273,7 @@ func _render() -> void:
 		var pv := VBoxContainer.new()
 		pv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		fields.add_child(pv)
-		pv.add_child(_lbl("Prix unitaire ($)", 20, 11, UiTheme.A_SOFT))
+		pv.add_child(_lbl("Prix unitaire (ducats)", 20, 11, UiTheme.A_SOFT))
 		_price_edit = _edit(_price_text, LineEdit.KEYBOARD_TYPE_NUMBER_DECIMAL)
 		_price_edit.text_changed.connect(func(t: String) -> void:
 			_price_text = t
@@ -363,7 +363,7 @@ func validate() -> Dictionary:
 	if _kind() == "sale":
 		unit = _unit()
 		if unit < 1:
-			return {"ok": false, "msg": "Prix : des dollars, 2 décimales au plus."}
+			return {"ok": false, "msg": "Prix : des ducats, 2 décimales au plus."}
 		if unit > int(it["max_unit"]):
 			return {"ok": false, "msg": "Prix : %s au maximum." % Money.format_short(int(it["max_unit"]))}
 		if n > int(it["max_qty"]):

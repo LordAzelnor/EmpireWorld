@@ -1,6 +1,6 @@
 class_name SearchBar
 extends Control
-## Barre de recherche du HUD, au centre de la barre du haut. Compacte au repos, elle s'élargit au survol ; un clic,
+## Loupe du bandeau. Un clic,
 ## le focus clavier ou un toucher l'active et déplie les suggestions (quatre groupes : nombre de résultats + aperçus).
 ## Choisir un groupe OU un aperçu ouvre la modale de TOUS les résultats de la famille.
 ## Recherche asynchrone : ~200 ms après la dernière frappe ; seule la dernière requête met à jour un champ encore ouvert.
@@ -19,18 +19,16 @@ var _edit: LineEdit
 var _drop: PanelContainer
 var _drop_scroll: ScrollContainer
 var _drop_box: VBoxContainer
-var _glass: Control
+var _glass: Button
 var _timer: Timer
 var _req: int = 0
 var _result: Dictionary = {}
 var _state: String = "idle"          # idle | short | loading | results | empty
-var _hover: bool = false
 var _active: bool = false
 var _hi: int = -1
 var _rows: Array = []                # [{ctrl, group}] : entrées navigables au clavier
 var _modal: SearchModal = null
 var _suppress_open: bool = false
-var _w_now: float = 0.0
 
 
 func _ready() -> void:
@@ -45,6 +43,15 @@ func _ready() -> void:
 	h.add_theme_constant_override("separation", 10)
 	_bar.add_child(h)
 	_glass = _Glass.new()
+	_glass.flat = true
+	_glass.tooltip_text = "Rechercher"
+	_glass.accessibility_name = "Rechercher"
+	_glass.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_glass.pressed.connect(func() -> void:
+		_active = true
+		_apply_layout()
+		_edit.grab_focus()
+		_edit.edit())
 	h.add_child(_glass)
 	_edit = LineEdit.new()
 	_edit.name = "Field"
@@ -63,12 +70,6 @@ func _ready() -> void:
 	_edit.focus_exited.connect(_on_focus_out)
 	_edit.gui_input.connect(_on_edit_input)
 	h.add_child(_edit)
-	_bar.mouse_entered.connect(func() -> void:
-		_hover = true
-		_apply_layout(true))
-	_bar.mouse_exited.connect(func() -> void:
-		_hover = false
-		_apply_layout(true))
 	_drop = PanelContainer.new()
 	_drop.name = "Suggestions"
 	_drop.visible = false
@@ -86,8 +87,8 @@ func _ready() -> void:
 	_timer.wait_time = DEBOUNCE_S
 	_timer.timeout.connect(_run_query)
 	add_child(_timer)
-	get_viewport().size_changed.connect(func() -> void: _apply_layout(false))
-	_apply_layout(false)
+	get_viewport().size_changed.connect(func() -> void: _apply_layout())
+	_apply_layout()
 
 
 func _process(_dt: float) -> void:
@@ -100,48 +101,29 @@ func _compact() -> bool:
 	return UiTheme.compact_mode()
 
 
-## Largeurs en unités de conception : repos / étendu (survol, saisie).
-func _widths() -> Vector2:
-	if _compact():
-		var k: float = UiTheme.design_k()
-		var win_w: float = float(UiTheme.window_size().x)
-		return Vector2(UiTheme.tap(), minf(win_w - 24.0, win_w * 0.9) * k)
-	return Vector2(340.0, 590.0)
-
-
 func _bar_h() -> float:
 	return UiTheme.tap() if _compact() else 56.0
 
 
-var _parcel_mode := false
-
-
-func set_parcel_mode(on: bool) -> void:
-	if _parcel_mode != on:
-		_parcel_mode = on
-		_apply_layout(false)
-
-
-func _apply_layout(animate: bool) -> void:
+func _apply_layout() -> void:
 	if _bar == null:
 		return
-	var wv: Vector2 = _widths()
-	var want: float = wv.y if (_active or _hover or _modal != null) else wv.x
-	if _compact() and not _active and not _hover:
-		want = wv.x   # repos mobile : simple icône, sans prendre la place des pastilles du HUD
-	_bar.add_theme_stylebox_override("panel", UiTheme.a_box(UiTheme.A_PANEL, UiTheme.A_FOCUS if _active else UiTheme.A_BORDER, 0, 4, UiTheme.sp(6) if _compact() else 14))
-	if _parcel_mode and want == wv.x:
+	var expanded := _active or _modal != null
+	var width := _bar_h()
+	if expanded:
+		width = UiTheme.sp(UiTheme.window_size().x * 0.9) if _compact() else 590.0
+		_bar.add_theme_stylebox_override("panel", UiTheme.a_box(UiTheme.A_PANEL, UiTheme.A_FOCUS, 0, 4, UiTheme.sp(6)))
+	else:
 		_bar.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	_glass.visible = not expanded
+	_edit.visible = expanded
 	_edit.add_theme_font_size_override("font_size", UiTheme.fs(22, 14))
-	_edit.visible = not (_compact() and want <= wv.x + 1.0)
-	_bar.custom_minimum_size = Vector2(want, _bar_h())
-	_bar.size = Vector2(want, _bar_h())
-	_w_now = want
+	_bar.custom_minimum_size = Vector2(width, _bar_h())
+	_bar.size = _bar.custom_minimum_size
 	_follow_anchor()
 	_layout_drop()
 
 
-## Le champ est centré sur l'emplacement du HUD ; actif sur mobile, il passe en haut de l'écran sur toute la largeur utile.
 func _follow_anchor() -> void:
 	if _bar == null:
 		return
@@ -151,7 +133,7 @@ func _follow_anchor() -> void:
 	if anchor != null and is_instance_valid(anchor) and anchor.is_inside_tree():
 		var r: Rect2 = anchor.get_global_rect()
 		cx = r.position.x + r.size.x * 0.5
-		top = r.position.y + maxf((r.size.y - _bar_h()) * 0.5, 0.0)
+		top = r.end.y + UiTheme.sp(3) if _active or _modal != null else r.position.y + maxf((r.size.y - _bar_h()) * 0.5, 0.0)
 	if _compact() and (_active or _modal != null):
 		cx = vp.x * 0.5
 	var w: float = _bar.size.x
@@ -170,7 +152,7 @@ func _layout_drop() -> void:
 	w = minf(w, vp.x - 8.0)
 	var x: float = clampf(_bar.position.x + _bar.size.x * 0.5 - w * 0.5, 4.0, maxf(vp.x - w - 4.0, 4.0))
 	var y: float = _bar.position.y + _bar.size.y + 6.0 * k
-	var kb: float = float(DisplayServer.virtual_keyboard_get_height()) * (vp.y / maxf(float(UiTheme.physical_window_size().y), 1.0))   # clavier tactile : on réserve sa place
+	var kb: float = float(DisplayServer.virtual_keyboard_get_height()) * vp.y / maxf(float(UiTheme.physical_window_size().y), 1.0) if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD) else 0.0   # clavier tactile : on réserve sa place
 	var max_h: float = maxf(vp.y - y - kb - 8.0, 120.0)
 	var want_h: float = minf(_content_height() + 2.0 * UiTheme.sp(8), max_h)
 	_drop.position = Vector2(x, y)
@@ -189,7 +171,7 @@ func _content_height() -> float:
 
 func _on_focus_in() -> void:
 	_active = true
-	_apply_layout(true)
+	_apply_layout()
 	if _suppress_open:
 		_suppress_open = false
 		return
@@ -209,7 +191,7 @@ func _maybe_close() -> void:
 	_active = false
 	_hi = -1
 	_drop.visible = false
-	_apply_layout(true)
+	_apply_layout()
 
 
 func _on_text_changed(_t: String) -> void:
@@ -453,7 +435,7 @@ func open_modal(gid: String) -> void:
 		_suppress_open = true
 		_drop.visible = false
 		_active = _edit.has_focus()
-		_apply_layout(true)
+		_apply_layout()
 		modal_changed.emit())
 	_modal.open_group(gid, title, action, _edit.text.strip_edges(), group_items(gid))
 	_drop.visible = false
@@ -473,8 +455,8 @@ func close_top() -> bool:
 	if is_modal_open():
 		_modal.close_modal()
 		return true
-	if _drop.visible:
-		_drop.visible = false
+	if _active:
+		close_all()
 		return true
 	return false
 
@@ -488,7 +470,7 @@ func close_all() -> void:
 	_active = false
 	if _edit.has_focus():
 		_edit.release_focus()
-	_apply_layout(true)
+	_apply_layout()
 
 
 # --- Clic en dehors ---------------------------------------------------------------------------------------------
@@ -503,17 +485,17 @@ func _input(event: InputEvent) -> void:
 			_active = false
 			if _edit.has_focus():
 				_edit.release_focus()
-			_apply_layout(true)
+			_apply_layout()
 
 
 ## Loupe dessinée (aucune police d'icônes requise).
-class _Glass extends Control:
+class _Glass extends Button:
 	func _init() -> void:
 		custom_minimum_size = Vector2(UiTheme.sp(18) if UiTheme.compact_mode() else 30, 0)
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
 	func _draw() -> void:
-		var r: float = minf(size.x, size.y) * 0.5
+		var r: float = minf(size.x, size.y) * 0.35
 		var c: Vector2 = size * 0.5 - Vector2(r * 0.15, r * 0.15)
-		draw_arc(c, r * 0.55, 0.0, TAU, 24, UiTheme.A_ACTION, maxf(r * 0.16, 2.0), true)
-		draw_line(c + Vector2(r * 0.4, r * 0.4), c + Vector2(r * 0.85, r * 0.85), UiTheme.A_ACTION, maxf(r * 0.2, 2.5), true)
+		draw_arc(c, r * 0.55, 0.0, TAU, 24, UiTheme.A_TEXT, maxf(r * 0.16, 2.0), true)
+		draw_line(c + Vector2(r * 0.4, r * 0.4), c + Vector2(r * 0.85, r * 0.85), UiTheme.A_TEXT, maxf(r * 0.2, 2.5), true)

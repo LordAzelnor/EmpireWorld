@@ -87,9 +87,14 @@ func test_money() -> void:
 	check_eq(Money.mul_percent(10000, 300), 300, "3 % de 100,00")
 	check_eq(Money.mul_ratio(1000, 12000, 1000), 12000, "multiplicateur de rareté x12")
 	check_eq(Money.from_units(12.34), 1234, "from_units")
-	check_eq(Money.format(123456), "1 234,56 $", "format 1 234,56")
-	check_eq(Money.format(5), "0,05 $", "format 0,05")
-	check_eq(Money.format(-5), "-0,05 $", "format négatif")
+	check_eq(Money.format(123456), "1 234,56 ducats", "format 1 234,56")
+	check_eq(Money.format(5), "0,05 ducat", "format 0,05")
+	check_eq(Money.format(-5), "-0,05 ducat", "format négatif")
+	check_eq(Money.format_short(100), "1" + Money.NBSP + "ducat", "ducat au singulier")
+	check_eq(Money.amount(164403), "1" + Money.NBSP + "644,03", "montant du bandeau en centimes")
+	check_eq(ProductSheet.parse_cents(Money.format_short(164403)), 164403, "saisie en ducats")
+	check_eq(GameState.from_dict({}).empire_tokens, 0, "ancienne sauvegarde sans jetons")
+	check_eq(GameState.from_dict({"empire_tokens": -2}).empire_tokens, 0, "solde de jetons positif ou nul")
 
 
 func test_units() -> void:
@@ -361,8 +366,8 @@ func test_game(rs: Ruleset) -> void:
 	check_eq(rs.parcel_price_cents("H"), 70000, "prix parcelle H = 700 É")
 	check_eq(rs.parcel_price_cents("G"), 100000, "prix parcelle G = 1 000 É")
 	check_eq(rs.parcel_price_cents("F"), 150000, "prix parcelle F = 1 500 É")
-	check_eq(Money.format_short(150000), "1\u00a0500\u00a0$", "format court")
-	check_eq(Money.format_short(150050), "1\u00a0500,50\u00a0$", "format court avec centimes")
+	check_eq(Money.format_short(150000), "1\u00a0500\u00a0ducats", "format court")
+	check_eq(Money.format_short(150050), "1\u00a0500,50\u00a0ducats", "format court avec centimes")
 
 	var world: Dictionary = WorldGenerator.generate(rs, 2026, 4200)
 	var cheap: Array = ["E", "F", "G", "H"]
@@ -1677,6 +1682,7 @@ func test_migration_v1(rs: Ruleset) -> void:
 	a.submit(GameCommand.make("StartSale", {"parcel_id": int(t[3]), "line": 0, "product": "wheat", "qty": 1, "unit_cents": 60}))
 	check(a.submit(GameCommand.make("ListProduct", {"product": "flour", "qty": 10, "unit_cents": 80})).accepted, "annonce de farine avant migration")
 	var legacy: Dictionary = _legacy_v1_dict(rs, a, 2026)
+	legacy.state.erase("empire_tokens")
 	# les annonces ne portent pas de provenance dans une ancienne sauvegarde
 	for l in (legacy["state"]["listings"] as Array):
 		(l as Dictionary).erase("src")
@@ -1686,6 +1692,8 @@ func test_migration_v1(rs: Ruleset) -> void:
 	f.close()
 	var b2: LocalAuthority = _new_authority(rs, world, path)
 	check(b2.state.has_society(), "ancienne sauvegarde chargée (version 1)")
+	check_eq(b2.state.cash(), a.state.cash(), "centimes de la trésorerie conservés à la migration")
+	check_eq(b2.state.empire_tokens, 0, "ancienne sauvegarde sur disque sans solde premium")
 	var ea: int = StockRules.default_enterprise(rs, b2.state, "wheat")
 	check_eq(StockRules.in_enterprise(b2.state, ea, "wheat"), 5000, "blé : entreprise de sa famille, au-delà du plafond conservé")
 	check_eq(b2.state.stock("flour"), 20, "farine : disponible au total (hors annonce)")
@@ -1701,8 +1709,10 @@ func test_migration_v1(rs: Ruleset) -> void:
 	check(not listing.is_empty() and StockRules.src_total(listing["src"]) == int(listing["qty"]), "réservation engagée : provenance reconstruite")
 	check(b2.state.building_on(int(farm["parcel_id"]))["lines"].size() >= 1, "bâtiments et files conservés")
 	# sauvegarde (version 2), puis rechargement : même état
+	b2.state.empire_tokens = 73
 	b2.touch(1.0)
 	var b3: LocalAuthority = _new_authority(rs, world, path)
+	check_eq(b3.state.empire_tokens, 73, "solde premium conservé après rechargement du fichier solo")
 	check_eq(JSON.stringify(b3.state.to_dict()), JSON.stringify(b2.state.to_dict()), "un second chargement redonne le même état")
 	var b4: LocalAuthority = _new_authority(rs, world, path)
 	check_eq(JSON.stringify(b4.state.to_dict()), JSON.stringify(b3.state.to_dict()), "…et un troisième aussi")

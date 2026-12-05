@@ -217,6 +217,8 @@ func test_shared_world() -> void:
 func test_codec_roundtrip() -> void:
 	for hid in _host.holding_ids():
 		var st: GameState = (_host.engines[hid] as LocalAuthority).state
+		st.empire_tokens = int(hid) * 47
+		check_eq(_host.view(int(hid)).get("empire_tokens"), st.empire_tokens, "solde privé dans la vue autoritaire")
 		var before: String = _norm(GameState.from_dict(st.to_dict()))   # forme normalisée (from_dict complète les champs absents)
 		var rows: Dictionary = HoldingCodec.to_rows(int(hid), st)
 		var json: Variant = JSON.parse_string(JSON.stringify(rows))   # aller-retour JSON comme sur le réseau (entiers devenus flottants)

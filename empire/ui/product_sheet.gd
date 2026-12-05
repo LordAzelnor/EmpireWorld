@@ -26,9 +26,10 @@ var _go: Button
 var show_flow: bool = true   # faux dans la fenêtre du Marché (pas de bâtiment d'où suivre le flux)
 
 
-## Prix saisi (« 0,65 », « 0.65 », « 1 », « 1,5 $ ») → centimes entiers ; -1 si invalide (jamais de flottant d'argent).
+## Prix saisi (« 0,65 », « 0.65 », « 1 », « 1,5 ducat ») → centimes entiers ; -1 si invalide (jamais de flottant d'argent).
 static func parse_cents(text: String) -> int:
-	var s: String = text.strip_edges().replace("$", "").replace(" ", "").replace(" ", "").replace(",", ".")
+	var s := text.strip_edges().to_lower().trim_suffix("ducats").trim_suffix("ducat").trim_suffix("$")
+	s = s.replace(" ", "").replace(Money.NBSP, "").replace("\u202f", "").replace(",", ".")
 	if s == "":
 		return -1
 	var parts: PackedStringArray = s.split(".")
@@ -262,7 +263,7 @@ func _build_form(ch: Dictionary) -> void:
 	var pv := VBoxContainer.new()
 	pv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	fields.add_child(pv)
-	pv.add_child(_lbl("Prix unitaire ($)", 20, 11, UiTheme.A_SOFT))
+	pv.add_child(_lbl("Prix unitaire (ducats)", 20, 11, UiTheme.A_SOFT))
 	_unit_edit = _edit(str(_draft["unit"]), LineEdit.KEYBOARD_TYPE_NUMBER_DECIMAL)
 	_unit_edit.text_changed.connect(func(t: String) -> void:
 		_draft["unit"] = t
@@ -274,11 +275,12 @@ func _build_form(ch: Dictionary) -> void:
 	pv.add_child(rb)
 	_hint = _lbl("", 19, 11, UiTheme.A_SOFT)
 	v.add_child(_hint)
-	var tot := HBoxContainer.new()
+	var tot := BoxContainer.new()
+	tot.vertical = comp
 	v.add_child(tot)
 	var tl: Label = _lbl("Tu encaisseras (bonus compris)", 22, 12, UiTheme.A_TEXT)
 	tot.add_child(tl)
-	_total = UiTheme.a_label("—", UiTheme.fs(30, 16), UiTheme.A_ACTION, true)
+	_total = _lbl("—", 30, 16, UiTheme.A_ACTION, true)
 	tot.add_child(_total)
 	_flow = _lbl("", 19, 11, UiTheme.A_SOFT)
 	v.add_child(_flow)
@@ -312,7 +314,7 @@ func validate() -> Dictionary:
 		return {"ok": false, "msg": "Quantité maximale : %d." % max_qty}
 	var unit: int = parse_cents(str(_draft.get("unit", "")))
 	if unit < 1:
-		return {"ok": false, "msg": "Prix : saisis des dollars avec 2 décimales au plus (ex. 0,65)."}
+		return {"ok": false, "msg": "Prix : saisis des ducats avec 2 décimales au plus (ex. 0,65)."}
 	if unit > int(_info["max_unit"]):
 		return {"ok": false, "msg": "Prix trop élevé : %s au maximum." % Money.format_short(int(_info["max_unit"]))}
 	if is_shelf:

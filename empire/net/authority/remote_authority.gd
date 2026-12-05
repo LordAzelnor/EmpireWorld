@@ -15,6 +15,7 @@ signal chat_connected()
 signal form_closed()
 signal verification_required()
 signal account_changed()
+signal empire_tokens_changed(count: int)
 signal profiles_changed()
 signal session_lost()                     # le serveur refuse la session (expirée) : il faut se reconnecter
 
@@ -404,6 +405,7 @@ func _apply_update(msg: Dictionary, emit_events: bool) -> void:
 		return   # réponse plus ancienne que ce que l'écran montre déjà
 	_read_clock(msg)
 	var before: int = JSON.stringify(_snapshot).hash()
+	var previous_tokens := maxi(0, int(_snapshot.get("empire_tokens", 0)))
 	_snapshot = msg["state"]
 	holding_id = int(_snapshot.get("holding_id", holding_id))
 	_tick = t
@@ -411,6 +413,9 @@ func _apply_update(msg: Dictionary, emit_events: bool) -> void:
 	deadlines = msg.get("deadlines", [])
 	if _calc != null:
 		_calc.state = GameState.from_dict(_snapshot)
+	var tokens := maxi(0, int(_snapshot.get("empire_tokens", 0)))
+	if tokens != previous_tokens:
+		empire_tokens_changed.emit(tokens)
 	var private_events: Array = []
 	for e in msg.get("events", []):
 		var ed: Dictionary = e

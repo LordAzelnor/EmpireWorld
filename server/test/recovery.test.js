@@ -71,6 +71,7 @@ test('panne entre la validation SQL et la diffusion WSS, puis redémarrage COMPL
   const B = await buyer(svc, 'berthe', parcels[3]);
   await B.connectWs();
   const cursor0 = B.cursor;
+  assert.equal(B.state.empire_tokens, 0, 'un nouveau joueur commence sans jetons');
   const lid = B.state.foreign_listings.find((l) => l.seller_name === 'Soc-serge').id;
   const bCash0 = B.cash;
   const sCash = (await S.sync(), S.cash);
@@ -80,6 +81,9 @@ test('panne entre la validation SQL et la diffusion WSS, puis redémarrage COMPL
   B.closeWs();
   // Tout redémarre : le monde est rechargé depuis la base
   await godot.stop();
+  // Soldes privés sauvegardés avant le redémarrage : compte crédité et ancien compte sans ce champ.
+  await rawQuery(db.url, "UPDATE holdings SET extra = jsonb_set(extra, '{empire_tokens}', '37') WHERE id = $1", [B.holdingId]);
+  await rawQuery(db.url, "UPDATE holdings SET extra = extra - 'empire_tokens' WHERE id = $1", [S.holdingId]);
   const godot2 = await startGodot(gport);
   godot.stop = godot2.stop;
   svc = await startNode(db.url, godot2.port);
@@ -90,12 +94,14 @@ test('panne entre la validation SQL et la diffusion WSS, puis redémarrage COMPL
     assert.ok(upd.events.some((e) => e.type === 'ListingBought'), 'événement manqué restitué à la reconnexion');
     assert.equal(B2.stock('wheat'), 10, 'livraison présente dans l\'état restitué');
     assert.equal(B2.cash, bCash0 - 1212);
+    assert.equal(B2.state.empire_tokens, 37, 'solde autoritaire chargé à la reconnexion WSS');
     const again = await B2.http('POST', '/v1/commands', { command_id: id, type: 'BuyListing', payload: { listing_id: lid, qty: 10 } });
     assert.equal(again.replayed, true); assert.equal(again.accepted, true, 'résultat d\'origine, même après redémarrage');
     await B2.sync();
     assert.equal(B2.cash, bCash0 - 1212, 'un seul débit'); assert.equal(B2.stock('wheat'), 10, 'une seule livraison');
     const S2 = new Player(svc.base, 'serge'); await S2.login(); await S2.sync();
     assert.equal(S2.cash, sCash + 1188, 'un seul crédit');
+    assert.equal(S2.state.empire_tokens, 0, 'ancien compte sans jetons');
     assert.equal(await count("SELECT count(*)::int AS n FROM events WHERE kind='ListingBought'"), 2, 'deux achats au total dans ce fichier de tests (un par scénario), jamais deux pour la même commande');
     assert.equal(await count("SELECT count(*)::int AS n FROM commands WHERE command_id = $1", [id]), 1);
     B2.closeWs();
