@@ -85,6 +85,8 @@ func _ready() -> void:
 	_build_version_label()
 	_build_shop_tab()
 	resized.connect(_fit_preview, CONNECT_DEFERRED)
+	resized.connect(_fit_map_filter, CONNECT_DEFERRED)
+	card_changed.connect(_fit_map_filter)
 	get_viewport().size_changed.connect(_fit_parcel_safe_area)
 	_fit_parcel_safe_area()
 
@@ -313,13 +315,13 @@ func show_parcel(info: Dictionary) -> void:
 		_other_activities_open = false
 		_terrain_details_open = false
 	_card_pid = int(info.id)
-	_reset_card()
+	var narrow := UiTheme.compact_mode() and UiTheme.window_size().aspect() > 1
+	_reset_card(narrow)
 	_layout_card(true)
 	var k: float = _k
 	var pid: int = int(info["id"])
 	var owned_here: bool = bool(info.get("owned", false))
 	var action: String = str(info.get("action", "blocked"))
-	var narrow := _compact and UiTheme.window_size().aspect() > 1
 	_card.add_theme_stylebox_override("panel", UiTheme.a_box(UiTheme.A_PANEL, UiTheme.A_BORDER, 0, 4, _s(7 if narrow else 16)))
 	_card_box.add_theme_constant_override("separation", _s(4 if _compact else 8))
 	# --- zone défilante : métier, parcelle, disponibilité, détails
@@ -354,7 +356,8 @@ func show_parcel(info: Dictionary) -> void:
 	var cl: Label = UiTheme.a_label(crumb.to_upper(), _s(11 if _compact else 20), UiTheme.A_ACTION, true)
 	cl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	top.add_child(cl)
+	if not narrow:
+		top.add_child(cl)
 	if narrow and art != null:
 		var thumb := TextureRect.new()
 		thumb.name = "BiomePreview"
@@ -376,7 +379,12 @@ func show_parcel(info: Dictionary) -> void:
 	var heading := str(info.get("short_title", info.title)) if _compact else str(info.title)
 	var tl: Label = UiTheme.a_label(heading, _s(16 if narrow else (22 if _compact else 52)), UiTheme.A_TEXT, true)
 	tl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	body.add_child(tl)
+	if narrow:
+		tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		top.add_child(tl)
+		top.move_child(tl, 0)
+	else:
+		body.add_child(tl)
 	# disponibilité : pictogramme + texte (information, pas un bouton)
 	var st_kind: UiIcon.Kind = UiIcon.Kind.PIN
 	var st_text: String = "Libre · achetable"
@@ -397,12 +405,17 @@ func show_parcel(info: Dictionary) -> void:
 	srow.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	srow.add_child(UiIcon.make(st_kind, _s(14 if _compact else 30)))
 	var sl: Label = UiTheme.a_label(st_text, _s(14 if _compact else 26), UiTheme.A_ACTION, true)
+	if narrow:
+		sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	srow.add_child(sl)
 	if not _compact:
 		body.add_child(srow)
 	# bâtiments : phrase courte + détail à la demande
 	var details := VBoxContainer.new()
+	if narrow:
+		details.add_child(cl)
 	var extended := details if narrow else body
 	var buildings: Array = info.get("adapted", [])
 	for bonus: String in info.get("bonuses", []):
@@ -1196,6 +1209,17 @@ func _build_parcel_filter() -> void:
 	add_child(_parcel_filter)
 
 
+func _fit_map_filter() -> void:
+	if not is_instance_valid(_parcel_filter) or not is_instance_valid(_card):
+		return
+	if _parcel_card and _card.visible and UiTheme.compact_mode() and UiTheme.window_size().aspect() > 1:
+		_parcel_filter.offset_left = _back_button.get_rect().end.x + _s(4) if _back_button.visible else 0
+		_parcel_filter.offset_right = -roundf(size.x * 0.33) - _s(9)
+	else:
+		_parcel_filter.offset_left = 0
+		_parcel_filter.offset_right = 0
+
+
 func _update_filter() -> void:
 	if _parcel_filter != null:
 		_parcel_filter.set_available(not _parcel_mode)
@@ -1357,11 +1381,13 @@ func set_version_text(text: String) -> void:
 
 # --- Fiche -------------------------------------------------------------------
 
-func _reset_card() -> void:
+func _reset_card(explicit_mobile_sizes: bool = false) -> void:
 	if _card_box != null:
 		_card.remove_child(_card_box)
 		_card_box.queue_free()
 	_card_box = VBoxContainer.new()
+	if explicit_mobile_sizes:
+		_card_box.set_meta("mfit_skip", true)
 	_card_box.add_theme_constant_override("separation", 14)
 	_card_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_card.add_child(_card_box)

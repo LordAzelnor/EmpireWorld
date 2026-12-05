@@ -128,6 +128,10 @@ func _run() -> void:
 		await process_frame
 		check(game._activity_slot == slot, "ouverture du bon site %d" % slot)
 		check(game._parcel_view.section == ("build" if slot == 2 else "production"), "panneau du site %d" % slot)
+		if game._parcel_view.mobile_landscape():
+			game._go_back()
+			await process_frame
+			check(not game._parcel_view._sheet_open, "volet fermé avant de toucher le terrain")
 	scene = game._parcel_view._scene
 	check(scene._sites[0].active and scene._sites[1].active, "animations simultanées")
 	_tap(scene, _site_point(scene, 0))

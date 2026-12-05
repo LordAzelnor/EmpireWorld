@@ -1457,9 +1457,12 @@ func _sec_team(b: Dictionary) -> void:
 		if not narrow:
 			h.add_child(EmployeePortrait.make(p, 72))
 		h.add_child(v)
+		var eid: int = int(p.id)
+		var release := _btn("Libérer", UiTheme.ORANGE, 140, 48, func() -> void: unassign_pressed.emit(eid), 19)
+		var inline_action := narrow and n_lines == 1 and _scroll.size.x >= UiTheme.sp(245)
 		var line: Container
 		if narrow:
-			line = EmployeePortrait.heading(v, p)
+			line = EmployeePortrait.heading(v, p, "", release if inline_action else null)
 		else:
 			line = HBoxContainer.new()
 			line.add_theme_constant_override("separation", 10)
@@ -1469,19 +1472,19 @@ func _sec_team(b: Dictionary) -> void:
 		line.add_child(UiTheme.chip("Ligne %d" % (int(p.line) + 1), UiTheme.GOLD, UiTheme.sp(11) if narrow else 16))
 		_line(v, "%s · salaire %s" % [p.yield_text, p.wage_text], 18, UiTheme.RED if bool(p.suspended) else UiTheme.GREEN)
 		_line(v, "Compétences : %s" % str(p.get("skills_text", "")), 16)
-		var eid: int = int(p.id)
-		var col: Container = HFlowContainer.new() if narrow else VBoxContainer.new()
-		h.add_child(col)
-		if n_lines > 1:
-			var mv: Container = HFlowContainer.new() if narrow else HBoxContainer.new()
-			mv.add_theme_constant_override("separation", 6)
-			col.add_child(mv)
-			for li in n_lines:
-				if li == int(p["line"]):
-					continue
-				var l2: int = li
-				mv.add_child(_btn("→ L%d" % (l2 + 1), UiTheme.BLUE, 76, 44, func() -> void: assign_pressed.emit(eid, l2), 17))
-		col.add_child(_btn("Libérer", UiTheme.ORANGE, 140, 48, func() -> void: unassign_pressed.emit(eid), 19))
+		if not inline_action:
+			var col: Container = HFlowContainer.new() if narrow else VBoxContainer.new()
+			h.add_child(col)
+			if n_lines > 1:
+				var mv: Container = HFlowContainer.new() if narrow else HBoxContainer.new()
+				mv.add_theme_constant_override("separation", 6)
+				col.add_child(mv)
+				for li in n_lines:
+					if li == int(p["line"]):
+						continue
+					var l2: int = li
+					mv.add_child(_btn("→ L%d" % (l2 + 1), UiTheme.BLUE, 76, 44, func() -> void: assign_pressed.emit(eid, l2), 17))
+			col.add_child(release)
 		_right.add_child(card)
 	if free_posts > 0:
 		var empty: PanelContainer = _card(Color(0.1, 0.16, 0.3))

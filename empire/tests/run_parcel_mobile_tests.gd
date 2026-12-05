@@ -104,6 +104,25 @@ func button_named(parent: Node, caption: String) -> Button:
 
 
 func check_resource_destinations() -> void:
+	var energy: Button = game._hud.find_child("EnergyPill", true, false)
+	var pin: Button = game._hud.find_child("ParcelPill", true, false)
+	var count := [0]
+	var hit := func() -> void: count[0] += 1
+	game._hud.energy_pressed.connect(hit)
+	game._hud.properties_pressed.connect(hit)
+	var border := Vector2((energy.get_global_rect().end.x + pin.global_position.x) / 2, pin.get_global_rect().get_center().y)
+	for down in [true, false]:
+		var event := InputEventScreenTouch.new()
+		event.position = root.get_final_transform() * border
+		event.pressed = down
+		root.push_input(event)
+	await settle()
+	check(count[0] <= 1, "une seule destination à la jonction des raccourcis")
+	game._hud.energy_pressed.disconnect(hit)
+	game._hud.properties_pressed.disconnect(hit)
+	if game._info_panel is PropertyPanel:
+		game._go_back()
+		await settle()
 	for name_text: String in ["EnergyPill", "ParcelPill"]:
 		await click(game._hud.find_child(name_text, true, false))
 		var panel := game._info_panel as PropertyPanel
@@ -122,15 +141,28 @@ func check_width(content: Control, bounds: Rect2) -> void:
 
 
 func check_preview(pid: int, expected: String) -> void:
+	game._map.focus_parcel_by_id(pid)
 	game._on_parcel_selected(authority._parcels[pid])
 	await create_timer(0.35).timeout
 	var hud = game._hud
 	var rect: Rect2 = hud._card.get_global_rect()
 	check(rect.size.x <= hud.size.x * 0.36, "aperçu compact n° %d" % pid)
 	check(rect.end.y <= hud._nav_row.global_position.y, "aperçu au-dessus du menu")
+	var filter: ParcelFilter = hud.parcel_filter()
+	for control: Control in [filter._continent_row, filter._button]:
+		check(not rect.intersects(control.get_global_rect()), "sélecteur et filtre entièrement accessibles")
 	for b: Button in hud._card_box.find_children("*", "Button", true, false):
 		if b.get_meta("atlas_action", "") == expected:
 			check(b.is_visible_in_tree() and rect.encloses(b.get_global_rect()), "action de la carte " + expected)
+			var toggle := button_named(hud._card_box, "Détails du terrain ›")
+			if toggle:
+				await click(toggle)
+				var fixed := b.get_global_rect()
+				hud._terrain_scroll.scroll_vertical = 250
+				await settle()
+				check(hud._terrain_scroll.scroll_vertical > 0 and b.get_global_rect().is_equal_approx(fixed), "action fixe durant le défilement")
+			else:
+				check(false, "accès aux détails du terrain")
 			return
 	check(false, "action attendue " + expected)
 
@@ -370,5 +402,13 @@ func _run() -> void:
 	game._open_panel("employees")
 	await settle()
 	check_width(game._panel._employees, game._panel._scroll.get_global_rect())
+	var train := button_named(game._emp_panel, "Former")
+	if train:
+		game._panel._scroll.ensure_control_visible(train)
+		await settle()
+		await click(train)
+		check(game._emp_panel.is_training_open(), "action Former accessible depuis la fiche étroite")
+	else:
+		check(false, "action Former présente")
 	print("EW-015 / EW-018 ", root.size, " · ", failures.size(), " échec(s)")
 	quit(1 if not failures.is_empty() else 0)
