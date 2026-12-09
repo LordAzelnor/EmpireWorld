@@ -1,0 +1,58 @@
+name: APK Android à partager
+# À lancer à la main : onglet « Actions » › « APK Android à partager » › « Run workflow ».
+# L'APK (signé avec une clé de débogage, installable sans le Play Store) est ensuite téléchargeable en bas de la page de l'exécution.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Installer Godot et ses modèles d'export Android
+        env:
+          RELEASE: https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable
+        run: |
+          cd "$RUNNER_TEMP"
+          curl --retry 3 -fsSL "$RELEASE/Godot_v4.7.2-stable_linux.x86_64.zip" -o godot.zip
+          curl --retry 3 -fsSL "$RELEASE/Godot_v4.7.2-stable_export_templates.tpz" -o templates.tpz
+          sha256sum --check <<'SUMS'
+          cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4  godot.zip
+          f298490b8d44d934be425a5a65a51bf15f422428b229a06a6e11d9ffea248011  templates.tpz
+          SUMS
+          unzip -q godot.zip
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.7.2.stable"
+          unzip -jq templates.tpz 'templates/android_*' 'templates/version.txt' -d "$HOME/.local/share/godot/export_templates/4.7.2.stable"
+      - name: Configurer le SDK Android et la clé de débogage
+        run: |
+          keytool -genkeypair -keystore "$RUNNER_TEMP/debug.keystore" -storepass android -alias androiddebugkey -keypass android \
+            -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          mkdir -p "$HOME/.config/godot"
+          cat > "$HOME/.config/godot/editor_settings-4.7.tres" <<SETTINGS
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/debug_keystore = "$RUNNER_TEMP/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          SETTINGS
+      - name: Importer les ressources puis exporter l'APK
+        run: |
+          GODOT="$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64"
+          "$GODOT" --headless --path . --editor --import
+          git checkout -- project.godot   # l'import réécrit project.godot : on garde celui du dépôt
+          "$GODOT" --headless --path . --export-debug Android "$RUNNER_TEMP/EmpireWorld.apk"
+          test -s "$RUNNER_TEMP/EmpireWorld.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EmpireWorld-Android
+          path: ${{ runner.temp }}/EmpireWorld.apk
+          if-no-files-found: error
