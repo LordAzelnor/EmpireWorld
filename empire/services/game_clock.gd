@@ -52,6 +52,13 @@ func _process(delta: float) -> void:
 		tick_changed.emit(tick)
 
 
+func tick_phase_ms(state_tick: int = -1) -> int:
+	var seconds := tick_real_seconds()
+	var now := Time.get_unix_time_from_system() + (_server_offset if server_clock else 0.0)
+	var last_tick := state_tick if server_clock and state_tick >= 0 else tick
+	return maxi(0, floori((now - world_epoch_unix - last_tick * seconds) * 1000.0)) if seconds > 0 else 0
+
+
 func tick_real_seconds() -> float:
 	if server_clock and _server_tick_seconds > 0.0:
 		return _server_tick_seconds

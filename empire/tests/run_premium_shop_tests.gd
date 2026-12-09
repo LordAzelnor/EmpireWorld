@@ -29,68 +29,132 @@ func _run() -> void:
 	auth.state.empire_tokens = 120
 	game._refresh_all()
 	await settle()
-	var map_center: Vector2 = game._map._camera
-	var map_zoom: float = game._map._zoom
 	await press(game._hud._shop_tab)
 	var shop := game._info_panel as PremiumShop
 	if shop == null:
 		check(false, "ouverture depuis la carte")
 		quit(1)
 		return
-	check(shop._tab == "Packs" and shop._cards.get_child_count() == 3, "trois offres sur Packs")
-	check(shop._cash_balance.text == Money.amount(164403) and shop.token_balance.text == "120", "soldes réels")
-	check(shop._buttons.fondateur.disabled and shop._buttons.bourse_imperiale.disabled and "Bientôt disponible" in shop._buttons.fondateur.text, "offres en euros en aperçu")
-	await snap("boutique-%dx%d" % [root.size.x, root.size.y])
-	if root.size.x <= 600 and DisplayServer.get_name() != "headless":
+	await _check_shop(game, auth, shop)
+	await _check_works(game, auth)
+	print("EW028 boutique ", root.size, " · ", errors, " échec(s)")
+	quit(1 if errors else 0)
+
+
+func _check_shop(game: Node, auth: LocalAuthority, shop: PremiumShop) -> void:
+	var size_tag := "%dx%d" % [root.size.x, root.size.y]
+	var camera: Vector2 = game._map._camera
+	check(shop._buttons.keys() == ["fondateur", "releve_1", "bourse_imperiale"], "trois offres à la une")
+	await snap("packs-" + size_tag)
+	check(shop._buttons.fondateur.disabled and shop._buttons.bourse_imperiale.disabled, "paiements en euros indisponibles")
+	await press(shop._tabs.get_child(3))
+	check(shop._empty.is_visible_in_tree() and shop._empty.text == "Bientôt disponible" and shop._buttons.is_empty(), "onglet Skins")
+	await press(shop._tabs.get_child(4))
+	check(shop._buttons.keys() == ["jetons_80", "bourse_imperiale", "jetons_550", "jetons_1200"], "quatre offres de jetons")
+	if DisplayServer.get_name() != "headless":
 		await _swipe_cards(shop)
-		check(shop._scroll.scroll_horizontal > 0 and shop._overlay == null, "glisser jusqu’aux offres suivantes sans achat")
-		await snap("boutique-defilee-%dx%d" % [root.size.x, root.size.y])
-	var keys := [["fondateur","atelier_art_deco","bourse_imperiale"], ["fondateur"], ["fondateur"], ["atelier_art_deco"], ["fondateur","bourse_imperiale"]]
-	for i in keys.size():
-		await press(shop._tabs.get_child(i))
-		check(shop._buttons.keys() == keys[i], "filtre " + str(shop._tab))
+		check(shop._scroll.scroll_horizontal > 0 and shop._overlay == null, "navigation tactile vers la quatrième carte")
+	await press(shop._tabs.get_child(1))
+	for qty in range(1, 4):
+		await press(shop._selector.get_child(qty - 1))
+		check(shop._buttons.keys() == ["releve_%d" % qty, "specialistes_%d" % qty, "elite_%d" % qty], "trois garanties pour %d recrue(s)" % qty)
 		for card: Control in shop._cards.get_children():
 			var art: TextureRect = card.find_children("*", "TextureRect", true, false)[0]
-			check(art.texture != null and art.size.y >= UiTheme.sp(45), "illustration visible · " + str(card.name))
-			check(card.get_global_rect().encloses((shop._buttons[str(card.name)] as Button).get_global_rect()), "prix dans la carte")
-	await press(shop.find_child("CloseShop", true, false))
-	check(game._info_panel == null and game._map._camera == map_center and is_equal_approx(game._map._zoom, map_zoom), "fermeture sur la même carte")
-	await press(game._hud.find_child("EmpireTokens", true, false))
-	shop = game._info_panel
-	check(shop._tab == "Packs", "compteur de jetons vers Packs")
-	await press(shop._buttons.atelier_art_deco)
-	check(is_instance_valid(shop._confirm) and auth.state.empire_tokens == 120, "récapitulatif avant débit")
+			check(art.texture != null and art.size.y >= UiTheme.sp(24), "portrait visible")
+			check(card.get_global_rect().encloses(shop._buttons[str(card.name)].get_global_rect()), "bouton dans la carte")
+	check(shop._scroll.get_global_rect().end.x + 2 >= shop._cards.get_child(2).get_global_rect().end.x, "trois cartes visibles ensemble")
+	await snap("recrutement-" + size_tag)
+	await press(shop._buttons.elite_3)
+	check(shop._confirm.disabled and "insuffisant" in shop._notice.text, "fonds insuffisants")
 	await press(shop.find_child("CancelPurchase", true, false))
-	check(shop._overlay == null and auth.state.owned_skins.is_empty(), "annulation sans achat")
-	auth.state.empire_tokens = 89
+	await press(shop._buttons.releve_3)
+	check("33,33 %" in shop._summary.text and "22,73 %" in shop._summary.text and "10,61 %" in shop._summary.text and "45 jetons" in shop._summary.text, "probabilités et solde avant le débit")
+	await snap("probabilites-" + size_tag)
+	auth.state.empire_tokens -= 1
 	game._refresh_all()
-	await press(shop._buttons.atelier_art_deco)
-	check(shop._confirm.disabled and "insuffisant" in shop._notice.text, "solde insuffisant expliqué")
-	check(game._go_back() and shop._overlay == null, "retour depuis la confirmation")
-	auth.state.empire_tokens = 120
-	game._refresh_all()
-	await press(shop._buttons.atelier_art_deco)
-	await snap("confirmation-%dx%d" % [root.size.x, root.size.y])
+	var team := auth.state.employees.size()
+	await press(shop._confirm)
+	check(auth.state.employees.size() == team and "44 jetons" in shop._summary.text, "devis défavorable présenté à nouveau")
 	await press(shop._confirm)
 	shop._confirm_purchase()
-	check(auth.state.empire_tokens == 30 and auth.state.owned_skins == ["atelier_art_deco"], "double appui, un achat")
-	check(game._hud._tokens_label.text == "30" and shop.token_balance.text == "30", "HUD et boutique à jour")
+	check(auth.state.empire_tokens == 44 and auth.state.employees.size() == team + 3, "double appui, trois recrues et un seul débit")
+	check(game._hud._tokens_label.text == "44" and shop.token_balance.text == "44", "soldes synchronisés")
+	var roster := shop.find_child("ViewRoster", true, false) as Button
+	check(is_instance_valid(roster), "résultat et accès à l’effectif")
+	if is_instance_valid(roster):
+		var labels := shop._overlay.find_children("*", "Label", true, false)
+		for emp: Dictionary in auth.state.employees.slice(team):
+			check(labels.any(func(l: Label) -> bool: return emp.name in l.text and emp.rarity in l.text and auth._rs.family_name(emp.spec) in l.text), "identité et spécialité de la recrue")
+		await snap("recrues-" + size_tag)
+		await press(roster)
+		check(is_instance_valid(game._emp_panel), "ouverture de l’effectif")
+		game._close_employees()
+	game._open_shop()
+	await settle()
+	shop = game._info_panel
+	await press(shop._tabs.get_child(2))
+	check(shop._buttons.keys() == ["ducats_1000", "ducats_5000", "ducats_10000"], "trois offres de ducats")
+	await press(shop._buttons.ducats_1000)
+	check("19 jetons" in shop._summary.text and Money.format(264403) in shop._summary.text, "deux soldes après échange")
+	await press(shop._confirm)
+	check(auth.state.empire_tokens == 19 and auth.state.cash() == 264403, "argent crédité en centimes")
 	await press(shop.find_child("CancelPurchase", true, false))
 	await press(shop.find_child("CloseShop", true, false))
-	await press(game._hud._shop_tab)
-	shop = game._info_panel
-	check(shop.token_balance.text == "30" and shop._buttons.atelier_art_deco.disabled and shop._buttons.atelier_art_deco.text == "Déjà possédé", "réouverture et inventaire")
-	auth.state.society.cash = 123456789012
-	auth.state.empire_tokens = 123456789
-	game._refresh_all()
-	await settle()
-	var safe := UiTheme.safe_rect(shop.size)
-	for counter: Label in [shop._cash_balance, shop.token_balance]:
-		check(safe.encloses(counter.get_global_rect()) and counter.size.x >= counter.get_minimum_size().x, "grands soldes entièrement lisibles")
-	check(safe.encloses(shop.find_child("CloseShop", true, false).get_global_rect()), "fermeture accessible avec de grands soldes")
-	_test_authority(auth)
-	print("EW027 ", root.size, " · ", errors, " échec(s)")
-	quit(1 if errors else 0)
+	check(game._info_panel == null and game._map._camera == camera, "retour à la carte")
+	await press(game._hud.find_child("EmpireTokens", true, false))
+	check(game._info_panel.token_balance.text == "19", "fermeture et reprise")
+
+
+func find_button(panel: Control, prefix: String) -> Button:
+	for button: Button in panel.find_children("*", "Button", true, false):
+		if button.is_visible_in_tree() and button.text.begins_with(prefix):
+			return button
+	return null
+
+
+func _check_works(game: Node, auth: LocalAuthority) -> void:
+	game._close_info()
+	auth.state.society.cash = 3000000
+	for p: Dictionary in auth.world().parcels:
+		if p.family != "agriculture" or not AcquisitionRules.check(auth._rs, auth.state, p).ok:
+			continue
+		auth.submit(GameCommand.make("AcquireParcel", {"parcel_id":p.id,"price_cents":auth._rs.purchase_price(p,0)}))
+		auth.submit(GameCommand.make("BuildBuilding", {"parcel_id":p.id,"building_id":"field_wheat"}))
+		var building := auth.state.building_on(p.id)
+		building.upgrade_to = 2
+		building.upgrade_left = 23
+		game._open_parcel_view(p.id, 0)
+		game._parcel_view.set_section("upgrade")
+		await settle()
+		await press(find_button(game._parcel_view, "Accélérer"))
+		if not game._info_panel is InfoPanel:
+			check(false, "accès au devis depuis le chantier")
+			return
+		check(find_button(game._info_panel, "Terminer") != null, "choix de terminer")
+		await press(find_button(game._info_panel, "Gagner 15 min"))
+		check(find_button(game._info_panel, "Confirmer") != null, "devis avant accélération")
+		await snap("acceleration-%dx%d" % [root.size.x,root.size.y])
+		await press(find_button(game._info_panel, "Confirmer"))
+		check(game._info_panel == null and auth.state.empire_tokens == 16 and auth.state.building_on(p.id).upgrade_left == 17, "accélération depuis la parcelle")
+		await press(find_button(game._parcel_view, "Accélérer"))
+		await press(find_button(game._info_panel, "Terminer"))
+		await press(find_button(game._info_panel, "Confirmer"))
+		var bid := int(auth.state.building_on(p.id).id)
+		auth.submit(GameCommand.make("AssignEmployee", {"employee_id":1000000, "building_id":bid}))
+		auth.submit(GameCommand.make("StartProduction", {"parcel_id":p.id, "line":0, "recipe":0, "count":10}))
+		game._refresh_all()
+		game._parcel_view.open_activity()
+		await settle()
+		await press(find_button(game._parcel_view, "Accélérer"))
+		if not game._info_panel is InfoPanel:
+			check(false, "accès au devis depuis la production")
+			return
+		await press(find_button(game._info_panel, "Terminer"))
+		check(game._info_panel.find_children("*","Label",true,false).any(func(l:Label)->bool: return "10 unité" in l.text), "unités livrables dans le devis")
+		await press(find_button(game._info_panel, "Confirmer"))
+		check(auth.state.stock("wheat") == 10 and game._info_panel == null, "livraison depuis la fiche de production")
+		return
+	check(false, "parcelle de recette")
 
 
 func _swipe_cards(shop: PremiumShop) -> void:
@@ -114,39 +178,3 @@ func _swipe_cards(shop: PremiumShop) -> void:
 	release.position = end
 	Input.parse_input_event(release)
 	await settle()
-
-
-func _test_authority(game: LocalAuthority) -> void:
-	var rs := Ruleset.load_from_dir()
-	var saved := "user://premium-test-" + GameCommand.new_id() + ".json"
-	var a := LocalAuthority.new()
-	a.setup(rs, 2026, saved, game.world())
-	a.submit(GameCommand.make("FoundSociety", {"name":"Boutique", "family":"agriculture"}))
-	var cmd := GameCommand.make("BuyPremiumOffer", {"offer_id":"atelier_art_deco","price":90})
-	check(a.submit(cmd).reason_code == "insufficient_tokens" and a.state.owned_skins.is_empty(), "autorité refuse le solde insuffisant")
-	a.state.empire_tokens = 140
-	for offer_id in ["fondateur", "bourse_imperiale", "inconnu"]:
-		var forged := GameCommand.make("BuyPremiumOffer", {"offer_id":offer_id, "price":0, "paid":true})
-		check(a.submit(forged).reason_code == "offer_unavailable", "aucune récompense sur demande client · " + offer_id)
-	check(a.submit(GameCommand.make("BuyPremiumOffer", {"offer_id":"atelier_art_deco","price":1})).reason_code == "offer_changed", "devis périmé")
-	var mix: Dictionary = rs.premium_offers[0].duplicate(true)
-	mix.merge({"id":"recette", "currency":"tokens", "price":90}, true)
-	mix.rewards.append({"type":"skin","id":"atelier_art_deco","qty":1})
-	rs.premium_offers.append(mix)
-	cmd = GameCommand.make("BuyPremiumOffer", {"offer_id":"recette","price":90})
-	var cash := a.state.cash()
-	var team := a.state.employees.size()
-	var real_path := a.save_path
-	a.save_path = "user://absent-" + GameCommand.new_id() + "/save.json"
-	check(a.submit(cmd).reason_code == "save_failed" and a.state.cash() == cash and a.state.empire_tokens == 140 and a.state.employees.size() == team, "échec de sauvegarde sans mutation")
-	a.save_path = real_path
-	check(a.submit(cmd).accepted, "achat de récompenses combinées")
-	var restored := LocalAuthority.new()
-	restored.setup(rs, 2026, saved, game.world())
-	var st := restored.state
-	check(st.cash() == cash + 200000 and st.empire_tokens == 100 and st.employees.size() == team + 1 and st.owned_skins == ["atelier_art_deco"], "quatre récompenses après rechargement")
-	var replay := restored.submit(cmd)
-	check(replay.accepted and replay.replayed and st.empire_tokens == 100 and st.employees.size() == team + 1, "reprise après redémarrage sans double attribution")
-	var duplicate := restored.submit(GameCommand.make("BuyPremiumOffer", cmd.payload))
-	check(duplicate.reason_code == "skin_owned" and st.cash() == cash + 200000 and st.empire_tokens == 100 and st.employees.size() == team + 1, "skin déjà possédé, aucun débit ni récompense partielle")
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(saved))

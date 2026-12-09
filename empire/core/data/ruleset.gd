@@ -16,6 +16,7 @@ var products: Array = []
 var employees: Dictionary = {}
 var hq: Dictionary = {}
 var retention: Dictionary = {}
+var acceleration: Dictionary = {}
 var premium_offers: Array = []
 var sales: Dictionary = {}
 var land: Dictionary = {}
@@ -40,7 +41,20 @@ static func load_from_dir(dir: String = DEFAULT_DIR) -> Ruleset:
 	rs.employees = DataLoader.load_json(dir + "employees.json")
 	rs.hq = DataLoader.load_json(dir + "hq.json")
 	rs.retention = DataLoader.load_json(dir + "retention.json")
-	rs.premium_offers = DataLoader.load_json(dir + "boutique.json").get("offers", [])
+	var shop := DataLoader.load_json(dir + "boutique.json")
+	rs.acceleration = shop.get("acceleration", {})
+	for entry: Dictionary in shop.get("offers", []):
+		if not entry.has("prices"):
+			rs.premium_offers.append(entry)
+			continue
+		for i in entry.prices.size():
+			var variant := entry.duplicate(true)
+			variant.id = "%s_%d" % [entry.id, i + 1]
+			variant.quantity = i + 1
+			variant.featured = entry.get("featured", false) and i == 0
+			variant.price = entry.prices[i]
+			variant.rewards[0].qty = i + 1
+			rs.premium_offers.append(variant)
 	rs.sales = DataLoader.load_json(dir + "sales.json")
 	rs.missions = DataLoader.load_json(dir + "missions.json").get("missions", [])
 	rs.errors = DataValidator.validate(rs.rarities, rs.families, rs.levels, rs.world)

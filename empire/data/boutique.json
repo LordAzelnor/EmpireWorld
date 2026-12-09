@@ -1,4 +1,8 @@
 {
+	"acceleration": {
+		"step_seconds": 300,
+		"short_seconds": 900
+	},
 	"offers": [
 		{
 			"id": "fondateur",
@@ -22,20 +26,93 @@
 					"type": "tokens",
 					"qty": 50
 				}
+			],
+			"tab": "Packs",
+			"featured": true
+		},
+		{
+			"id": "releve",
+			"name": "Relève",
+			"tab": "Employés",
+			"featured": true,
+			"portrait": 21,
+			"currency": "tokens",
+			"prices": [
+				30,
+				55,
+				75
+			],
+			"rewards": [
+				{
+					"type": "recruit",
+					"qty": 1,
+					"allowed": [
+						"E",
+						"D",
+						"C",
+						"B"
+					]
+				}
 			]
 		},
 		{
-			"id": "atelier_art_deco",
-			"name": "Atelier Art déco",
-			"illustration": "res://empire/atlas/boutique/atelier_art_deco.webp",
+			"id": "specialistes",
+			"name": "Spécialistes",
+			"tab": "Employés",
+			"featured": false,
+			"portrait": 52,
 			"currency": "tokens",
-			"price": 90,
+			"prices": [
+				60,
+				110,
+				150
+			],
 			"rewards": [
 				{
-					"type": "skin",
-					"id": "atelier_art_deco",
+					"type": "recruit",
 					"qty": 1,
-					"label": "skin de bâtiment"
+					"allowed": [
+						"D",
+						"C",
+						"B"
+					]
+				}
+			]
+		},
+		{
+			"id": "elite",
+			"name": "Élite",
+			"tab": "Employés",
+			"featured": false,
+			"portrait": 77,
+			"currency": "tokens",
+			"prices": [
+				120,
+				220,
+				300
+			],
+			"rewards": [
+				{
+					"type": "recruit",
+					"qty": 1,
+					"allowed": [
+						"C",
+						"B"
+					]
+				}
+			]
+		},
+		{
+			"id": "jetons_80",
+			"name": "80 jetons",
+			"tab": "Jetons",
+			"illustration": "res://empire/atlas/boutique/bourse_imperiale.webp",
+			"currency": "eur_cents",
+			"price": 99,
+			"rewards": [
+				{
+					"type": "tokens",
+					"qty": 80
 				}
 			]
 		},
@@ -49,6 +126,78 @@
 				{
 					"type": "tokens",
 					"qty": 250
+				}
+			],
+			"tab": "Jetons",
+			"featured": true
+		},
+		{
+			"id": "jetons_550",
+			"name": "550 jetons",
+			"tab": "Jetons",
+			"illustration": "res://empire/atlas/boutique/bourse_imperiale.webp",
+			"currency": "eur_cents",
+			"price": 599,
+			"rewards": [
+				{
+					"type": "tokens",
+					"qty": 550
+				}
+			]
+		},
+		{
+			"id": "jetons_1200",
+			"name": "1 200 jetons",
+			"tab": "Jetons",
+			"illustration": "res://empire/atlas/boutique/bourse_imperiale.webp",
+			"currency": "eur_cents",
+			"price": 1199,
+			"rewards": [
+				{
+					"type": "tokens",
+					"qty": 1200
+				}
+			]
+		},
+		{
+			"id": "ducats_1000",
+			"name": "1 000 ducats",
+			"tab": "Ducats",
+			"illustration": "res://empire/atlas/monnaies/ducat.png",
+			"currency": "tokens",
+			"price": 25,
+			"rewards": [
+				{
+					"type": "ducats",
+					"qty": 1000
+				}
+			]
+		},
+		{
+			"id": "ducats_5000",
+			"name": "5 000 ducats",
+			"tab": "Ducats",
+			"illustration": "res://empire/atlas/monnaies/ducat.png",
+			"currency": "tokens",
+			"price": 115,
+			"rewards": [
+				{
+					"type": "ducats",
+					"qty": 5000
+				}
+			]
+		},
+		{
+			"id": "ducats_10000",
+			"name": "10 000 ducats",
+			"tab": "Ducats",
+			"illustration": "res://empire/atlas/monnaies/ducat.png",
+			"currency": "tokens",
+			"price": 220,
+			"rewards": [
+				{
+					"type": "ducats",
+					"qty": 10000
 				}
 			]
 		}

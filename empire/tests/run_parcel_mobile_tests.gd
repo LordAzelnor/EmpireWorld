@@ -23,6 +23,20 @@ func command(kind: String, data: Dictionary) -> void:
 	check(result.accepted, kind + " · " + result.reason_code)
 
 
+## Fermeture de la fiche de gestion : croix de la fenêtre plein écran (production) ou du volet latéral (autres rubriques).
+func close_sheet(view: ParcelView) -> void:
+	await click(view._screen.close_button if view._use_screen() else view._close_sheet)
+
+
+## Onglet « Production / Stock et vente / Vue des flux » : dans l'en-tête de la fenêtre de production, sinon dans le volet.
+func sheet_tab(view: ParcelView, text: String) -> Button:
+	if view._use_screen():
+		for b: Button in view._screen.find_children("*", "Button", true, false):
+			if b.text == text:
+				return b
+	return button_named(view._right, text)
+
+
 func settle() -> void:
 	for i in 4:
 		await process_frame
@@ -302,7 +316,7 @@ func _run() -> void:
 	if field.is_empty():
 		quit(1)
 		return
-	await click(v._close_sheet)
+	await close_sheet(v)
 	field.level = 3
 	command("AssignEmployee", {"employee_id":LocalAuthority.STARTER_ID, "building_id":field.id})
 	command("StartProduction", {"parcel_id":free_id, "building_id":field.id, "line":0, "recipe":0, "count":80})
@@ -354,8 +368,13 @@ func _run() -> void:
 	check(not v._sheet_open and scene._inspected_slot == 0, "glisser sur Ouvrir conserve la sélection")
 	await tap(scene, scene._open_button.get_rect().get_center())
 	check(v._sheet_open and v.section == "production" and v._view == "prod", "Ouvrir affiche la gestion")
+	check(v._use_screen() and v._screen.visible, "la gestion de production s'ouvre en fenêtre plein écran")
+	var panel_rect: Rect2 = v._screen._panel.get_global_rect()
+	check(panel_rect.size.x >= v.size.x * 0.95 and panel_rect.size.y >= v.size.y * 0.95 and UiTheme.safe_rect(v.size).encloses(panel_rect), "fenêtre de production : presque tout l'écran, marge régulière")
+	check(absf((panel_rect.position.x - 0.0) - (v.size.x - panel_rect.end.x)) < 3.0 and absf(panel_rect.position.y - (v.size.y - panel_rect.end.y)) < 3.0, "fenêtre de production centrée")
+	check(v._screen.body.find_children("Line*", "PanelContainer", true, false).size() == authority._rs.building_lines(authority._rs.building_max_level()), "une carte par ligne de production, débloquée ou non")
 	for tab_name in ["Stock et vente", "Vue des flux", "Production"]:
-		await click(button_named(v._right, tab_name))
+		await click(sheet_tab(v, tab_name))
 		check(v._section_title.text == tab_name, "onglet de gestion · " + tab_name)
 	game._go_back()
 	await settle()
@@ -392,6 +411,15 @@ func _run() -> void:
 	v.set_section("stats")
 	await settle()
 	check_width(v._right, v._scroll.get_global_rect())
+	v.set_section("upgrade")
+	await settle()
+	var up: Dictionary = (v._info.building as Dictionary).get("upgrade", {})
+	if not up.is_empty():   # note longue (fonds insuffisants) : elle passe à la ligne au lieu d'élargir la fiche hors de l'écran
+		up["note"] = "Production ×1.75 → ×2.00 · travaux 1 j 6 h · fonds insuffisants pour lancer les travaux de ce niveau"
+		v._render()
+		await settle()
+	check_width(v._right, v._scroll.get_global_rect())
+	check(safe.encloses(v._close_sheet.get_global_rect()) and v._actions.get_global_rect().end.x <= v.size.x + 1.0, "volet Améliorations dans l'écran avec une note longue")
 	var fixture := options.find("--save-fixture")
 	if fixture >= 0:
 		authority.save_path = options[fixture + 1]

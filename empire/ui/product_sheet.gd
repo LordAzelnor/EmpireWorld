@@ -155,7 +155,9 @@ func _build() -> void:
 	var head := HBoxContainer.new()
 	add_child(head)
 	var title: Label = _lbl(str(info["name"]), 30, 16, UiTheme.A_TEXT, true)
-	head.add_child(ProductPortrait.caption(str(info.id), title, UiTheme.fs(44, 24)))
+	var cap := ProductPortrait.caption(str(info.id), title, UiTheme.fs(44, 24))
+	cap.size_flags_horizontal = Control.SIZE_EXPAND_FILL   # sans cela le nom (à retour à la ligne) se réduit à une lettre
+	head.add_child(cap)
 	var stock_chip: Label = UiTheme.a_label("Disponible au total : %d" % int(info["stock"]), UiTheme.fs(22, 12), UiTheme.A_ACTION, true)
 	head.add_child(stock_chip)
 	var chans: PackedStringArray = PackedStringArray()

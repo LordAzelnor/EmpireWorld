@@ -346,7 +346,9 @@ func _deliver(command: GameCommand) -> CommandResult:
 			if st == 200 and j.has("accepted"):
 				if _ws_ready:
 					_set_status("online")
-				if int(j.get("cursor", 0)) > cursor or str(j.get("reason", "")) in ["land_price_changed", "parcel_taken", "bid_changed"]:
+				var premium := command.type in ["BuyPremiumOffer", "AccelerateTask"]
+				var review := premium and (bool(j.get("replayed", false)) or not bool(j.accepted))
+				if review or int(j.get("cursor", 0)) > cursor or str(j.get("reason", "")) in ["land_price_changed", "parcel_taken", "bid_changed"]:
 					await _sync(cursor, true)   # l'écran reflète le dernier état validé avant d'annoncer le résultat
 				return _result_from(j)
 			if st == 403:

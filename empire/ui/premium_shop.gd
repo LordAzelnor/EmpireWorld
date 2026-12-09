@@ -1,9 +1,10 @@
 class_name PremiumShop
 extends InfoPanel
 ## Le catalogue décrit les offres. L'autorité confirme chaque achat avant de modifier le portefeuille.
-signal purchase_requested(offer_id: String, price: int)
+signal purchase_requested(quote: Dictionary)
+signal roster_requested
 
-const TABS := {"Packs": "", "Employés": "employee", "Ducats": "ducats", "Skins": "skin", "Jetons": "tokens"}
+const TABS := ["Packs", "Employés", "Ducats", "Skins", "Jetons"]
 const SILVER := preload("res://empire/atlas/monnaies/ducat.png")
 const TOKEN := preload("res://empire/atlas/monnaies/jeton_empire.png")
 const SERIF := preload("res://empire/fonts/tchat_serif.ttf")
@@ -18,13 +19,21 @@ var _ornament := TextureRect.new()
 var _heading_space := Control.new()
 var token_balance: Label
 var _cash_balance: Label
+var _rules: Ruleset
+var _quantity := 1
+var _selector := HBoxContainer.new()
+var _empty: Label
+var _cash := 0
+var _quote: Dictionary
+var _summary: Label
 var _catalog: Array
 var _frame := PanelContainer.new()
+var _dim: ModalBackdrop
 var _tabs := HBoxContainer.new()
 var _cards := HBoxContainer.new()
 var _buttons := {}
 var _tab := "Packs"
-var _owned: Array = []
+var _free_posts := 0
 var _pending := ""
 var _tokens := 0
 var _overlay: ColorRect
@@ -32,9 +41,10 @@ var _selected: Dictionary = {}
 var _confirm: Button
 var _notice: Label
 
-func _init(catalog: Array = []) -> void:
+func _init(rules: Ruleset) -> void:
 	super("Boutique", false)
-	_catalog = catalog
+	_rules = rules
+	_catalog = rules.premium_offers
 	var dim := ModalBackdrop.new()
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.color = Color(0.01, 0.04, 0.07, 0.46)
@@ -42,6 +52,7 @@ func _init(catalog: Array = []) -> void:
 	dim.panel = _frame
 	dim.dismissed.connect(_dismiss)
 	add_child(_frame)
+	_dim = dim
 	_frame.add_theme_stylebox_override("panel", _trim(WINDOW_FRAME, 34, UiTheme.fs(28, 4)))
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", UiTheme.sp(2))
@@ -87,6 +98,18 @@ func _init(catalog: Array = []) -> void:
 		tab.pressed.connect(_show_tab.bind(caption))
 		_tabs.add_child(tab)
 	column.add_child(_line())
+	_selector.alignment = BoxContainer.ALIGNMENT_CENTER
+	column.add_child(_selector)
+	for count in range(1, 4):
+		var btn := _button("%d employé%s" % [count, "" if count == 1 else "s"], 26, 12)
+		btn.toggle_mode = true
+		btn.pressed.connect(func() -> void:
+			_quantity = count
+			_show_tab("Employés"))
+		_selector.add_child(btn)
+	_empty = _label("Bientôt disponible", 40, 20)
+	_empty.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	column.add_child(_empty)
 	_scroll = ScrollContainer.new()
 	_scroll.name = "Catalogue"
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -121,13 +144,15 @@ func _fit_cards() -> void:
 		return
 	var gap := _cards.get_theme_constant("separation")
 	var width := floorf((_scroll.size.x - gap * 2) / 3.0)
-	if UiTheme.compact_mode():
-		width = maxf(width, UiTheme.sp(245 if _short_landscape() else 202))
+	var reward_height := _scroll.size.y * 0.18
+	for card: Control in _cards.get_children():
+		var area := card.find_child("Rewards", true, false)
+		var caption := area.get_child(0) as Label
+		reward_height = maxf(reward_height, caption.get_minimum_size().y)
 	for card: Control in _cards.get_children():
 		card.custom_minimum_size.x = width
 		var reward_area := card.find_child("Rewards", true, false) as Control
-		var reward_font := UiTheme.fs(34, 12)
-		reward_area.custom_minimum_size.y = maxf(reward_font * (2.65 if _short_landscape() else 4.1), _scroll.size.y * 0.18)
+		reward_area.custom_minimum_size.y = reward_height
 		var price_button: Button = card.find_child("Price", true, false)
 		price_button.custom_minimum_size.x = width * (0.87 if UiTheme.compact_mode() else 0.78)
 
@@ -216,16 +241,17 @@ func _show_tab(caption: String) -> void:
 	for child in _cards.get_children():
 		_cards.remove_child(child)
 		child.queue_free()
+	_selector.visible = caption == "Employés"
+	for i in _selector.get_child_count():
+		(_selector.get_child(i) as Button).set_pressed_no_signal(_quantity == i + 1)
+	_empty.visible = caption == "Skins"
+	_scroll.visible = not _empty.visible
 	for offer: Dictionary in _catalog:
-		if TABS[caption] == "" or offer.rewards.any(func(r: Dictionary) -> bool: return r.type == TABS[caption]):
+		if (caption == "Packs" and offer.get("featured", false)) or (caption != "Packs" and caption != "Skins" and offer.tab == caption and int(offer.get("quantity", _quantity)) == _quantity):
 			_add_offer(offer)
 	_scroll.scroll_horizontal = 0
 	_fit_cards()
 	_refresh_actions()
-
-
-func _short_landscape() -> bool:
-	return UiTheme.compact_mode() and UiTheme.window_size().y <= 335
 
 
 func _add_offer(offer: Dictionary) -> void:
@@ -240,20 +266,27 @@ func _add_offer(offer: Dictionary) -> void:
 	heading.custom_minimum_size.y = UiTheme.fs(65, 20)
 	content.add_child(heading)
 	var art := TextureRect.new()
-	var source: Texture2D = load(offer.illustration)
+	var source: Texture2D
+	if offer.has("portrait"):
+		var portrait := AtlasTexture.new()
+		portrait.atlas = EmployeePortrait.atlas_texture()
+		portrait.region = EmployeePortrait.region(int(offer.portrait))
+		source = portrait
+	else:
+		source = load(offer.illustration)
 	var crop := AtlasTexture.new()
 	crop.atlas = source
 	art.texture = crop
-	art.resized.connect(_crop_art.bind(art, crop))
+	if offer.has("portrait") or offer.tab == "Ducats":
+		art.texture = source
+	else:
+		art.resized.connect(_crop_art.bind(art, crop))
 	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	art.stretch_mode = TextureRect.STRETCH_SCALE
+	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED if art.texture == source else TextureRect.STRETCH_SCALE
 	art.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	content.add_child(art)
-	var reward_caption := _reward_text(offer)
-	if _short_landscape() and offer.rewards.size() == 3:
-		reward_caption = " · ".join(reward_caption.split("\n").slice(0, 2)) + "\n" + reward_caption.get_slice("\n", 2)
-	var rewards := _label(reward_caption, 34, 12)
+	var rewards := _label(_reward_text(offer), 34, 12)
 	var reward_area := Control.new()
 	reward_area.name = "Rewards"
 	reward_area.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -295,7 +328,9 @@ func _reward_text(offer: Dictionary) -> String:
 	var lines := PackedStringArray()
 	for reward: Dictionary in offer.rewards:
 		var unit := str(reward.get("label", ""))
-		if reward.type == "tokens":
+		if reward.type == "recruit":
+			unit = "employé%s\nRang %s minimum" % ["s" if int(reward.qty) > 1 else "", reward.allowed.front() if reward.get("allowed") is Array and not reward.allowed.is_empty() else "—"]
+		elif reward.type == "tokens":
 			unit = "jeton d’Empire" if int(reward.qty) == 1 else "jetons d’Empire"
 		elif reward.type == "ducats":
 			unit = "ducat" if int(reward.qty) == 1 else "ducats"
@@ -305,21 +340,18 @@ func _reward_text(offer: Dictionary) -> String:
 
 func _price(offer: Dictionary) -> String:
 	if offer.currency == "eur_cents":
-		return Money.amount(int(offer.price)) + " €"
+		return Money.amount(int(offer.price)) + " €" if OS.is_debug_build() else "Bientôt disponible"
 	return Money.grouped(int(offer.price)) + " jetons"
 
 
-func update_wallet(cash: int, tokens: int, skins: Array, pending: String) -> void:
+func update_wallet(cash: int, tokens: int, free_posts: int, pending: String) -> void:
+	_cash = cash
 	_cash_balance.text = Money.amount(cash)
 	token_balance.text = Money.grouped(tokens)
-	_owned = skins
+	_free_posts = maxi(0, free_posts)
 	_tokens = tokens
 	_pending = pending
 	_refresh_actions()
-
-
-func _has_skin(offer: Dictionary) -> bool:
-	return offer.rewards.any(func(r: Dictionary) -> bool: return r.type == "skin" and _owned.has(r.id))
 
 
 func _refresh_actions() -> void:
@@ -333,9 +365,8 @@ func _refresh_actions() -> void:
 		btn.text = _price(offer)
 		btn.disabled = true
 		if offer.currency != "tokens":
-			btn.text += "\nBientôt disponible"
-		elif _has_skin(offer):
-			btn.text = "Déjà possédé"
+			if OS.is_debug_build():
+				btn.text += "\nBientôt disponible"
 		elif _pending == offer.id:
 			btn.text = "Achat en cours…"
 		else:
@@ -344,19 +375,30 @@ func _refresh_actions() -> void:
 			price_group.show()
 	if is_instance_valid(_confirm) and not _selected.is_empty():
 		var enough := _tokens >= int(_selected.price)
-		_confirm.disabled = not enough or not _pending.is_empty() or _has_skin(_selected)
+		var full := int(_selected.get("quantity", 0)) > _free_posts
+		_confirm.disabled = not enough or full or not _pending.is_empty() or (_selected.has("quantity") and _quote.weights.is_empty())
 		if _pending != "":
 			_notice.text = "Achat en cours…"
-		elif _has_skin(_selected):
-			_notice.text = "Déjà possédé"
+		elif full:
+			_notice.text = "Places disponibles dans l’effectif · %d" % maxi(0, _free_posts)
 		else:
-			_notice.text = "" if enough else "Solde de jetons insuffisant."
+			_notice.text = "Recrutement indisponible" if _selected.has("quantity") and _quote.weights.is_empty() else ("" if enough else "Solde de jetons insuffisant.")
 
 
 func _review(offer: Dictionary) -> void:
-	if is_instance_valid(_overlay) or not _pending.is_empty() or offer.currency != "tokens" or _has_skin(offer):
+	if is_instance_valid(_overlay) or not _pending.is_empty() or offer.currency != "tokens":
 		return
 	_selected = offer
+	var content := _dialog_content()
+	content.add_child(_label(offer.name, 36, 20))
+	content.add_child(_label(_reward_text(offer), 25, 14))
+	_summary = _label("", 23, 12)
+	content.add_child(_summary)
+	_update_quote()
+	_review_buttons(content)
+
+
+func _dialog_content() -> VBoxContainer:
 	_overlay = ColorRect.new()
 	_overlay.color = Color(0.01, 0.04, 0.07, 0.82)
 	add_child(_overlay)
@@ -370,9 +412,37 @@ func _review(offer: Dictionary) -> void:
 	var content := VBoxContainer.new()
 	content.add_theme_constant_override("separation", UiTheme.sp(6))
 	panel.add_child(content)
-	content.add_child(_label(offer.name, 36, 20))
-	content.add_child(_label(_reward_text(offer), 25, 14))
-	content.add_child(_label("Coût · " + _price(offer), 26, 15))
+	return content
+
+
+func _update_quote() -> void:
+	var gain := 0
+	var weights := {}
+	for reward: Dictionary in _selected.rewards:
+		if reward.type == "ducats":
+			gain += int(reward.qty) * Money.CENTS_PER_UNIT
+		elif reward.type == "recruit":
+			weights = EmployeeRules.premium_weights(_rules, reward.get("allowed"))
+	_quote = {"offer_id": _selected.id, "price": int(_selected.price), "weights": weights, "rewards": _selected.rewards,
+		"after_tokens": _tokens - int(_selected.price), "after_cash": _cash + gain}
+	var lines := PackedStringArray()
+	if not weights.is_empty():
+		var total := 0
+		for w: int in weights.values():
+			total += w
+		var odds := PackedStringArray()
+		for grade: String in weights:
+			odds.append("%s %.2f %%" % [grade, 100.0 * int(weights[grade]) / total])
+		lines.append("Par recrue · " + " / ".join(odds).replace(".", ","))
+	lines.append("Coût · " + _price(_selected))
+	if _quote.after_tokens >= 0:
+		lines.append("Après achat · %s jetons" % Money.grouped(_quote.after_tokens))
+		if gain > 0:
+			lines.append(Money.format(_quote.after_cash))
+	_summary.text = "\n".join(lines)
+
+
+func _review_buttons(content: VBoxContainer) -> void:
 	_notice = _label("", 23, 13)
 	content.add_child(_notice)
 	var actions := HBoxContainer.new()
@@ -392,12 +462,41 @@ func _review(offer: Dictionary) -> void:
 
 
 func _confirm_purchase() -> void:
-	if not _selected.is_empty() and not _confirm.disabled:
-		purchase_requested.emit(str(_selected.id), int(_selected.price))
+	if _selected.is_empty() or not is_instance_valid(_confirm) or _confirm.disabled:
+		return
+	var agreed := _quote
+	_update_quote()
+	if _quote.after_tokens < agreed.after_tokens or _quote.after_cash < agreed.after_cash or _quote.weights != agreed.weights or _quote.price > agreed.price:
+		_notice.text = "Le devis a changé. Vérifie les soldes et confirme à nouveau."
+		return
+	purchase_requested.emit(_quote.duplicate(true))
 
 
-func purchase_result(message: String, accepted: bool) -> void:
-	if is_instance_valid(_overlay):
+func show_recruits(recruits: Array) -> void:
+	cancel_confirmation()
+	var content := _dialog_content()
+	content.add_child(_label("Recrutement confirmé", 36, 18))
+	for employee: Dictionary in recruits:
+		var row := HBoxContainer.new()
+		content.add_child(row)
+		row.add_child(EmployeePortrait.make({"portrait": EmployeeRules.portrait_index(_rules, employee), "rarity": employee.rarity}, UiTheme.fs(60, 33)))
+		row.add_child(_label("%s · %s · %s" % [employee.name, employee.rarity, _rules.family_name(employee.spec)], 26, 13))
+	var roster := _button("Voir l’effectif", 26, 14)
+	roster.name = "ViewRoster"
+	roster.pressed.connect(roster_requested.emit)
+	content.add_child(roster)
+	var close := _button("Fermer", 26, 13)
+	close.pressed.connect(cancel_confirmation)
+	content.add_child(close)
+
+
+func purchase_result(message: String, accepted: bool, review_again: bool = false) -> void:
+	if is_instance_valid(_confirm):
+		if review_again and not _selected.is_empty():
+			_update_quote()
+			_refresh_actions()
+			_notice.text = message
+			return
 		_selected = {}
 		_confirm.disabled = true
 		_notice.text = message

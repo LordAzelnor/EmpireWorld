@@ -11,6 +11,7 @@ signal build_pressed(building_id: String)
 signal upgrade_pressed()
 signal assign_pressed(employee_id: int, line: int)
 signal unassign_pressed(employee_id: int)
+signal boost_requested(target: Dictionary)
 signal queue_pressed(line: int, recipe: int, count: int)
 signal remove_order_pressed(line: int, index: int)
 signal parcel_picked(parcel_id: int)
@@ -71,6 +72,9 @@ var _sheet_open := false
 var _show_other_activities := false
 var _expanded_stats := {"Ce bâtiment": true}
 var _shade_press := Vector2.INF
+var _screen: ScreenModal = null         # fiche de production en fenêtre quasi plein écran (téléphone en paysage)
+var _screen_layer: CanvasLayer = null
+var _scroll_home: VBoxContainer         # emplacement d'origine de la zone défilante (volet latéral)
 
 
 ## Emplacement réel de l'aide du tutoriel dans le panneau de droite (jamais par-dessus le menu du bas).
@@ -176,6 +180,7 @@ func _init() -> void:
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	rv.add_child(scroll)
+	_scroll_home = rv
 	var rpad := MarginContainer.new()
 	rpad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rpad.add_theme_constant_override("margin_right", _s(12 if _compact else 20))
@@ -265,8 +270,39 @@ func mobile_landscape() -> bool:
 
 
 func _sync_sheet() -> void:
-	_shade.visible = mobile_landscape() and _sheet_open
-	_margin.visible = not mobile_landscape() or _sheet_open
+	var screen := _use_screen()
+	_shade.visible = mobile_landscape() and _sheet_open and not screen
+	_margin.visible = not mobile_landscape() or (_sheet_open and not screen)
+	if _screen_layer != null:
+		_screen_layer.visible = screen
+	if not screen:
+		_attach_scroll(_scroll_home)
+
+
+## Téléphone en paysage : la fiche de production s'ouvre en fenêtre quasi plein écran (ScreenModal) au lieu du volet latéral.
+func _use_screen() -> bool:
+	return mobile_landscape() and _sheet_open and section == "production" and bool(_info.get("built", false)) and bool(_info.get("owned", true))
+
+
+func _ensure_screen() -> void:
+	if _screen == null:
+		_screen_layer = CanvasLayer.new()
+		_screen_layer.layer = 38   # comme la boutique : recouvre la barre du haut, le tchat et la recherche
+		add_child(_screen_layer)
+		_screen = ScreenModal.new()
+		_screen.closed.connect(_close_mobile_sheet)
+		_screen.tab_picked.connect(_pick_view)
+		_screen_layer.add_child(_screen)
+	_screen_layer.visible = true
+
+
+## La zone défilante du volet sert aussi de corps à la fenêtre (stock, flux, rayons) : on la déplace sans la reconstruire.
+func _attach_scroll(parent: Control) -> void:
+	if _scroll == null or _scroll.get_parent() == parent:
+		return
+	_scroll.reparent(parent, false)
+	if parent == _scroll_home:
+		_scroll_home.move_child(_scroll, 1)
 
 
 func _close_mobile_sheet() -> void:
@@ -742,19 +778,26 @@ func _tabs(_b: Dictionary) -> void:
 		UiTheme.atlas_button(btn, "primary" if _view == id else "secondary", UiTheme.tap(), UiTheme.fs(20, 11))
 		btn.alignment = HORIZONTAL_ALIGNMENT_CENTER
 		btn.clip_text = true
-		btn.pressed.connect(func() -> void:
-			_view = id
-			_hist.clear()
-			_lock = {}
-			_return_line = -1
-			if id == "flow" and _prod != "":
-				_flow_sel["prod"] = _prod
-			_scroll_top = true
-			_render())
+		btn.pressed.connect(func() -> void: _pick_view(id))
 		row.add_child(btn)
 
 
+## Onglet « Production / Stock et vente / Vue des flux » (volet ou fenêtre).
+func _pick_view(id: String) -> void:
+	_view = id
+	_hist.clear()
+	_lock = {}
+	_return_line = -1
+	if id == "flow" and _prod != "":
+		_flow_sel["prod"] = _prod
+	_scroll_top = true
+	_render()
+
+
 func _sec_production(b: Dictionary) -> void:
+	if _use_screen():
+		_screen_production(b)
+		return
 	var site: Dictionary = _info.sites[_info.activity_slot]
 	if site.get("favored", false):
 		_right.add_child(_lbl(str(site.bonus_text), 20, 13, UiTheme.A_ACTION, true))
@@ -769,6 +812,244 @@ func _sec_production(b: Dictionary) -> void:
 				_view_racks(b)
 			else:
 				_view_prod(b)
+
+
+# --- Fenêtre de production (téléphone en paysage) : cartes des lignes, pied avec statut et action -------------------
+
+## Contexte d'en-tête commun aux deux écrans de production (lignes, configuration) : même titre, mêmes onglets, mêmes monnaies.
+func _screen_head(b: Dictionary) -> Dictionary:
+	var place := str(_info.get("place_name", _info.title)).split(" · ", true, 1)[0]
+	var site: Dictionary = _info.sites[_info.activity_slot]
+	var icon: int = UiIcon.family_kind(_info.family_id)
+	if not UiIcon.ATLAS_ICONS.has(icon):
+		icon = UiIcon.Kind.FACTORY
+	var bonus := str(site.get("bonus_text", ""))
+	return {"title": str(b.name), "level": "niv. %d/%d" % [int(b.level), int(b.max_level)], "subtitle": place if bonus == "" else "%s · %s" % [place, bonus],
+		"icon": UiIcon.atlas_texture(icon), "cash": str(_info.get("cash_text", "")), "tokens": str(_info.get("tokens_text", "0")),
+		"tabs": [["prod", "Rayons" if _info.has("sales_lines") else "Production"], ["sale", _sale_title()], ["flow", "Vue des flux"]],
+		"bonus": bonus, "favored": bool(site.get("favored", false)), "biome": str(_info.get("biome", "")), "family": str(_info.get("family", ""))}
+
+
+## Partie de « Rang F · Agriculture · Cadence +10 % » qui concerne la cadence (« +10 % »), sinon vide.
+static func cadence_bonus(bonus_text: String) -> String:
+	for part in bonus_text.split(" · "):
+		if part.begins_with("Cadence "):
+			return part.substr(8)
+	return ""
+
+
+func _screen_production(b: Dictionary) -> void:
+	_ensure_screen()
+	_attach_scroll(_scroll_home)   # avant clear_body : la zone défilante ne doit pas être détruite avec le corps
+	var head := _screen_head(b)
+	_screen.setup(str(head.title), str(head.level), str(head.subtitle), head.icon)
+	_screen.set_wallet(str(head.cash), str(head.tokens))
+	_screen.set_tabs(head.tabs, _view)
+	_screen.clear_body()
+	_screen.clear_footer()
+	if _view == "prod" and not _info.has("sales_lines"):
+		_screen.set_footer_visible(true)
+		_screen_lines(b)
+		return
+	_screen.set_footer_visible(false)
+	_attach_scroll(_screen.body)
+	match _view:
+		"sale":
+			_view_sale()
+		"flow":
+			_view_flow()
+		_:
+			_view_racks(b)
+
+
+## Règles du jeu, par le chemin de l'autoload (les tests lancés en --script compilent ce fichier avant les autoloads).
+func _ruleset() -> Ruleset:
+	return get_node("/root/DataRegistry").ruleset
+
+
+## Niveau du bâtiment qui débloque la ligne n° `index` (0 = première), 0 si aucun.
+func _line_unlock_level(index: int) -> int:
+	var rs: Ruleset = _ruleset()
+	for lv in range(1, rs.building_max_level() + 1):
+		if rs.building_lines(lv) > index:
+			return lv
+	return 0
+
+
+func _screen_lines(b: Dictionary) -> void:
+	var lines: Array = b["lines"]
+	if lines.is_empty():
+		return
+	_sel_line = clampi(_sel_line, 0, lines.size() - 1)
+	var rs: Ruleset = _ruleset()
+	var total := maxi(rs.building_lines(rs.building_max_level()), lines.size())
+	var holder := ScrollContainer.new()   # une fenêtre très basse fait défiler les cartes au lieu de déborder du cadre
+	UiTheme.touch_scroll(holder)
+	holder.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_screen.body.add_child(holder)
+	var row := HBoxContainer.new()
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	row.add_theme_constant_override("separation", ScreenModal.r(19))
+	holder.add_child(row)
+	for k in total:
+		row.add_child(_line_tile(b, lines[k], k) if k < lines.size() else _locked_tile(k))
+	var d: Dictionary = lines[_sel_line]
+	var li: int = int(d["index"])
+	var queue: Array = d["queue"]
+	var idle := queue.is_empty()
+	var state := str(d["state"])
+	_screen.set_status("Statut actuel : %s · Ligne %d sélectionnée" % ["À l'arrêt" if idle else _state_text(d), li + 1],
+		ScreenModal.GOLD if idle else (UiTheme.GREEN if state == "running" else UiTheme.A_WARN))
+	if not _hist.is_empty():
+		_screen.add_footer_button("← Retour", "secondary", _back_context)
+	elif _can_return:
+		_screen.add_footer_button("← Retour à la vue précédente", "secondary", func() -> void: return_pressed.emit())
+	if idle:
+		if (d["staff"] as Array).is_empty():
+			var go_team := _screen.add_footer_button("Affecter un employé", "primary", func() -> void:
+				_push()
+				_return_line = li
+				_goto_section("team"))
+			go_team.set_meta("tut", "goto_team")
+		else:
+			var start := _screen.add_footer_button("Lancer la production", "primary", func() -> void: _open_production_dialog(b, d))
+			start.set_meta("tut", "add_order")
+	else:
+		var cur: Dictionary = queue[0]
+		_screen.add_footer_button("Arrêter", "secondary", func() -> void: remove_order_pressed.emit(li, 0))
+		_screen.add_footer_button("Accélérer", "primary", func() -> void: boost_requested.emit({"kind": "production", "id": b.building_id, "line": li, "task_id": cur.task_id}))
+
+
+## Carte de ligne de la maquette : fond relevé et bord doré si sélectionnée, fond creusé et bord discret sinon.
+func _tile_box(selected: bool, locked: bool) -> StyleBoxFlat:
+	var fill: Color = ScreenModal.RAISED if selected else ScreenModal.CARD
+	var box := ScreenModal.box(fill, ScreenModal.GOLD_EDGE if selected else ScreenModal.LINE, 10.0, 18.0, 20.0)
+	box.content_margin_bottom = ScreenModal.r(18)
+	return box
+
+
+## Pastille d'état (« Libre ») : contour fin, texte de la même couleur.
+func _chip(text: String, color: Color) -> PanelContainer:
+	var c := PanelContainer.new()
+	var edge := ScreenModal.GOLD_EDGE if color == ScreenModal.GOLD else color
+	c.add_theme_stylebox_override("panel", ScreenModal.box(ScreenModal.BAR, edge, 8.0, 12.0, 6.0))
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	c.add_child(ScreenModal.text(text, 14, color))
+	return c
+
+
+func _tile_rule() -> ColorRect:
+	return ScreenModal.rule()
+
+
+## Carte d'une ligne débloquée : numéro et état en haut, produit au centre, bonus de parcelle en bas. Un toucher la sélectionne.
+func _line_tile(b: Dictionary, d: Dictionary, k: int) -> Control:
+	var li: int = int(d["index"])
+	var selected := li == _sel_line
+	var queue: Array = d["queue"]
+	var state := str(d["state"])
+	var tile := PanelContainer.new()
+	tile.name = "Line%d" % li
+	tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tile.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	tile.custom_minimum_size = Vector2(UiTheme.sp(60), ScreenModal.r(150))
+	tile.add_theme_stylebox_override("panel", _tile_box(selected, false))
+	tile.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT and ev.pressed and li != _sel_line:
+			_sel_line = li
+			_render())
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", ScreenModal.r(4))
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tile.add_child(v)
+	var top := HBoxContainer.new()
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(top)
+	var name_l := ScreenModal.text("Ligne %d" % (li + 1), 19, ScreenModal.TEXT, "semi")
+	name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(name_l)
+	var idle := queue.is_empty()
+	top.add_child(_chip("Libre" if idle else ("En production" if state == "running" else "En pause"),
+		ScreenModal.GOLD if idle else (UiTheme.GREEN if state == "running" else UiTheme.A_WARN)))
+	var gap := Control.new()
+	gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(gap)
+	if idle:
+		var recipes: Array = b["recipes"]
+		var heading: String = str((recipes[0] as Dictionary)["short"]) if recipes.size() == 1 else str(b.name)
+		v.add_child(_tile_text(heading, 19, ScreenModal.TEXT))
+		var ready := (d["staff"] as Array).is_empty()
+		v.add_child(_tile_text("Aucun employé affecté" if ready else "Prête à être lancée", 13, UiTheme.A_WARN if ready else ScreenModal.SOFT, "medium"))
+	else:
+		var cur: Dictionary = queue[0]
+		v.add_child(_tile_text(str(cur["product"]), 19, ScreenModal.TEXT))
+		v.add_child(_tile_text("%d / %d" % [int(cur["made"]), int(cur["total"])] if int(cur["total"]) > 0 else str(cur["count_text"]), 13, ScreenModal.SOFT, "medium"))
+		var bar := _bar(clampf(float(d["order_ratio"]), 0.0, 1.0), ScreenModal.GOLD if state == "running" else UiTheme.A_LOCKED, float(ScreenModal.r(6)))
+		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.add_child(bar)
+		if float(d["unit_secs"]) > 0.0 and int(cur["left"]) > 0:
+			var rest_u: float = float(int(cur["left"])) - float(int(d["unit_pct"])) / 100.0
+			v.add_child(_tile_text("Reste : %s" % ProductionRules.real_text(rest_u * float(d["unit_secs"])).replace(".", ","), 13, ScreenModal.SOFT, "medium"))
+		if state != "running":
+			_pause_banner(v, d, li)
+	var gap2 := Control.new()
+	gap2.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	gap2.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(gap2)
+	var bonus := cadence_bonus(str(_info.sites[_info.activity_slot].get("bonus_text", "")))
+	if bonus != "":
+		v.add_child(_tile_rule())
+		var foot := HBoxContainer.new()
+		foot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.add_child(foot)
+		var key := ScreenModal.text("Bonus parcelle", 14, ScreenModal.SOFT, "medium")
+		key.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		foot.add_child(key)
+		foot.add_child(ScreenModal.text(bonus, 14, ScreenModal.GOLD, "semi"))
+	return tile
+
+
+## Carte d'une ligne pas encore débloquée : fond creusé, cadenas, niveau de déblocage.
+func _locked_tile(k: int) -> Control:
+	var tile := PanelContainer.new()
+	tile.name = "LineLocked%d" % k
+	tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tile.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	tile.custom_minimum_size = Vector2(UiTheme.sp(60), ScreenModal.r(150))
+	tile.add_theme_stylebox_override("panel", _tile_box(false, true))
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", ScreenModal.r(4))
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tile.add_child(v)
+	var top := HBoxContainer.new()
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(top)
+	var name_l := ScreenModal.text("Ligne %d" % (k + 1), 19, ScreenModal.SOFT, "semi")
+	name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(name_l)
+	var lock := UiIcon.make(UiIcon.Kind.LOCK, ScreenModal.r(18))
+	lock.modulate = ScreenModal.SOFT
+	lock.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top.add_child(lock)
+	var gap := Control.new()
+	gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(gap)
+	v.add_child(_tile_text("Emplacement verrouillé", 18, ScreenModal.SOFT))
+	var lv := _line_unlock_level(k)
+	if lv > 0:
+		v.add_child(_tile_text("Débloqué au niveau %d" % lv, 13, ScreenModal.SOFT, "semi"))
+	return tile
+
+
+func _tile_text(text: String, size_px: float, color: Color, weight: String = "regular") -> Label:
+	var l := ScreenModal.text(text, size_px, color, weight)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	return l
 
 
 # --- Production : une file par ligne ---------------------------------------------------------------
@@ -838,6 +1119,7 @@ func _line_card(b: Dictionary, d: Dictionary) -> void:
 		var rest_u: float = float(int(cur["left"])) - float(int(d["unit_pct"])) / 100.0
 		v.add_child(_lbl("Reste : %s" % ProductionRules.real_text(rest_u * float(d["unit_secs"])).replace(".", ","), 22, 12, UiTheme.A_SOFT))
 	_pause_banner(v, d, li)
+	v.add_child(_abtn("Accélérer", "primary", func() -> void: boost_requested.emit({"kind": "production", "id": b.building_id, "line": li, "task_id": cur.task_id})))
 	v.add_child(_abtn("Arrêter", "secondary", func() -> void: remove_order_pressed.emit(li, 0)))
 
 
@@ -900,7 +1182,19 @@ func _goto_section(id: String) -> void:
 
 ## Ouvre la modale sur la racine de l'arbre : elle reste affichée pendant que la vue parcelle se reconstruit à chaque tick.
 func _show_dialog(dlg: OrderDialog) -> void:
-	get_tree().root.add_child(dlg)
+	if not _use_screen():
+		get_tree().root.add_child(dlg)
+		return
+	var layer := CanvasLayer.new()   # fenêtre plein écran : au-dessus de la fiche de production (couche 38)
+	layer.layer = 39
+	layer.add_child(dlg)
+	get_tree().root.add_child(layer)
+	if _screen_layer != null:
+		_screen_layer.visible = false
+	dlg.tree_exited.connect(func() -> void:
+		layer.queue_free()
+		if is_inside_tree():
+			_sync_sheet())
 
 
 ## Production : un produit par recette du bâtiment ; la durée d'une unité tient compte de l'équipe de la ligne.
@@ -923,7 +1217,9 @@ func _open_production_dialog(b: Dictionary, d: Dictionary) -> void:
 		var outs: Array = rec["outputs"]
 		if int(rec["idx"]) == _add_recipe:
 			select = items.size()
+		var out_sheet: Dictionary = ((_info.get("sale", {}) as Dictionary).get("sheets", {}) as Dictionary).get(str((outs[0] as Dictionary)["id"]) if not outs.is_empty() else "", {})
 		items.append({"id": int(rec["idx"]), "name": str((outs[0] as Dictionary)["name"]) if not outs.is_empty() else str(rec["short"]),
+			"stock": int(out_sheet.get("stock", -1)), "ref_cents": int(out_sheet.get("ref_cents", -1)),
 			"unit_mh": ProductionRules.unit_milli_hours(rec["raw"], mult), "raw": rec["raw"], "have": have, "names": names,
 			"e_cycle_milli": int(rec["energy_cycle"]) * 1000, "batch": int(rec["batch"])})
 	var dlg := OrderDialog.new()
@@ -931,8 +1227,16 @@ func _open_production_dialog(b: Dictionary, d: Dictionary) -> void:
 	dlg.confirmed.connect(func(id: Variant, qty: int, _unit: int) -> void:
 		_add_recipe = int(id)
 		queue_pressed.emit(li, int(id), qty))
-	dlg.open({"kind": "production", "title": "Lancer la production", "go_text": "Lancer la production", "tick_s": float(_info.get("tick_s", 150.0)),
-		"max_hours": int(_info.get("max_hours", 24)), "items": items, "select": select, "energy_milli": int(_info.get("energy_now_milli", 0))})
+	var ctx := {"kind": "production", "title": "Lancer la production", "go_text": "Lancer la production", "tick_s": float(_info.get("tick_s", 150.0)),
+		"max_hours": int(_info.get("max_hours", 24)), "items": items, "select": select, "energy_milli": int(_info.get("energy_now_milli", 0))}
+	if _use_screen():   # téléphone en paysage : configuration dans la même fenêtre que les lignes (en-tête, onglets, monnaies)
+		var head := _screen_head(b)
+		head["cadence"] = cadence_bonus(str(head["bonus"]))
+		head["line_text"] = "Ligne %d · %s" % [li + 1, _state_text(d)]
+		ctx["screen"] = head
+		ctx["on_tab"] = _pick_view
+		ctx["energy_cap_milli"] = int(_info.get("energy_cap_milli", 0))
+	dlg.open(ctx)
 
 
 ## Vente : les produits en stock que ce commerce accepte, avec le prix et la vitesse propres à l'emplacement.
@@ -1133,6 +1437,7 @@ func _sec_upgrade(b: Dictionary) -> void:
 		wv.add_child(UiTheme.label("Travaux en cours · niveau %d" % int(b["upgrade_to"]), 26, UiTheme.GOLD, 5))
 		_line(wv, "%s · la production est à l'arrêt pendant les travaux." % str(b["upgrade_left_text"]), 19, UiTheme.TEXT)
 		wv.add_child(_bar(float(b["up_ratio"]), UiTheme.GOLD, 16.0))
+		wv.add_child(_abtn("Accélérer", "primary", func() -> void: boost_requested.emit({"kind": "building", "id": b.building_id, "level": b.upgrade_to})))
 		_right.add_child(wc)
 	for l in b["levels"]:
 		var d: Dictionary = l
@@ -1162,7 +1467,7 @@ func _sec_upgrade(b: Dictionary) -> void:
 		_right.add_child(card)
 	var up: Dictionary = b["upgrade"]
 	if not up.is_empty():
-		_right.add_child(UiTheme.label(str(up["note"]), 19, UiTheme.TEXT_SOFT if bool(up["ok"]) else UiTheme.ORANGE, 3))
+		_line(_right, str(up["note"]), 19, UiTheme.TEXT_SOFT if bool(up["ok"]) else UiTheme.ORANGE)   # à la ligne : une note longue élargissait toute la fiche au-delà de l'écran
 
 
 # --- Entreprise (stats) ------------------------------------------------------------------------
@@ -1387,6 +1692,8 @@ func _sec_hq() -> void:
 	if str(d["note"]) != "":
 		_line(v, str(d["note"]), 19, UiTheme.GOLD if bool(d["building"]) else UiTheme.ORANGE)
 	_right.add_child(card)
+	if bool(d["building"]):
+		_right.add_child(_abtn("Accélérer", "primary", func() -> void: boost_requested.emit({"kind": "hq", "id": d.enterprise_id, "hq_kind": d.kind, "level": d.upgrade_to})))
 	if str(d["cost_text"]) != "" and not bool(d["building"]):
 		var kind: String = str(d["kind"])
 		var up: Button = _btn("Améliorer · %s · %s" % [str(d["cost_text"]), str(d["hours_text"])], UiTheme.GREEN if bool(d["can"]) else UiTheme.GREY, 0, 64, func() -> void: hq_upgrade_pressed.emit(kind), 22)

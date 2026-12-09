@@ -51,7 +51,9 @@ var _search_parcel_index: Array = []   # index des données stables (types de pa
 var _emp_panel: EmployeesPanel = null
 var _info_panel: InfoPanel = null
 var _shop_layer: CanvasLayer
+var _boost_pending := false
 var _shop_pending := ""
+var _shop_recruits: Array = []
 var _offline_report: Dictionary = {}
 var _missions_dock: MissionsDock = null
 var _tut_flags: Dictionary = {}
@@ -768,7 +770,7 @@ func _refresh_wallet(tokens: int, state: GameState = null) -> void:
 	if _info_panel is PremiumShop:
 		if state == null:
 			state = _state()
-		(_info_panel as PremiumShop).update_wallet(state.cash(), tokens, state.owned_skins, _shop_pending)
+		(_info_panel as PremiumShop).update_wallet(state.cash(), tokens, DataRegistry.ruleset.max_employees(state.level()) - state.employees.size(), _shop_pending)
 
 
 func _refresh_all() -> void:
@@ -806,6 +808,13 @@ func _refresh_all() -> void:
 
 func _reason_text(code: String) -> String:
 	match code:
+		"task_gone": return "Cette tâche est terminée ou a changé."
+		"missing_inputs": return "Matières premières insuffisantes pour la prochaine unité."
+		"production_blocked": return "Production bloquée. Vérifie le stock, les intrants et l’énergie."
+		"continuous_order": return "Cette commande est en continu."
+		"no_time_gain": return "Aucun temps à gagner."
+		"quote_changed": return "Les conditions ont changé. Vérifie le nouveau devis."
+		"invalid_pool": return "Le recrutement est indisponible."
 		"skin_owned": return "Ce skin est déjà dans ta collection."
 		"insufficient_tokens": return "Solde de jetons insuffisant."
 		"offer_unavailable": return "Cette offre est indisponible."
@@ -1591,28 +1600,113 @@ func _open_shop() -> void:
 		_shop_layer = CanvasLayer.new()
 		_shop_layer.layer = 38  # Le panneau recouvre aussi la loupe et le tchat de la carte.
 		add_child(_shop_layer)
-	var shop := PremiumShop.new(DataRegistry.ruleset.premium_offers)
+	var shop := PremiumShop.new(DataRegistry.ruleset)
 	_info_panel = shop
 	_shop_layer.add_child(shop)
 	shop.closed.connect(_close_info)
 	shop.purchase_requested.connect(_buy_shop_offer)
+	shop.roster_requested.connect(func() -> void:
+		_close_info()
+		_open_employees())
+	if not _shop_recruits.is_empty():
+		shop.show_recruits(_shop_recruits)
+		_shop_recruits = []
 	_refresh_wallet(_state().empire_tokens)
 
 
-func _buy_shop_offer(offer_id: String, price: int) -> void:
+func _buy_shop_offer(quote: Dictionary) -> void:
 	if not _shop_pending.is_empty():
 		return
-	_shop_pending = offer_id
+	_shop_pending = str(quote.offer_id)
 	_refresh_wallet(_state().empire_tokens)
-	var command := GameCommand.make("BuyPremiumOffer", {"offer_id": offer_id, "price": price})
+	var command := GameCommand.make("BuyPremiumOffer", quote)
 	Authority.send(command, func(result: CommandResult) -> void:
 		_shop_pending = ""
 		_refresh_all()
 		var message := "Achat confirmé" if result.accepted else _reason_text(result.reason_code)
+		for event: GameEvent in result.events:
+			if event.type == "PremiumOfferBought":
+				_shop_recruits = event.payload.get("recruits", [])
 		if _info_panel is PremiumShop:
-			(_info_panel as PremiumShop).purchase_result(message, result.accepted)
+			if not _shop_recruits.is_empty():
+				(_info_panel as PremiumShop).show_recruits(_shop_recruits)
+				_shop_recruits = []
+			else:
+				(_info_panel as PremiumShop).purchase_result(message, result.accepted, result.reason_code in ["offer_changed", "insufficient_tokens", "employee_cap_reached"])
 		else:
 			_hud.toast(message))
+
+
+func _open_boost(target: Dictionary, mode: String = "", notice: String = "") -> void:
+	_close_info()
+	var panel := InfoPanel.new("Accélérer")
+	_info_panel = panel
+	add_child(panel)
+	panel.closed.connect(_close_info)
+	var form := panel.form_card("Commande de production" if target.kind == "production" else "Chantier")
+	if notice != "":
+		form.add_child(UiTheme.a_label(notice, UiTheme.fs(26, 13), UiTheme.GOLD))
+	var st := _state()
+	var tick_ms := roundi(GameClock.tick_real_seconds() * 1000)
+	var phase_ms := GameClock.tick_phase_ms(st.tick)
+	var window := int(DataRegistry.ruleset.acceleration.get("short_seconds", 900))
+	var choices := []
+	for option: String in ["short", "finish"]:
+		var sim := LocalAuthority.boost_simulator(DataRegistry.ruleset, st, tick_ms)
+		var q := sim.project_boost(target, option, phase_ms, [])
+		if q.has("error"):
+			if option == "short" and q.error != "no_time_gain":
+				form.add_child(UiTheme.a_label(_reason_text(q.error), UiTheme.fs(22, 12)))
+				return
+			continue
+		if option == "short" and q.finished:
+			continue
+		if option == "finish" and not choices.is_empty() and choices[0].gain_ms == q.gain_ms:
+			continue
+		choices.append(q)
+	for q: Dictionary in choices:
+		var caption := "Terminer" if q.mode == "finish" else "Gagner %d min" % (window / 60)
+		if q.limited or (q.mode == "short" and q.gain_ms != window * 1000):
+			caption = "Gagner " + ProductionRules.real_text(q.gain_ms / 1000.0)
+		if mode == "":
+			_form_button(form, "%s · %d jetons" % [caption, q.price], _open_boost.bind(target, q.mode))
+		elif q.mode == mode:
+			var rows := PackedStringArray()
+			rows.append("Temps restant · " + (ProductionRules.real_text(q.remaining_ms / 1000.0) if q.remaining_ms >= 0 else "En continu"))
+			rows.append("Temps gagné · " + ProductionRules.real_text(q.gain_ms / 1000.0))
+			var due := "Maintenant"
+			if q.after_ms < 0:
+				due = "En continu"
+			elif q.after_ms > 0:
+				var local_time := int(Time.get_unix_time_from_system()) + int(Time.get_time_zone_from_system().bias) * 60
+				due = Time.get_datetime_string_from_unix_time(local_time + ceili(q.after_ms / 1000.0), true)
+			rows.append("Nouvelle échéance · " + due + (" (hors pauses)" if q.limited else ""))
+			if target.kind == "production":
+				rows.append("%d unité(s) livrable(s)" % q.units)
+			if q.limited:
+				rows.append(_reason_text(q.blocked_by))
+			rows.append("Coût · %d jetons" % q.price)
+			rows.append(("Solde après achat · %d jetons" % q.after_tokens) if q.after_tokens >= 0 else "Solde de jetons insuffisant.")
+			form.add_child(UiTheme.a_label("\n".join(rows), UiTheme.fs(22, 12)))
+			var confirm := _form_button(form, "Confirmer", func() -> void:
+				if _boost_pending or _info_panel != panel:
+					return
+				_boost_pending = true
+				Authority.send(GameCommand.make("AccelerateTask", q), func(res: CommandResult) -> void:
+					_boost_pending = false
+					if _info_panel == panel:
+						if res.accepted:
+							_close_info()
+						else:
+							_open_boost(target, "", _reason_text(res.reason_code))
+					_refresh_all()
+					_hud.toast("Accélération confirmée" if res.accepted else _reason_text(res.reason_code))))
+			confirm.disabled = q.after_tokens < 0 or _boost_pending
+			return
+	if mode != "" and not choices.is_empty():
+		_open_boost(target, "", "Le devis a changé.")
+	elif choices.is_empty():
+		form.add_child(UiTheme.a_label("Aucun gain réalisable.", UiTheme.fs(22, 12)))
 
 
 func _open_settings() -> void:
@@ -2305,7 +2399,7 @@ func _hq_info(rs: Ruleset, st: GameState, ent: Dictionary) -> Array:
 		var levels: Array = []
 		for l in range(1, rs.hq_max_level() + 1):
 			levels.append({"lv": l, "text": _hq_bonus_text(rs, kind, l), "reached": l <= lvl, "next": l == to and not maxed})
-		out.append({"kind": kind, "name": str(kd["name"]), "short": str(HQ_SHORT.get(kind, kind)), "level": lvl, "max": rs.hq_max_level(), "desc": str(kd["desc"]),
+		out.append({"enterprise_id": ent.id, "upgrade_to": hq.upgrade_to, "kind": kind, "name": str(kd["name"]), "short": str(HQ_SHORT.get(kind, kind)), "level": lvl, "max": rs.hq_max_level(), "desc": str(kd["desc"]),
 			"placed": not place.is_empty(), "parcel_id": int(place.get("parcel", 0)), "slot": int(place.get("slot", 0)),
 			"bonus_now": _hq_bonus_text(rs, kind, lvl) if lvl > 0 else "Pas encore construit", "bonus_next": "" if maxed else _hq_bonus_text(rs, kind, to), "levels": levels,
 			"cost_text": "" if maxed else Money.format_short(cost), "hours_text": "" if maxed else _hours_text(rs.hq_hours(to)),
@@ -2692,7 +2786,7 @@ func _parcel_view_info(st: GameState, pid: int, slot: int = 0) -> Dictionary:
 	var eid: int = int(st.owners.get(pid, -1))
 	var owner_family: String = str(st.enterprise(eid).get("family", ""))
 	var info: Dictionary = {
-		"tick_s": GameClock.tick_real_seconds(), "max_hours": rs.max_order_hours(),
+		"tick_s": GameClock.tick_real_seconds(), "max_hours": rs.max_order_hours(), "cash_text": Money.amount(st.cash()), "tokens_text": Money.grouped(st.empire_tokens),
 		"id": pid, "title": ParcelAtlas.title(parcel), "place_name": parcel.get("name", ParcelAtlas.title(parcel)),
 		"coords": _coords_text(parcel), "region": str((regions[int(parcel["region"])] as Dictionary)["name"]),
 		"enterprise_family": rs.family_name(owner_family) if eid >= 0 else "",
@@ -2790,7 +2884,7 @@ func _parcel_view_info(st: GameState, pid: int, slot: int = 0) -> Dictionary:
 			var cont: bool = int(odd["left"]) < 0
 			var made_o: int = int(odd.get("made", 0))
 			var total_o: int = 0 if cont else made_o + int(odd["left"])
-			queue_out.append({"index": oi, "recipe": int(odd["recipe"]), "left": int(odd["left"]), "made": made_o, "total": total_o, "title": str(rec["short"]),
+			queue_out.append({"task_id": str(odd.get("task_id", "legacy-%d" % oi)), "index": oi, "recipe": int(odd["recipe"]), "left": int(odd["left"]), "made": made_o, "total": total_o, "title": str(rec["short"]),
 				"product_id": str(rec["outputs"][0]["id"]), "product": str(((rec["outputs"] as Array)[0] as Dictionary)["name"]), "inputs": rec["inputs"],
 				"count_text": "en continu" if cont and oi == (ld["queue"] as Array).size() - 1 else ("en continu, puis la suite" if cont else "%d unité%s" % [total_o, "s" if total_o > 1 else ""]), "current": oi == 0})
 			oi += 1
@@ -2931,6 +3025,7 @@ func _parcel_view_info(st: GameState, pid: int, slot: int = 0) -> Dictionary:
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["yield_pct"]) > int(b["yield_pct"]))
 	info["pool"] = rows
 	info["energy_now_milli"] = EnergyRules.now_milli(rs, st)
+	info["energy_cap_milli"] = EnergyRules.total_cap_milli(rs, st)
 	info["energy_text"] = "Énergie %s" % EnergyRules.text(rs, st)   # réserve commune à toutes les entreprises
 	info["energy_ratio"] = float(EnergyRules.now_milli(rs, st)) / float(maxi(EnergyRules.total_cap_milli(rs, st), 1))
 	var ent_id: int = int(st.owners.get(pid, -1))
@@ -3472,6 +3567,7 @@ func _open_parcel_view(pid: int, slot: int = -1) -> void:
 	_parcel_view.inventory_requested.connect(func(product: String) -> void: _open_inventory(int(_state().owners.get(pid, -1)), product))
 	_wire_sale(_parcel_view)
 	_parcel_view.return_pressed.connect(_return_from_shelf)
+	_parcel_view.boost_requested.connect(_open_boost)
 	_parcel_view.queue_pressed.connect(func(line: int, recipe: int, count: int) -> void:
 		_send("StartProduction", {"parcel_id": _parcel_view_id, "building_id": _selected_building_id(), "line": line, "recipe": recipe, "count": count}, "Production lancée !"))
 	_parcel_view.remove_order_pressed.connect(func(line: int, index: int) -> void:

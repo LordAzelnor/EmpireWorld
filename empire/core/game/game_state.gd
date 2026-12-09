@@ -248,6 +248,8 @@ static func from_dict(d: Dictionary) -> GameState:
 		s.society["cash"] = int(s.society.get("cash", 0))
 		s.society["level"] = int(s.society.get("level", 1))
 		s.society["xp"] = int(s.society.get("xp", 0))
+		if s.society.has("next_employee_id"):
+			s.society.next_employee_id = int(s.society.next_employee_id)
 		s.society["sales_total"] = int(s.society.get("sales_total", 0))
 	for e in d.get("enterprises", []):
 		var ed: Dictionary = e
@@ -272,7 +274,7 @@ static func from_dict(d: Dictionary) -> GameState:
 		for ln in bd.get("lines", []):
 			var q: Array = []
 			for o in (ln as Dictionary).get("queue", []):
-				q.append({"recipe": int((o as Dictionary)["recipe"]), "left": int((o as Dictionary)["left"]), "made": int((o as Dictionary).get("made", 0)), "qty0": int((o as Dictionary).get("qty0", 0))})
+				q.append({"task_id": str(o.get("task_id", "legacy-%d" % q.size())), "recipe": int((o as Dictionary)["recipe"]), "left": int((o as Dictionary)["left"]), "made": int((o as Dictionary).get("made", 0)), "qty0": int((o as Dictionary).get("qty0", 0))})
 			var line_out: Dictionary = {"queue": q, "acc": int((ln as Dictionary).get("acc", 0)), "running": bool((ln as Dictionary).get("running", false)),
 				"e_paid": int((ln as Dictionary).get("e_paid", 0)), "cyc": int((ln as Dictionary).get("cyc", 0))}
 			if (ln as Dictionary).has("progress"):

@@ -176,8 +176,36 @@ static func junior_roster(rs: Ruleset, world_seed: int, ep: int) -> Array:
 	return roster
 
 
-## Employé GAGNÉ (mission, tutoriel) : tiré dans les raretés données (poids de employees.json), toujours un employé ordinaire.
-## Déterministe pour (graine du monde, clé) ; l'identifiant est choisi par l'appelant.
+## Les cartes et le tirage autoritaire utilisent les mêmes poids de employees.json.
+static func premium_weights(rs: Ruleset, allowed: Variant) -> Dictionary:
+	var weights := {}
+	if not allowed is Array:
+		return weights
+	for grade in allowed:
+		if grade not in ["E", "D", "C", "B"] or weights.has(grade):
+			return {}
+		var entry := _rarity_entry(rs, grade)
+		if entry.get("id", "") != grade or int(entry.get("weight", 0)) <= 0:
+			return {}
+		weights[grade] = int(entry.weight)
+	return weights
+
+
+static func premium_recruit(rs: Ruleset, rng: RandomNumberGenerator, id: int, weights: Dictionary) -> Dictionary:
+	var total := 0
+	for weight: int in weights.values():
+		total += weight
+	if total <= 0:
+		return {}
+	var roll := rng.randi_range(1, total)
+	for grade: String in weights:
+		roll -= int(weights[grade])
+		if roll <= 0:
+			return _build(rs, rng, id, _rarity_entry(rs, grade), false)
+	return {}
+
+
+## Récompense de mission déterministe pour la graine du monde et la clé.
 static func reward(rs: Ruleset, world_seed: int, key: String, cid: int, rarity_ids: Array) -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([world_seed, key, "reward"])
@@ -221,6 +249,12 @@ static func portrait_index(rs: Ruleset, e: Dictionary) -> int:
 
 
 ## Identifiant libre pour un employé qui rejoint une société (acheté à un joueur, gagné) : au-dessus des identifiants de candidats et de départ.
+static func reserve_id(society: Dictionary, employees: Array, listings: Array) -> int:
+	var id := maxi(int(society.get("next_employee_id", 0)), next_id(employees, listings))
+	society.next_employee_id = id + 1
+	return id
+
+
 static func next_id(employees: Array, listings: Array = []) -> int:
 	var best: int = 2000000
 	for e in employees:

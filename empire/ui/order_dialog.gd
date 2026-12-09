@@ -94,6 +94,7 @@ var _submitted := false
 func open(ctx: Dictionary) -> void:
 	_submitted = false
 	_ctx = ctx
+	_cfg_screen = str(ctx.get("kind", "")) == "production" and ctx.has("screen")
 	var items: Array = ctx["items"]
 	_sel = 0
 	_build_frame()
@@ -148,6 +149,9 @@ func _edit(text: String, numeric_kind: int) -> LineEdit:
 
 
 func _build_frame() -> void:
+	if _cfg_screen:
+		_build_screen_frame()
+		return
 	for c in get_children():
 		c.queue_free()
 	var dim := ModalBackdrop.new()
@@ -231,6 +235,9 @@ func _product_id(item: Dictionary) -> String:
 
 
 func _render() -> void:
+	if _cfg_screen:
+		_render_screen()
+		return
 	while _body.get_child_count() > 0:
 		var c: Node = _body.get_child(_body.get_child_count() - 1)
 		_body.remove_child(c)
@@ -319,6 +326,340 @@ func _render() -> void:
 	_update()
 
 
+# --- Configuration d'une production en fenêtre (téléphone en paysage) ----------------------------------------------
+
+const TYPE_TEXT := {"raw": "Matière première", "intermediate": "Produit intermédiaire", "finished": "Produit fini"}
+
+var _screen_modal: ScreenModal
+var _cfg_screen := false
+var _dur_prefix := "Durée : "
+var _cap_lbl: Label
+var _energy_val: Label
+var _energy_sub: Label
+var _dur_sub: Label
+var _value_val: Label
+var _stock_sub: Label
+var _quick: Array[Button] = []
+
+
+func _build_screen_frame() -> void:
+	for c in get_children():
+		c.queue_free()
+	var sc: Dictionary = _ctx["screen"]
+	_screen_modal = ScreenModal.new()
+	add_child(_screen_modal)
+	_screen_modal.setup(str(sc["title"]), str(sc["level"]), str(sc["subtitle"]), sc["icon"])
+	_screen_modal.set_wallet(str(sc["cash"]), str(sc["tokens"]))
+	_screen_modal.set_tabs(sc["tabs"], "prod")
+	_screen_modal.closed.connect(close_dialog)
+	_screen_modal.tab_picked.connect(func(id: String) -> void:
+		var back: Variant = _ctx.get("on_tab")
+		close_dialog()
+		if back is Callable and (back as Callable).is_valid():
+			(back as Callable).call(id))
+	_screen_modal.hide_status()
+	_body = _screen_modal.body
+	_dur_prefix = ""
+	_go = _screen_modal.add_footer_button(str(_ctx["go_text"]), "primary", _submit)
+	_go.set_meta("tut", "add_line")
+
+
+## Pastille ronde « i » de la barre d'information.
+func _info_badge() -> Control:
+	var c := PanelContainer.new()
+	var st := ScreenModal.box(Color(0, 0, 0, 0), ScreenModal.GOLD, 11.0)
+	st.set_border_width_all(maxi(1, UiTheme.sp(1.5)))
+	c.add_theme_stylebox_override("panel", st)
+	c.custom_minimum_size = Vector2.ONE * ScreenModal.r(20)
+	c.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var l := ScreenModal.text("i", 12, ScreenModal.GOLD, "semi")
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	c.add_child(l)
+	return c
+
+
+## Pastille de choix rapide (×10, ×50, Max, produits) : contour discret, dorée quand elle est active.
+func _quick_style(b: Button, on: bool) -> void:
+	var face := ScreenModal.box(ScreenModal.RAISED if on else ScreenModal.BODY, ScreenModal.GOLD if on else ScreenModal.LINE, 8.0, 12.0, 0.0)
+	for state: String in ["normal", "hover", "pressed", "focus"]:
+		b.add_theme_stylebox_override(state, face)
+	var ink := ScreenModal.GOLD if on else ScreenModal.SOFT
+	b.add_theme_color_override("font_color", ink)
+	b.add_theme_color_override("font_hover_color", ScreenModal.GOLD)
+	b.add_theme_color_override("font_pressed_color", ScreenModal.GOLD)
+	b.add_theme_color_override("font_focus_color", ink)
+	b.add_theme_color_override("font_disabled_color", UiTheme.A_LOCKED)
+
+
+func _quick_button(text: String, cb: Callable, width_px: float = 52.0) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(ScreenModal.rc(width_px), ScreenModal.rc(34))
+	b.add_theme_font_override("font", ScreenModal.POPPINS_MEDIUM)
+	b.add_theme_font_size_override("font_size", ScreenModal.fs(15))
+	_quick_style(b, false)
+	b.pressed.connect(cb)
+	return b
+
+
+## Bouton « − » ou « + » du sélecteur de quantité : sans cadre propre, dans le cadre commun du sélecteur.
+func _step_button(text: String, cb: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.flat = true
+	b.custom_minimum_size = Vector2(ScreenModal.rc(44), ScreenModal.rc(46))
+	b.add_theme_font_override("font", ScreenModal.POPPINS_MEDIUM)
+	b.add_theme_font_size_override("font_size", ScreenModal.fs(22))
+	for c: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		b.add_theme_color_override(c, ScreenModal.TEXT)
+	var none := StyleBoxEmpty.new()
+	for state: String in ["normal", "hover", "pressed", "focus"]:
+		b.add_theme_stylebox_override(state, none)
+	b.pressed.connect(cb)
+	return b
+
+
+func _set_qty(n: int) -> void:
+	_qty_text = str(n)
+	_qty_edit.text = _qty_text
+	_update()
+
+
+## Carte de statistique (Durée, Énergie, Valeur estimée) : icône dorée + titre, valeur, détail. Retourne [carte, valeur, détail, ligne de valeur].
+func _stat_card(title: String, icon_kind: int) -> Array:
+	var card := PanelContainer.new()
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.size_flags_stretch_ratio = 1.0
+	card.custom_minimum_size.x = UiTheme.sp(40)
+	card.add_theme_stylebox_override("panel", ScreenModal.box(ScreenModal.CARD, ScreenModal.LINE, 10.0, 14.0, 12.0))
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", ScreenModal.r(7))
+	card.add_child(v)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", ScreenModal.r(8))
+	v.add_child(head)
+	var ic := UiIcon.make(icon_kind, ScreenModal.r(18))
+	ic.modulate = ScreenModal.GOLD
+	ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(ic)
+	head.add_child(ScreenModal.text(title, 15, ScreenModal.SOFT))
+	var vrow := HBoxContainer.new()
+	vrow.add_theme_constant_override("separation", ScreenModal.r(8))
+	v.add_child(vrow)
+	var value := ScreenModal.text("—", 24, ScreenModal.TEXT, "semi")
+	vrow.add_child(value)
+	var gap := Control.new()
+	gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(gap)
+	var sub := ScreenModal.text("", 14, ScreenModal.SOFT, "medium")
+	v.add_child(sub)
+	return [card, value, sub, vrow]
+
+
+func _render_screen() -> void:
+	for c in _body.get_children():
+		_body.remove_child(c)
+		c.queue_free()
+	_quick.clear()
+	var it: Dictionary = _item()
+	var items: Array = _ctx["items"]
+	var sc: Dictionary = _ctx["screen"]
+	var pid := _product_id(it)
+	_screen_modal.set_body_padding(21, 13, 21, 20)
+	var cols := HBoxContainer.new()
+	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	cols.add_theme_constant_override("separation", ScreenModal.r(20))
+	_body.add_child(cols)
+	# colonne gauche : présentation du produit
+	var left := PanelContainer.new()
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left.size_flags_stretch_ratio = 357.0
+	left.custom_minimum_size.x = UiTheme.sp(80)
+	left.add_theme_stylebox_override("panel", ScreenModal.box(ScreenModal.CARD, ScreenModal.LINE, 10.0, 13.0, 12.0))
+	cols.add_child(left)
+	var lv := VBoxContainer.new()
+	lv.add_theme_constant_override("separation", ScreenModal.r(8))
+	left.add_child(lv)
+	var top := HBoxContainer.new()
+	lv.add_child(top)
+	var chip := PanelContainer.new()
+	chip.add_theme_stylebox_override("panel", ScreenModal.box(ScreenModal.BAR, ScreenModal.GOLD_EDGE, 8.0, 12.0, 6.0))
+	chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	chip.add_child(ScreenModal.text(str(sc.get("line_text", "")), 14, ScreenModal.GOLD))
+	top.add_child(chip)
+	var fam := ScreenModal.text(str(sc.get("family", "")), 15, ScreenModal.SOFT)
+	fam.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	fam.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	fam.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	top.add_child(fam)
+	if items.size() > 1:
+		var chips := HFlowContainer.new()
+		chips.add_theme_constant_override("h_separation", ScreenModal.r(5))
+		chips.add_theme_constant_override("v_separation", ScreenModal.r(5))
+		lv.add_child(chips)
+		for k in items.size():
+			var idx: int = k
+			var b := _quick_button(str((items[k] as Dictionary)["name"]), func() -> void: _select(idx), 0.0)
+			_quick_style(b, idx == _sel)
+			chips.add_child(b)
+	var art_frame := PanelContainer.new()
+	art_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	art_frame.clip_contents = true
+	art_frame.custom_minimum_size.y = UiTheme.sp(50)
+	art_frame.add_theme_stylebox_override("panel", ScreenModal.box(ScreenModal.BODY, ScreenModal.LINE, 8.0))
+	lv.add_child(art_frame)
+	var art := TextureRect.new()
+	art.texture = ParcelArtCatalog.texture(pid)
+	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	art_frame.add_child(art)
+	var pdata: Dictionary = (get_node("/root/DataRegistry").ruleset as Ruleset).product(pid)   # accès par le chemin : les outils lancés en --script compilent ce fichier avant les autoloads
+	var name_l := ScreenModal.text(str(it["name"]), 34, ScreenModal.TEXT, "serif")
+	lv.add_child(name_l)
+	lv.add_child(ScreenModal.text(str(TYPE_TEXT.get(str(pdata.get("type", "")), "")), 15, ScreenModal.SOFT, "medium"))
+	# colonne droite : configuration (défile si la fenêtre est trop basse, sinon réparties sur toute la hauteur)
+	var right := ScrollContainer.new()
+	UiTheme.touch_scroll(right)
+	right.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right.size_flags_stretch_ratio = 728.0
+	cols.add_child(right)
+	var rv := VBoxContainer.new()
+	rv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rv.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	rv.add_theme_constant_override("separation", 0)
+	right.add_child(rv)
+	var qcard := PanelContainer.new()
+	qcard.add_theme_stylebox_override("panel", ScreenModal.box(ScreenModal.CARD, ScreenModal.LINE, 10.0, 16.0, 12.0))
+	rv.add_child(qcard)
+	var qrow := HBoxContainer.new()
+	qrow.add_theme_constant_override("separation", ScreenModal.r(6))
+	qcard.add_child(qrow)
+	var qhead := VBoxContainer.new()
+	qhead.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	qhead.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	qhead.custom_minimum_size.x = UiTheme.sp(70)
+	qhead.add_theme_constant_override("separation", 0)
+	qrow.add_child(qhead)
+	qhead.add_child(ScreenModal.text("Quantité à fabriquer", 20, ScreenModal.TEXT, "semi"))
+	_cap_lbl = ScreenModal.text("", 14, ScreenModal.SOFT, "medium")
+	qhead.add_child(_cap_lbl)
+	var stepper := PanelContainer.new()
+	stepper.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	stepper.add_theme_stylebox_override("panel", ScreenModal.box(ScreenModal.BODY, ScreenModal.LINE, 10.0, 0.0, 0.0))
+	qrow.add_child(stepper)
+	var sh := HBoxContainer.new()
+	sh.add_theme_constant_override("separation", 0)
+	stepper.add_child(sh)
+	sh.add_child(_step_button("−", func() -> void: _set_qty(maxi(maxi(parsed_qty(), 1) - 1, 1))))
+	_qty_edit = LineEdit.new()
+	_qty_edit.text = _qty_text
+	_qty_edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_qty_edit.custom_minimum_size = Vector2(ScreenModal.r(64), ScreenModal.rc(46))
+	_qty_edit.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
+	_qty_edit.select_all_on_focus = false
+	_qty_edit.add_theme_font_override("font", ScreenModal.POPPINS_SEMI)
+	_qty_edit.add_theme_font_size_override("font_size", ScreenModal.fs(22))
+	_qty_edit.add_theme_color_override("font_color", ScreenModal.GOLD)
+	_qty_edit.add_theme_color_override("caret_color", ScreenModal.GOLD)
+	var flat := StyleBoxFlat.new()
+	flat.bg_color = Color(0, 0, 0, 0)
+	for state: String in ["normal", "focus", "read_only"]:
+		_qty_edit.add_theme_stylebox_override(state, flat)
+	_qty_edit.set_meta("tut", "order_qty")
+	_qty_edit.placeholder_text = "ex. 100"
+	_qty_edit.text_changed.connect(func(t: String) -> void:
+		_qty_text = t
+		_update())
+	sh.add_child(_qty_edit)
+	sh.add_child(_step_button("+", func() -> void: _set_qty(mini(maxi(parsed_qty(), 0) + 1, MAX_QTY))))
+	for n in [10, 50, 100]:
+		var nn: int = n
+		var qb := _quick_button("×%d" % nn, func() -> void: _set_qty(nn), 52.0 if nn < 100 else 56.0)
+		qb.set_meta("qty", nn)
+		_quick.append(qb)
+		qrow.add_child(qb)
+	_max_btn = _quick_button("Max", func() -> void: _set_qty(maxi(_cap(), 1)), 56.0)
+	qrow.add_child(_max_btn)
+	for q in qrow.get_children():
+		if q is Button:
+			(q as Control).size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	# durée, énergie, valeur : réparties entre la carte de quantité et la barre d'information
+	var space1 := Control.new()
+	space1.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	space1.custom_minimum_size.y = ScreenModal.r(8)
+	rv.add_child(space1)
+	var stats := HBoxContainer.new()
+	stats.add_theme_constant_override("separation", ScreenModal.r(12))
+	stats.custom_minimum_size.y = ScreenModal.r(110)
+	rv.add_child(stats)
+	var dc := _stat_card("Durée", UiIcon.Kind.CLOCK)
+	_dur = dc[1]
+	_dur_sub = dc[2]
+	_dur_sub.add_theme_color_override("font_color", ScreenModal.GOLD)
+	stats.add_child(dc[0])
+	var ec := _stat_card("Énergie", UiIcon.Kind.BOLT)
+	_energy_val = ec[1]
+	_energy_sub = ec[2]
+	var bolt := UiIcon.make(UiIcon.Kind.BOLT, ScreenModal.r(20))
+	bolt.modulate = ScreenModal.ORANGE
+	bolt.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	(ec[3] as Control).add_child(bolt)
+	stats.add_child(ec[0])
+	var vc := _stat_card("Valeur estimée", UiIcon.Kind.COINS)
+	_value_val = vc[1]
+	_stock_sub = vc[2]
+	stats.add_child(vc[0])
+	var space2 := Control.new()
+	space2.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	space2.custom_minimum_size.y = ScreenModal.r(8)
+	rv.add_child(space2)
+	if bool(sc.get("favored", false)) and str(sc.get("bonus", "")) != "":
+		var info := PanelContainer.new()
+		info.add_theme_stylebox_override("panel", ScreenModal.box(ScreenModal.BAR, ScreenModal.LINE, 8.0, 14.0, 7.0))
+		rv.add_child(info)
+		var irow := HBoxContainer.new()
+		irow.add_theme_constant_override("separation", ScreenModal.r(12))
+		info.add_child(irow)
+		irow.add_child(_info_badge())
+		var itxt := ScreenModal.text("Terrain favorable (%s) : %s" % [str(sc.get("biome", "")), str(sc["bonus"])], 15, ScreenModal.SOFT, "medium")
+		itxt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		itxt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		irow.add_child(itxt)
+	_detail = VBoxContainer.new()
+	_detail.add_theme_constant_override("separation", ScreenModal.r(4))
+	rv.add_child(_detail)
+	_update()
+
+
+## Mise à jour des cartes Énergie / Valeur / Durée de l'écran de configuration.
+func _update_screen(it: Dictionary, r: Dictionary) -> void:
+	var n := parsed_qty()
+	var cap := _cap()
+	_cap_lbl.text = "Max. du lot : %d unité%s" % [cap, "s" if cap > 1 else ""]
+	var sc: Dictionary = _ctx["screen"]
+	var cad := str(sc.get("cadence", ""))
+	_dur_sub.text = "Cadence %s incluse" % cad if cad != "" and bool(r["ok"]) else ""
+	var avail := int(_ctx.get("energy_milli", 0))
+	var cap_e := int(_ctx.get("energy_cap_milli", 0))
+	_energy_val.text = str((energy_milli(it, n) + 999) / 1000) if n > 0 else "—"
+	_energy_sub.text = "Disponible : %d/%d" % [avail / 1000, cap_e / 1000] if cap_e > 0 else "Disponible : %d" % (avail / 1000)
+	_energy_val.add_theme_color_override("font_color", ScreenModal.TEXT if n <= 0 or energy_milli(it, n) <= avail else UiTheme.A_WARN)
+	var ref := int(it.get("ref_cents", -1))
+	var outs: Array = (it["raw"] as Dictionary)["outputs"]
+	if ref >= 0 and n > 0 and not outs.is_empty():
+		var got: int = n * int((outs[0] as Dictionary)["qty"]) / ProductionRules.batch_units(it["raw"])
+		_value_val.text = Money.format_short(got * ref)
+	else:
+		_value_val.text = "—"
+	var stock := int(it.get("stock", -1))
+	_stock_sub.text = "Stock actuel : %d u." % stock if stock >= 0 else ""
+	for qb in _quick:
+		_quick_style(qb, n == int(qb.get_meta("qty")))
+
+
 # --- Saisie ------------------------------------------------------------------------------------------------------
 
 func _unit() -> int:
@@ -389,14 +730,14 @@ func _update() -> void:
 		_detail.remove_child(c)
 		c.queue_free()
 	if bool(r["ok"]):
-		_dur.text = "Durée : %s" % real_text(int(r["mh"]), tick_s)
+		_dur.text = "%s%s" % [_dur_prefix, real_text(int(r["mh"]), tick_s)]
 		_dur.add_theme_color_override("font_color", UiTheme.A_TEXT)
 	else:
 		var mh: int = int(r.get("mh", 0))
 		if mh > 0:
-			_dur.text = "Durée : %s" % real_text(mh, tick_s)
+			_dur.text = "%s%s" % [_dur_prefix, real_text(mh, tick_s)]
 		else:
-			_dur.text = "Durée : —"
+			_dur.text = "%s—" % _dur_prefix
 		_dur.add_theme_color_override("font_color", UiTheme.A_WARN)
 		if str(r["msg"]) != "":
 			_detail.add_child(_lbl(str(r["msg"]), 20, 11, UiTheme.A_WARN))
@@ -404,6 +745,8 @@ func _update() -> void:
 		_fill_detail(it, parsed_qty(), r)
 	_go.disabled = not bool(r["ok"])
 	_max_btn.disabled = _cap() < 1
+	if _cfg_screen:
+		_update_screen(it, r)
 
 
 ## Lignes de contrepartie, sans texte superflu : intrants (en alerte si le stock ne suffit pas), produits obtenus ou encaissement.
@@ -421,11 +764,13 @@ func _fill_detail(it: Dictionary, n: int, r: Dictionary) -> void:
 		var ok: bool = int(have.get(pid, 0)) >= need
 		_detail.add_child(ProductPortrait.caption(pid, _lbl("− %d %s%s" % [need, str(names.get(pid, pid)), "" if ok else " (stock %d)" % int(have.get(pid, 0))], 20, 11, UiTheme.A_TEXT if ok else UiTheme.A_WARN), UiTheme.fs(36, 22)))
 	var e_need: int = energy_milli(it, n)
-	if e_need > 0:
+	if e_need > 0 and not _cfg_screen:
 		var e_ok: bool = e_need <= int(_ctx.get("energy_milli", 0))
 		_detail.add_child(_lbl("− %d énergie%s" % [(e_need + 999) / 1000, "" if e_ok else " (dispo %d)" % (int(_ctx.get("energy_milli", 0)) / 1000)], 20, 11, UiTheme.A_TEXT if e_ok else UiTheme.A_WARN))
 	var q_u: int = ProductionRules.batch_units(raw)
 	for o in raw["outputs"]:
+		if _cfg_screen and (raw["outputs"] as Array).size() == 1:
+			break   # un seul produit : il est déjà présenté dans la colonne de gauche
 		var got: int = n * int((o as Dictionary)["qty"]) / q_u
 		if got > 0:
 			_detail.add_child(ProductPortrait.caption(str(o.product), _lbl("+ %d %s" % [got, str(names.get(str((o as Dictionary)["product"]), (o as Dictionary)["product"]))], 22, 12, UiTheme.A_TEXT, true), UiTheme.fs(36, 22)))

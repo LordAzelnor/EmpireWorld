@@ -40,7 +40,9 @@ func online_url() -> String:
 func use_local() -> void:
 	_unbind_remote()
 	is_remote = false
-	_bind(LocalAuthority.new())
+	var local := LocalAuthority.new()
+	local.boost_phase = GameClock.tick_phase_ms
+	_bind(local)
 
 
 ## Monde en ligne : l'autorité distante est créée ici, la connexion (login) est faite par l'écran de connexion.

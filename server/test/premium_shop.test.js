@@ -10,7 +10,7 @@ test('boutique en ligne : achat en jetons unique, rejeu après redémarrage et i
     await service?.stop();
     await godot?.stop();
     godot = await startGodot(port);
-    service = await startNode(db.url, port);
+    service = await startNode(db.url, port, { tickMs: 60000 });
   }
   async function login(name) {
     const player = new Player(service.base, name);
@@ -26,31 +26,65 @@ test('boutique en ligne : achat en jetons unique, rejeu après redémarrage et i
     const other = new Player(service.base, 'voisinboutique');
     await other.register();
     assertOk(await other.cmd('FoundSociety', { name: 'La Verrerie', family: 'agriculture' }));
-    const payload = { offer_id: 'atelier_art_deco', price: 90 };
+    const rewards = [{ type: 'recruit', qty: 3, allowed: ['E','D','C','B'] }];
+    const payload = { offer_id: 'releve_3', price: 75, weights: {E:22,D:22,C:15,B:7}, rewards, after_tokens: 45 };
     assert.equal((await buyer.cmd('BuyPremiumOffer', payload)).reason, 'insufficient_tokens');
-    assert.equal((await buyer.cmd('BuyPremiumOffer', {offer_id: 'fondateur', price: 499, paid: true})).reason, 'offer_unavailable');
+    for (const id of ['fondateur', 'bourse_imperiale', 'atelier_art_deco']) {
+      assert.equal((await buyer.cmd('BuyPremiumOffer', {offer_id: id, paid: true})).reason, 'offer_unavailable');
+    }
 
-    // Crédit de recette injecté dans la base privée avant le rechargement du monde.
-    await rawQuery(db.url, "UPDATE holdings SET extra = jsonb_set(extra, '{empire_tokens}', '120') WHERE id = $1", [buyer.holdingId]);
+    // Compte de recette possédant déjà le skin EW-027 et un chantier du siège.
+    await rawQuery(db.url, "UPDATE holdings SET extra = extra || $1::jsonb WHERE id = $2",
+      [JSON.stringify({ empire_tokens: 120, owned_skins: ['atelier_art_deco'] }), buyer.holdingId]);
+    await rawQuery(db.url, "UPDATE enterprises SET hq = hq || $1::jsonb WHERE holding_id = $2",
+      [JSON.stringify({upgrade_kind: 'warehouse', upgrade_left: 23, upgrade_to: 2}), buyer.holdingId]);
     await restart();
     buyer = await login('boutiquetest');
-    assert.equal(buyer.state.empire_tokens, 120);
+    const initialTeam = buyer.state.employees.length;
+    const initialCash = buyer.cash;
+    payload.after_cash = initialCash;
+    assert.equal((await buyer.cmd('BuyPremiumOffer', {...payload, price: 1})).reason, 'offer_changed');
+    assert.equal((await buyer.cmd('BuyPremiumOffer', {...payload, weights: {B:1}})).reason, 'offer_changed');
     const command = { command_id: newId(), type: 'BuyPremiumOffer', payload };
     const purchase = () => buyer.http('POST', '/v1/commands', command);
     const results = await Promise.all([purchase(), purchase()]);
-    assert.ok(results.every(r => r.accepted));
+    assert.ok(results.every(r => r.accepted), JSON.stringify(results));
     assert.deepEqual(results.map(r => r.replayed).sort(), [false, true]);
-    assert.equal((await buyer.cmd('BuyPremiumOffer', payload)).reason, 'skin_owned');
+    const recruits = results[0].events.find(e => e.type === 'PremiumOfferBought').payload.recruits;
+    assert.equal(new Set(recruits.map(e => e.id)).size, 3);
+    assert.ok(recruits.every(e => rewards[0].allowed.includes(e.rarity)));
+    assert.deepEqual(results[0].events, results[1].events);
+
+    const conversion = {offer_id: 'ducats_1000', rewards: [{type: 'ducats', qty: 1000}], price: 25,
+      after_tokens: 20, after_cash: initialCash + 100000};
+    assertOk(await buyer.cmd('BuyPremiumOffer', conversion));
+    const enterpriseId = buyer.state.enterprises[0].id;
+    const boost = {target: {kind:'hq', id:enterpriseId, level:2, hq_kind:'warehouse'}, mode:'finish',
+      finished:true, units:0, after_ms:0, price:5, after_tokens:15};
+    const boostId = newId();
+    const completion = await buyer.cmd('AccelerateTask', boost, boostId);
+    assertOk(completion);
+    assert.ok(completion.events.some(e => e.type === 'HqUpgraded'));
+    assert.equal((await buyer.cmd('AccelerateTask', boost)).reason, 'task_gone');
     await restart();
     buyer = await login('boutiquetest');
-    assert.equal((await purchase()).replayed, true);
-    assert.equal(buyer.state.empire_tokens, 30);
+    const replay = await purchase();
+    assert.equal(replay.replayed, true);
+    assert.deepEqual(replay.events, results[0].events);
+    assert.equal((await buyer.cmd('AccelerateTask', boost, boostId)).replayed, true);
+    assert.equal(buyer.state.empire_tokens, 15);
+    assert.equal(buyer.cash, initialCash + 100000);
+    assert.equal(buyer.state.enterprises[0].hq.warehouse, 2);
+    assert.equal(buyer.state.employees.length, initialTeam + 3);
+    for (const emp of recruits) {
+      assert.equal(buyer.state.employees.find(e => e.id === emp.id)?.name, emp.name);
+    }
     assert.deepEqual(buyer.state.owned_skins, ['atelier_art_deco']);
     const neighbour = await login('voisinboutique');
     assert.equal(neighbour.state.empire_tokens, 0);
     assert.deepEqual(neighbour.state.owned_skins, []);
-    const events = await rawQuery(db.url, "SELECT count(*)::int AS n FROM events WHERE kind = 'PremiumOfferBought'");
-    assert.equal(events[0].n, 1);
+    const events = await rawQuery(db.url, "SELECT kind, count(*)::int AS n FROM events WHERE kind IN ('PremiumOfferBought','TaskAccelerated') GROUP BY kind ORDER BY kind");
+    assert.deepEqual(events, [{kind:'PremiumOfferBought', n:2}, {kind:'TaskAccelerated', n:1}]);
   } finally {
     await service?.stop();
     await godot?.stop();

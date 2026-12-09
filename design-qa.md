@@ -103,3 +103,26 @@ Les captures proviennent du client natif sous Windows avec entrées tactiles sim
 - [Tests de boutique Godot](empire/tests/run_premium_shop_tests.gd), [tests du bandeau](empire/tests/run_status_bar_tests.gd), [suite d’interface](empire/tests/run_ui_tests.gd) et [test multijoueur PostgreSQL](server/test/premium_shop.test.js).
 
 final result: passed
+
+## EW-028 · Boutique et accélérations
+
+La boutique propose neuf variantes de recrutement et trois échanges de ducats. Pour chaque recrue, la confirmation affiche la probabilité de chaque rang à partir des poids du catalogue des employés. Un achat qui dépasserait la capacité de l’effectif est refusé en entier. [Boutique sur ordinateur](captures/ew-028/recrutement-1280x720.png) · [Boutique en paysage](captures/ew-028/recrutement-740x360.png) · [Probabilités avant achat](captures/ew-028/probabilites-740x360.png)
+
+Le devis d’accélération utilise la durée du tick actif. Un jeton paie jusqu’à cinq minutes réelles de gain. La simulation vérifie la place en entrepôt, les intrants, l’énergie et le travail déjà payé sur la ligne sélectionnée. L’autorité recalcule le devis à la confirmation. [Devis en paysage](captures/ew-028/acceleration-740x360.png)
+
+| Contrôle exécuté | Résultat |
+| --- | --- |
+| `run_premium_transactions_tests` | 144 vérifications réussies. Les neuf variantes et leurs poids, 9 000 tirages à graine fixe, les pools invalides, la limite d’effectif, les centimes, le refus de paiement, la conservation de l’ancien skin et la reprise après sauvegarde sont couverts. |
+| Chantiers et production dans la même suite | 15, 23 et 60 minutes coûtent respectivement 3, 5 et 12 jetons. Un entrepôt avec deux places limite la livraison à deux unités. Une commande de boulangerie accélérée consomme la même farine et la même énergie que la commande de référence. Une tâche déjà terminée ou remplacée échoue avant le débit. |
+| `run_premium_shop_tests` | Aucun échec à 568 × 320, 740 × 360, 844 × 390 et 1 280 × 720 dans le client Godot natif sous Windows. Les entrées tactiles sont simulées en paysage. Le parcours ouvre les cinq onglets, consulte les probabilités, recrute, rejoint l’effectif, convertit des ducats et accélère depuis les fiches du chantier et de production. |
+| `server/test/premium_shop.test.js` | Scénario réussi avec deux comptes, le serveur Godot, Node et PostgreSQL. Deux requêtes identiques simultanées produisent un seul débit. Après redémarrage, le compte retrouve les trois mêmes recrues, le stock de jetons, les ducats et le siège amélioré. |
+| Suites de régression | `run_tests` 2 071 vérifications réussies, `run_multi_tests` 154, `run_ui_tests` 488. `run_status_bar_tests` termine avec zéro échec. |
+
+Les montants en euros du catalogue sont des exemples affichés dans les builds de test. L’activation des paiements demande des produits validés chez le prestataire, l’affichage de ses prix et la vérification des achats côté serveur avant le crédit de jetons.
+
+### Fichiers EW-028
+
+- Catalogue et règles partagées — [boutique.json](empire/data/boutique.json), [ruleset.gd](empire/core/data/ruleset.gd), [employee_rules.gd](empire/core/game/employee_rules.gd) et [game_state.gd](empire/core/game/game_state.gd).
+- Transactions, reprise et horloge — [local_authority.gd](empire/net/authority/local_authority.gd), [remote_authority.gd](empire/net/authority/remote_authority.gd), [world_host.gd](empire/server/world_host.gd), [authority.gd](empire/services/authority.gd) et [game_clock.gd](empire/services/game_clock.gd).
+- Interface — [premium_shop.gd](empire/ui/premium_shop.gd), [parcel_view.gd](empire/ui/parcel_view.gd) et [main.gd](main.gd).
+- Tests et captures — [suite de transactions et son UID Godot](empire/tests/run_premium_transactions_tests.gd), [parcours de boutique](empire/tests/run_premium_shop_tests.gd), [test serveur](server/test/premium_shop.test.js) et [captures EW-028](captures/ew-028).

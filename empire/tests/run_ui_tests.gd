@@ -615,7 +615,10 @@ func _run(size: Vector2i) -> void:
 		await process_frame
 		var tx: String = " ".join(_texts(pv))
 		var stock_tab := "Stock et vente" if UiTheme.compact_mode() else "Stock et ventes"
-		for want in ["Production", stock_tab, "Vue des flux", "Ligne 1 · Libre", "Lancer la production"]:
+		var phone_sheet: bool = bool(pv.call("_use_screen"))   # téléphone en paysage : fenêtre de production, « Ligne 1 » et l'état « Libre » sont deux éléments
+		var wants: Array = ["Production", stock_tab, "Vue des flux", "Lancer la production"]
+		wants.append_array(["Ligne 1", "Libre"] if phone_sheet else ["Ligne 1 · Libre"])
+		for want: String in wants:
 			check(tx.contains(want), tag + "production : « %s » affiché" % want)
 		check(not tx.contains("En production"), tag + "l'affectation d'un employé ne démarre aucune production")
 		check((((scene.call("_state").building_on(pid)["lines"] as Array)[0] as Dictionary)["queue"] as Array).is_empty(), tag + "file vide après l'affectation")
@@ -631,7 +634,8 @@ func _run(size: Vector2i) -> void:
 				oq.text = "40"
 				oq.text_changed.emit("40")
 				tx = " ".join(_texts(dlg))
-				check(tx.contains("Durée :") and tx.contains("+ 40 Légumes"), tag + "durée et produit affichés en direct")
+				var live: bool = tx.contains("Durée") and tx.contains("Légumes") if bool(dlg.get("_cfg_screen")) else tx.contains("Durée :") and tx.contains("+ 40 Légumes")
+				check(live, tag + "durée et produit affichés en direct")
 				oq.text = "abc"
 				oq.text_changed.emit("abc")
 				check(_btn(dlg, "Lancer la production") == null, tag + "quantité invalide : lancement bloqué")
@@ -660,7 +664,7 @@ func _run(size: Vector2i) -> void:
 			await process_frame
 			check(_find_dialog(root) == null, tag + "la modale se ferme au lancement")
 		tx = " ".join(_texts(pv))
-		check(tx.contains("Ligne 1 · En production") and tx.contains("Arrêter"), tag + "ligne en production avec « Arrêter »")
+		check(tx.contains("En production") and tx.contains("Arrêter") and tx.contains("Ligne 1" if phone_sheet else "Ligne 1 · En production"), tag + "ligne en production avec « Arrêter »")
 		check(_btn(pv, "Lancer la production") == null, tag + "ligne occupée : pas de second démarrage")
 		var employee_result: CommandResult = auth.submit(GameCommand.make("AssignEmployee", {"employee_id":1000000,"building_id":0}))
 		check(employee_result.reason_code == "employee_producing" and not employee_result.detail.is_empty(),tag + "ordre en cours protégé")
@@ -678,7 +682,7 @@ func _run(size: Vector2i) -> void:
 		await process_frame
 		await process_frame
 		tx = " ".join(_texts(pv))
-		check(tx.contains("Ligne 1 · En pause · Blé manquant"), tag + "intrant manquant : état")
+		check(tx.contains("En pause · Blé manquant") and tx.contains("Ligne 1" if phone_sheet else "Ligne 1 · En pause · Blé manquant"), tag + "intrant manquant : état")
 		check(tx.contains("Blé manquant : 12"), tag + "intrant manquant : quantité")
 		await _press(_btn(pv, "Voir le stock"))
 		check(str(pv.get("_view")) == "sale" and str(pv.get("_prod")) == "wheat", tag + "« Voir le stock » ouvre le produit manquant")

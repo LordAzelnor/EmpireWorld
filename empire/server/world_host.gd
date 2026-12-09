@@ -179,7 +179,10 @@ func process_command(hid: int, cmd: Dictionary, elapsed_ms: int = -1) -> Diction
 		gc.command_id = "srv-%d" % _seq
 		gc.type = type
 		gc.payload = payload
+		if type == "AccelerateTask":
+			a.boost_phase = func() -> int: return maxi(0, elapsed_ms - a.state.tick * a.tick_milliseconds)
 		result = a.submit(gc)
+		a.boost_phase = Callable()
 	var events: Array = _sink.duplicate()
 	_sink.clear()
 	events.append_array(_public_events(touched, before_public))
