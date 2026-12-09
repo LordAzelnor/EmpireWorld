@@ -353,6 +353,7 @@ func _deck_visual() -> Control:
 	var shift := _r(4)
 	var holder := Control.new()
 	holder.custom_minimum_size = Vector2(width + shift, height + shift)
+	holder.name = "PackVisual"
 	holder.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	holder.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE

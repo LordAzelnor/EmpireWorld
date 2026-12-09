@@ -6,6 +6,10 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
+	if DisplayServer.get_name() == "headless":
+		# Le serveur sans écran ignore l’option moteur --resolution : fenêtre simulée 740x360, ou 844x390 avec -- --844x390,
+		# ou 1920x1080 avec -- --1920x1080 (grand écran).
+		root.size = Vector2i(844, 390) if "--844x390" in args else (Vector2i(1920, 1080) if "--1920x1080" in args else Vector2i(740, 360))
 	if "--captures" in args:
 		output = args[args.find("--captures") + 1]
 	var bus := root.get_node("Authority")
@@ -59,6 +63,10 @@ func _check_shop(game: Node, auth: LocalAuthority, shop: PremiumShop) -> void:
 		await press(shop._selector.get_child(qty - 1))
 		check(shop._buttons.keys() == ["releve_%d" % qty, "specialistes_%d" % qty, "elite_%d" % qty], "trois garanties pour %d recrue(s)" % qty)
 		for card: Control in shop._cards.get_children():
+			if shop._phone:   # téléphone en paysage : paquet de cartes, l'employé est tiré au sort (aucun portrait)
+				var deck: Control = card.find_child("PackVisual", true, false)
+				check(deck != null and deck.size.y >= UiTheme.sp(24) and card.get_global_rect().encloses(deck.get_global_rect()), "paquet de cartes visible")
+				continue
 			var art: TextureRect = card.find_children("*", "TextureRect", true, false)[0]
 			check(art.texture != null and art.size.y >= UiTheme.sp(24), "portrait visible")
 			check(card.get_global_rect().encloses(shop._buttons[str(card.name)].get_global_rect()), "bouton dans la carte")

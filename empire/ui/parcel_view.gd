@@ -284,6 +284,11 @@ func _use_screen() -> bool:
 	return mobile_landscape() and _sheet_open and section == "production" and bool(_info.get("built", false)) and bool(_info.get("owned", true))
 
 
+## Vrai quand la fenêtre plein écran de la fiche de production est affichée (couche 38).
+func screen_visible() -> bool:
+	return _screen_layer != null and is_instance_valid(_screen_layer) and _screen_layer.visible
+
+
 func _ensure_screen() -> void:
 	if _screen == null:
 		_screen_layer = CanvasLayer.new()

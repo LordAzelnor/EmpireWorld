@@ -51,6 +51,7 @@ var _search_parcel_index: Array = []   # index des données stables (types de pa
 var _emp_panel: EmployeesPanel = null
 var _info_panel: InfoPanel = null
 var _shop_layer: CanvasLayer
+var _boost_layer: CanvasLayer
 var _boost_pending := false
 var _shop_pending := ""
 var _shop_recruits: Array = []
@@ -1641,7 +1642,15 @@ func _open_boost(target: Dictionary, mode: String = "", notice: String = "") -> 
 	_close_info()
 	var panel := InfoPanel.new("Accélérer")
 	_info_panel = panel
-	add_child(panel)
+	if _parcel_view != null and is_instance_valid(_parcel_view) and _parcel_view.screen_visible():
+		# Fiche de production plein écran (téléphone en paysage, couche 38) : le devis passe au-dessus, sinon il reste caché derrière.
+		if not is_instance_valid(_boost_layer):
+			_boost_layer = CanvasLayer.new()
+			_boost_layer.layer = 39
+			add_child(_boost_layer)
+		_boost_layer.add_child(panel)
+	else:
+		add_child(panel)
 	panel.closed.connect(_close_info)
 	var form := panel.form_card("Commande de production" if target.kind == "production" else "Chantier")
 	if notice != "":
