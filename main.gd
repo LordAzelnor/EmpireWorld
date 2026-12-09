@@ -364,6 +364,20 @@ func _process(_dt: float) -> void:
 		and not (_panel != null and is_instance_valid(_panel)) and not (_info_panel != null and is_instance_valid(_info_panel)) \
 		and not (_market_panel != null and is_instance_valid(_market_panel)) and not (_emp_panel != null and is_instance_valid(_emp_panel))
 	_missions_dock.set_shown(world_view and not _hud.is_card_open())
+	_chat.set_map_context(_map_only_view())
+
+
+## Vrai quand seule la carte est à l'écran (monde ou région, quel que soit le zoom) : aucun onglet, fiche, fenêtre ni popup ouvert.
+## La languette du tchat n'apparaît que dans ce cas.
+func _map_only_view() -> bool:
+	for node: Variant in [_parcel_view, _panel, _info_panel, _market_panel, _emp_panel, _sale_overlay, _price_dialog, _notif_panel]:
+		if is_instance_valid(node):   # variante : une fenêtre déjà libérée ne doit pas être typée en Node
+			return false
+	if _relogin_open or _verification_open or is_instance_valid(_founding) and _founding.visible:
+		return false
+	if _hud.is_card_open() or _hud.filter_open() or (_search != null and is_instance_valid(_search) and _search.is_open()):
+		return false
+	return not (is_instance_valid(_missions_dock) and _missions_dock.is_open())
 
 
 func _notification(what: int) -> void:

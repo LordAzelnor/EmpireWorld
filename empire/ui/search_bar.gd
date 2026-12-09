@@ -443,6 +443,11 @@ func refresh_modal(note: String = "") -> void:
 	_modal.update_items(group_items(_modal.group_id), note)
 
 
+## Vrai quand la recherche affiche une fenêtre ou des suggestions.
+func is_open() -> bool:
+	return is_modal_open() or _active
+
+
 ## Ferme la couche la plus haute de la recherche (modale, puis suggestions) ; false s'il n'y a rien à fermer.
 func close_top() -> bool:
 	if is_modal_open():

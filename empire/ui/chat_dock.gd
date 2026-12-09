@@ -4,6 +4,9 @@ extends Control
 signal unread_changed(count: int)
 signal threads_changed(threads: Array)
 
+const TAB_WIDTH := 1.05    # languette : moins large qu'avant (1,25) …
+const TAB_HEIGHT := 1.4     # … et un peu plus haute (1,25)
+
 var remote: RemoteAuthority
 var _tab := Button.new()
 var _mention_badge: Label
@@ -40,6 +43,7 @@ var _status_dot: Label
 var _private_count: Label
 var _global_dot: Panel
 var _parcel_mode := false
+var _map_context := true   # la languette n'existe que sur le monde et les régions (main.gd la masque ailleurs)
 var _tab_symbols := HBoxContainer.new()
 
 func setup(authority: RemoteAuthority) -> void:
@@ -158,8 +162,16 @@ func _event(event: Dictionary) -> void:
 		_thread.receive(event)
 	refresh_inbox()
 
+## Vrai quand la carte (monde ou région) est seule à l'écran : sinon la languette est masquée, le tiroir reste utilisable.
+func set_map_context(on: bool) -> void:
+	if _map_context == on:
+		return
+	_map_context = on
+	_update_tab()
+
+
 func _update_tab() -> void:
-	_tab.visible = not _open
+	_tab.visible = not _open and _map_context
 	_global_dot.visible = _global_last > _global_seen and not _mention_badge.visible
 	if _tab_general != null:
 		var fresh: bool = _page != "general" and _global_last > _global_seen
@@ -372,7 +384,7 @@ static func shrink_for(area: Vector2, compact: bool) -> float:
 
 
 static func tab_target() -> Vector2:
-	var target := Vector2(maxf(70, UiTheme.sp(50)), UiTheme.tap()) * 1.25
+	var target := Vector2(maxf(70, UiTheme.sp(50)) * TAB_WIDTH, UiTheme.tap() * TAB_HEIGHT)
 	if UiTheme.compact_mode() and UiTheme.window_size().aspect() > 1:
 		target.x += UiTheme.sp(6)
 	return target

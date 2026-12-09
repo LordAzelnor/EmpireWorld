@@ -477,7 +477,21 @@ func _run(size: Vector2i) -> void:
 	scene.call("_close_panel")
 	var mail: Button = hud.find_child("NotificationsButton", true, false)
 	var chat: ChatDock = scene.get("_chat")
-	check(chat._tab.size.x >= 1.25 * maxf(70, UiTheme.sp(50)) and chat._tab.size.y >= 1.25 * UiTheme.tap(), tag + "languette agrandie sur toute sa cible tactile")
+	check(chat._tab.size.x >= ChatDock.TAB_WIDTH * maxf(70, UiTheme.sp(50)) - 0.01 and chat._tab.size.y >= ChatDock.TAB_HEIGHT * UiTheme.tap() - 0.01, tag + "languette sur toute sa cible tactile")
+	check(chat._tab.size.x < 1.25 * maxf(70, UiTheme.sp(50)) and chat._tab.size.y > 1.25 * UiTheme.tap(), tag + "languette moins large et plus haute")
+	# La languette n'existe que sur le monde et les régions : masquée dès qu'un onglet, une fenêtre ou un popup est ouvert.
+	await process_frame
+	await process_frame
+	check(chat._tab.is_visible_in_tree(), tag + "languette visible sur la carte")
+	for opener: String in ["_open_employees", "_open_market", "_open_settings", "_open_panel"]:
+		scene.call(opener)
+		await process_frame
+		await process_frame
+		check(not chat._tab.is_visible_in_tree(), tag + "languette masquée : " + opener)
+		scene.call("_go_back")
+		await process_frame
+		await process_frame
+		check(chat._tab.is_visible_in_tree(), tag + "languette de retour après " + opener)
 	check(mail != null and mail.tooltip_text == "Notifications" and mail.accessibility_name == "Notifications", tag + "cloche du HUD")
 	check(hud.find_child("MailButton", true, false) == null, tag + "l'enveloppe est remplacée par la cloche")
 	check(mail.size.y >= UiTheme.tap() and mail.size.x >= UiTheme.tap(), tag + "cible tactile des notifications")

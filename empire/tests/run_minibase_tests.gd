@@ -19,6 +19,8 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	if DisplayServer.get_name() == "headless":
+		root.size = Vector2i(844, 390)   # le serveur sans écran ouvre une fenêtre de 64x64 : téléphone en paysage par défaut
 	var authority := root.get_node("Authority")
 	authority.online_default = false
 	root.get_node("GameSettings").values.show_tutorial = false
@@ -145,6 +147,8 @@ func _run() -> void:
 	await create_timer(0.2).timeout
 	check(game._parcel_view == null and game._selected_parcel == 570, "retour carte")
 	game._hud.hide_card()
+	await process_frame   # la languette du tchat n'est visible que sur la carte seule : elle suit la fiche à la image suivante
+	await process_frame
 	var chat: ChatDock = game._chat
 	var tab := chat._tab
 	var zoom: GridContainer = game._hud._zoom_col

@@ -1265,6 +1265,10 @@ func set_region_count(n: int) -> void:
 		_region_count.text = str(n)
 
 
+func filter_open() -> bool:
+	return _parcel_filter != null and _parcel_filter.is_open()
+
+
 func close_filter() -> bool:
 	return _parcel_filter != null and _parcel_filter.close()
 
