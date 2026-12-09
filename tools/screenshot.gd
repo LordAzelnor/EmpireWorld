@@ -203,6 +203,14 @@ func _initialize() -> void:
 	if args.has("--settings"):
 		scene.call("_open_settings")
 		await process_frame
+	var shi: int = args.find("--shop")   # --shop [onglet] : ouvre la boutique premium (Packs, Employés, Ducats, Skins ou Jetons)
+	if shi >= 0:
+		scene.call("_open_shop")
+		await process_frame
+		if shi + 1 < args.size() and not args[shi + 1].begins_with("--"):
+			scene._info_panel.call("_show_tab", args[shi + 1])
+		await process_frame
+		await process_frame
 	if args.has("--employees"):
 		scene.call("_open_employees")
 		await process_frame

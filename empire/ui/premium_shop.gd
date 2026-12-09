@@ -40,6 +40,7 @@ var _overlay: ColorRect
 var _selected: Dictionary = {}
 var _confirm: Button
 var _notice: Label
+var _phone := false   # téléphone en paysage : mise en page des maquettes Stitch (EW-030)
 
 func _init(rules: Ruleset) -> void:
 	super("Boutique", false)
@@ -53,6 +54,18 @@ func _init(rules: Ruleset) -> void:
 	dim.dismissed.connect(_dismiss)
 	add_child(_frame)
 	_dim = dim
+	_phone = UiTheme.compact_mode() and UiTheme.window_size().aspect() > 1
+	if _phone:
+		dim.color = Color(0.118, 0.165, 0.22, 0.86)
+		_build_phone()
+	else:
+		_build_desktop()
+	resized.connect(_layout)
+	_scroll.resized.connect(_fit_cards)
+	_show_tab("Packs")
+
+
+func _build_desktop() -> void:
 	_frame.add_theme_stylebox_override("panel", _trim(WINDOW_FRAME, 34, UiTheme.fs(28, 4)))
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", UiTheme.sp(2))
@@ -120,13 +133,434 @@ func _init(rules: Ruleset) -> void:
 	_cards.add_theme_constant_override("separation", UiTheme.sp(9))
 	_cards.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_scroll.add_child(_cards)
-	resized.connect(_layout)
-	_scroll.resized.connect(_fit_cards)
-	_show_tab("Packs")
+
+
+
+# --- Téléphone en paysage (EW-030) : maquettes Stitch ------------------------------------------------------------------
+# Cotes de la maquette (fenêtre 844 × 390), mises à l'échelle de l'écran : `_r` pour un décor, `_rc` pour une commande tactile
+# (jamais sous 34 px réels), `_fs` pour un texte (jamais sous 11 px réels). Couleurs et polices : ScreenModal.
+
+static func _k() -> float:
+	var w := UiTheme.window_size()
+	return maxf(minf(w.x / 844.0, w.y / 390.0), 0.2)
+
+
+static func _r(px: float) -> int:
+	return UiTheme.sp(px * _k())
+
+
+static func _rc(px: float) -> int:
+	return UiTheme.sp(maxf(px * _k(), 34.0))
+
+
+static func _fs(px: float) -> int:
+	return UiTheme.sp(maxf(px * _k(), 11.0))
+
+
+static func _ptext(content: String, px: float, color: Color = ScreenModal.TEXT, weight: String = "regular") -> Label:
+	var label := Label.new()
+	label.text = content
+	label.add_theme_font_override("font", ScreenModal.font_for(weight))
+	label.add_theme_font_size_override("font_size", _fs(px))
+	label.add_theme_color_override("font_color", color)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return label
+
+
+static func _pbox(fill: Color, edge: Color, radius_px: float, pad_x: float = 0.0, pad_y: float = 0.0) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = fill
+	style.border_color = edge
+	style.set_border_width_all(maxi(1, UiTheme.sp(1)) if edge.a > 0.0 else 0)
+	style.set_corner_radius_all(_r(radius_px))
+	style.content_margin_left = _r(pad_x)
+	style.content_margin_right = _r(pad_x)
+	style.content_margin_top = _r(pad_y)
+	style.content_margin_bottom = _r(pad_y)
+	return style
+
+
+func _build_phone() -> void:
+	_frame.clip_contents = true
+	_frame.add_theme_stylebox_override("panel", _pbox(ScreenModal.BODY, ScreenModal.GOLD_EDGE, 8.0))
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 0)
+	_frame.add_child(column)
+	# en-tête : titre, onglets segmentés, soldes, fermeture
+	var bar := PanelContainer.new()
+	var flat := StyleBoxFlat.new()
+	flat.bg_color = ScreenModal.BAR
+	flat.content_margin_left = _r(12)
+	flat.content_margin_right = _r(12)
+	flat.content_margin_top = _r(8)
+	flat.content_margin_bottom = _r(8)
+	bar.add_theme_stylebox_override("panel", flat)
+	column.add_child(bar)
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", _r(8))
+	bar.add_child(header)
+	_title = _ptext("Boutique", 24, ScreenModal.TEXT, "serif")
+	_title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	header.add_child(_title)
+	var gap_a := Control.new()
+	gap_a.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(gap_a)
+	var tabs_frame := PanelContainer.new()
+	tabs_frame.add_theme_stylebox_override("panel", _pbox(ScreenModal.CARD, ScreenModal.LINE, 6.0, 4.0, 4.0))
+	tabs_frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	header.add_child(tabs_frame)
+	tabs_frame.add_child(_tabs)
+	_tabs.add_theme_constant_override("separation", _r(4))
+	for caption: String in TABS:
+		var tab := Button.new()
+		tab.text = caption
+		tab.name = "Tab" + str(_tabs.get_child_count())
+		tab.custom_minimum_size.y = _rc(24)
+		tab.pressed.connect(_show_tab.bind(caption))
+		_style_tab_phone(tab, false)
+		_tabs.add_child(tab)
+	var gap_b := Control.new()
+	gap_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(gap_b)
+	var right := HBoxContainer.new()
+	right.add_theme_constant_override("separation", _r(8))
+	right.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	header.add_child(right)
+	_cash_balance = _pill(right, SILVER, "Ducats")
+	token_balance = _pill(right, TOKEN, "Jetons d’Empire")
+	var close := Button.new()
+	close.name = "CloseShop"
+	close.accessibility_name = "Fermer la boutique"
+	close.set_meta("tut", "panel_close")
+	close.custom_minimum_size = Vector2.ONE * _rc(32)
+	close.icon = UiIcon.atlas_texture(UiIcon.Kind.CLOSE)
+	close.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	close.add_theme_constant_override("icon_max_width", _r(16))
+	close.add_theme_color_override("icon_normal_color", ScreenModal.TEXT)
+	close.add_theme_color_override("icon_hover_color", ScreenModal.GOLD)
+	close.add_theme_color_override("icon_pressed_color", ScreenModal.GOLD)
+	var face := _pbox(ScreenModal.BODY, ScreenModal.GOLD_EDGE, 4.0)
+	for state: String in ["normal", "hover", "focus"]:
+		close.add_theme_stylebox_override(state, face)
+	close.add_theme_stylebox_override("pressed", _pbox(ScreenModal.CARD, ScreenModal.GOLD_EDGE, 4.0))
+	close.pressed.connect(closed.emit)
+	right.add_child(close)
+	column.add_child(ScreenModal.rule())
+	# corps : choix du nombre d'employés (onglet Employés), « Bientôt disponible » (Skins) ou cartes
+	var body := MarginContainer.new()
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	for side: String in ["left", "right", "top", "bottom"]:
+		body.add_theme_constant_override("margin_" + side, _r(12))
+	column.add_child(body)
+	var stack := VBoxContainer.new()
+	stack.add_theme_constant_override("separation", _r(8))
+	body.add_child(stack)
+	_selector.alignment = BoxContainer.ALIGNMENT_CENTER
+	_selector.add_theme_constant_override("separation", _r(6))
+	stack.add_child(_selector)
+	for count in range(1, 4):
+		var btn := _button("%d employé%s" % [count, "" if count == 1 else "s"], 26, 12)
+		btn.toggle_mode = true
+		btn.pressed.connect(func() -> void:
+			_quantity = count
+			_show_tab("Employés"))
+		_selector.add_child(btn)
+	_empty = _ptext("Bientôt disponible", 24, ScreenModal.SOFT, "serif")
+	_empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_empty.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_empty.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	stack.add_child(_empty)
+	_scroll = ScrollContainer.new()
+	_scroll.name = "Catalogue"
+	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	UiTheme.touch_scroll(_scroll)
+	stack.add_child(_scroll)
+	_cards.add_theme_constant_override("separation", _r(12))
+	_cards.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_scroll.add_child(_cards)
+
+
+func _style_tab_phone(tab: Button, on: bool) -> void:
+	tab.add_theme_font_override("font", ScreenModal.POPPINS_MEDIUM)
+	tab.add_theme_font_size_override("font_size", _fs(11))
+	var ink := ScreenModal.GOLD if on else ScreenModal.SOFT
+	for color_name: String in ["font_color", "font_pressed_color", "font_focus_color"]:
+		tab.add_theme_color_override(color_name, ink)
+	tab.add_theme_color_override("font_hover_color", ScreenModal.GOLD if on else ScreenModal.TEXT)
+	var face := _pbox(ScreenModal.RAISED if on else Color(0, 0, 0, 0), Color(0, 0, 0, 0), 4.0, 8.0)
+	if on:
+		face.border_color = ScreenModal.GOLD
+		face.border_width_bottom = maxi(2, UiTheme.sp(2))
+	for state: String in ["normal", "hover", "pressed", "focus"]:
+		tab.add_theme_stylebox_override(state, face)
+
+
+## Pastille de solde (icône de monnaie + montant).
+func _pill(parent: Control, texture: Texture2D, caption: String) -> Label:
+	var pill := PanelContainer.new()
+	pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	pill.add_theme_stylebox_override("panel", _pbox(ScreenModal.BODY, ScreenModal.LINE, 4.0, 8.0, 4.0))
+	parent.add_child(pill)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", _r(4))
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pill.add_child(row)
+	var icon := TextureRect.new()
+	icon.texture = texture
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.custom_minimum_size = Vector2.ONE * _r(16)
+	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(icon)
+	var label := _ptext("0", 11, ScreenModal.TEXT, "medium")
+	label.tooltip_text = caption
+	label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(label)
+	return label
+
+
+## Bouton des fenêtres de confirmation et du choix du nombre d'employés : discret, doré quand il est actif ou principal.
+func _style_button_phone(button: Button, primary: bool = false) -> void:
+	var fill := ScreenModal.GOLD if primary else ScreenModal.BODY
+	var edge := ScreenModal.GOLD_EDGE if primary else ScreenModal.LINE
+	var ink := ScreenModal.INK if primary else ScreenModal.SOFT
+	button.add_theme_font_override("font", ScreenModal.POPPINS_MEDIUM)
+	var face := _pbox(fill, edge, 6.0, 12.0)
+	var lit := _pbox(fill.lightened(0.06), edge, 6.0, 12.0)
+	var on := _pbox(ScreenModal.GOLD if primary else ScreenModal.RAISED, ScreenModal.GOLD, 6.0, 12.0)
+	button.add_theme_stylebox_override("normal", face)
+	button.add_theme_stylebox_override("hover", lit)
+	button.add_theme_stylebox_override("focus", lit)
+	button.add_theme_stylebox_override("pressed", on)
+	button.add_theme_stylebox_override("hover_pressed", on)
+	button.add_theme_stylebox_override("disabled", _pbox(ScreenModal.RAISED if not primary else ScreenModal.GOLD.darkened(0.45), edge, 6.0, 12.0))
+	for color_name: String in ["font_color", "font_hover_color", "font_focus_color"]:
+		button.add_theme_color_override(color_name, ink)
+	var active := ScreenModal.INK if primary else ScreenModal.GOLD
+	button.add_theme_color_override("font_pressed_color", active)
+	button.add_theme_color_override("font_hover_pressed_color", active)
+	button.add_theme_color_override("font_disabled_color", Color(ink.r, ink.g, ink.b, 0.6))
+
+
+## Visuel d'un pack d'employé : paquet de cartes (l'employé est tiré au sort à l'achat, aucun portrait n'est montré).
+func _deck_visual() -> Control:
+	var width := _r(56)
+	var height := _r(80)
+	var shift := _r(4)
+	var holder := Control.new()
+	holder.custom_minimum_size = Vector2(width + shift, height + shift)
+	holder.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	holder.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var back := Panel.new()
+	back.add_theme_stylebox_override("panel", _pbox(ScreenModal.BODY, ScreenModal.LINE, 4.0))
+	back.position = Vector2(shift, 0)
+	back.size = Vector2(width, height)
+	back.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.add_child(back)
+	var front := PanelContainer.new()
+	front.add_theme_stylebox_override("panel", _pbox(ScreenModal.RAISED, ScreenModal.LINE, 4.0))
+	front.position = Vector2(0, shift)
+	front.size = Vector2(width, height)
+	front.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.add_child(front)
+	var middle := CenterContainer.new()
+	middle.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	front.add_child(middle)
+	var icon := UiIcon.make(UiIcon.Kind.PERSON, _r(24))
+	icon.modulate = ScreenModal.GOLD
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	middle.add_child(icon)
+	return holder
+
+
+func _coin_visual(texture: Texture2D, ring: bool) -> Control:
+	var side := _r(64)
+	var holder := PanelContainer.new()
+	holder.custom_minimum_size = Vector2.ONE * side
+	holder.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	holder.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.add_theme_stylebox_override("panel", _pbox(ScreenModal.BODY if ring else Color(0, 0, 0, 0), ScreenModal.LINE if ring else Color(0, 0, 0, 0), 32.0))
+	var icon := TextureRect.new()
+	icon.texture = texture
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	icon.custom_minimum_size = Vector2.ONE * (side * (0.7 if ring else 1.0))
+	icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	holder.add_child(icon)
+	return holder
+
+
+## Illustration recadrée d'une offre (cadre de largeur variable) ; le paquet de cartes remplace le portrait des offres d'employé.
+func _offer_art(offer: Dictionary) -> Control:
+	if offer.has("portrait"):
+		var center := CenterContainer.new()
+		center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		center.add_child(_deck_visual())
+		return center
+	var source: Texture2D = load(offer.illustration)
+	var crop := AtlasTexture.new()
+	crop.atlas = source
+	var art := TextureRect.new()
+	art.texture = crop
+	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	art.stretch_mode = TextureRect.STRETCH_SCALE
+	art.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	art.resized.connect(_crop_art.bind(art, crop))
+	return art
+
+
+static func _plain(content: String) -> String:
+	return content.replace("\u00a0", " ").replace("\u202f", " ").strip_edges().to_lower()
+
+
+func _bullet(content: String) -> Control:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", _r(4))
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var dot := Panel.new()
+	dot.custom_minimum_size = Vector2.ONE * _r(6)
+	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var look := StyleBoxFlat.new()
+	look.bg_color = ScreenModal.GOLD
+	look.set_corner_radius_all(_r(3))
+	dot.add_theme_stylebox_override("panel", look)
+	row.add_child(dot)
+	var label := _ptext(content, 11, ScreenModal.SOFT, "medium")
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(label)
+	return row
+
+
+func _price_button_phone(offer: Dictionary) -> Button:
+	var tokens: bool = offer.currency == "tokens"
+	var buy := Button.new()
+	buy.name = "Price"
+	buy.custom_minimum_size.y = _rc(34)
+	buy.accessibility_name = str(offer.name) + " · " + _price(offer)
+	buy.add_theme_font_override("font", ScreenModal.POPPINS_MEDIUM)
+	buy.add_theme_font_size_override("font_size", _fs(12))
+	if tokens:
+		var face := _pbox(ScreenModal.GOLD, ScreenModal.GOLD_EDGE, 6.0, 12.0)
+		var lit := _pbox(ScreenModal.GOLD.lightened(0.06), ScreenModal.GOLD_EDGE, 6.0, 12.0)
+		buy.add_theme_stylebox_override("normal", face)
+		buy.add_theme_stylebox_override("hover", lit)
+		buy.add_theme_stylebox_override("focus", lit)
+		buy.add_theme_stylebox_override("pressed", _pbox(ScreenModal.GOLD.darkened(0.08), ScreenModal.GOLD_EDGE, 6.0, 12.0))
+		buy.add_theme_stylebox_override("disabled", _pbox(ScreenModal.GOLD.darkened(0.45), ScreenModal.GOLD_EDGE, 6.0, 12.0))
+		for color_name: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_disabled_color"]:
+			buy.add_theme_color_override(color_name, ScreenModal.INK)
+		var group := HBoxContainer.new()
+		group.name = "TokenPrice"
+		group.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		group.alignment = BoxContainer.ALIGNMENT_CENTER
+		group.add_theme_constant_override("separation", _r(6))
+		buy.add_child(group)
+		group.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		var icon := TextureRect.new()
+		icon.texture = TOKEN
+		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon.custom_minimum_size = Vector2.ONE * _r(16)
+		icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		group.add_child(icon)
+		var label := _ptext(_price(offer), 12, ScreenModal.INK, "medium")
+		label.tooltip_text = "Prix en jetons"
+		label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		group.add_child(label)
+	else:
+		var face := _pbox(ScreenModal.RAISED, ScreenModal.GOLD_EDGE, 6.0, 12.0)
+		for state: String in ["normal", "hover", "focus", "pressed", "disabled"]:
+			buy.add_theme_stylebox_override(state, face)
+		for color_name: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_disabled_color"]:
+			buy.add_theme_color_override(color_name, ScreenModal.GOLD)
+	buy.pressed.connect(_review.bind(offer))
+	_buttons[offer.id] = buy
+	return buy
+
+
+## Carte d'offre des maquettes : grande carte avec visuel et puces (onglet Packs) ou carte centrée (Employés, Ducats, Jetons).
+func _add_offer_phone(offer: Dictionary) -> void:
+	var card := PanelContainer.new()
+	card.name = str(offer.id)
+	card.add_theme_stylebox_override("panel", _pbox(ScreenModal.CARD, ScreenModal.GOLD_EDGE if offer.get("featured", false) else ScreenModal.LINE, 8.0, 8.0, 8.0))
+	_cards.add_child(card)
+	var content := VBoxContainer.new()
+	content.add_theme_constant_override("separation", _r(4))
+	card.add_child(content)
+	var lines := _reward_text(offer).split("\n")
+	if _tab == "Packs":
+		var frame := PanelContainer.new()
+		frame.clip_contents = true
+		frame.custom_minimum_size.y = _r(112)
+		frame.add_theme_stylebox_override("panel", _pbox(ScreenModal.INK, ScreenModal.LINE, 4.0))
+		content.add_child(frame)
+		frame.add_child(_offer_art(offer))
+		var info := VBoxContainer.new()
+		info.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		info.alignment = BoxContainer.ALIGNMENT_BEGIN
+		info.add_theme_constant_override("separation", _r(4))
+		content.add_child(info)
+		var heading := _ptext(str(offer.name), 16, ScreenModal.TEXT, "serif")
+		heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		info.add_child(heading)
+		for line: String in lines:
+			info.add_child(_bullet(line))
+	else:
+		var top := Control.new()
+		top.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		content.add_child(top)
+		if offer.has("portrait"):
+			content.add_child(_deck_visual())
+		elif _tab == "Ducats":
+			content.add_child(_coin_visual(load(offer.illustration), false))
+		elif offer.get("featured", false) and offer.has("illustration"):
+			var frame := PanelContainer.new()
+			frame.clip_contents = true
+			frame.custom_minimum_size = Vector2(_r(80), _r(64))
+			frame.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+			frame.add_theme_stylebox_override("panel", _pbox(ScreenModal.INK, ScreenModal.GOLD_EDGE, 4.0))
+			content.add_child(frame)
+			frame.add_child(_offer_art(offer))
+		else:
+			content.add_child(_coin_visual(TOKEN, true))
+		var heading := _ptext(str(offer.name), 14, ScreenModal.TEXT, "serif")
+		heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		content.add_child(heading)
+		var detail := "\n".join(lines)
+		if _plain(detail) != _plain(str(offer.name)):   # pas de répétition du nom (espaces insécables des milliers comprises)
+			var sub := _ptext(detail, 11, ScreenModal.SOFT, "medium")
+			sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			content.add_child(sub)
+		var bottom := Control.new()
+		bottom.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		content.add_child(bottom)
+	content.add_child(_price_button_phone(offer))
 
 
 func _layout() -> void:
 	var safe := UiTheme.safe_rect(size)
+	if _phone:
+		var margin := Vector2.ONE * _r(12)
+		_frame.position = safe.position + margin
+		_frame.size = safe.size - margin * 2.0
+		_fit_cards()
+		return
 	var compact := UiTheme.compact_mode()
 	var inset := Vector2(safe.size.x * (0.024 if compact else 0.095), safe.size.y * 0.014)
 	_frame.position = safe.position + inset
@@ -143,6 +577,12 @@ func _fit_cards() -> void:
 	if not is_instance_valid(_scroll) or _scroll.size.x <= 0:
 		return
 	var gap := _cards.get_theme_constant("separation")
+	if _phone:   # une colonne par offre (3 à 5), cartes de même largeur ; au-delà, défilement horizontal
+		var columns := clampi(_cards.get_child_count(), 3, 5)
+		var column_width := floorf((_scroll.size.x - gap * (columns - 1)) / columns)
+		for card: Control in _cards.get_children():
+			card.custom_minimum_size.x = column_width
+		return
 	var width := floorf((_scroll.size.x - gap * 2) / 3.0)
 	var reward_height := _scroll.size.y * 0.18
 	for card: Control in _cards.get_children():
@@ -180,8 +620,8 @@ func _face(fill: Color, edge: Color, pad: int) -> StyleBoxFlat:
 
 
 func _label(caption: String, desktop: int, mobile: int) -> Label:
-	var label := UiTheme.a_label(caption, UiTheme.fs(desktop, mobile), IVORY)
-	label.add_theme_font_override("font", SERIF)
+	var label := UiTheme.a_label(caption, UiTheme.fs(desktop, mobile), ScreenModal.TEXT if _phone else IVORY)
+	label.add_theme_font_override("font", ScreenModal.POPPINS_MEDIUM if _phone else SERIF)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	return label
@@ -191,6 +631,10 @@ func _button(caption: String, desktop: int, mobile: int) -> Button:
 	var button := Button.new()
 	button.text = caption
 	button.custom_minimum_size.y = UiTheme.tap()
+	if _phone:
+		button.add_theme_font_size_override("font_size", UiTheme.fs(desktop, mobile))
+		_style_button_phone(button)
+		return button
 	button.add_theme_font_override("font", SERIF)
 	button.add_theme_font_size_override("font_size", UiTheme.fs(desktop, mobile))
 	button.add_theme_color_override("font_color", IVORY)
@@ -232,6 +676,9 @@ func _show_tab(caption: String) -> void:
 	_tab = caption
 	for tab: Button in _tabs.get_children():
 		var selected := tab.text == caption
+		if _phone:
+			_style_tab_phone(tab, selected)
+			continue
 		var face := _face(INK.lightened(0.04) if selected else INK, GOLD if selected else INK, UiTheme.sp(2))
 		face.set_border_width_all(0)
 		face.border_width_bottom = UiTheme.sp(3) if selected else 0
@@ -255,6 +702,9 @@ func _show_tab(caption: String) -> void:
 
 
 func _add_offer(offer: Dictionary) -> void:
+	if _phone:
+		_add_offer_phone(offer)
+		return
 	var card := PanelContainer.new()
 	card.name = str(offer.id)
 	card.add_theme_stylebox_override("panel", _trim(OFFER_FRAME, 26, UiTheme.fs(20, 6)))
@@ -407,7 +857,7 @@ func _dialog_content() -> VBoxContainer:
 	_overlay.add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", _face(INK, GOLD, UiTheme.fs(26, 12)))
+	panel.add_theme_stylebox_override("panel", _face(ScreenModal.BAR, ScreenModal.GOLD_EDGE, UiTheme.fs(26, 12)) if _phone else _face(INK, GOLD, UiTheme.fs(26, 12)))
 	center.add_child(panel)
 	var content := VBoxContainer.new()
 	content.add_theme_constant_override("separation", UiTheme.sp(6))
@@ -454,6 +904,8 @@ func _review_buttons(content: VBoxContainer) -> void:
 	actions.add_child(cancel)
 	_confirm = _button("Confirmer", 26, 14)
 	_confirm.name = "ConfirmPurchase"
+	if _phone:
+		_style_button_phone(_confirm, true)
 	_confirm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_confirm.pressed.connect(_confirm_purchase)
 	actions.add_child(_confirm)
