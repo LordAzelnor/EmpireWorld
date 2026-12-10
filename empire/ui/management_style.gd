@@ -10,13 +10,15 @@ const SEAM := Color("#536173")
 static func layout(host: Control, panel: Control, limit: Vector2) -> void:
 	if not is_instance_valid(host) or not is_instance_valid(panel):
 		return
-	var area := UiTheme.safe_rect(host.size)
+	var area := UiTheme.modal_rect(host.size)
 	if not area.has_area():
 		return
 	var unit := host.size.x / maxf(UiTheme.window_size().x, 1)
 	# Sur les très petits écrans, conserver la place des deux colonnes.
 	unit = minf(unit, area.size.x / 550.0)
-	var bounds := (area.size / unit - Vector2.ONE * 24).min(limit)
+	var bounds := area.size / unit
+	if UiTheme.phone_layout():
+		bounds = (bounds - Vector2.ONE * 24).min(limit)
 	panel.scale = Vector2.ONE * unit / D
 	panel.size = bounds * D
 	panel.position = area.get_center() - panel.size * panel.scale * 0.5

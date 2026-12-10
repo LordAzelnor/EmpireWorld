@@ -11,6 +11,7 @@ var second: int
 
 
 func _initialize() -> void:
+	UiTheme.preview_phone = root.size.y <= 500
 	_run.call_deferred()
 
 

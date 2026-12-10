@@ -1,97 +1,141 @@
 class_name AvatarPicker
 extends Control
-## Modale « Changer d'avatar » : grille des 100 avatars (AvatarAtlas), l'avatar actuel est entouré. Un appui sur un avatar
-## émet `chosen(index)` puis ferme la modale ; elle ne décide de rien (l'autorité valide : SetAvatar en solo, compte en ligne).
+## Choix direct dans l'atlas officiel. Le profil attend la confirmation de son autorité.
+const Frame := preload("res://empire/ui/profile_frame.gd")
+const S := preload("res://empire/ui/management_style.gd")
+const M := preload("res://empire/ui/screen_modal.gd")
+const D := S.D
+const GROUPS := ["Tous", "Bestiaire", "Reliques", "Masques et esprits", "Mondes"]
 
 signal chosen(index: int)
 signal closed()
 
-var _current: int = 0
+var frame: Frame
+var _current := 0
+var _group := 0
+var _pending := false
+var _await_authority := false
+var _can_remove := false
+var _pseudo := ""
+var _filters: HBoxContainer
+var _scroll: ScrollContainer
+var _grid: GridContainer
+var _status: Label
+var _cancel: Button
 
 
 func _init() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	mouse_filter = Control.MOUSE_FILTER_STOP
 
 
-func open(current: int) -> void:
+func open(current: int, can_remove := false, pseudo := "", wait_for_authority := false) -> void:
 	_current = current
-	var dim := ModalBackdrop.new()
-	dim.dismissed.connect(close_dialog)
-	dim.color = Color(0.03, 0.06, 0.08, 0.8)
-	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(dim)
-	var comp: bool = UiTheme.compact_mode()
-	var m := MarginContainer.new()
-	m.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	m.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var side: int = UiTheme.sp(60) if comp else 380
-	m.add_theme_constant_override("margin_left", side)
-	m.add_theme_constant_override("margin_right", side)
-	m.add_theme_constant_override("margin_top", UiTheme.sp(14) if comp else 70)
-	m.add_theme_constant_override("margin_bottom", UiTheme.sp(14) if comp else 70)
-	add_child(m)
-	var panel := PanelContainer.new()
-	dim.panel = panel
-	panel.add_theme_stylebox_override("panel", UiTheme.a_box(UiTheme.A_PANEL, UiTheme.A_BORDER, 0, 4, UiTheme.sp(12) if comp else 22))
-	panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	m.add_child(panel)
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", UiTheme.sp(6) if comp else 12)
-	panel.add_child(v)
-	var head := HBoxContainer.new()
-	v.add_child(head)
-	var title: Label = UiTheme.a_label("CHOISIR UN AVATAR", UiTheme.fs(20, 12), UiTheme.A_ACTION, true)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(title)
-	var close := Button.new()
-	close.text = "Fermer"
-	close.custom_minimum_size = Vector2(UiTheme.tap() * 2.0, UiTheme.tap())
-	UiTheme.atlas_button(close, "secondary", UiTheme.tap(), UiTheme.fs(22, 12))
-	close.alignment = HORIZONTAL_ALIGNMENT_CENTER
-	close.set_meta("tut", "modal_close")
-	close.pressed.connect(close_dialog)
-	head.add_child(close)
-	var scroll := ScrollContainer.new()
-	UiTheme.touch_scroll(scroll)
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.custom_minimum_size = Vector2(0, UiTheme.sp(230) if comp else 600)
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	v.add_child(scroll)
-	var grid := GridContainer.new()
-	grid.columns = 5 if comp else 10
-	grid.add_theme_constant_override("h_separation", UiTheme.sp(6) if comp else 8)
-	grid.add_theme_constant_override("v_separation", UiTheme.sp(6) if comp else 8)
-	var center := CenterContainer.new()
-	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(center)
-	center.add_child(grid)
-	var cell: float = float(UiTheme.sp(44) if comp else 64)
-	for i in range(1, AvatarAtlas.COUNT + 1):
-		var b := Button.new()
-		b.custom_minimum_size = Vector2(cell, cell)
+	_can_remove = can_remove
+	_pseudo = pseudo
+	_await_authority = wait_for_authority
+	frame = Frame.new("Choisir un avatar")
+	add_child(frame)
+	frame.dismissed.connect(close_dialog)
+	var nav := S.panel(M.BODY, M.LINE, 0, 8, 3)
+	frame.body.add_child(nav)
+	_filters = S.row(4)
+	nav.add_child(_filters)
+	for i in GROUPS.size():
+		var b := Frame.action(GROUPS[i], _choose_group.bind(i), "tab")
+		b.toggle_mode = true
+		_filters.add_child(b)
+	_scroll = S.scroll()
+	frame.body.add_child(_scroll)
+	var pad := S.panel(M.INK, Color.TRANSPARENT, 0, 12, 8)
+	S.expand(pad)
+	_scroll.add_child(pad)
+	_grid = GridContainer.new()
+	_grid.add_theme_constant_override("h_separation", 6 * D)
+	_grid.add_theme_constant_override("v_separation", 6 * D)
+	pad.add_child(_grid)
+	_scroll.resized.connect(_columns)
+	var footer := S.panel(M.BAR, M.LINE, 0, 12, 4)
+	frame.body.add_child(footer)
+	var row := S.row(8)
+	footer.add_child(row)
+	_status = S.label("Avatar actuel · %d" % _current if _current else "Aucun avatar", 12, M.SOFT, M.POPPINS, true)
+	row.add_child(_status)
+	_cancel = Frame.action("Annuler", close_dialog)
+	row.add_child(_cancel)
+	_choose_group(0)
+	var first: Control = _grid.get_node_or_null("Avatar%d" % _current)
+	if not first:
+		first = _filters.get_child(0)
+	first.grab_focus.call_deferred()
+
+
+func _columns() -> void:
+	_grid.columns = maxi(1, floori((_scroll.size.x / D - 24) / 62))
+
+
+func _choose_group(group: int) -> void:
+	if _pending:
+		return
+	_group = group
+	for i in _filters.get_child_count():
+		Frame.segment(_filters.get_child(i), i == _group)
+	S.clear(_grid)
+	_scroll.scroll_vertical = 0
+	for i in range(0 if _can_remove else 1, AvatarAtlas.COUNT + 1):
+		# Chaque série occupe deux rangées et demie de l'atlas de dix colonnes.
+		if group > 0 and (i == 0 or 1 + floori(float(i - 1) / 25) != group):
+			continue
+		var b := Frame.action("", _pick.bind(i))
+		b.name = "Avatar%d" % i
+		b.custom_minimum_size = Vector2.ONE * 56 * D
 		b.icon = AvatarAtlas.texture(i)
 		b.expand_icon = true
 		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		var on: bool = i == _current
-		var normal: StyleBoxFlat = UiTheme.a_box(UiTheme.A_PANEL, UiTheme.A_ACTION if on else UiTheme.A_BORDER, 0, 4, 3)
-		normal.set_border_width_all(3 if on else 1)
-		b.add_theme_stylebox_override("normal", normal)
-		b.add_theme_stylebox_override("hover", normal)
-		b.add_theme_stylebox_override("pressed", normal)
-		var f: StyleBoxFlat = UiTheme.a_box(UiTheme.A_PANEL, UiTheme.A_FOCUS, 0, 4, 3)
-		f.set_border_width_all(3)
-		b.add_theme_stylebox_override("focus", f)
+		if i == 0:
+			b.text = _pseudo.strip_edges().left(1).to_upper()
+		b.accessibility_name = "Retirer l’avatar" if i == 0 else "Avatar %d" % i
+		b.tooltip_text = b.accessibility_name
 		b.set_meta("avatar", i)
-		b.pressed.connect(_pick.bind(i))
-		grid.add_child(b)
+		var style := S.box(M.BAR, M.GOLD if i == _current else M.LINE, 7, 3, 3)
+		style.set_border_width_all((2 if i == _current else 1) * D)
+		b.add_theme_stylebox_override("normal", style)
+		_grid.add_child(b)
+	_columns()
 
 
 func _pick(index: int) -> void:
+	if _pending:
+		return
+	if _await_authority:
+		_pending = true
+		_status.text = "Modification en cours…"
+		_lock(true)
 	chosen.emit(index)
-	close_dialog()
+	if not _await_authority:
+		close_dialog()
+
+
+func finish_choice(ok: bool, message: String = "") -> void:
+	_pending = false
+	if ok:
+		close_dialog()
+	else:
+		_lock(false)
+		_status.text = message
+		_status.add_theme_color_override("font_color", M.GOLD)
+
+
+func _lock(on: bool) -> void:
+	for container in [_filters, _grid]:
+		for b: Button in container.get_children():
+			b.disabled = on
+	_cancel.disabled = on
+	frame.close.disabled = on
 
 
 func close_dialog() -> void:
+	if _pending or is_queued_for_deletion():
+		return
+	hide()
 	closed.emit()
 	queue_free()

@@ -4,7 +4,7 @@ extends Control
 ## serif, niveau, sous-titre, onglets segmentés, monnaies, croix), corps, pied (statut à gauche, action à droite).
 ## Composant commun : chaque écran de gestion remplit `body` et `footer_actions` sans refaire le cadre.
 ## Toutes les cotes viennent de la maquette (1142 × 510 px) et sont mises à l'échelle de l'écran : `r(px)` pour un décor,
-## `rc(px)` pour une commande tactile (jamais sous 38 px réels). Polices de la maquette : Poppins et Playfair Display (OFL).
+## `rc(px)` pour une commande tactile (jamais sous 44 px logiques). Polices de la maquette : Poppins et Playfair Display (OFL).
 
 signal closed()
 signal tab_picked(id: String)
@@ -51,6 +51,11 @@ var _pad: MarginContainer
 var _dot: Panel
 var _status: Label
 var _tab_id := ""
+var _last_area := Rect2()
+var _body_insets := Vector2i.ZERO
+var _keyboard_open := false
+var _header_bar: PanelContainer
+var _footer_bar: PanelContainer
 
 
 # --- Échelle et briques graphiques (partagées avec les écrans qui remplissent le cadre) --------------------------------
@@ -58,22 +63,28 @@ var _tab_id := ""
 ## Pixels réels par pixel de maquette.
 static func k() -> float:
 	var w := UiTheme.window_size()
+	if not UiTheme.phone_layout():
+		w = UiTheme.view_size() * 0.70
 	return maxf(minf(w.x / (REF_W + 2.0 * MARGIN), w.y / (REF_H + 2.0 * MARGIN)), 0.2)
 
 
 ## Cote de maquette → unités de conception.
 static func r(px: float) -> int:
-	return UiTheme.sp(px * k())
+	return _units(px * k())
 
 
-## Cote d'une commande tactile : proportionnelle, mais jamais sous 38 px réels.
+## Cote d'une commande tactile : proportionnelle, mais jamais sous 44 px logiques.
 static func rc(px: float) -> int:
-	return UiTheme.sp(maxf(px * k(), 38.0))
+	return _units(maxf(px * k(), 44.0))
 
 
 ## Taille de texte : proportionnelle à la maquette, mais jamais sous 11 px réels (lisibilité sur téléphone).
 static func fs(px: float) -> int:
-	return UiTheme.sp(maxf(px * k(), 11.0))
+	return _units(maxf(px * k(), 11.0))
+
+
+static func _units(value: float) -> int:
+	return UiTheme.sp(value) if UiTheme.phone_layout() else roundi(value)
 
 
 static func hair() -> int:
@@ -144,6 +155,13 @@ static func style_button(b: Button, role: String, px: float = 17.0) -> void:
 	b.alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 
+static func style_selected(button: Button) -> void:
+	for state: String in ["normal", "hover", "focus", "pressed"]:
+		button.add_theme_stylebox_override(state, box(RAISED, GOLD_EDGE, 7, 12, 0))
+	for key: String in ["font_color", "font_focus_color", "font_hover_color", "font_pressed_color"]:
+		button.add_theme_color_override(key, GOLD)
+
+
 # --- Construction ----------------------------------------------------------------------------------------------------
 
 func _init() -> void:
@@ -162,7 +180,8 @@ func _init() -> void:
 	var root := VBoxContainer.new()
 	root.add_theme_constant_override("separation", 0)
 	_panel.add_child(root)
-	root.add_child(_build_header())
+	_header_bar = _build_header()
+	root.add_child(_header_bar)
 	root.add_child(rule())
 	_pad = MarginContainer.new()
 	_pad.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -176,15 +195,49 @@ func _init() -> void:
 	_foot.add_theme_constant_override("separation", 0)
 	root.add_child(_foot)
 	_foot.add_child(rule())
-	_foot.add_child(_build_footer())
+	_footer_bar = _build_footer()
+	_foot.add_child(_footer_bar)
 	resized.connect(_layout)
 	_layout()
 
 
 func _layout() -> void:
-	var area := UiTheme.safe_rect(size).grow(-r(MARGIN))
+	var area := UiTheme.modal_rect(size)
+	_last_area = area
+	var keyboard := DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD) and DisplayServer.virtual_keyboard_get_height() > 0
+	if keyboard != _keyboard_open:
+		_keyboard_open = keyboard
+		for bar: PanelContainer in [_header_bar, _footer_bar]:
+			var frame := bar.get_theme_stylebox("panel") as StyleBoxFlat
+			if keyboard:
+				bar.set_meta("ime_padding", Vector3(frame.content_margin_top, frame.content_margin_bottom, bar.custom_minimum_size.y))
+			var original: Vector3 = bar.get_meta("ime_padding")
+			frame.content_margin_top = 0 if keyboard else original.x
+			frame.content_margin_bottom = 0 if keyboard else original.y
+			bar.custom_minimum_size.y = 0 if keyboard else original.z
+		_pad.add_theme_constant_override("margin_top", 0 if keyboard else _body_insets.x)
+		_pad.add_theme_constant_override("margin_bottom", 0 if keyboard else _body_insets.y)
 	_panel.position = area.position
 	_panel.size = area.size
+
+
+func _process(_delta: float) -> void:
+	if is_visible_in_tree() and UiTheme.modal_rect(size) != _last_area:
+		_layout()
+		var field := get_viewport().gui_get_focus_owner()
+		if field is LineEdit and is_ancestor_of(field):
+			var ancestor := field.get_parent()
+			while ancestor != null and ancestor != self:
+				if ancestor is ScrollContainer:
+					_reveal_field(field, ancestor)
+					break
+				ancestor = ancestor.get_parent()
+
+
+func _reveal_field(field: LineEdit, scroll: ScrollContainer) -> void:
+	await get_tree().process_frame
+	if is_instance_valid(field) and is_instance_valid(scroll) and field.has_focus() and scroll.is_ancestor_of(field):
+		scroll.ensure_control_visible(field)
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -193,7 +246,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		closed.emit()
 
 
-func _build_header() -> Control:
+func _build_header() -> PanelContainer:
 	var bar := PanelContainer.new()
 	var flat := StyleBoxFlat.new()
 	flat.bg_color = BAR
@@ -226,6 +279,8 @@ func _build_header() -> Control:
 	line.add_theme_constant_override("separation", r(10))
 	left.add_child(line)
 	_title = text("", 24, GOLD, "serif")
+	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	line.add_child(_title)
 	_level = text("", 15, SOFT)
 	_level.size_flags_vertical = Control.SIZE_SHRINK_END
@@ -244,6 +299,7 @@ func _build_header() -> Control:
 	frame.add_child(_tabs_box)
 	var gap_b := Control.new()
 	gap_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gap_b.visible = false
 	row.add_child(gap_b)
 	# monnaies et fermeture
 	var right := HBoxContainer.new()
@@ -296,19 +352,37 @@ func _pill(coin: Texture2D, label: Label) -> Control:
 ## Titre du bâtiment (serif doré), niveau (« niv. 3/10 »), sous-titre et icône de l'activité.
 func setup(title: String, level_text: String, subtitle: String, icon: Texture2D) -> void:
 	_title.text = title
+	_title.tooltip_text = title
+	_icon.get_parent().visible = icon != null
+	_level.visible = level_text != ""
+	_sub.visible = subtitle != ""
 	_level.text = level_text
 	_sub.text = subtitle
+	_sub.tooltip_text = subtitle
 	_icon.texture = icon
 
 
 func set_wallet(cash_text: String, tokens_text: String) -> void:
-	_cash.text = cash_text
-	_tokens.text = tokens_text
+	_wallet_value(_cash, cash_text, "Ducats")
+	_wallet_value(_tokens, tokens_text, "Jetons d’Empire")
+
+
+func _wallet_value(label: Label, amount: String, currency: String) -> void:
+	if label.text == amount:
+		return
+	label.text = amount
+	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	var width := label.get_theme_font("font").get_string_size(amount, HORIZONTAL_ALIGNMENT_LEFT, -1, label.get_theme_font_size("font_size")).x
+	label.custom_minimum_size.x = minf(ceilf(width), r(118))
+	var pill := label.get_parent().get_parent() as Control
+	pill.tooltip_text = "%s · %s" % [currency, amount]
+	pill.accessibility_name = pill.tooltip_text
 
 
 ## Onglets segmentés : entries = [[id, texte], …]. L'onglet actif est doré, souligné, sur fond relevé.
 func set_tabs(entries: Array, active: String) -> void:
 	_tab_id = active
+	_tabs_box.get_parent().visible = not entries.is_empty()
 	for c in _tabs_box.get_children():
 		_tabs_box.remove_child(c)
 		c.queue_free()
@@ -341,6 +415,7 @@ func set_tabs(entries: Array, active: String) -> void:
 
 ## Marges du corps (pixels de maquette) : gauche, haut, droite, bas. Par défaut 24 / 22 / 24 / 22.
 func set_body_padding(left: float, top: float, right: float, bottom: float) -> void:
+	_body_insets = Vector2i(r(top), r(bottom))
 	_pad.add_theme_constant_override("margin_left", r(left))
 	_pad.add_theme_constant_override("margin_top", r(top))
 	_pad.add_theme_constant_override("margin_right", r(right))
@@ -353,7 +428,7 @@ func clear_body() -> void:
 		c.queue_free()
 
 
-func _build_footer() -> Control:
+func _build_footer() -> PanelContainer:
 	var bar := PanelContainer.new()
 	var flat := StyleBoxFlat.new()
 	flat.bg_color = BAR
@@ -388,6 +463,7 @@ func set_status(content: String, color: Color = GOLD) -> void:
 	_dot.visible = true
 	_status.visible = true
 	_status.text = content
+	_status.tooltip_text = content
 	var dot := StyleBoxFlat.new()
 	dot.bg_color = color
 	dot.set_corner_radius_all(r(6))
@@ -398,6 +474,15 @@ func set_status(content: String, color: Color = GOLD) -> void:
 func hide_status() -> void:
 	_dot.visible = false
 	_status.visible = false
+
+
+func compact_note(content: String, color: Color) -> void:
+	var bar := _foot.get_child(1) as PanelContainer
+	bar.custom_minimum_size.y = r(35)
+	var style := bar.get_theme_stylebox("panel") as StyleBoxFlat
+	style.content_margin_top = r(4)
+	style.content_margin_bottom = r(4)
+	set_status(content, color)
 
 
 func set_footer_visible(on: bool) -> void:

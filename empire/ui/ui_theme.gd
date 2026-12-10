@@ -361,7 +361,21 @@ static func safe_rect(size: Vector2) -> Rect2:
 	return rect
 
 
-## Le clavier du téléphone peut réduire la zone visible sans redimensionner le canvas Web.
+## La recette bureau peut émuler un écran tactile aux dimensions du téléphone.
+static var preview_phone := false
+
+
+static func phone_layout() -> bool:
+	return preview_phone or OS.has_feature("mobile") or (OS.has_feature("web") and DisplayServer.is_touchscreen_available() and compact_mode())
+
+
+static func modal_rect(view: Vector2) -> Rect2:
+	if phone_layout():
+		return available_rect(view)
+	return Rect2(view * 0.15, view * 0.7)
+
+
+## Le clavier peut réduire la zone visible sans redimensionner le canevas.
 static func available_rect(size: Vector2) -> Rect2:
 	var rect := safe_rect(size)
 	var scale := size / physical_window_size().max(Vector2.ONE)

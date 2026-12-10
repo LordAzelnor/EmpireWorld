@@ -62,6 +62,7 @@ func _exceptional_history(panel: CompaniesPanel) -> void:
 
 
 func _initialize() -> void:
+	UiTheme.preview_phone = root.size.y <= 500
 	_run.call_deferred()
 
 func _run() -> void:

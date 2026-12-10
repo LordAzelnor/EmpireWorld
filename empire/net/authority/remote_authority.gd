@@ -148,9 +148,9 @@ func _accept_atlas(meta: Dictionary) -> bool:
 	return true
 
 
-## Change l'avatar du compte (1 à 100) ; le serveur valide et prévient les autres joueurs. Retourne { ok, error }.
+## Change l'avatar du compte (1 à 100, ou 0 pour le retirer) ; le serveur valide et prévient les autres joueurs. Retourne { ok, error }.
 func set_avatar(avatar: int) -> Dictionary:
-	var r := await net.request(HTTPClient.METHOD_POST, "/v1/account/update", {"field": "avatar", "value": avatar}, token)
+	var r := await net.request(HTTPClient.METHOD_POST, "/v1/account/update", {"field": "avatar", "value": null if avatar == 0 else avatar}, token)
 	if int(r.status) != 200:
 		return {"ok": false, "error": str(r.json.get("error", "server_unreachable")) if r.json is Dictionary else "server_unreachable"}
 	account = r.json

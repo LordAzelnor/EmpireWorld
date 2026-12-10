@@ -5,6 +5,7 @@ var authority: Node
 
 
 func _initialize() -> void:
+	UiTheme.preview_phone = root.size.y <= 500
 	run.call_deferred()
 
 

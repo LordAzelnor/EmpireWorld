@@ -223,3 +223,62 @@ Les podiums utilisent les médailles, les animations de rang et les portraits du
 Le changement porte sur `main.gd`, `empire/ui/info_panel.gd`, `empire/ui/ranking_view.gd` et son UID, ainsi que `empire/ui/rank_banners/rang_fx.gdshader`. Les vérifications se trouvent dans `empire/tests/run_ranking_profiles_tests.gd`, `empire/tests/run_ui_tests.gd` et `server/test/ranking.test.js`.
 
 Comparaison visuelle EW-035 — `final result: passed`.
+
+## EW-037 · Contrats, récompenses quotidiennes, stock et vente
+
+La planche place le prototype du kit à gauche et le client Godot à droite, à 740 × 360. L’espace libre du côté gauche de l’APK correspond à la zone sûre renvoyée par Android. Les prix, les partenaires, les soldes et les jours affichés proviennent de la société de recette. [Comparaison des trois fenêtres](captures/ew-037/comparaison.webp)
+
+| Parcours | Vérification |
+| --- | --- |
+| Social → Contrats | Propositions d’achat et de vente, aide, acceptation, refus, données de livraison, détail du contrat actif, résiliation, historique et fermeture. Une réponse arrivée après fermeture garde la fenêtre fermée. |
+| Missions → Récompenses quotidiennes | Cycle complet des données du jeu, navigation jusqu’au dernier jour, trois états, gain accordé une fois et mise à jour du solde. Les autres récompenses gardent leur accès dans Missions. |
+| Entreprise → Stock et vente | Retour Produits, raccourcis Tout et Au cours, stock nul, prix français à deux décimales, publication et suivi de l’annonce. Le débit emploie les heures de jeu et le délai affiché utilise la durée réelle du cycle. |
+| Commerce | Supermarché construit sur une parcelle de commerce de la partie de test. La mise en rayon réserve le pain, une vente partielle crédite la société et les actions de suivi restent disponibles. Le blé présente la raison d’indisponibilité du canal Commerce. |
+| Attente et refus | Un transport de test retient puis refuse la réponse aux trois commandes. Le scénario vérifie le nombre d’envois, l’erreur affichée, la conservation de la saisie et le portefeuille. Les transactions réussies utilisent l’autorité locale du jeu. |
+| Bureau | Mesures sur les trois fenêtres à 1280 × 720 et 1920 × 1080. Au second format, le cadre mesure 1344 × 756 en (288, 162). Les redimensionnements à 1420 × 800 et 960 × 540 conservent les marges de 15 %. |
+| Android | APK de débogage isolée sur émulateur Android 14 x86_64, avec le moteur de rendu de compatibilité OpenGL. À 740 × 360 et 844 × 390, le scénario ouvre les trois fenêtres, atteint le dernier jour, revient au produit et publie. Le clavier décimal système s’ouvre par toucher ADB. Le champ actif et la commande de publication restent dans la zone visible. Le téléphone simulé reste en paysage lors du changement de position du capteur. |
+
+**Captures de l’APK**
+
+| Format | Contrats | Récompenses | Stock et vente | Clavier système |
+| --- | --- | --- | --- | --- |
+| 740 × 360 | [Contrats](captures/ew-037/android-740x360/contrats.png) | [Calendrier](captures/ew-037/android-740x360/recompenses.png) | [Vente](captures/ew-037/android-740x360/vente.png) | [Saisie du prix](captures/ew-037/android-740x360/clavier-android.png) |
+| 844 × 390 | [Contrats](captures/ew-037/android-844x390/contrats.png) | [Calendrier](captures/ew-037/android-844x390/recompenses.png) | [Vente](captures/ew-037/android-844x390/vente.png) | [Saisie du prix](captures/ew-037/android-844x390/clavier-android.png) |
+
+**Suites exécutées**
+
+- Godot 4.7.2 a réussi les 2 071 vérifications de `run_tests`, les 154 de `run_multi_tests` et les 494 de `run_ui_tests`.
+- `run_interface_layout_tests` couvre les interactions EW-037. `run_management_layout_tests` et `run_ranking_profiles_tests` ont terminé à 1280 × 720 avec zéro échec.
+- `server/test/finance.test.js` a réussi sur PostgreSQL 17 et Node 22, avec ses clients Godot à 640 × 320, 844 × 390 et 1440 × 900.
+
+**Fichiers concernés**
+
+`main.gd` relie les écrans aux commandes du jeu. Dans `empire/ui`, `society_dialog.gd` présente les contrats et le calendrier. `product_sheet.gd`, `parcel_view.gd` et `sale_overlay.gd` portent la fiche produit et ses accès. `screen_modal.gd`, `management_style.gd` et `ui_theme.gd` gèrent le cadre commun, la zone sûre et le clavier. Les scénarios de recette et les ajustements aux simulations téléphoniques sont dans `empire/tests`.
+
+Comparaison visuelle EW-037 — `final result: passed`.
+
+## EW-038 · Profil personnel
+
+Les captures de la maquette proviennent des deux pages HTML du kit ouvertes dans Chrome. Les captures du jeu proviennent du profil ouvert depuis la scène principale de Godot 4.7.2. La compagnie de recette a été fondée en solo et possède un champ de blé. Les ventes, le stock et le personnel affichés reflètent sa sauvegarde.
+
+| Plateforme et fenêtre | Empire | Économie | Déblocages |
+| --- | --- | --- | --- |
+| APK Android, 740 × 360 | [Empire](captures/ew-038/android-740x360/empire.png) | [Économie](captures/ew-038/android-740x360/economie.png) | [Déblocages](captures/ew-038/android-740x360/deblocages.png) |
+| APK Android, 844 × 390 | [Empire](captures/ew-038/android-844x390/empire.png) | [Économie](captures/ew-038/android-844x390/economie.png) | [Déblocages](captures/ew-038/android-844x390/deblocages.png) |
+| PC, 1280 × 720 | [Empire](captures/ew-038/1280x720/empire.png) | [Économie](captures/ew-038/1280x720/economie.png) | [Déblocages](captures/ew-038/1280x720/deblocages.png) |
+| PC, 1920 × 1080 | [Empire](captures/ew-038/1920x1080/empire.png) | [Économie](captures/ew-038/1920x1080/economie.png) | [Déblocages](captures/ew-038/1920x1080/deblocages.png) |
+
+Les planches placent le HTML à gauche et le jeu à droite. Android réserve la marge déclarée par le système. Les noms longs occupent plusieurs lignes et l’identité défile indépendamment des statistiques. [Comparaison Android](captures/ew-038/comparaison-mobile.webp) · [Comparaison PC](captures/ew-038/comparaison-pc.webp)
+
+### Vérifications exécutées
+
+- **Android paysage** — APK de recette installée sur émulateur. Le scénario a réussi 131 vérifications à chaque taille, puis 131 avec une encoche simulée à 844 × 390. Un toucher envoyé par Android a changé d’onglet. La fermeture, les onglets et le bouton d’avatar atteignent 44 unités logiques dans les formats testés. [Profil avec encoche](captures/ew-038/encoche-844x390/empire.png)
+- **PC** — 132 vérifications réussies à chacune des deux résolutions. Les trois modales ont été mesurées à 896 × 504 en 1280 × 720 et à 1344 × 756 en 1920 × 1080. Le redimensionnement à 1000 × 620 conserve le centrage du profil. Les flèches changent d’onglet, Tab reste dans le détail et Échap restitue le focus au palier ouvert.
+- **Contenu du profil** — fondation sans société, niveaux 1 et maximum, capacité calculée, équipe vide, salaire de l’employé de départ, stock nul puis approvisionné, fortune calculée au prix de vente, cycles à zéro, grand montant et noms longs. Les trois filtres ont été comparés à tous les paliers du catalogue. Le détail consulté contient chaque déblocage de son niveau.
+- **Avatars** — sélection parmi les 100 portraits, filtre par série, annulation et changement en solo. La relecture de la sauvegarde et le HUD retrouvent l’avatar choisi. Une autorité de test différée couvre l’attente, le double toucher, le refus serveur et le retrait confirmé avec retour à l’initiale. Le test serveur `account.test.js` a également réussi sur PostgreSQL avec changement, validation, persistance et retrait d’avatar.
+- **Suites Godot** — `run_tests` 2 071 vérifications, `run_multi_tests` 154 et `run_ui_tests` 494. `run_interface_layout_tests` a réussi. À 1280 × 720, `run_management_layout_tests` et `run_ranking_profiles_tests` ont réussi.
+- **Écart préexistant** — à 844 × 390, le test du classement public échoue sur la visibilité intégrale de la ligne « Ma position ». Le même test reproduit cet échec dans la copie EW-037 antérieure à la refonte du profil. Le test sans fenêtre le reproduit également.
+
+Le profil et ses deux sous-fenêtres se trouvent dans `empire/ui/personal_profile.gd`, `empire/ui/profile_frame.gd` et `empire/ui/avatar_picker.gd`. `main.gd` alimente les écrans depuis les règles et l’autorité actives. `modal_backdrop.gd` prend en charge les entrées derrière le profil et `remote_authority.gd` transmet le retrait d’avatar au compte. Le scénario est rejouable avec `--script res://empire/tests/run_profile_layout_tests.gd`.
+
+Comparaison visuelle du profil EW-038 — `final result: passed`.

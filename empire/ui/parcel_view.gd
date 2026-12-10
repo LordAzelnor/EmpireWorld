@@ -58,6 +58,7 @@ var _can_return: bool = false       # ouvert depuis le flux d'une autre parcelle
 var _return_line: int = -1          # ligne à retrouver après l'affectation d'un employé
 var _add_recipe: int = 0              # recette proposée en premier dans la modale de démarrage
 var _focus_rack: int = -1
+var _product_list_scroll := 0
 var _scroll_top: bool = false
 var _sel_head: Control = null       # en-tête de la ligne dépliée (pour l'amener à l'écran)
 var _sale_drafts: Dictionary = {}   # produit → saisie (quantité, prix, canal) conservée entre deux ticks
@@ -281,7 +282,7 @@ func _sync_sheet() -> void:
 
 ## Téléphone en paysage : la fiche de production s'ouvre en fenêtre quasi plein écran (ScreenModal) au lieu du volet latéral.
 func _use_screen() -> bool:
-	return mobile_landscape() and _sheet_open and section == "production" and bool(_info.get("built", false)) and bool(_info.get("owned", true))
+	return ((_sheet_open and mobile_landscape()) or (not mobile_landscape() and _view == "sale" and _prod != "")) and section == "production" and bool(_info.get("built", false)) and bool(_info.get("owned", true))
 
 
 ## Vrai quand la fenêtre plein écran de la fiche de production est affichée (couche 38).
@@ -311,6 +312,9 @@ func _attach_scroll(parent: Control) -> void:
 
 
 func _close_mobile_sheet() -> void:
+	if not mobile_landscape():
+		_back_to_products()
+		return
 	_hist.clear()
 	_sheet_open = false
 	_sync_sheet()
@@ -373,6 +377,9 @@ func refresh(info: Dictionary) -> void:
 		_show_other_activities = false
 	if info.id != _info.get("id", -1) or info.built:
 		_preview = ""
+	# Un rafraîchissement identique garde le champ et le clavier natif en place.
+	if is_instance_valid(_sheet) and info == _info and _sheet._draft.has("qty"):
+		return
 	_info = info
 	# Après « Affecter un employé » : retour automatique à la ligne concernée dès que l'affectation a eu lieu.
 	if _return_line >= 0 and section == "team" and info.has("building"):
@@ -483,8 +490,8 @@ func _render() -> void:
 	if not allowed.has(section):
 		section = allowed[0]
 	_push_scene()
+	_sync_sheet()
 	if mobile_landscape():
-		_sync_sheet()
 		var lines: Array = i.get("building", {}).get("lines", [])
 		var line: Dictionary = lines[clampi(_sel_line, 0, lines.size() - 1)] if not lines.is_empty() else {}
 		for candidate: Dictionary in lines:
@@ -702,6 +709,9 @@ func _push() -> void:
 
 ## Retour à la vue précédente (ligne, produit, flux) ; faux s'il n'y en a pas.
 func go_back() -> bool:
+	if section == "production" and _view == "sale" and _prod != "" and _hist.is_empty():
+		_back_to_products()
+		return true
 	if mobile_landscape() and _sheet_open:
 		_close_mobile_sheet()
 		return true
@@ -1339,6 +1349,7 @@ func _view_sale() -> void:
 			if int(rd["reserved"]) > 0:
 				txt += " · %d réservés" % int(rd["reserved"])
 			var rb: Button = _abtn(txt, "secondary", func() -> void:
+				_product_list_scroll = _scroll.scroll_vertical
 				_prod = pid
 				_scroll_top = true
 				_render())
@@ -1352,11 +1363,10 @@ func _view_sale() -> void:
 		tr.setup_tracking((sale["tracking"] as Dictionary)["listings"], (sale["tracking"] as Dictionary)["sales"])
 		_wire_sheet(tr)
 		return
-	_right.add_child(_abtn("← Produits", "secondary", func() -> void:
-		_prod = ""
-		_scroll_top = true
-		_render()))
-	var sh: ProductSheet = ProductSheet.new()
+	var sh := ProductSheet.new()
+	sh.return_to_products = _back_to_products
+	if _use_screen():
+		sh.shell = _screen
 	_right.add_child(sh)
 	_sheet = sh
 	sh.setup(sheets[_prod], _sale_draft(_prod), _lock)
@@ -1367,6 +1377,13 @@ func _view_sale() -> void:
 		_scroll_top = true
 		_render())
 	_wire_sheet(sh)
+
+
+func _back_to_products() -> void:
+	_prod = ""
+	_scroll_top = true
+	_render()
+	_scroll.set_deferred("scroll_vertical", _product_list_scroll)
 
 
 func _wire_sheet(sh: ProductSheet) -> void:

@@ -206,6 +206,7 @@ func _initialize() -> void:
 	await _ranking_banners()
 	await _avatar_picker()
 	for size in [Vector2i(1920, 1080), Vector2i(844, 390)]:
+		UiTheme.preview_phone = size.y <= 500
 		_gs().set_value("show_tutorial", false)   # les autres scénarios ne doivent pas être verrouillés par le tutoriel
 		await _run(size)
 		await _run_recruitment(size)
@@ -717,7 +718,7 @@ func _run(size: Vector2i) -> void:
 		check(" ".join(_texts(pv)).contains("seul le Marché l'accepte"), tag + "raison de l'indisponibilité")
 		await _press(_btn(pv, "Marché"))
 		tx = " ".join(_texts(pv))
-		check(tx.contains("Tu encaisseras"), tag + "total encaissé affiché")
+		check(tx.contains("Net estimé"), tag + "total encaissé affiché")
 		var qty_edit: LineEdit = _line_edit(pv, 0)
 		var unit_edit: LineEdit = _line_edit(pv, 1)
 		check(qty_edit != null and unit_edit != null, tag + "champs quantité et prix")

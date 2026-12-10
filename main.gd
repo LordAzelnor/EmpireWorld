@@ -305,6 +305,9 @@ func _on_session_lost() -> void:
 func _go_back() -> bool:
 	if _relogin_open:
 		return true
+	if _info_panel is PersonalProfile:
+		_info_panel.close_top()
+		return true
 	if _info_panel is PremiumShop:
 		if not (_info_panel as PremiumShop).cancel_confirmation():
 			_close_info()
@@ -468,6 +471,8 @@ func _start() -> void:
 		remote.session_lost.connect(_on_session_lost)
 		remote.verification_required.connect(_on_verification_required)
 		remote.profiles_changed.connect(_refresh_public_sheet)
+		remote.profiles_changed.connect(_refresh_open_profile)
+		remote.account_changed.connect(_refresh_open_profile)
 		remote.empire_tokens_changed.connect(_refresh_wallet)
 		_email_reminder = Button.new()
 		_email_reminder.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
@@ -774,7 +779,7 @@ func _on_game_event(event: GameEvent) -> void:
 
 
 func _daily_check_in() -> void:
-	var day: String = Time.get_date_string_from_system()
+	var day: String = _reward_date()
 	if day != _last_checkin_sent and _state().has_society():
 		_last_checkin_sent = day
 		Authority.send(GameCommand.make("CheckIn", {"date": day}))
@@ -786,6 +791,10 @@ func _refresh_wallet(tokens: int, state: GameState = null) -> void:
 		_panel.update_wallet((state if state != null else _state()).cash(), tokens)
 	if is_instance_valid(_market_panel):
 		_market_panel.update_wallet((state if state != null else _state()).cash(), tokens)
+	if _info_panel is PersonalProfile:
+		_info_panel.frame.set_wallet(Money.amount((state if state != null else _state()).cash()), Money.grouped(tokens))
+	if _info_panel is SocietyDialog:
+		_info_panel.shell.set_wallet(Money.amount((state if state != null else _state()).cash()), Money.grouped(tokens))
 	if _info_panel is PremiumShop:
 		if state == null:
 			state = _state()
@@ -1455,6 +1464,8 @@ func _close_info() -> void:
 			_hud.highlight_nav()
 			if not is_instance_valid(_market_panel) and not is_instance_valid(_panel):
 				_search_layer.show()
+		if _info_panel.get_meta("restore_search", false):
+			_search_layer.show()
 		_info_panel.hide()
 		_info_panel.queue_free()
 	_info_panel = null
@@ -1819,13 +1830,31 @@ func _switch_account() -> void:
 	get_tree().reload_current_scene()
 
 
-## Profil du joueur : identité, progression et performances économiques (extensible par sections).
+const PersonalProfile := preload("res://empire/ui/personal_profile.gd")
+var _avatar_pending := false
+
+
 func _open_profile() -> void:
 	_tut_flag("profile")
-	var st: GameState = _state()
+	var st := _state()
 	if not st.has_society():
 		_show_founding()
 		return
+	_close_info()
+	var profile := PersonalProfile.new()
+	_info_panel = profile
+	add_child(profile)
+	profile.closed.connect(_close_info)
+	profile.avatar_requested.connect(_open_avatar_picker)
+	profile.update_view(_profile_info(st))
+
+
+func _refresh_open_profile() -> void:
+	if _info_panel is PersonalProfile:
+		_info_panel.update_view(_profile_info(_state()))
+
+
+func _profile_info(st: GameState) -> Dictionary:
 	var rs: Ruleset = DataRegistry.ruleset
 	var cycles: int = 0
 	var lv_sum: int = 0
@@ -1843,58 +1872,33 @@ func _open_profile() -> void:
 		var q: int = st.stock(str((p as Dictionary)["id"]))
 		if q > 0:
 			stock_value += MarketRules.sale_cents(rs, st, SEED, str((p as Dictionary)["id"]), q)
-	var xp: int = int(st.society.get("xp", 0))
-	var need: int = rs.xp_to_next(st.level())
-	_close_info()
-	_info_panel = InfoPanel.new("Profil")
-	add_child(_info_panel)
-	_info_panel.closed.connect(_close_info)
-	var steps: Array = [{"label": "1", "items": ["Départ de ta société"], "state": "done" if st.level() > 1 else "current"}]
-	var cur_marked: bool = st.level() <= 1
-	for lv in range(2, rs.max_level() + 1):
-		var items: Array = []
-		for u in rs.unlocks_at(lv):
-			if not str(u).begins_with("Ventes +"):
-				items.append(str(u))
-		if items.is_empty():
-			continue
-		var state: String = "done"
-		if lv > st.level():
-			state = "todo"
-		elif not cur_marked and lv <= st.level():
-			state = "done"
-		steps.append({"label": str(lv), "items": items, "state": state})
-	# la pastille « courante » est le dernier palier atteint
-	for i in range(steps.size() - 1, -1, -1):
-		if str(steps[i]["state"]) == "done" and int(steps[i]["label"]) <= st.level():
-			steps[i]["state"] = "current"
-			break
-	var identity := {
-		"title": str(st.society.get("name", "")),
-		"bar": float(xp) / float(maxi(need, 1)),
-		"rows": [["Niveau", "%d / %d" % [st.level(), rs.levels.get("max_level", 50)]], ["Expérience", "%d / %d" % [xp, need]],
-			["Bonus de vente", "+%.1f %%" % (float(rs.sales_bonus_permille(st.level())) / 10.0)]]
-	}
+	var level := st.level()
+	var company := str(st.society.get("name", ""))
+	var username := company
 	if Authority.is_remote:
 		var remote := Authority.current as RemoteAuthority
-		identity.company_name = identity.title
-		identity.title = remote.profiles.get(remote.holding_id, {}).get("username", remote.username)
-		identity.rows.push_front(["Compagnie", identity.company_name])
-	else:
-		identity.company_name = identity.title
-	identity.logo = AvatarAtlas.texture(_avatar_index())
-	identity.buttons = [["avatar", "Changer d'avatar"]]
-	_info_panel.action_pressed.connect(func(id: String) -> void:
-		if id == "avatar":
-			_open_avatar_picker())
-	_info_panel.show_sections([
-		identity,
-		{"title": "Déblocages par niveau", "timeline": steps},
-		{"title": "Empire", "rows": [["Entreprises", str(st.enterprises.size())], ["Parcelles", str(st.owned_count())],
-			["Bâtiments", str(st.buildings.size())], ["Niveaux cumulés", str(lv_sum)], ["Employés", "%d / %d" % [st.employees.size(), rs.max_employees(st.level())]], ["Managers", str(mgrs)]]},
-		{"title": "Performance économique", "rows": [["Trésorerie", Money.format_short(st.cash())], ["Valeur du stock", Money.format_short(stock_value)],
-			["Fortune estimée", Money.format_short(st.cash() + stock_value)], ["Salaires", "%s / jour" % Money.format_short(wages)], ["Cycles de production", str(cycles)]]},
-	])
+		username = str(remote.profiles.get(remote.holding_id, {}).get("username", remote.username))
+	var steps: Array = [{"level": 1, "items": ["Départ de ta société"], "state": "done"}]
+	var current := 0
+	for lv in range(2, rs.max_level() + 1):
+		var items: Array = []
+		for entry in rs.unlocks_at(lv):
+			if not str(entry).begins_with("Ventes +"):
+				items.append(str(entry))
+		if items.is_empty():
+			continue
+		if lv <= level:
+			current = steps.size()
+		steps.append({"level": lv, "items": items, "state": "done" if lv <= level else "todo"})
+	steps[current].state = "current"
+	return {"cash_text": Money.amount(st.cash()), "tokens_text": Money.grouped(st.empire_tokens),
+		"identity": {"username": username, "company": company, "avatar": _avatar_index(), "level": level,
+			"max_level": rs.max_level(), "xp": int(st.society.get("xp", 0)), "need": rs.xp_to_next(level),
+			"bonus": ("+%.1f %%" % (float(rs.sales_bonus_permille(level)) / 10.0)).replace(".", ",")},
+		"empire": {"companies": st.enterprises.size(), "parcels": st.owned_count(), "buildings": st.buildings.size(),
+			"levels": lv_sum, "employees": st.employees.size(), "capacity": rs.max_employees(level), "managers": mgrs},
+		"economy": {"cash": st.cash(), "stock": stock_value, "fortune": st.cash() + stock_value, "wages": wages, "cycles": cycles},
+		"steps": steps}
 
 
 ## Avatar du joueur (1 à 100, 0 = aucun) : celui du compte en ligne, celui de la société en solo.
@@ -1905,27 +1909,35 @@ func _avatar_index() -> int:
 
 
 func _open_avatar_picker() -> void:
-	var picker := AvatarPicker.new()
-	get_tree().root.add_child(picker)
-	picker.open(_avatar_index())
-	picker.chosen.connect(_choose_avatar)
+	if not _info_panel is PersonalProfile or _avatar_pending or is_instance_valid(_info_panel.picker):
+		return
+	var picker: AvatarPicker = _info_panel.show_picker(_avatar_index(), Authority.is_remote, _hud_pseudo())
+	picker.chosen.connect(_choose_avatar.bind(picker))
 
 
-## Applique l'avatar choisi : compte en ligne (serveur) ou commande locale SetAvatar (solo), puis rafraîchit HUD et profil.
-func _choose_avatar(index: int) -> void:
-	if Authority.is_remote:
-		var r: Dictionary = await (Authority.current as RemoteAuthority).set_avatar(index)
-		if not bool(r.get("ok", false)):
-			_hud.toast("Avatar non modifié. Réessaie dans un instant.")
-			return
+func _choose_avatar(index: int, picker: AvatarPicker) -> void:
+	if _avatar_pending:
+		return
+	_avatar_pending = true
+	var source: GameAuthority = Authority.current
+	var ok: bool
+	if source is RemoteAuthority:
+		var result: Dictionary = await source.set_avatar(index)
+		ok = bool(result.get("ok", false))
 	else:
-		var res: CommandResult = Authority.current.submit(GameCommand.make("SetAvatar", {"avatar": index}))
-		if not res.accepted:
-			_hud.toast("Avatar non modifié.")
-			return
-	_hud.set_identity(_hud_pseudo(), index)
-	if _info_panel != null and is_instance_valid(_info_panel) and _info_panel.title_text() == "Profil":
-		_open_profile()
+		ok = source.submit(GameCommand.make("SetAvatar", {"avatar": index})).accepted
+	_avatar_pending = false
+	if source != Authority.current:
+		return
+	var message := "Avatar non modifié. Réessaie dans un instant." if Authority.is_remote else "Avatar non modifié."
+	if ok:
+		_hud.set_identity(_hud_pseudo(), _avatar_index())
+		if _info_panel is PersonalProfile:
+			_info_panel.update_view(_profile_info(_state()))
+	else:
+		_hud.toast(message)
+	if is_instance_valid(picker):
+		picker.finish_choice(ok, message)
 
 
 func _hud_pseudo() -> String:
@@ -1956,13 +1968,19 @@ func _offline_summary(rep: Dictionary) -> void:
 	_hud.show_modal("Pendant ton absence", "\n".join(lines), [["daily", "Continuer", UiTheme.GREEN]])
 
 
+func _reward_date() -> String:
+	if Authority.current is RemoteAuthority:
+		return Time.get_date_string_from_unix_time(int((Authority.current as RemoteAuthority).server_time_seconds()))
+	return Time.get_date_string_from_system()
+
+
 func _maybe_daily_prompt() -> void:
 	var st: GameState = _state()
-	if st.has_society() and str(st.society.get("last_claim", "")) != Time.get_date_string_from_system():
+	if st.has_society() and str(st.society.get("last_claim", "")) != _reward_date():
 		_hud.toast("Récompense du jour disponible : ouvre l'onglet Missions à droite !")
 
 
-## Missions (onglet flottant à droite) : pour l'instant la récompense quotidienne.
+## Calendrier et missions à récompense unique dans l’onglet flottant Missions.
 func _refresh_missions() -> void:
 	if _missions_dock == null:
 		return
@@ -1972,20 +1990,19 @@ func _refresh_missions() -> void:
 		return
 	_missions_dock.visible = true
 	var rs: Ruleset = DataRegistry.ruleset
-	var claimed: bool = str(st.society.get("last_claim", "")) == Time.get_date_string_from_system()
+	var claimed: bool = str(st.society.get("last_claim", "")) == _reward_date()
 	var streak: int = maxi(int(st.society.get("streak", 1)), 1)
 	var cur: int = (streak - 1) % rs.daily_days()
-	var rows: Array = []
-	for i in rs.daily_days():
-		var tx: String = "+%s · +%d XP%s" % [Money.format_short(rs.daily_cash_cents(i, st.level())), rs.daily_xp(i), " · énergie pleine" if rs.daily_refills_energy(i + 1) else ""]
-		var mark: String = ""
-		if i < cur or (i == cur and claimed):
-			mark = "✓ "
-		elif i == cur:
-			mark = "► "
-		rows.append([mark + "Jour %d" % (i + 1), tx])
-	var sections: Array = [{"title": "Récompense du jour (série : %d)" % streak, "rows": rows,
-		"buttons": [["claim", "Déjà récupérée" if claimed else "Récupérer", UiTheme.GREY if claimed else UiTheme.GREEN, claimed]]}]
+	if _info_panel is SocietyDialog and _info_panel.title_text() == "Récompenses quotidiennes":
+		var days := []
+		for i in rs.daily_days():
+			var state := 0 if i < cur or (i == cur and claimed) else (1 if i == cur else 2)
+			days.append({"cash": Money.format_short(rs.daily_cash_cents(i, st.level())), "xp": rs.daily_xp(i),
+				"energy": rs.daily_refills_energy(i + 1), "state": state, "label": ["✓ Récupéré", "Disponible", "À venir"][state]})
+		_info_panel.update_view({"cash": Money.amount(st.cash()), "tokens": Money.grouped(st.empire_tokens), "days": days,
+			"current": cur, "streak": streak, "error": _daily_error, "pending": _daily_wait})
+	var sections: Array = [{"title": "Récompenses quotidiennes", "rows": [["Série", str(streak)]],
+		"buttons": [["daily", "Voir le calendrier", UiTheme.BLUE, false]]}]
 	var pending: int = 0 if claimed else 1
 	var done_ids: Array = st.society.get("missions_done", [])
 	for m in rs.missions:   # missions à récompense unique (missions.json) : un employé gagné, jamais acheté
@@ -2020,7 +2037,12 @@ func _contract_panel(title: String) -> void:
 	if is_instance_valid(_info_panel):
 		back = _info_panel.ranking.context() if _info_panel.ranking != null else _info_panel.get_meta("rank_return", {})
 	_close_info()
-	_info_panel = InfoPanel.new(title)
+	if title in ["Contrats", "Récompenses quotidiennes"]:
+		_info_panel = SocietyDialog.new(title)
+		_info_panel.set_meta("restore_search", _search_layer.visible)
+		_search_layer.hide()
+	else:
+		_info_panel = InfoPanel.new(title)
 	add_child(_info_panel)
 	if not back.is_empty():
 		_info_panel.set_meta("rank_return", back)
@@ -2065,10 +2087,15 @@ func _open_contracts() -> void:
 				rows2.append(["Statut", "Terminé" if str(dd.get("end_reason", "")) == "done" else "Annulé · %s" % _reason_text(str(dd.get("end_reason", "")))])
 				rows2.append(["Livré au total", str(int(dd["delivered"]))])
 				sections.append({"title": "Contrat terminé · %s" % str(dd["partner"]), "rows": rows2})
+			(sections.back() as Dictionary).merge({"status": status, "seller": seller, "id": int(dd.id), "partner": dd.partner, "pid": pid,
+				"unit": Money.format_short(int(dd.unit_cents)), "delta": "%+d %% du cours" % ((ratio - 1000) / 10),
+				"amount": Money.format_short(int(dd.qty) * int(dd.unit_cents)), "once": dd.get("recurrence", "daily") == "once"})
 	if _info_panel == null or not is_instance_valid(_info_panel) or _info_panel.title_text() != "Contrats":
 		_contract_panel("Contrats")
+		_deal_error = ""
 		_info_panel.action_pressed.connect(_on_contract_action)
-	_info_panel.show_sections(sections)
+	_info_panel.update_view({"sections": sections, "cash": Money.amount(st.cash()), "tokens": Money.grouped(st.empire_tokens),
+		"pending": _deal_wait.duplicate(), "error": _deal_error})
 
 
 func _on_contract_action(id: String) -> void:
@@ -2084,9 +2111,18 @@ func _on_contract_action(id: String) -> void:
 	if cmd == null:
 		_open_contracts()
 		return
+	var deal_id := int(id.split(":")[1])
+	if _deal_wait.has(deal_id):
+		return
+	_deal_wait[deal_id] = true
+	_deal_error = ""
+	_open_contracts()
 	Authority.send(cmd, func(res: CommandResult) -> void:
-		_hud.toast(ok_text if res.accepted else (res.detail if not res.detail.is_empty() else _reason_text(res.reason_code)))
-		_open_contracts())
+		_deal_wait.erase(deal_id)
+		_deal_error = "" if res.accepted else (res.detail if not res.detail.is_empty() else _reason_text(res.reason_code))
+		_hud.toast(ok_text if res.accepted else _deal_error)
+		if _info_panel is SocietyDialog and _info_panel.title_text() == "Contrats":
+			_open_contracts())
 
 
 ## Social → fiche d'une société → Proposer un contrat : d'abord vendre ou acheter, puis la marchandise.
@@ -2125,19 +2161,37 @@ func _pick_deal_product(role: String, partner: String) -> void:
 
 
 func _on_mission_action(id: String) -> void:
+	if id == "daily":
+		_daily_error = ""
+		_contract_panel("Récompenses quotidiennes")
+		_info_panel.action_pressed.connect(_on_mission_action)
+		_refresh_missions()
+		return
 	if id.begins_with("claim:"):
 		Authority.send(GameCommand.make("ClaimMission", {"mission_id": id.substr(6)}), func(res: CommandResult) -> void:
 			_hud.toast("Employé offert : il rejoint ton équipe !" if res.accepted else (res.detail if not res.detail.is_empty() else _reason_text(res.reason_code)))
 			_refresh_missions())
 		return
-	if id != "claim":
+	if id != "claim" or _daily_wait or str(_state().society.get("last_claim", "")) == _reward_date():
 		_refresh_missions()
 		return
-	Authority.send(GameCommand.make("ClaimDaily", {"date": Time.get_date_string_from_system()}), func(res: CommandResult) -> void:
-		_hud.toast("Récompense récupérée !" if res.accepted else (res.detail if not res.detail.is_empty() else _reason_text(res.reason_code)))
+	_daily_wait = true
+	_daily_error = ""
+	_refresh_missions()
+	Authority.send(GameCommand.make("ClaimDaily", {"date": _reward_date()}), func(res: CommandResult) -> void:
+		_daily_wait = false
+		_daily_error = "" if res.accepted else (res.detail if not res.detail.is_empty() else _reason_text(res.reason_code))
+		_hud.toast("Récompense récupérée !" if res.accepted else _daily_error)
 		_refresh_missions())
 
 
+const SocietyDialog := preload("res://empire/ui/society_dialog.gd")
+var _daily_wait := false
+var _daily_error := ""
+var _deal_wait := {}
+var _deal_error := ""
+var _sale_wait := {}
+var _sale_errors := {}
 var _pending_deal: Dictionary = {}
 
 
@@ -2640,9 +2694,16 @@ func _refresh_management(st: GameState) -> void:
 			_emp_panel.refresh(_employees_info(st))
 
 func _refresh_panels(st: GameState) -> void:
+	if _info_panel is PersonalProfile:
+		if st.has_society():
+			_info_panel.update_view(_profile_info(st))
+		else:
+			_close_info()
 	_refresh_properties(st)
 	_refresh_management(st)
 	_refresh_public_sheet()
+	if _info_panel is SocietyDialog and _info_panel.title_text() == "Contrats":
+		_open_contracts()
 	if _market_panel != null and is_instance_valid(_market_panel):
 		_market_panel.refresh(_market_info(st))
 	if _emp_panel != null and is_instance_valid(_emp_panel):
@@ -3267,6 +3328,7 @@ func _product_sale_info(rs: Ruleset, st: GameState, pid: String) -> Dictionary:
 	var eid_m: int = StockRules.default_enterprise(rs, st, pid)
 	return {"id": pid, "name": pname, "stock": st.stock(pid), "ref_cents": cours, "tick_s": GameClock.tick_real_seconds(), "max_hours": rs.max_order_hours(), "speed_steps": rs.sales.get("price_speed_permille", []), "market_flow_milli": rs.market_flow_milli(pid), "market_quality": ProductionRules.sales_quality(rs, st, eid_m),
 		"market_revenue": ProductionRules.sales_revenue_permille(rs, st, eid_m), "ref_text": Money.format_short(cours) + " / u.", "max_unit": cours * ListingRules.MAX_PRICE_FACTOR,
+		"pending": _sale_wait.has(pid), "error": _sale_errors.get(pid, ""), "cash": Money.amount(st.cash()), "tokens": Money.grouped(st.empire_tokens),
 		"holders_text": _holders_text(st, pid), "channels": [m_ch, s_ch], "listings": listings, "sales": sales, "reserved_market": m_reserved, "reserved_shelf": s_reserved,
 		"channels_text": "Marché" + (" · Commerce" if compatible else "")}
 
@@ -3369,25 +3431,29 @@ func _listing_payload(pid: String, qty: int, unit: int) -> Dictionary:
 	return payload
 
 
+func _submit_product(obj: Object, pid: String, cmd: GameCommand, success: String) -> void:
+	if _sale_wait.has(pid):
+		return
+	_sale_wait[pid] = true
+	_sale_errors.erase(pid)
+	_refresh_panels(_state())
+	Authority.send(cmd, func(res: CommandResult) -> void:
+		_sale_wait.erase(pid)
+		if res.accepted:
+			if is_instance_valid(obj):
+				obj.call("reset_qty", pid)
+			_hud.toast(success)
+		else:
+			_sale_errors[pid] = res.detail if not res.detail.is_empty() else _sale_refusal_text(res.reason_code, pid)
+			_hud.toast(_sale_errors[pid])
+		_refresh_panels(_state()))
+
+
 func _wire_sale(obj: Object) -> void:
 	obj.connect("publish_pressed", func(pid: String, qty: int, unit: int) -> void:
-		Authority.send(GameCommand.make("ListProduct", _listing_payload(pid, qty, unit)), func(res: CommandResult) -> void:
-			if res.accepted:
-				_hud.toast("Annonce publiée : %d × %s à %s. Payé à chaque achat." % [qty, DataRegistry.ruleset.product_name(pid), Money.format_short(unit)])
-				if is_instance_valid(obj):
-					obj.call("reset_qty", pid)
-			else:
-				_hud.toast(_sale_refusal_text(res.reason_code, pid))
-				_refresh_panels(_state())))
+		_submit_product(obj, pid, GameCommand.make("ListProduct", _listing_payload(pid, qty, unit)), "Annonce publiée · paiement à chaque achat"))
 	obj.connect("shelve_pressed", func(pid: String, parcel_id: int, building_id: int, line: int, qty: int, unit: int) -> void:
-		Authority.send(GameCommand.make("StartSale", {"parcel_id": parcel_id, "building_id": building_id, "line": line, "product": pid, "qty": qty, "unit_cents": unit}), func(res2: CommandResult) -> void:
-			if res2.accepted:
-				_hud.toast("Vente lancée : %d × %s" % [qty, DataRegistry.ruleset.product_name(pid)])
-				if is_instance_valid(obj):
-					obj.call("reset_qty", pid)
-			else:
-				_hud.toast(_sale_refusal_text(res2.reason_code, pid))
-				_refresh_panels(_state())))
+		_submit_product(obj, pid, GameCommand.make("StartSale", {"parcel_id": parcel_id, "building_id": building_id, "line": line, "product": pid, "qty": qty, "unit_cents": unit}), "Produit mis en rayon"))
 	obj.connect("cancel_listing_pressed", func(lid: int) -> void: _send("CancelListing", {"listing_id": lid}, "Annonce retirée : le reliquat est revenu en stock"))
 	obj.connect("relist_pressed", _ask_relist)
 	obj.connect("cancel_sale_pressed", func(parcel_id: int, building_id: int, line: int) -> void:

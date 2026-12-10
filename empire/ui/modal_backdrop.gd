@@ -5,10 +5,11 @@ signal dismissed
 
 const BlueprintPaper := preload("res://empire/ui/blueprint_paper.gd")
 
+var blueprint_border := true
 var panel: Control:
 	set(value):
 		panel = value
-		if value != null:
+		if value != null and blueprint_border:
 			BlueprintPaper.frame(value)
 var _tracking := false
 var _dragged := false

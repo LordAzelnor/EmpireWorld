@@ -18,6 +18,11 @@ var _draft: Dictionary = {}
 var _lock: Dictionary = {}
 var _qty_edit: LineEdit
 var _unit_edit: LineEdit
+const M := preload("res://empire/ui/screen_modal.gd")
+var shell: ScreenModal
+var return_to_products: Callable
+var _gross: Label
+var _fees: Label
 var _total: Label
 var _hint: Label
 var _err: Label
@@ -33,7 +38,7 @@ static func parse_cents(text: String) -> int:
 	if s == "":
 		return -1
 	var parts: PackedStringArray = s.split(".")
-	if parts.size() > 2 or not parts[0].is_valid_int() or parts[0].begins_with("-") or parts[0].begins_with("+"):
+	if parts.size() > 2 or parts[0].length() > 15 or not parts[0].is_valid_int() or parts[0].begins_with("-") or parts[0].begins_with("+"):
 		return -1
 	var frac: String = parts[1] if parts.size() == 2 else ""
 	if frac.length() > 2 or (frac != "" and not frac.is_valid_int()) or frac.begins_with("-") or frac.begins_with("+"):
@@ -106,8 +111,8 @@ func _channel(id: String) -> Dictionary:
 	return {"id": id, "ok": false, "reason": "", "name": id}
 
 
-func _lbl(text: String, d: int, c: int, color: Color = UiTheme.A_TEXT, bold: bool = false) -> Label:
-	var l: Label = UiTheme.a_label(text, UiTheme.fs(d, c), color, bold)
+func _lbl(text: String, d: int, _c: int, color: Color = UiTheme.A_TEXT, bold: bool = false) -> Label:
+	var l := M.text(text, clampi(d - 3, 16, 27), color, "semi" if bold else "regular")
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	return l
@@ -117,7 +122,8 @@ func _btn(text: String, role: String, cb: Callable) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.custom_minimum_size = Vector2(0, UiTheme.tap())
-	UiTheme.atlas_button(b, role, UiTheme.tap(), UiTheme.fs(22, 12))
+	M.style_button(b, role, 16)
+	b.custom_minimum_size = Vector2(M.rc(44), M.rc(44))
 	b.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	b.pressed.connect(func() -> void:
 		_draft["focus"] = ""
@@ -127,7 +133,7 @@ func _btn(text: String, role: String, cb: Callable) -> Button:
 
 func _card() -> PanelContainer:
 	var c := PanelContainer.new()
-	c.add_theme_stylebox_override("panel", UiTheme.a_box(UiTheme.A_BG, UiTheme.A_BORDER, 0, 4, UiTheme.sp(8) if UiTheme.compact_mode() else 14))
+	c.add_theme_stylebox_override("panel", M.box(M.BAR, M.LINE, 9, 12, 8))
 	c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	return c
 
@@ -136,43 +142,63 @@ func _edit(text: String, numeric_kind: int) -> LineEdit:
 	var e := LineEdit.new()
 	e.text = text
 	e.custom_minimum_size = Vector2(0, UiTheme.tap())
+	e.custom_minimum_size = Vector2(M.r(50), M.rc(44))
 	e.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	e.virtual_keyboard_type = numeric_kind as LineEdit.VirtualKeyboardType
 	e.select_all_on_focus = false
-	e.add_theme_font_size_override("font_size", UiTheme.fs(24, 13))
+	e.add_theme_stylebox_override("normal", M.box(M.CARD, M.LINE, 5, 6, 0))
+	e.add_theme_font_size_override("font_size", M.fs(20))
+	e.add_theme_font_override("font", M.POPPINS)
 	e.add_theme_color_override("font_color", UiTheme.A_TEXT)
 	e.add_theme_color_override("caret_color", UiTheme.A_ACTION)
-	e.add_theme_stylebox_override("normal", UiTheme.a_box(UiTheme.A_PANEL, UiTheme.A_BORDER, 0, 4, 10))
-	var f: StyleBoxFlat = UiTheme.a_box(UiTheme.A_PANEL, UiTheme.A_FOCUS, 0, 4, 10)
+	var f := M.box(M.CARD, M.GOLD_EDGE, 5, 6, 0)
 	f.set_border_width_all(2)
 	e.add_theme_stylebox_override("focus", f)
 	return e
 
 
 func _build() -> void:
-	var comp: bool = UiTheme.compact_mode()
-	var info: Dictionary = _info
+	if shell:
+		shell.clear_footer()
+		shell.set_footer_visible(false)
+	var info := _info
 	var head := HBoxContainer.new()
 	add_child(head)
-	var title: Label = _lbl(str(info["name"]), 30, 16, UiTheme.A_TEXT, true)
-	var cap := ProductPortrait.caption(str(info.id), title, UiTheme.fs(44, 24))
-	cap.size_flags_horizontal = Control.SIZE_EXPAND_FILL   # sans cela le nom (à retour à la ligne) se réduit à une lettre
+	if return_to_products.is_valid():
+		head.add_child(_btn("‹ Produits", "secondary", return_to_products))
+	var title := M.text(info.name, 28, M.TEXT, "serif")
+	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	title.tooltip_text = str(info.name)
+	var cap := HBoxContainer.new()
+	cap.add_child(ProductPortrait.make(info.id, M.r(42)))
+	cap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(cap)
-	var stock_chip: Label = UiTheme.a_label("Disponible au total : %d" % int(info["stock"]), UiTheme.fs(22, 12), UiTheme.A_ACTION, true)
-	head.add_child(stock_chip)
-	var chans: PackedStringArray = PackedStringArray()
-	for c in info["channels"]:
-		var cd: Dictionary = c
-		chans.append(str(cd["name"]) + ("" if bool(cd["compatible"]) else " (non accepté)"))
-	add_child(_lbl("Cours %s · canaux : %s" % [str(info["ref_text"]), ", ".join(chans)], 20, 11, UiTheme.A_SOFT))
-	if str(info.get("holders_text", "")) != "":
-		add_child(_lbl("Par entrepôt : %s" % str(info["holders_text"]), 20, 11, UiTheme.A_SOFT))
-	if int(info["stock"]) <= 0:
-		add_child(_lbl("Aucun stock disponible : les quantités déjà en annonce ou en rayon sont réservées.", 20, 11, UiTheme.A_WARN))
-	# canaux
+	var name_box := VBoxContainer.new()
+	name_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cap.add_child(name_box)
+	name_box.add_theme_constant_override("separation", 0)
+	name_box.add_child(title)
+	name_box.add_child(M.text(str(info.ref_text), 16, M.SOFT))
+	var stock_box := VBoxContainer.new()
+	stock_box.add_theme_constant_override("separation", 0)
+	head.add_child(stock_box)
+	stock_box.add_child(M.text("Stock disponible", 15, M.SOFT))
+	var stock_chip := M.text("%d unités" % int(info.stock), 24, M.GOLD, "semi")
+	stock_chip.tooltip_text = str(info.get("holders_text", ""))
+	stock_box.add_child(stock_chip)
+	if int(info.stock) <= 0:
+		add_child(_lbl("Aucun stock disponible. Les unités en vente sont réservées.", 20, 12, M.ORANGE))
+	var columns := HBoxContainer.new()
+	columns.add_theme_constant_override("separation", M.r(12))
+	add_child(columns)
+	var left := _card()
+	left.size_flags_stretch_ratio = 1.3
+	columns.add_child(left)
+	var form := VBoxContainer.new()
+	left.add_child(form)
+	form.add_child(M.text("Mettre en vente", 23, M.TEXT, "semi"))
 	var seg := HBoxContainer.new()
-	seg.add_theme_constant_override("separation", UiTheme.sp(6) if comp else 10)
-	add_child(seg)
+	form.add_child(seg)
 	var cur: String = str(_draft["chan"])
 	for cid in ["market", "shelf"]:
 		var cd2: Dictionary = _channel(cid)
@@ -182,15 +208,22 @@ func _build() -> void:
 			_draft["chan"] = id2
 			_rebuild())
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		if cur == id2:
+			M.style_selected(b)
 		b.disabled = not _lock.is_empty() and id2 == "market"
 		seg.add_child(b)
 	var ch: Dictionary = _channel(cur)
 	if not bool(ch["ok"]):
 		var warn: PanelContainer = _card()
 		warn.add_child(_lbl("%s indisponible : %s" % [str(ch["name"]), str(ch["reason"])], 21, 12, UiTheme.A_WARN))
-		add_child(warn)
+		form.add_child(warn)
+		if shell:
+			shell.set_footer_visible(true)
+			shell.set_status(str(ch.reason))
+			var blocked := shell.add_footer_button("Mettre en rayon" if cur == "shelf" else "Publier l'annonce", "primary", func() -> void: pass)
+			blocked.disabled = true
 	else:
-		_build_form(ch)
+		_build_form(ch, columns, form)
 	_build_tracking(_info["listings"], _info["sales"])
 	if show_flow:
 		add_child(_btn("Voir la vue des flux", "secondary", func() -> void: flow_pressed.emit(str(_info["id"]))))
@@ -198,21 +231,30 @@ func _build() -> void:
 
 func _rebuild() -> void:
 	for c in get_children():
+		remove_child(c)
 		c.queue_free()
 	_qty_edit = null
 	_unit_edit = null
 	_build()
 
 
-func _build_form(ch: Dictionary) -> void:
-	var comp: bool = UiTheme.compact_mode()
+func _amount_row(parent: Control, caption: String) -> Label:
+	var row := HBoxContainer.new()
+	parent.add_child(row)
+	row.add_child(_lbl(caption, 20, 12, M.SOFT))
+	var value := _lbl("", 21, 12, M.TEXT, true)
+	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	row.add_child(value)
+	return value
+
+
+func _build_form(ch: Dictionary, columns: HBoxContainer, v: VBoxContainer) -> void:
 	var is_shelf: bool = str(ch["id"]) == "shelf"
-	var box: PanelContainer = _card()
-	add_child(box)
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", UiTheme.sp(5) if comp else 10)
-	box.add_child(v)
-	v.add_child(_lbl(str(ch["help"]), 20, 11, UiTheme.A_SOFT))
+	var estimate := _card()
+	columns.add_child(estimate)
+	var summary := VBoxContainer.new()
+	estimate.add_child(summary)
+	summary.add_child(M.text("Revenu estimé", 23, M.TEXT, "semi"))
 	var max_qty: int = int(_info["stock"])
 	if is_shelf:
 		v.add_child(_lbl("Rayon (bâtiment et emplacement)", 20, 11, UiTheme.A_SOFT, true))
@@ -247,7 +289,7 @@ func _build_form(ch: Dictionary) -> void:
 				max_qty = mini(max_qty, int(td["capacity_free"]))
 				v.add_child(_lbl("Capacité libre dans ce commerce : %d" % int(td["capacity_free"]), 19, 11, UiTheme.A_SOFT))
 	var fields := HBoxContainer.new()
-	fields.add_theme_constant_override("separation", UiTheme.sp(8) if comp else 14)
+	fields.add_theme_constant_override("separation", M.r(10))
 	v.add_child(fields)
 	var qv := VBoxContainer.new()
 	qv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -257,11 +299,13 @@ func _build_form(ch: Dictionary) -> void:
 	_qty_edit.text_changed.connect(func(t: String) -> void:
 		_draft["qty"] = t
 		_update())
-	qv.add_child(_qty_edit)
+	var qvrow := HBoxContainer.new()
+	qv.add_child(qvrow)
+	qvrow.add_child(_qty_edit)
 	var mx: Button = _btn("Tout", "secondary", func() -> void:
 		_draft["qty"] = str(maxi(max_qty, 0))
 		_rebuild())
-	qv.add_child(mx)
+	qvrow.add_child(mx)
 	var pv := VBoxContainer.new()
 	pv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	fields.add_child(pv)
@@ -270,27 +314,36 @@ func _build_form(ch: Dictionary) -> void:
 	_unit_edit.text_changed.connect(func(t: String) -> void:
 		_draft["unit"] = t
 		_update())
-	pv.add_child(_unit_edit)
+	var pvrow := HBoxContainer.new()
+	pv.add_child(pvrow)
+	pvrow.add_child(_unit_edit)
 	var rb: Button = _btn("Au cours", "secondary", func() -> void:
 		_draft["unit"] = cents_text(int(_info["ref_cents"]))
 		_rebuild())
-	pv.add_child(rb)
+	pvrow.add_child(rb)
 	_hint = _lbl("", 19, 11, UiTheme.A_SOFT)
 	v.add_child(_hint)
-	var tot := BoxContainer.new()
-	tot.vertical = comp
-	v.add_child(tot)
-	var tl: Label = _lbl("Tu encaisseras (bonus compris)", 22, 12, UiTheme.A_TEXT)
-	tot.add_child(tl)
-	_total = _lbl("—", 30, 16, UiTheme.A_ACTION, true)
-	tot.add_child(_total)
-	_flow = _lbl("", 19, 11, UiTheme.A_SOFT)
-	v.add_child(_flow)
-	_err = _lbl("", 19, 11, UiTheme.A_WARN)
+	v.add_child(_lbl(str(ch.help), 18, 11, M.SOFT))
+	if not str(_info.get("holders_text", "")).is_empty():
+		v.add_child(_lbl("Par entrepôt · %s" % _info.holders_text, 17, 11, M.SOFT))
+	_gross = _amount_row(summary, "Montant brut")
+	_fees = _amount_row(summary, "Bonus du commerce" if is_shelf else "Frais de vente")
+	summary.add_child(M.rule())
+	summary.add_child(M.text("Net estimé", 17, M.SOFT))
+	_total = _lbl("—", 30, 16, M.GOLD, true)
+	summary.add_child(_total)
+	_flow = _lbl("", 19, 11, M.SOFT)
+	summary.add_child(_flow)
+	_err = _lbl("", 19, 11, M.ORANGE)
 	v.add_child(_err)
-	_go = _btn("Mettre en rayon" if is_shelf else "Publier l'annonce", "primary", _submit)
+	var action := "Mettre en rayon" if is_shelf else "Publier l'annonce"
+	if shell:
+		shell.set_footer_visible(true)
+		_go = shell.add_footer_button(action, "primary", _submit)
+	else:
+		_go = _btn(action, "primary", _submit)
+		add_child(_go)
 	_go.set_meta("tut", "publish")
-	v.add_child(_go)
 	_update()
 
 
@@ -300,12 +353,14 @@ func validate() -> Dictionary:
 	var is_shelf: bool = str(ch["id"]) == "shelf"
 	var max_qty: int = int(_info["stock"])
 	var tgt: Dictionary = {}
+	if not bool(ch.ok):
+		return {"ok": false, "msg": str(ch.reason)}
 	if is_shelf:
 		var key: String = str(_draft.get("target", ""))
 		for t in ch["targets"]:
 			if "%d:%d" % [int((t as Dictionary)["building_id"]), int((t as Dictionary)["line"])] == key:
 				tgt = t
-		if tgt.is_empty():
+		if tgt.is_empty() or not bool(tgt.free):
 			return {"ok": false, "msg": "Choisis un rayon libre."}
 		max_qty = mini(max_qty, int(tgt["capacity_free"]))
 	var qt: String = str(_draft.get("qty", "")).strip_edges()
@@ -347,11 +402,15 @@ func _update() -> void:
 			rate = int(_info["market_flow_milli"]) * int(_info["market_quality"]) / 1000 * _speed_pm(pm0) / 1000
 			rev_pm = int(_info["market_revenue"])
 		var gross := int(r["qty"]) * int(r["unit"])
-		_total.text = Money.format_short(gross * rev_pm / 1000) if is_shelf else TradeRules.quote_text(TradeRules.settlement(get_node("/root/DataRegistry").ruleset, gross), false)
+		var settlement := TradeRules.settlement(get_node("/root/DataRegistry").ruleset, gross)
+		var net := gross * rev_pm / 1000 if is_shelf else int(settlement.credit)
+		_gross.text = Money.format_short(gross)
+		_fees.text = Money.format_short(net - gross if is_shelf else -int(settlement.seller_fee))
+		_total.text = Money.format_short(net)
 		if rate > 0:
 			var mh: int = int(ceil(float(int(r["qty"])) * 1000.0 * 1000.0 / float(rate)))   # millièmes d'heure de jeu pour tout écouler
 			var real_t: String = ProductionRules.real_text(ProductionRules.real_seconds(mh, float(_info.get("tick_s", 150.0)))).replace(".", ",")
-			_flow.text = ("Durée : %s" % real_t) if is_shelf else ("≈ %s u. / h · écoulé en ≈ %s" % [str(snappedf(float(rate) / 1000.0, 0.1)).replace(".", ","), real_t])
+			_flow.text = "≈ %s u. / h de jeu · écoulé en ≈ %s" % [str(snappedf(float(rate) / 1000.0, 0.1)).replace(".", ","), real_t]
 			_flow.add_theme_color_override("font_color", UiTheme.A_SOFT)
 		else:
 			_flow.text = "À ce prix plus personne n'achète : baisse-le pour écouler la quantité."
@@ -367,14 +426,23 @@ func _update() -> void:
 			txt += " · le bonus de vente s'ajoute à l'encaissement"
 		_hint.text = txt
 	else:
+		_gross.text = "—"
+		_fees.text = "—"
 		_total.text = "—"
 		_flow.text = ""
 		_err.text = str(r["msg"])
 		_hint.text = ""
-	_go.disabled = not bool(r["ok"])
+	if not str(_info.get("error", "")).is_empty():
+		_err.text = _info.error
+	_err.visible = not _err.text.is_empty()
+	_go.disabled = not bool(r.ok) or bool(_info.get("pending", false))
+	if shell:
+		shell.set_status("Envoi en cours…" if _info.get("pending", false) else ("%s unités · %s ducats / unité\nLe paiement intervient lors des ventes." % [_draft.qty, _draft.unit]))
 
 
 func _submit() -> void:
+	if bool(_info.get("pending", false)) or _go.disabled:
+		return
 	var r: Dictionary = validate()
 	if not bool(r["ok"]):
 		_update()
