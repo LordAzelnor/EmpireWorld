@@ -4,126 +4,235 @@ extends Control
 ## société avec la vente des produits. Aucun état de jeu ici : il affiche le dictionnaire donné
 ## par main.gd (refresh) et émet des signaux.
 
-const BlueprintPaper := preload("res://empire/ui/blueprint_paper.gd")
+const S := preload("res://empire/ui/management_style.gd")
 
 signal closed()
 signal sell_pressed(product_id: String)
 signal locate_pressed(parcel_id: int)
-signal sell_from_pressed(enterprise_id: int, product_id: String)   # vente lancée depuis l'entrepôt d'une entreprise
-
-var _box: VBoxContainer
-var _cash_label: Label
-var _scroll: ScrollContainer
-var _focus: Dictionary = {}          # {eid, product} : entrepôt et produit à mettre en évidence (recherche)
-var _focus_nodes: Dictionary = {}    # eid -> carte de l'entrepôt
-
-
+signal sell_from_pressed(enterprise_id: int, product_id: String)
 signal tab_requested(tab: String)
 signal inventory_requested(eid: int, product: String)
 
 var finance: bool
 var tab := ""
+var location_slot := -1
 var report: FinanceReport
-var _employees: EmployeesPanel
+var _wallet: HBoxContainer
+var _company_scroll: ScrollContainer
+var _staff_scroll: ScrollContainer
+var _box: VBoxContainer
+var _token_label: Label
+var _cash_label: Label
+var _scroll: ScrollContainer
+var _focus: Dictionary = {}
+var _focus_nodes: Dictionary = {}
 var _tabs: Dictionary = {}
-var _positions := {}
 var _info: Dictionary = {}
 var _body := VBoxContainer.new()
+
 
 func _init(is_finance: bool = false) -> void:
 	finance = is_finance
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if not finance:
+		_build_management()
+		return
+	_build_finance()
+
+
+func _build_finance() -> void:
 	var dim := ModalBackdrop.new()
-	dim.dismissed.connect(closed.emit)
-	dim.color = Color(0.03, 0.06, 0.12, 0.72)
+	dim.color = ScreenModal.INK
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.dismissed.connect(closed.emit)
 	add_child(dim)
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	center.offset_top = UiTheme.modal_top()
-	add_child(center)
-	var card := PanelContainer.new()
-	dim.panel = card
-	card.add_theme_stylebox_override("panel", UiTheme.a_box(UiTheme.A_PANEL, UiTheme.A_BORDER, 0, 3, UiTheme.sp(6)))
-	center.add_child(card)
-	var outer := VBoxContainer.new()
-	var dims := UiTheme.window_size()
-	outer.custom_minimum_size.x = UiTheme.sp(clampf(dims.x - 156, 250, 760)) if UiTheme.compact_mode() and dims.x > dims.y else UiTheme.modal_w(1150)
-	outer.add_theme_constant_override("separation", UiTheme.sp(4))
-	card.add_child(outer)
-	var top := HBoxContainer.new()
-	outer.add_child(top)
-	top.add_child(UiIcon.make(UiIcon.Kind.CHART if finance else UiIcon.Kind.FACTORY, UiTheme.fs(48, 20)))
-	var title := UiTheme.a_label("Finance" if finance else "Entreprises", UiTheme.fs(32, 14), UiTheme.TEXT, true)
-	top.add_child(title)
-	var group := ButtonGroup.new()
-	var tabs := {"evolution":"Évolution", "stocks":"Mes stocks"} if finance else {"companies":"Entreprises", "employees":"Employés"}
-	for key: String in tabs:
-		var b := Button.new()
-		b.text = tabs[key]
-		b.toggle_mode = true
-		b.button_group = group
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		UiTheme.management_tab(b)
-		b.pressed.connect(func() -> void: tab_requested.emit(key))
+	var frame := S.panel(ScreenModal.BODY, ScreenModal.GOLD_EDGE, 8, 1, 1)
+	frame.clip_contents = true
+	dim.panel = frame
+	add_child(frame)
+	var stack := S.col(0)
+	frame.add_child(stack)
+	var bar := S.panel(ScreenModal.BAR, ScreenModal.LINE, 5, 12, 3)
+	stack.add_child(bar)
+	var top := S.row(8)
+	bar.add_child(top)
+	var identity := S.row(8)
+	S.expand(identity)
+	top.add_child(identity)
+	var icon := S.panel(ScreenModal.RAISED, ScreenModal.GOLD_EDGE, 4, 4, 4)
+	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	identity.add_child(icon)
+	var chart_icon := UiIcon.make(UiIcon.Kind.CHART, 20 * S.D)
+	chart_icon.modulate = ScreenModal.GOLD
+	icon.add_child(chart_icon)
+	identity.add_child(S.label("Finance", 24, ScreenModal.TEXT, ScreenModal.PLAYFAIR))
+	var tabs := S.panel(ScreenModal.CARD, ScreenModal.LINE, 5, 3, 0)
+	tabs.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	top.add_child(tabs)
+	var switches := S.row(2)
+	tabs.add_child(switches)
+	for key: String in ["evolution", "stocks"]:
+		var b := S.button("Évolution" if key == "evolution" else "Mes stocks", tab_requested.emit.bind(key), "tab")
 		if key == "stocks":
 			b.set_meta("tut", "tab_stocks")
 		_tabs[key] = b
-		top.add_child(b)
-	var close := Button.new()
+		switches.add_child(b)
+	var balances := S.row(6)
+	S.expand(balances)
+	balances.alignment = BoxContainer.ALIGNMENT_END
+	top.add_child(balances)
+	_cash_label = _finance_balance(balances, ScreenModal.DUCAT, "Ducats")
+	_token_label = _finance_balance(balances, ScreenModal.TOKEN, "Jetons d’Empire")
+	var close := S.button("×", closed.emit)
+	close.add_theme_font_size_override("font_size", 19 * S.D)
+	S.header_target(close)
 	close.accessibility_name = "Fermer"
-	close.text = "×"
-	close.custom_minimum_size.x = UiTheme.tap()
-	UiTheme.atlas_button(close, "secondary", UiTheme.tap(), UiTheme.fs(26, 16))
-	close.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	close.set_meta("tut", "panel_close")
-	close.pressed.connect(closed.emit)
-	top.add_child(close)
-	_scroll = ScrollContainer.new()
-	UiTheme.touch_scroll(_scroll)
-	_scroll.custom_minimum_size.y = UiTheme.sp(clampf(dims.y - 135, 120, 330)) if UiTheme.compact_mode() else 620.0
-	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	outer.add_child(_scroll)
-	_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	balances.add_child(close)
+	var body := S.panel(ScreenModal.BODY, Color.TRANSPARENT, 0, 12, 10)
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	stack.add_child(body)
+	report = FinanceReport.new()
+	body.add_child(report)
+	_scroll = S.scroll()
+	body.add_child(_scroll)
+	S.expand(_body)
 	_scroll.add_child(_body)
-	_box = VBoxContainer.new()
-	_box.add_theme_constant_override("separation", 14)
+	_box = S.col(5)
 	_body.add_child(_box)
-	if not finance:
-		BlueprintPaper.illustration(_scroll, _body, BlueprintPaper.WORKS, _box)
-	_cash_label = UiTheme.a_label("", UiTheme.fs(24, 13), UiTheme.GOLD)
-	_body.add_child(_cash_label)
-	_body.move_child(_cash_label, 0)
-	if finance:
-		report = FinanceReport.new()
-		_body.add_child(report)
-	select_tab("evolution" if finance else "companies")
 	UiTheme.mobile_fit(_box)
+	var layout := S.layout.bind(self, frame, Vector2(1180, 630))
+	resized.connect(layout)
+	frame.minimum_size_changed.connect(layout, CONNECT_DEFERRED)
+	layout.call()
+	select_tab("evolution")
+
+
+func _finance_balance(parent: Control, texture: Texture2D, currency: String) -> Label:
+	var card := S.panel(ScreenModal.CARD, ScreenModal.LINE, 5, 6, 3)
+	card.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	parent.add_child(card)
+	var pair := S.row(4)
+	card.add_child(pair)
+	pair.add_child(S.picture(texture, 16))
+	var value := S.label("", 12, ScreenModal.TEXT, ScreenModal.POPPINS_SEMI)
+	value.accessibility_name = currency
+	pair.add_child(value)
+	return value
+
+
+func update_wallet(cash: int, tokens: int) -> void:
+	_cash_label.text = Money.amount(cash)
+	_token_label.text = Money.grouped(tokens)
+
+
+func _build_management() -> void:
+	var dim := ModalBackdrop.new()
+	dim.color = Color(ScreenModal.INK, 0.96)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.dismissed.connect(closed.emit)
+	add_child(dim)
+	var frame := S.panel(ScreenModal.INK, ScreenModal.LINE, 8, 1, 1)
+	frame.clip_contents = true
+	dim.panel = frame
+	add_child(frame)
+	var stack := S.col(0)
+	frame.add_child(stack)
+	var bar := S.panel(ScreenModal.BAR, Color.TRANSPARENT, 6, 12, 3)
+	stack.add_child(bar)
+	var top := S.row(10)
+	bar.add_child(top)
+	top.add_child(UiIcon.make(UiIcon.Kind.FACTORY, 26 * S.D))
+	var serif := FontVariation.new()
+	serif.base_font = ScreenModal.PLAYFAIR
+	serif.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): 650}
+	top.add_child(S.label("Entreprises", 25, ScreenModal.TEXT, serif))
+	var tabs := S.panel(ScreenModal.CARD, ScreenModal.LINE, 6, 3, 3)
+	tabs.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	top.add_child(tabs)
+	var switches := S.row(4)
+	tabs.add_child(switches)
+	var group := ButtonGroup.new()
+	for key: String in ["companies", "employees"]:
+		var b := S.button("Entreprises" if key == "companies" else "Employés", tab_requested.emit.bind(key), "tab")
+		b.toggle_mode = true
+		b.button_group = group
+		_tabs[key] = b
+		switches.add_child(b)
+	var spacer := Control.new()
+	S.expand(spacer)
+	top.add_child(spacer)
+	_wallet = S.row(5)
+	top.add_child(_wallet)
+	_wallet.add_child(S.picture(ScreenModal.DUCAT, 20))
+	_cash_label = S.label("", 14, ScreenModal.GOLD, ScreenModal.POPPINS_SEMI)
+	_wallet.add_child(_cash_label)
+	var close := S.button("×", closed.emit)
+	close.add_theme_font_size_override("font_size", 20 * S.D)
+	close.accessibility_name = "Fermer"
+	S.header_target(close)
+	close.set_meta("tut", "panel_close")
+	top.add_child(close)
+	_company_scroll = _management_scroll(stack, _body)
+	_scroll = _company_scroll
+	_box = S.col(8)
+	_body.add_child(_box)
+	var layout := S.layout.bind(self, frame, Vector2(1060, 580))
+	resized.connect(layout)
+	frame.minimum_size_changed.connect(layout, CONNECT_DEFERRED)
+	layout.call()
+	select_tab("companies")
+
+func _management_scroll(stack: Node, content: Control) -> ScrollContainer:
+	var sc := S.scroll()
+	stack.add_child(sc)
+	var pad := S.panel(ScreenModal.INK, Color.TRANSPARENT, 6, 12, 10)
+	S.expand(pad)
+	sc.add_child(pad)
+	pad.add_child(content)
+	return sc
+
 
 func attach_employees(page: EmployeesPanel) -> void:
-	_employees = page
-	_body.add_child(page)
-	page.visible = tab == "employees"
+	_staff_scroll = _management_scroll(_company_scroll.get_parent(), page)
+	_staff_scroll.visible = tab == "employees"
 
 func select_tab(id: String) -> void:
 	if not _tabs.has(id) or tab == id:
 		return
-	_positions[tab] = _scroll.scroll_vertical
+	if not finance:
+		tab = id
+		for key: String in _tabs:
+			S.skin(_tabs[key], "gold" if key == id else "tab")
+			S.header_target(_tabs[key])
+			(_tabs[key] as Button).set_pressed_no_signal(key == id)
+		_wallet.visible = id == "companies"
+		_company_scroll.visible = id == "companies"
+		if _staff_scroll != null:
+			_staff_scroll.visible = id == "employees"
+		_scroll = _company_scroll if id == "companies" else _staff_scroll
+		return
 	tab = id
-	(_tabs[id] as Button).set_pressed_no_signal(true)
-	_box.visible = tab in ["companies", "stocks"]
-	_cash_label.visible = tab == "companies"
-	if report != null:
-		report.visible = tab == "evolution"
-	if _employees != null:
-		_employees.visible = tab == "employees"
-	_scroll.set_deferred("scroll_vertical", int(_positions.get(tab, 0)))
+	for key: String in _tabs:
+		var b: Button = _tabs[key]
+		S.skin(b, "tab")
+		S.header_target(b)
+		if key == id:
+			for state: String in ["normal", "hover", "pressed"]:
+				var face: StyleBoxFlat = b.get_theme_stylebox(state)
+				face.bg_color = ScreenModal.RAISED
+				face.border_color = ScreenModal.GOLD
+				face.border_width_bottom = 2 * S.D
+			b.add_theme_color_override("font_color", ScreenModal.GOLD)
+	_scroll.visible = id == "stocks"
+	report.visible = id == "evolution"
+
 
 ## info = { cash_text, enterprises: [{name, family, color, parcel_count, buildings: [{name, status,
 ## ratio, parcel_id}]}], stock: [{id, name, qty, price_text, value_text}] }
 func refresh(info: Dictionary) -> void:
-	_cash_label.text = str(info.get("cash_text", ""))
+	if not finance:
+		_cash_label.text = str(info.get("cash_amount", info.get("cash_text", "")))
 	if _info == info:
 		return
 	_info = info.duplicate(true)
@@ -131,6 +240,10 @@ func refresh(info: Dictionary) -> void:
 		_box.remove_child(c)
 		c.queue_free()
 	_focus_nodes.clear()
+	if not finance:
+		_box.add_child(S.label("Mes entreprises", 15, ScreenModal.TEXT, ScreenModal.POPPINS_SEMI))
+		if info.get("enterprises", []).is_empty():
+			_box.add_child(S.label("Aucune entreprise.", 12, ScreenModal.SOFT))
 	for e in info.get("enterprises", []):
 		_box.add_child(_enterprise_stock(e) if finance else _enterprise_card(e))
 	if finance:
@@ -152,9 +265,11 @@ func focus_stock(eid: int, product_id: String) -> void:
 
 func focus_company(eid: int) -> void:
 	await get_tree().process_frame
+	if not is_inside_tree() or tab != "companies":
+		return
 	var card := _box.get_node_or_null("Company%d" % eid)
 	if card:
-		_scroll.ensure_control_visible(card)
+		_scroll.ensure_control_visible(card.find_child("CompanyHeading", true, false))
 
 func _card(color: Color) -> PanelContainer:
 	var p := PanelContainer.new()
@@ -164,61 +279,70 @@ func _card(color: Color) -> PanelContainer:
 
 
 func _enterprise_card(e: Dictionary) -> Control:
-	var color: Color = e["color"]
-	var card: PanelContainer = _card(UiTheme.NAVY_LIGHT)
+	var card := S.panel(ScreenModal.BODY, ScreenModal.LINE, 6, 1, 1)
 	card.name = "Company%d" % int(e.id)
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 8)
+	var v := S.col(0)
 	card.add_child(v)
-	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", 10)
-	v.add_child(head)
-	head.add_child(UiIcon.make(UiIcon.family_kind(str(e["family_id"])), 40))
-	var n: Label = UiTheme.label(str(e["name"]), 28, UiTheme.TEXT, 5)
-	n.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	n.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(n)
-	var count_chip := UiTheme.chip("%d parcelle(s)" % int(e["parcel_count"]), UiTheme.NAVY_DARK)
-	var trim := count_chip.get_theme_stylebox("panel") as StyleBoxFlat
-	trim.border_color = color
-	head.add_child(count_chip)
-	var buildings: Array = e["buildings"]
-	if buildings.is_empty():
-		var empty := UiTheme.label("Aucun bâtiment : choisis une de tes parcelles sur la carte et construis.", 20, UiTheme.TEXT_SOFT, 3)
-		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		v.add_child(empty)
-	for b in buildings:
-		var bd: Dictionary = b
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 12)
-		v.add_child(row)
-		row.add_child(UiIcon.make(UiIcon.Kind.HAMMER, 30))
-		var bn: Label = UiTheme.label("%s · niveau %d" % [str(bd["name"]), int(bd["level"])], 24, UiTheme.TEXT, 4)
-		bn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		bn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(bn)
-		row.add_child(UiTheme.label("Parcelle n° %d" % int(bd["parcel_id"]), 18, UiTheme.TEXT_SOFT, 3))
-		row.add_child(_see_button(int(bd["parcel_id"])))
-		for ln in bd["lines"]:
-			v.add_child(_line_row(ln))
-	for bp in e.get("bare", []):
-		var bpd: Dictionary = bp
-		var row2 := HBoxContainer.new()
-		row2.add_theme_constant_override("separation", 12)
-		v.add_child(row2)
-		row2.add_child(UiIcon.make(UiIcon.Kind.PIN, 30))
-		var bl: Label = UiTheme.label("%s · terrain nu" % str(bpd["name"]), 22, UiTheme.TEXT_SOFT, 4)
-		bl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		bl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row2.add_child(bl)
-		row2.add_child(_see_button(int(bpd["parcel_id"])))
-	var inventory := Button.new()
-	inventory.text = "Ouvrir l’entrepôt"
-	UiTheme.atlas_button(inventory, "secondary", UiTheme.tap(), UiTheme.fs(22, 13))
-	inventory.pressed.connect(func() -> void: inventory_requested.emit(int(e.id), ""))
-	v.add_child(inventory)
+	var header := S.panel(ScreenModal.BAR, Color.TRANSPARENT, 4, 10, 5)
+	header.name = "CompanyHeading"
+	v.add_child(header)
+	var head := S.row(7)
+	header.add_child(head)
+	var titles := S.flow(6)
+	S.expand(titles)
+	head.add_child(titles)
+	titles.add_child(S.name_label(e.name, 335))
+	titles.add_child(S.badge(str(e.get("family_name", e.family_id))))
+	head.add_child(S.label("%d parcelle%s" % [e.parcel_count, "s" if e.parcel_count > 1 else ""], 12, ScreenModal.SOFT))
+	var content := S.col(5)
+	var actions := S.col(0)
+	actions.alignment = BoxContainer.ALIGNMENT_CENTER
+	S.cells(v, content, actions)
+	if e.buildings.is_empty():
+		content.add_child(S.label("Aucun bâtiment. Choisis une de tes parcelles sur la carte pour construire.", 12, ScreenModal.SOFT, ScreenModal.POPPINS, true))
+	for bd: Dictionary in e.buildings:
+		var row := S.row(8)
+		content.add_child(row)
+		var tile := S.panel(ScreenModal.BAR, Color.TRANSPARENT, 4)
+		row.add_child(tile)
+		tile.add_child(S.picture(_building_portrait(bd), 46))
+		var identity := S.col(0)
+		S.expand(identity)
+		identity.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(identity)
+		identity.add_child(S.label(bd.name, 14, ScreenModal.TEXT, ScreenModal.POPPINS_SEMI, true))
+		identity.add_child(S.label("Niveau %d · Parcelle n° %d" % [bd.level, bd.parcel_id], 12, ScreenModal.SOFT, ScreenModal.POPPINS, true))
+		row.add_child(S.button("Voir", _locate.bind(int(bd.parcel_id), int(bd.get("slot", 0)))))
+		for ln: Dictionary in bd.lines:
+			content.add_child(_line_row(ln))
+	for bare: Dictionary in e.get("bare", []):
+		var rule := ColorRect.new()
+		rule.color = ScreenModal.LINE
+		rule.custom_minimum_size.y = S.D
+		content.add_child(rule)
+		var row := S.row(8)
+		content.add_child(row)
+		row.add_child(S.label("%s · terrain nu" % bare.name, 12, ScreenModal.TEXT, ScreenModal.POPPINS, true))
+		row.add_child(S.button("Voir", _locate.bind(int(bare.parcel_id), -1)))
+	var stock := S.button("Ouvrir l’entrepôt", inventory_requested.emit.bind(int(e.id), ""))
+	stock.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	actions.add_child(stock)
 	return card
 
+
+func _locate(pid: int, slot: int) -> void:
+	location_slot = slot
+	locate_pressed.emit(pid)
+
+
+func _building_portrait(bd: Dictionary) -> Texture2D:
+	var path := ParcelScene.ROOT + "buildings/%s.webp" % bd.get("type", "")
+	if not ResourceLoader.exists(path):
+		return UiIcon.atlas_texture(UiIcon.Kind.FACTORY)
+	var portrait := AtlasTexture.new()
+	portrait.atlas = load(path)
+	portrait.region = ParcelScene.level_frame(int(bd.level))
+	return portrait
 
 ## Entrepôt propre à l'entreprise : ses produits et sa capacité par produit.
 func _enterprise_stock(e: Dictionary) -> Control:
@@ -265,58 +389,23 @@ func _enterprise_stock(e: Dictionary) -> Control:
 
 ## Une ligne de production du bâtiment : produit en cours, avancement, ou cadenas avec la condition de déblocage.
 func _line_row(ln: Dictionary) -> Control:
-	var panel := PanelContainer.new()
-	var locked: bool = bool(ln["locked"])
-	panel.add_theme_stylebox_override("panel", UiTheme.box(UiTheme.NAVY_DARK.darkened(0.25) if locked else UiTheme.NAVY_DARK, 14, 3, UiTheme.OUTLINE, false))
-	var row := BoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
-	row.vertical = UiTheme.compact_mode()
-	panel.add_child(row)
-	row.add_child(UiIcon.make(UiIcon.Kind.LOCK if locked else UiIcon.Kind.GEAR, 28))
-	var nm: Label = UiTheme.label("Ligne %d" % (int(ln["index"]) + 1), 20, UiTheme.TEXT_SOFT if locked else UiTheme.GOLD, 4)
-	nm.custom_minimum_size = Vector2(90, 0)
-	row.add_child(nm)
-	if locked:
-		var lt: Label = UiTheme.label("Verrouillée · débloquée au niveau %d du bâtiment" % int(ln["unlock_level"]), 19, UiTheme.TEXT_SOFT, 3)
-		lt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		lt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(lt)
-		return panel
-	var pl: Label = UiTheme.label(str(ln["product"]), 21, UiTheme.TEXT, 4)
-	pl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	pl.custom_minimum_size.x = 0 if UiTheme.compact_mode() else 250
-	row.add_child(pl)
+	var n := int(ln.index) + 1
+	if ln.locked:
+		return S.label("Ligne %d · Verrouillée jusqu’au niveau %d du bâtiment" % [n, ln.unlock_level], 12, ScreenModal.SOFT, ScreenModal.POPPINS, true)
+	var row := S.row(8)
+	row.add_child(S.label("Ligne %d" % n, 12, ScreenModal.SOFT))
+	row.add_child(S.bounded_label(ln.product, 12, ScreenModal.POPPINS_MEDIUM, 145))
 	var bar := ProgressBar.new()
-	bar.custom_minimum_size = Vector2(200, 16)
+	bar.custom_minimum_size = Vector2(86, 5) * S.D
 	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	bar.show_percentage = false
 	bar.max_value = 1.0
-	bar.value = float(ln["ratio"])
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = UiTheme.NAVY
-	sb.set_corner_radius_all(8)
-	var fb := StyleBoxFlat.new()
-	fb.bg_color = UiTheme.GREEN if bool(ln["running"]) else UiTheme.ORANGE
-	fb.set_corner_radius_all(8)
-	bar.add_theme_stylebox_override("background", sb)
-	bar.add_theme_stylebox_override("fill", fb)
+	bar.value = ln.ratio
+	bar.add_theme_stylebox_override("background", S.box(ScreenModal.LINE, Color.TRANSPARENT, 3))
+	bar.add_theme_stylebox_override("fill", S.box(S.RUN if ln.running else ScreenModal.GOLD, Color.TRANSPARENT, 3))
 	row.add_child(bar)
-	var st: Label = UiTheme.label(str(ln["status"]), 18, UiTheme.GREEN if bool(ln["running"]) else UiTheme.TEXT_SOFT, 3)
-	st.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	st.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(st)
-	return panel
-
-
-func _see_button(parcel_id: int) -> Button:
-	var b := Button.new()
-	b.custom_minimum_size = Vector2(140, 54)
-	UiTheme.style_button(b, UiTheme.BLUE, 16)
-	b.text = "Voir"
-	b.add_theme_font_size_override("font_size", 20)
-	b.pressed.connect(func() -> void: locate_pressed.emit(parcel_id))
-	return b
-
+	row.add_child(S.label(ln.status, 12, S.RUN if ln.running else ScreenModal.SOFT, ScreenModal.POPPINS, true))
+	return row
 
 func _stock_card(stock: Array) -> Control:
 	var card: PanelContainer = _card(UiTheme.NAVY_DARK)

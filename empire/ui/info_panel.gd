@@ -7,7 +7,9 @@ signal closed()
 signal setting_changed(key: String, value: Variant)
 signal action_pressed(id: String)
 
-const RankBanner = preload("res://empire/ui/rank_banners/bandeau_classement.gd")
+const RankingView := preload("res://empire/ui/ranking_view.gd")
+
+var ranking: RankingView
 
 var _box: VBoxContainer
 var _title: Label
@@ -17,6 +19,12 @@ var _scroll: ScrollContainer
 func _init(title: String = "", standard_layout: bool = true) -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	if not standard_layout:
+		return
+	if title == "Classement":
+		ranking = RankingView.new()
+		add_child(ranking)
+		ranking.action_pressed.connect(action_pressed.emit)
+		ranking.closed.connect(closed.emit)
 		return
 	var dim := ModalBackdrop.new()
 	dim.dismissed.connect(closed.emit)
@@ -34,7 +42,7 @@ func _init(title: String = "", standard_layout: bool = true) -> void:
 	center.add_child(card)
 	var outer := VBoxContainer.new()
 	outer.custom_minimum_size = Vector2(UiTheme.modal_w(900), 0)
-	if title in ["Classement", "Devis de travaux", "Enchère foncière", "Céder ce terrain nu"]:
+	if title in ["Devis de travaux", "Enchère foncière", "Céder ce terrain nu"]:
 		resized.connect(_size_ranking.bind(outer))
 		_size_ranking(outer)
 	outer.add_theme_constant_override("separation", 14)
@@ -89,7 +97,7 @@ func form_card(title: String) -> VBoxContainer:
 
 
 func title_text() -> String:
-	return _title.text
+	return "Classement" if ranking != null else _title.text
 
 
 func _clear() -> void:
@@ -112,6 +120,9 @@ func _card(title: String) -> VBoxContainer:
 
 ## sections = [{title, rows: [[libellé, valeur], …], bar (0..1, optionnel)}]
 func show_sections(sections: Array) -> void:
+	if ranking != null:
+		ranking.show_profile(sections[0])
+		return
 	_clear()
 	for s in sections:
 		var sd: Dictionary = s
@@ -295,66 +306,5 @@ func show_settings(schema: Array, values: Dictionary, extra_buttons: Array = [])
 			v2.add_child(btn)
 
 
-## Classement : metrics = [[id, libellé]], rows = [{rank, name, value_text, sub_text, is_player, id}].
-## Émet action_pressed("metric:<id>") pour changer de critère et ("player:<id>") pour ouvrir une fiche.
 func show_ranking(metrics: Array, current: String, rows: Array) -> void:
-	_clear()
-	var flow := HFlowContainer.new()
-	flow.add_theme_constant_override("h_separation", 8)
-	flow.add_theme_constant_override("v_separation", 8)
-	for m in metrics:
-		var mid: String = str(m[0])
-		var b := Button.new()
-		b.custom_minimum_size = Vector2(0, 52)
-		UiTheme.style_button(b, UiTheme.GOLD if mid == current else UiTheme.NAVY_LIGHT, 14)
-		b.text = str(m[1])
-		b.add_theme_font_size_override("font_size", 20)
-		b.pressed.connect(func() -> void: action_pressed.emit("metric:" + mid))
-		flow.add_child(b)
-	var contracts_btn := Button.new()
-	contracts_btn.custom_minimum_size = Vector2(0, 52)
-	UiTheme.style_button(contracts_btn, UiTheme.GREEN, 14)
-	contracts_btn.text = "Mes contrats"
-	contracts_btn.add_theme_font_size_override("font_size", 20)
-	contracts_btn.pressed.connect(func() -> void: action_pressed.emit("contracts"))
-	flow.add_child(contracts_btn)
-	_box.add_child(flow)
-	var settings := get_node_or_null("/root/GameSettings") if is_inside_tree() else null
-	var reduced_motion := bool(settings and settings.get_value("reduced_motion")) or OS.has_feature("web") and bool(JavaScriptBridge.eval("window.matchMedia('(prefers-reduced-motion: reduce)').matches"))
-	for r in rows:
-		var rd: Dictionary = r
-		var place := int(rd["rank"])
-		if RankBanner.tier_for(place) >= 0:
-			var banner := RankBanner.new()
-			banner.setup(place, rd["name"], str(rd["level"]), rd["points_text"], rd.get("avatar_texture"), reduced_motion, _initials(str(rd.get("company_name",""))))
-			banner.accessibility_description = "%s · %s\n%s" % [rd["metric_label"], rd["value_text"], rd["sub_text"]]
-			banner.tooltip_text += "\n" + banner.accessibility_description
-			banner.pressed.connect(action_pressed.emit.bind("player:%d" % int(rd["id"])))
-			banner.set_meta("mfit_skip", true)
-			_box.add_child(banner)
-			continue
-		var card := PanelContainer.new()
-		var col: Color = UiTheme.NAVY_LIGHT.darkened(0.2) if bool(rd["is_player"]) else UiTheme.NAVY_DARK
-		card.add_theme_stylebox_override("panel", UiTheme.box(col, 20, 5, UiTheme.GOLD if bool(rd["is_player"]) else UiTheme.OUTLINE, false))
-		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_box.add_child(card)
-		var h := HBoxContainer.new()
-		h.add_theme_constant_override("separation", 14)
-		card.add_child(h)
-		var rank: Label = UiTheme.label("#%d" % int(rd["rank"]), 30, UiTheme.GOLD, 6)
-		rank.custom_minimum_size = Vector2(80, 0)
-		h.add_child(rank)
-		var v := VBoxContainer.new()
-		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		h.add_child(v)
-		v.add_child(UiTheme.label(str(rd["name"]), 26, UiTheme.TEXT, 5))
-		v.add_child(UiTheme.label(str(rd["sub_text"]), 18, UiTheme.TEXT_SOFT, 3))
-		h.add_child(UiTheme.label(str(rd["value_text"]), 26, UiTheme.GOLD, 5))
-		var see := Button.new()
-		see.custom_minimum_size = Vector2(120, 54)
-		UiTheme.style_button(see, UiTheme.BLUE, 16)
-		see.text = "Fiche"
-		see.add_theme_font_size_override("font_size", 19)
-		var pid: int = int(rd["id"])
-		see.pressed.connect(func() -> void: action_pressed.emit("player:%d" % pid))
-		h.add_child(see)
+	ranking.show_ranking(metrics, current, rows)

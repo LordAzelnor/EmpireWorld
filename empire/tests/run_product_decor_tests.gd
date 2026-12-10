@@ -41,10 +41,10 @@ func market_test() -> void:
 	for i in PRODUCTS.size():
 		var row := market._left.get_child(i)
 		var portrait: ProductPortrait = row.find_children("*","ProductPortrait",true,false)[0]
-		var name_label: Label = portrait.get_parent().get_child(1)
-		if UiTheme.compact_mode():
+		var names := portrait.get_parent().find_children("*", "Label", true, false).filter(func(label: Label) -> bool: return label.text == rs.product_name(portrait.product_id))
+		if UiTheme.compact_mode() and game._chat._tab.is_visible_in_tree():
 			check(portrait.get_global_rect().position.x >= game._chat._tab.get_global_rect().end.x, "portrait dégagé de la languette du tchat")
-		check(name_label.text == rs.product_name(portrait.product_id), "portrait auprès du nom dans l’offre")
+		check(names.size() == 1, "portrait auprès du nom dans l’offre")
 		check(portrait._texture == ParcelArtCatalog.texture(portrait.product_id), "texture partagée")
 	check(portraits(market._left).has_all(PRODUCTS), "trois offres de référence")
 	check(market._right.find_children("*","ProductPortrait",true,false).size() == 2, "portrait en stock et dans l’annonce")
@@ -55,13 +55,13 @@ func market_test() -> void:
 	var last_buy: Button = last_card.find_children("*","Button",true,false)[0]
 	scroller.ensure_control_visible(last_buy)
 	await settle()
-	check(root.get_visible_rect().grow(1.0).encloses(market.get_child(1).get_child(0).get_global_rect()), "les deux colonnes tiennent dans la fenêtre")
+	check(root.get_visible_rect().grow(1.0).encloses(market._frame.get_global_rect()), "les deux colonnes tiennent dans la fenêtre")
 	check(scroller.get_global_rect().grow(1.0).encloses(last_buy.get_global_rect()), "actions visibles jusqu’à la dernière ligne")
 	scroller.scroll_vertical = 0
 	var family := rs.product_family("aluminium", true)
 	var family_button: Button
 	for button: Button in market._bar_holder.find_children("*", "Button", true, false):
-		if button.text == rs.family_name(family):
+		if button.accessibility_name == rs.family_name(family):
 			family_button = button
 	await press(family_button)
 	check(market.filter == family and portraits(market._left).has("aluminium"), "filtre de famille")
@@ -209,6 +209,10 @@ func _run() -> void:
 		check(tex != null and tex.get_width() == 128, "SVG importé de " + str(product.id))
 	check(ParcelArtCatalog.texture("copper") != ParcelArtCatalog.texture("copper_ore"), "cuivre raffiné et minerai distincts")
 	await market_test()
+	if args.has("--market-only"):
+		print("EW-007 Marché ", root.size, " · ", errors, " échec(s)")
+		quit(0 if errors == 0 else 1)
+		return
 	if output != "":
 		await create_timer(2.3).timeout # Laisser disparaître le reçu de l’achat du marché.
 	await terrain_test()

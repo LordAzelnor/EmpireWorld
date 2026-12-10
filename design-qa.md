@@ -126,3 +126,100 @@ Les montants en euros du catalogue sont des exemples affichés dans les builds d
 - Transactions, reprise et horloge — [local_authority.gd](empire/net/authority/local_authority.gd), [remote_authority.gd](empire/net/authority/remote_authority.gd), [world_host.gd](empire/server/world_host.gd), [authority.gd](empire/services/authority.gd) et [game_clock.gd](empire/services/game_clock.gd).
 - Interface — [premium_shop.gd](empire/ui/premium_shop.gd), [parcel_view.gd](empire/ui/parcel_view.gd) et [main.gd](main.gd).
 - Tests et captures — [suite de transactions et son UID Godot](empire/tests/run_premium_transactions_tests.gd), [parcours de boutique](empire/tests/run_premium_shop_tests.gd), [test serveur](server/test/premium_shop.test.js) et [captures EW-028](captures/ew-028).
+
+## EW-031 · Marché multijoueur
+
+Comparaison visuelle des deux onglets — `final result: passed`.
+
+Le bouton Marché du HUD ouvre les onglets Produits et Employés. La vue utilise les offres, le stock, le personnel et les deux soldes du joueur. Les montants des lots et des achats de dix unités viennent du décompte de `TradeRules.settlement`. Une embauche affiche le prix débité par le jeu. Les employés en formation ou engagés dans une production apparaissent avec le motif de leur indisponibilité.
+
+| Onglet | Capture du client Godot à 844 × 390 | Comparaison avec le HTML du kit |
+| --- | --- | --- |
+| Produits | [Ouvrir la capture Produits](captures/ew-031/produits.png) | Cadre de 820 × 366, en-tête compact, deux cartes visibles à gauche, deux produits en stock et annonces personnelles à droite. Les identités, les quantités et les commissions viennent de la partie de test. |
+| Employés | [Ouvrir la capture Employés](captures/ew-031/employes.png) | Trois portraits visibles, rang près du nom, salaire et compétences sous Détails. Le manager indique le niveau de société requis. Le huitième filtre donne accès aux managers. |
+
+Les deux compositions ont été comparées côte à côte aux rendus HTML à la même résolution. Godot utilise Playfair Display, Poppins, les portraits des employés et les pièces de monnaie du jeu. Les chiffres utilisent la police monospace locale de remplacement de Spline Sans Mono. Les boutons conservent les prix, les quantités et les conditions du jeu, y compris les refus. La capture Employés présente une partie avec deux salariés et 57 offres.
+
+### Vérifications exécutées
+
+| Parcours ou suite | Résultat |
+| --- | --- |
+| `run_market_layout_tests` dans le client natif Windows | 0 échec à 740 × 360, 844 × 390 et 1280 × 720. Entrée par le HUD, recherche, filtrage, dernière carte de la liste, liste vide, raison sociale longue, montants élevés, détails et fermeture. |
+| Transactions de ce parcours | Achat de 10 unités puis du reliquat de 17, contrôle du stock et du débit frais compris, publication de 3 unités, changement de prix du même lot et restitution à expiration. Recrutement, mise en vente et retour du même employé après annulation. Contrôle du signal d’achat avec identifiant public sur 64 bits. |
+| `run_product_decor_tests --market-only` à 844 × 390 | 0 échec. Identité des portraits en offre, en stock et dans une annonce, tri, filtre, recherche et achat. |
+| `run_tests`, `run_multi_tests`, `run_ui_tests` | 2 071, 154 et 507 vérifications réussies. |
+| Node et PostgreSQL | 7 scénarios réussis dans `junior_market`, `concurrency`, `journey`, `isolation` et `client`. Les vérifications couvrent les achats concurrents, le renouvellement des recrues, la reprise après redémarrage et la livraison de blé entre deux sociétés. |
+
+La suite complète `run_product_decor_tests` signale cinq échecs dans son parcours de parcelle à 844 × 390. Ils concernent la sélection et l’ouverture de deux bâtiments, puis la modale de recette. Une copie isolée du commit de départ `3a7b17c` reproduit les cinq mêmes échecs.
+
+La [vue Marché](empire/ui/market_panel.gd) et son [raccordement au jeu](main.gd) portent la refonte. Le [parcours de vérification EW-031](empire/tests/run_market_layout_tests.gd), la [suite d’interface](empire/tests/run_ui_tests.gd) et la [suite des portraits de produits](empire/tests/run_product_decor_tests.gd) couvrent les interactions.
+
+## EW-032 · Entreprises et Employés
+
+Les deux captures proviennent du client Godot natif sous Windows, lancé depuis le HUD avec une partie de test. Chaque onglet a été comparé au rendu du HTML fourni à 844 × 390. Le cadre mesure 820 × 366 à cette résolution. L’en-tête reste fixe pendant le défilement, et chaque onglet retrouve la dernière fiche consultée.
+
+| Onglet | Capture en jeu | Données visibles |
+| --- | --- | --- |
+| Entreprises | [Entreprises, 844 × 390](captures/ew-032/entreprises.png) | Le champ de blé de la Ferme des Rives produit à 12 % du cycle unitaire. Les trois autres lignes indiquent leurs niveaux réels de déblocage. Le terrain nu et l’entrepôt ont chacun leur accès. |
+| Employés | [Employés, 844 × 390](captures/ew-032/employes.png) | L’équipe compte trois salariés. Le champ emploie Marc Lefèvre et Yanis Michel reste libre. Leurs portraits, compétences, rangs, salaires et actions proviennent de la partie. |
+
+Le client utilise les polices locales du Marché. Les vignettes de bâtiments montrent le visuel correspondant à leur niveau et les portraits portent le badge de rareté du jeu. Les trois lignes verrouillées du champ occupent plus de hauteur que l’exemple HTML, qui en illustre une seule.
+
+| Vérification | Résultat |
+| --- | --- |
+| [Parcours EW-032](empire/tests/run_management_layout_tests.gd) | Aucun échec à 640 × 360, 844 × 390 et 1280 × 720. Toucher simulé sur les deux petits formats, souris sur bureau. |
+| Entreprises et Finance | Ouverture depuis le HUD, bâtiment actif, deuxième bâtiment de la même parcelle, terrain nu, entreprise sans bâtiment, stock de l’entreprise ciblée, entrepôt retrouvé depuis la recherche et onglet Évolution. |
+| Employés | Filtres métier et Managers, affectation et libération d’un salarié et d’un manager, choix d’une compétence, débit de formation, indisponibilité de Former et Vendre pendant celle-ci, vente et accès au recrutement au marché. |
+| Navigation et contenu | Dernière fiche d’une longue liste, noms longs, suspension, état vide de chaque onglet, positions de défilement indépendantes et confirmation de formation contenue dans la fenêtre. |
+| Suites Godot | `run_tests` 2 071 vérifications réussies, `run_multi_tests` 154 et `run_ui_tests` 507. |
+
+Comparaison visuelle EW-032 — `final result: passed`.
+
+## EW-033 · Finance → Évolution
+
+Comparaison du client Godot avec la maquette Finance de Stitch et la référence paysage de 832 × 382. Les captures proviennent d’un compte connecté au monde de recette PostgreSQL, après un achat de terrain, une vente et le règlement de salaires.
+
+| Format du client | Capture et résultat |
+| --- | --- |
+| 844 × 390 | [Évolution sur 5 jours](captures/ew-033/finance-844x390.png). Trois encarts en ligne, onglet souligné et point du 6 décembre sélectionné au toucher. Le dernier solde vaut 9 294,95 ducats et le maximum tracé atteint 9 296,95 ducats. |
+| 640 × 320 | [Évolution sur 30 jours](captures/ew-033/finance-640x320.png). Les valeurs passent sous leurs libellés, sur la même rangée que les périodes. La variation affichée est de −705,05 ducats. |
+| 1440 × 900 | [Évolution sur 30 jours](captures/ew-033/finance-1440x900.png). La date du 24 novembre est sélectionnée à la souris. Les graduations sont espacées et chaque journée peut être sélectionnée. |
+
+| Contrôle | Résultat |
+| --- | --- |
+| `server/test/finance.test.js` avec `FINANCE_CAPTURE_DIR` | Test Node réussi. Le client graphique a exécuté `run_finance_tests.gd` aux trois résolutions, avec zéro échec. |
+| Indicateurs et sélection | Clôture et portefeuille du compte, variation depuis l’ouverture, maximum des clôtures sur 5, 15, 30 et 90 jours, sélection initiale, date UTC, points voisins et extrémités d’une série de 90 jours. Toucher simulé dans les deux fenêtres mobiles et clic souris sur bureau. |
+| Réponses particulières | Réponses de test contrôlées pour le chargement, l’échec puis Réessayer, l’historique vide ou partiel, le point unique sans ouverture, la série plate et le grand montant. Une ouverture supérieure à toutes les clôtures est exclue du point haut. |
+| Navigation | Aller-retour par Mes stocks, conservation de la période et du point, ouverture de l’entrepôt depuis la recherche, action de vente et réouverture d’Entreprises et d’Employés. |
+| Régression | `run_ui_tests.gd` a réussi ses 507 vérifications. Le parcours EW-032 de `run_management_layout_tests.gd` a réussi à 844 × 390. |
+
+Le client utilise les icônes de monnaie et les polices embarquées dans le jeu. Le solde local sans journal quotidien affiche un tiret pour la variation. Le point haut et les montants du cartouche sont issus des mêmes observations que la courbe.
+
+Le changement touche `main.gd`, `empire/ui/companies_panel.gd`, `empire/ui/finance_report.gd`, `empire/ui/finance_chart.gd` et `empire/tests/run_finance_tests.gd`.
+
+Comparaison visuelle EW-033 — `final result: passed`.
+
+## EW-035 · Classement
+
+Le classement a été comparé à la maquette interactive aux trois résolutions ci-dessous. Les captures proviennent du client Godot connecté à un monde PostgreSQL temporaire comptant huit sociétés fondées. Les huit comptes sont au niveau 1. Les achats de parcelles et les constructions distinguent leurs fortunes et leurs valeurs d’entreprise.
+
+| Écran | Capture du jeu |
+| --- | --- |
+| Paysage de référence | [Classement à 844 × 390](captures/ew-035/classement-844x390.png) |
+| Paysage étroit | [Classement à 640 × 320](captures/ew-035/classement-640x320.png) |
+| Bureau | [Classement à 1440 × 900](captures/ew-035/classement-1440x900.png) |
+| Valeur des entreprises | [Ma position sur le podium, 1 500 ducats](captures/ew-035/entreprises-844x390.png) |
+| Fiche publique | [Profil, statistiques exactes et accès à Message](captures/ew-035/fiche-844x390.png) |
+
+Les podiums utilisent les médailles, les animations de rang et les portraits du jeu. Sans avatar public, le joueur est représenté par ses initiales. L’autorité transmet toutes les sociétés fondées du monde dans `world_players`. Le client affiche jusqu’à 32 joueurs par page à droite, en plus du podium. La barre personnelle utilise le rang dans le classement complet.
+
+| Vérification | Résultat |
+| --- | --- |
+| `server/test/ranking.test.js` | Huit comptes créés via le service local. Les quatre tris, leurs départages, les avatars, les pseudos et les valeurs correspondent aux données publiques. Le client graphique a réussi le parcours aux trois résolutions. |
+| Interactions | Toucher simulé sur les deux petits formats, souris sur bureau. Ouverture des fiches du podium et de la liste, conversation privée du joueur sélectionné, Mes contrats, retour au critère et à la position précédente, fermeture. Les flèches, Début, Fin et Échap sont testés. |
+| `run_ranking_profiles_tests.gd` en solo | Proposition de contrat depuis une fiche de société simulée. Données de test complémentaires pour 0, 1, 2 et 125 joueurs, rang indisponible, noms longs, montants élevés et accès direct au rang 115. La dernière fiche est accessible. |
+| Suites de régression Godot | `run_tests` a réussi 2 071 vérifications, `run_multi_tests` 154 et `run_ui_tests` 497. |
+
+Le changement porte sur `main.gd`, `empire/ui/info_panel.gd`, `empire/ui/ranking_view.gd` et son UID, ainsi que `empire/ui/rank_banners/rang_fx.gdshader`. Les vérifications se trouvent dans `empire/tests/run_ranking_profiles_tests.gd`, `empire/tests/run_ui_tests.gd` et `server/test/ranking.test.js`.
+
+Comparaison visuelle EW-035 — `final result: passed`.

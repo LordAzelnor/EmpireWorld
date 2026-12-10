@@ -3,6 +3,7 @@ render_mode unshaded;
 
 uniform bool reduced_motion = false;
 uniform bool organic = true;
+uniform bool medal_only = false;
 uniform float phase = 0.0;
 uniform vec4 accent : source_color = vec4(1.0, 0.75, 0.38, 1.0);
 
@@ -21,7 +22,12 @@ void fragment() {
         uv.x += 0.012 * sin(t + UV.y * 0.9) * panel;
         uv.y += 0.008 * cos(t + UV.x * 7.0) * panel;
     }
-    vec4 ink = texture(TEXTURE, uv);
+    // En format compact, seule la médaille à gauche du bandeau sert de fond au rang.
+	vec2 sample_uv = medal_only ? (vec2(19.0, 17.0) + uv * 80.0) / vec2(960.0, 116.0) : uv;
+	vec4 ink = texture(TEXTURE, sample_uv);
+	if (medal_only) {
+		ink.a *= 1.0 - smoothstep(0.45, 0.50, length(UV - vec2(0.5)));
+	}
     if (!organic && !reduced_motion) {
         float shine = glint(uv, vec2(0.486, 0.233), t * 1.5) +
             glint(uv, vec2(0.585, 0.7), t * 1.5 + 2.0) +

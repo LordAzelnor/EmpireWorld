@@ -4,7 +4,9 @@ extends Control
 ## À gauche, les offres des autres vendeurs ; à droite, ce que tu peux vendre et tes annonces.
 ## Affichage pur : main.gd fournit les données (refresh) et traite les signaux.
 
-const BlueprintPaper := preload("res://empire/ui/blueprint_paper.gd")
+# Le canevas du jeu est en 1920 × 1080. Dessiner à cette densité empêche Godot
+# de rastériser les petits caractères à quelques pixels avant la mise à l'échelle.
+const DENSITY := 3
 
 signal closed()
 signal buy_pressed(listing_id: int, qty: int)
@@ -41,153 +43,309 @@ class Sparkline extends Control:
 		draw_circle(pts[pts.size() - 1], 4.0, color)
 
 
-var tab: String = "products"
+var tab := "products"
+var filter := ""
+var sort_mode := "cat"
+var search := ""
 var _info: Dictionary = {}
+var _frame: PanelContainer
 var _tab_products: Button
 var _tab_employees: Button
 var _cash_label: Label
+var _tokens_label: Label
 var _left_title: Label
-var filter: String = ""
-var sort_mode: String = "cat"
-var search: String = ""
 var _search_edit: LineEdit
-var _bar_holder: VBoxContainer
 var _sort_btn: Button
+var _bar_holder: ScrollContainer
+var _chips: HBoxContainer
 var _left: VBoxContainer
 var _right: VBoxContainer
+var _expanded: Dictionary = {}
+var _mono := SystemFont.new()
 
 
 func _init() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_mono.font_names = PackedStringArray(["Spline Sans Mono", "Consolas", "Roboto Mono", "monospace"])
 	var dim := ModalBackdrop.new()
-	dim.dismissed.connect(closed.emit)
-	dim.color = Color(0.03, 0.06, 0.12, 0.72)
+	dim.color = Color(ScreenModal.INK, 0.96)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.dismissed.connect(closed.emit)
 	add_child(dim)
-	var compact := UiTheme.compact_mode()
-	var center: Container = MarginContainer.new() if compact else CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	center.offset_top = UiTheme.modal_top()   # téléphone : sous la barre du haut
-	if compact:
-		center.offset_left = ChatDock.tab_target().x + UiTheme.sp(3) if UiTheme.window_size().aspect() > 1 else UiTheme.sp(8)
-		center.offset_right = -UiTheme.sp(8)
-		center.offset_bottom = -UiTheme.sp(4)
-	add_child(center)
-	var card := PanelContainer.new()
-	dim.panel = card
-	card.add_theme_stylebox_override("panel", UiTheme.panel(UiTheme.NAVY, 30))
-	center.add_child(card)
-	var outer := VBoxContainer.new()
-	outer.custom_minimum_size.x = 0 if compact else UiTheme.modal_w(1240)
-	outer.add_theme_constant_override("separation", 12)
-	card.add_child(outer)
+	_frame = _panel(ScreenModal.BODY, ScreenModal.GOLD_EDGE, 8, 1, 1)
+	_frame.clip_contents = true
+	dim.panel = _frame
+	add_child(_frame)
+	var stack := _column(0)
+	_frame.add_child(stack)
+	stack.add_child(_header())
+	var padding := _panel(ScreenModal.BODY, Color.TRANSPARENT, 0, 12, 12)
+	padding.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	stack.add_child(padding)
+	var columns := _row(12)
+	padding.add_child(columns)
+	var offers := _column(8)
+	_expand(offers, 2.04)
+	columns.add_child(offers)
+	offers.add_child(_tools())
+	_bar_holder = ScrollContainer.new()
+	_bar_holder.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	_bar_holder.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	UiTheme.touch_scroll(_bar_holder)
+	_bar_holder.follow_focus = true
+	_bar_holder.scroll_deadzone = 5 * DENSITY
+	_chips = _row(3)
+	_bar_holder.add_child(_chips)
+	offers.add_child(_bar_holder)
+	var scroll := _scroll()
+	offers.add_child(scroll)
+	_left = _column(8)
+	_expand(_left)
+	scroll.add_child(_left)
+	var aside := _panel(ScreenModal.CARD, ScreenModal.LINE, 8, 8, 8)
+	_expand(aside)
+	columns.add_child(aside)
+	var personal := _scroll()
+	aside.add_child(personal)
+	_right = _column(5)
+	_expand(_right)
+	_right.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	personal.add_child(_right)
+	resized.connect(_layout)
+	_layout()
 
-	var top := HBoxContainer.new()
-	top.add_theme_constant_override("separation", 12)
-	outer.add_child(top)
-	top.add_child(UiIcon.make(UiIcon.Kind.COINS, 52))
-	var title: Label = UiTheme.label("Marché", 38, UiTheme.TEXT, 8)
-	title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	top.add_child(title)
-	_tab_products = _tab_button("Produits", "products")
-	top.add_child(_tab_products)
-	_tab_employees = _tab_button("Employés", "employees")
+
+# Les contrôles utilisent les cotes locales du HTML. Une seule transformation
+# conserve les proportions du cadre et des polices dans le canevas Godot.
+func _layout() -> void:
+	var safe := UiTheme.safe_rect(size)
+	if not safe.has_area():
+		return
+	var k := minf(safe.size.x / 844.0, safe.size.y / 390.0)
+	_frame.scale = Vector2.ONE * k / DENSITY
+	_frame.position = safe.position + Vector2.ONE * (12.0 * k)
+	_frame.size = (safe.size / k - Vector2.ONE * 24.0) * DENSITY
+
+
+func _header() -> Control:
+	var bar := _panel(ScreenModal.BAR, Color.TRANSPARENT, 7, 12, 8)
+	bar.custom_minimum_size.y = 52 * DENSITY
+	var h := _row(8)
+	bar.add_child(h)
+	var tile := _panel(ScreenModal.RAISED, ScreenModal.GOLD_EDGE, 5, 3, 3)
+	tile.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var icon := UiIcon.make(UiIcon.Kind.SHOP, 22 * DENSITY)
+	icon.modulate = ScreenModal.GOLD
+	tile.add_child(icon)
+	h.add_child(tile)
+	h.add_child(_label("Marché", 24, ScreenModal.TEXT, ScreenModal.PLAYFAIR))
+	_spacer(h)
+	var tabs := _panel(ScreenModal.CARD, ScreenModal.LINE, 6, 4, 4)
+	tabs.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(tabs)
+	var switches := _row(4)
+	tabs.add_child(switches)
+	_tab_products = _button("Produits", set_tab.bind("products"))
+	_tab_employees = _button("Employés", set_tab.bind("employees"))
 	_tab_employees.set_meta("tut", "market_employees")
-	top.add_child(_tab_employees)
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top.add_child(spacer)
-	_cash_label = UiTheme.label("", 28, UiTheme.GOLD, 6)
-	_cash_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	top.add_child(_cash_label)
-	var close := Button.new()
-	close.custom_minimum_size = Vector2(64, 64)
-	UiTheme.style_button(close, UiTheme.RED, 20)
-	var x: UiIcon = UiIcon.make(UiIcon.Kind.CLOSE, 36)
-	x.position = Vector2(14, 12)
-	close.add_child(x)
+	for b: Button in [_tab_products, _tab_employees]:
+		b.custom_minimum_size = Vector2(74, 26) * DENSITY
+		switches.add_child(b)
+	_spacer(h)
+	_cash_label = _wallet(h, ScreenModal.DUCAT, "Ducats")
+	_tokens_label = _wallet(h, ScreenModal.TOKEN, "Jetons d’Empire")
+	var close := _button("×", closed.emit)
+	close.custom_minimum_size = Vector2(32, 32) * DENSITY
+	close.add_theme_font_size_override("font_size", 20 * DENSITY)
+	close.tooltip_text = "Fermer le marché"
+	close.accessibility_name = close.tooltip_text
 	close.set_meta("tut", "panel_close")
-	close.pressed.connect(func() -> void: closed.emit())
-	top.add_child(close)
+	h.add_child(close)
+	return bar
 
-	_bar_holder = VBoxContainer.new()
-	outer.add_child(_bar_holder)
 
-	var cols := HBoxContainer.new()
-	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	cols.add_theme_constant_override("separation", 18)
-	outer.add_child(cols)
-	var lv := VBoxContainer.new()
-	lv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lv.add_theme_constant_override("separation", 8)
-	cols.add_child(lv)
-	var head := HBoxContainer.new()
-	lv.add_child(head)
-	_left_title = UiTheme.label("", 24, UiTheme.TEXT, 5)
-	_left_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_left_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	head.add_child(_left_title)
+func _wallet(h: HBoxContainer, texture: Texture2D, currency: String) -> Label:
+	var badge := _panel(ScreenModal.BODY, ScreenModal.LINE, 6, 7, 3)
+	badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	badge.tooltip_text = currency
+	h.add_child(badge)
+	var row := _row(4)
+	badge.add_child(row)
+	var coin := TextureRect.new()
+	coin.texture = texture
+	coin.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	coin.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	coin.custom_minimum_size = Vector2(16, 16) * DENSITY
+	coin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(coin)
+	var amount := _label("", 12, ScreenModal.TEXT, ScreenModal.POPPINS_SEMI)
+	row.add_child(amount)
+	return amount
+
+
+func _tools() -> Control:
+	var h := _row(4)
+	_left_title = _label("", 13, ScreenModal.TEXT, ScreenModal.POPPINS_MEDIUM)
+	_expand(_left_title)
+	h.add_child(_left_title)
 	_search_edit = LineEdit.new()
 	_search_edit.placeholder_text = "Rechercher…"
-	_search_edit.custom_minimum_size = Vector2(260, 44)
-	_search_edit.add_theme_font_size_override("font_size", 20)
+	_search_edit.accessibility_name = "Rechercher sur le marché"
+	_search_edit.custom_minimum_size = Vector2(160, 27) * DENSITY
+	_search_edit.add_theme_font_override("font", ScreenModal.POPPINS)
+	_search_edit.add_theme_font_size_override("font_size", 11 * DENSITY)
+	_search_edit.add_theme_stylebox_override("normal", _box(ScreenModal.CARD, ScreenModal.LINE, 5, 8, 1))
+	_search_edit.add_theme_stylebox_override("focus", _box(ScreenModal.CARD, ScreenModal.GOLD_EDGE, 5, 8, 1))
+	for state: String in ["normal", "focus"]:
+		_search_edit.get_theme_stylebox(state).content_margin_left = 23 * DENSITY
+	_search_edit.draw.connect(func() -> void:
+		var center := Vector2(11 * DENSITY, _search_edit.size.y / 2.0 - DENSITY)
+		_search_edit.draw_arc(center, 3 * DENSITY, 0, TAU, 24, ScreenModal.SOFT, DENSITY, true)
+		_search_edit.draw_line(center + Vector2.ONE * 2 * DENSITY, center + Vector2.ONE * 5 * DENSITY, ScreenModal.SOFT, DENSITY, true))
 	_search_edit.clear_button_enabled = true
 	_search_edit.text_changed.connect(func(t: String) -> void:
 		search = t.strip_edges().to_lower()
-		_render_lists())
-	head.add_child(_search_edit)
-	_sort_btn = Button.new()
-	_sort_btn.custom_minimum_size = Vector2(250, 44)
-	UiTheme.style_button(_sort_btn, UiTheme.PURPLE, 14)
-	_sort_btn.add_theme_font_size_override("font_size", 18)
-	_sort_btn.pressed.connect(func() -> void:
+		_render_lists(true))
+	h.add_child(_search_edit)
+	_sort_btn = _button("", func() -> void:
 		sort_mode = {"cat": "price_asc", "price_asc": "price_desc", "price_desc": "name", "name": "best", "best": "cat"}[sort_mode]
-		_render())
-	head.add_child(_sort_btn)
-	var ls := ScrollContainer.new()
-	UiTheme.touch_scroll(ls)
-	ls.custom_minimum_size.y = 0 if compact else 500
-	ls.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	ls.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	lv.add_child(ls)
-	_left = VBoxContainer.new()
-	_left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_left.add_theme_constant_override("separation", 10)
-	ls.add_child(_left)
-
-	var rs := ScrollContainer.new()
-	UiTheme.touch_scroll(rs)
-	rs.custom_minimum_size = Vector2(UiTheme.view_size().x * 0.33 if compact else 500.0, 0.0 if compact else 530.0)
-	rs.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	cols.add_child(rs)
-	_right = VBoxContainer.new()
-	_right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_right.add_theme_constant_override("separation", 10)
-	rs.add_child(_right)
-	BlueprintPaper.illustration(rs, _right, BlueprintPaper.QUAY)
-	UiTheme.mobile_fit(card)   # téléphone en paysage : texte lisible, boutons au format du doigt (sans effet sur grand écran)
-
-
-func _tab_button(text: String, id: String) -> Button:
-	var b := Button.new()
-	UiTheme.atlas_button(b, "secondary", 56, 20)
-	b.alignment = HORIZONTAL_ALIGNMENT_CENTER
-	b.text = text
-	b.pressed.connect(func() -> void: set_tab(id))
-	return b
+		_render(true))
+	_sort_btn.custom_minimum_size.x = 111 * DENSITY
+	h.add_child(_sort_btn)
+	return h
 
 
 func set_tab(t: String) -> void:
-	tab = t
-	_render()
+	if t != tab:
+		tab = t
+		_render(true)
 
 
-## info : {cash_text, offers_products, offers_employees, stock, team, my_listings}
-## (voir main.gd `_market_info` pour le détail des dictionnaires).
 func refresh(info: Dictionary) -> void:
-	_info = info
-	_render()
+	if info != _info:
+		_info = info
+		_render()
+
+
+func update_wallet(cash: int, tokens: int) -> void:
+	_info["cash"] = cash
+	_info["tokens"] = tokens
+	_cash_label.text = Money.amount(cash)
+	_tokens_label.text = Money.grouped(tokens)
+
+
+static func _box(fill: Color, edge: Color, radius: int, x: int, y: int) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = fill
+	s.border_color = edge
+	s.set_border_width_all(DENSITY if edge.a > 0 else 0)
+	s.set_corner_radius_all(radius * DENSITY)
+	s.content_margin_left = x * DENSITY
+	s.content_margin_right = x * DENSITY
+	s.content_margin_top = y * DENSITY
+	s.content_margin_bottom = y * DENSITY
+	return s
+
+
+static func _panel(fill: Color, edge: Color, radius: int, x: int, y: int) -> PanelContainer:
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", _box(fill, edge, radius, x, y))
+	return p
+
+
+static func _row(gap: int) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", gap * DENSITY)
+	return row
+
+
+static func _column(gap: int) -> VBoxContainer:
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", gap * DENSITY)
+	return col
+
+
+static func _expand(control: Control, weight: float = 1.0) -> void:
+	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	control.size_flags_stretch_ratio = weight
+
+
+static func _spacer(parent: HBoxContainer) -> void:
+	var space := Control.new()
+	_expand(space)
+	space.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(space)
+
+
+static func _label(value: String, px: int = 11, color: Color = ScreenModal.SOFT, font: Font = ScreenModal.POPPINS) -> Label:
+	var l := Label.new()
+	l.text = value
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.add_theme_font_override("font", font)
+	l.add_theme_font_size_override("font_size", px * DENSITY)
+	l.add_theme_color_override("font_color", color)
+	l.add_theme_constant_override("line_spacing", 0)
+	return l
+
+
+static func _wrap(value: String, px: int = 11, color: Color = ScreenModal.SOFT, font: Font = ScreenModal.POPPINS) -> Label:
+	var l := _label(value, px, color, font)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_expand(l)
+	return l
+
+
+# Largeur naturelle dans une rangée de badges, avec retour à la ligne pour les valeurs longues.
+static func _bounded_label(value: String, px: int, color: Color, font: Font, max_width: int) -> Label:
+	var l := _wrap(value, px, color, font)
+	l.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	var natural := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, px * DENSITY).x
+	l.custom_minimum_size.x = minf(ceilf(natural) + DENSITY, max_width * DENSITY)
+	return l
+
+
+static func _skin(b: Button, fill: Color, edge: Color, ink: Color, pad: int) -> void:
+	for state: String in ["normal", "hover", "pressed", "disabled"]:
+		var bg := fill
+		match state:
+			"hover": bg = fill.lightened(0.08)
+			"pressed": bg = fill.darkened(0.10)
+			"disabled": bg = ScreenModal.BAR
+		b.add_theme_stylebox_override(state, _box(bg, edge, 5, pad, 2))
+	var focus := _box(Color.TRANSPARENT, ScreenModal.GOLD, 5, pad, 2)
+	b.add_theme_stylebox_override("focus", focus)
+	for state: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		b.add_theme_color_override(state, ink)
+	b.add_theme_color_override("font_disabled_color", ScreenModal.SOFT)
+
+
+static func _button(value: String, cb: Callable, primary: bool = false, pad: int = 8) -> Button:
+	var b := Button.new()
+	b.text = value
+	b.custom_minimum_size.y = 26 * DENSITY
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	b.add_theme_font_override("font", ScreenModal.POPPINS_MEDIUM)
+	b.add_theme_font_size_override("font_size", 11 * DENSITY)
+	_skin(b, ScreenModal.GOLD if primary else ScreenModal.BODY, ScreenModal.GOLD_EDGE if primary else ScreenModal.LINE, ScreenModal.INK if primary else ScreenModal.TEXT, pad)
+	b.pressed.connect(cb)
+	return b
+
+
+static func _scroll() -> ScrollContainer:
+	var sc := ScrollContainer.new()
+	UiTheme.touch_scroll(sc)
+	sc.scroll_deadzone = 5 * DENSITY
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.follow_focus = true
+	sc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER if UiTheme.compact_mode() else ScrollContainer.SCROLL_MODE_AUTO
+	return sc
+
+
+static func _clear(parent: Node) -> void:
+	for child in parent.get_children():
+		parent.remove_child(child)
+		child.queue_free()
 
 
 func _in_filter(d: Dictionary) -> bool:
@@ -225,263 +383,278 @@ func _sorted(list: Array, price_key: String) -> Array:
 	return out
 
 
-func _render() -> void:
-	_cash_label.text = str(_info.get("cash_text", ""))
-	UiTheme.tab_face(_tab_products, tab == "products")
-	UiTheme.tab_face(_tab_employees, tab == "employees")
-	_sort_btn.text = {"cat": "Tri : catégorie", "price_asc": "Tri : prix ▲", "price_desc": "Tri : prix ▼", "name": "Tri : nom A-Z", "best": "Tri : quantité / niveau"}[sort_mode]
-	for c in _bar_holder.get_children():
-		c.queue_free()
-	var bar_filters: Array = (_info.get("filters", []) as Array).duplicate()
+func _render(reset_scroll: bool = false) -> void:
+	update_wallet(int(_info.get("cash", 0)), int(_info.get("tokens", 0)))
+	for b: Button in [_tab_products, _tab_employees]:
+		var selected := (b == _tab_products) == (tab == "products")
+		_skin(b, ScreenModal.RAISED if selected else ScreenModal.CARD, Color.TRANSPARENT, ScreenModal.GOLD if selected else ScreenModal.SOFT, 8)
+		if selected:
+			var face: StyleBoxFlat = b.get_theme_stylebox("normal")
+			face.border_color = ScreenModal.GOLD
+			face.border_width_bottom = 2 * DENSITY
+	_sort_btn.text = "≡  Tri · " + str({"cat":"catégorie", "price_asc":"prix ↑", "price_desc":"prix ↓", "name":"nom A–Z", "best":"quantité" if tab == "products" else "valeur"}[sort_mode])
+	var options: Array = [{"id":"", "name":"Toutes" if tab == "products" else "Tous"}]
+	options.append_array(_info.get("filters", []))
 	if tab == "employees":
-		bar_filters.append({"id": "manager", "name": "Managers", "color": UiTheme.GOLD})
+		options.append({"id":"manager", "name":"Managers"})
 	elif filter == "manager":
 		filter = ""
-	_bar_holder.add_child(FilterBar.build(bar_filters, filter, func(id: String) -> void:
-		filter = id
-		_render()))
-	_render_lists()
+	_clear(_chips)
+	for item: Dictionary in options:
+		var caption := str({"manufacturing":"Industrie", "services_tech":"Services"}.get(item.id, item.name))
+		var pad := 6 if tab == "products" else 3
+		var chip := _button(caption, _select_filter.bind(item.id), filter == item.id, pad)
+		chip.tooltip_text = str(item.name)
+		chip.accessibility_name = str(item.name)
+		if filter != item.id:
+			_skin(chip, ScreenModal.CARD, ScreenModal.LINE, ScreenModal.SOFT, pad)
+		_chips.add_child(chip)
+	_render_lists(reset_scroll)
 
 
-func _render_lists() -> void:
-	for c in _left.get_children():
-		c.queue_free()
-	for c in _right.get_children():
-		c.queue_free()
+func _select_filter(id: String) -> void:
+	filter = id
+	_render(true)
+
+
+func _render_lists(reset_scroll: bool = false) -> void:
+	_clear(_left)
+	_clear(_right)
+	if reset_scroll:
+		(_left.get_parent() as ScrollContainer).scroll_vertical = 0
+		(_right.get_parent() as ScrollContainer).scroll_vertical = 0
+	var products := tab == "products"
+	var offers := _sorted(_info.get("offers_products" if products else "offers_employees", []), "price_cents")
+	_left_title.text = "%s (%d)" % ["Offres des autres joueurs" if products else "Employés en vente", offers.size()]
+	if offers.is_empty():
+		_left.add_child(_wrap("Aucune offre pour cette recherche." if filter != "" or search != "" else "Aucune offre pour le moment. Le marché se renouvelle chaque jour.", 13))
+	for offer: Dictionary in offers:
+		_left.add_child(_product_offer(offer) if products else _employee_offer(offer))
+	var personal := _sorted(_info.get("stock" if products else "team", []), "price_cents" if products else "value_cents")
+	var head := _row(4)
+	_right.add_child(head)
+	head.add_child(_wrap("Mon stock · à vendre" if products else "Mon personnel · à vendre", 13, ScreenModal.GOLD, ScreenModal.POPPINS_MEDIUM))
+	var count := "%d lot%s" % [personal.size(), "s" if personal.size() > 1 else ""]
+	if not products:
+		var available := personal.filter(func(e: Dictionary) -> bool: return str(e.sale_status).is_empty()).size()
+		count = "%d à vendre" % available
+	var counter := _label(count, 11, ScreenModal.SOFT, _mono)
+	counter.tooltip_text = "Effectif · %s" % _info.get("count_text", "") if not products else "Lots en stock"
+	head.add_child(counter)
+	var items := _column(7)
+	items.alignment = BoxContainer.ALIGNMENT_CENTER
+	items.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_right.add_child(items)
+	if personal.is_empty():
+		items.add_child(_wrap("Rien à vendre dans cette catégorie." if products else "Aucun employé dans cette catégorie."))
+	for item: Dictionary in personal:
+		items.add_child(_stock_row(item) if products else _team_row(item))
+	var line := ColorRect.new()
+	line.color = ScreenModal.LINE
+	line.custom_minimum_size.y = 1 * DENSITY
+	_right.add_child(line)
 	var mine: Array = []
-	for l in _info.get("my_listings", []):
-		if str((l as Dictionary)["kind"]) == ("product" if tab == "products" else "employee") and _in_filter(l):
-			mine.append(l)
-	if tab == "products":
-		var offers: Array = _sorted(_info.get("offers_products", []), "price_cents")
-		_left_title.text = "Offres des autres joueurs (%d)" % offers.size()
-		if offers.is_empty():
-			_left.add_child(UiTheme.label("Aucune offre dans cette catégorie pour l'instant : le marché se renouvelle chaque jour.", 20, UiTheme.TEXT_SOFT, 3))
-		for o in offers:
-			_left.add_child(_product_offer(o))
-		_right.add_child(UiTheme.label("Mon stock · à vendre", 24, UiTheme.GOLD, 5))
-		var stock: Array = _sorted(_info.get("stock", []), "price_cents")
-		if stock.is_empty():
-			_right.add_child(UiTheme.label("Rien à vendre dans cette catégorie.", 19, UiTheme.TEXT_SOFT, 3))
-		for s in stock:
-			_right.add_child(_stock_row(s))
-	else:
-		var offers_e: Array = _sorted(_info.get("offers_employees", []), "price_cents")
-		_left_title.text = "Employés à vendre (%d)" % offers_e.size()
-		if offers_e.is_empty():
-			_left.add_child(UiTheme.label("Personne dans cette catégorie : de nouvelles cartes arrivent chaque jour.", 20, UiTheme.TEXT_SOFT, 3))
-		for o in offers_e:
-			_left.add_child(_employee_offer(o))
-		_right.add_child(UiTheme.label("Mon équipe · %s" % str(_info.get("count_text", "")), 24, UiTheme.GOLD, 5))
-		for e in _sorted(_info.get("team", []), "value_cents"):
-			_right.add_child(_team_row(e))
-	_right.add_child(UiTheme.label("Mes annonces (%d)" % mine.size(), 24, UiTheme.GOLD, 5))
+	for listing: Dictionary in _info.get("my_listings", []):
+		if listing.kind == ("product" if products else "employee") and _in_filter(listing):
+			mine.append(listing)
+	var footer := _row(4)
+	_right.add_child(footer)
+	footer.add_child(_label("Mes annonces (%d)" % mine.size(), 11, ScreenModal.GOLD))
 	if mine.is_empty():
-		_right.add_child(UiTheme.label("Aucune annonce en cours.", 19, UiTheme.TEXT_SOFT, 3))
-	for l in mine:
-		_right.add_child(_my_listing_row(l))
+		_spacer(footer)
+		footer.add_child(_label("Aucune en cours."))
+	for listing: Dictionary in mine:
+		_right.add_child(_listing_row(listing))
 
 
-func _card(color: Color = UiTheme.NAVY_DARK) -> PanelContainer:
-	var card := PanelContainer.new()
-	card.add_theme_stylebox_override("panel", UiTheme.box(color, 20, 5, UiTheme.OUTLINE, false))
-	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	return card
-
-
-func _btn(text: String, color: Color, w: float, h: float, cb: Callable, fs: int = 19) -> Button:
-	var b := Button.new()
-	b.custom_minimum_size = Vector2(w, h)
-	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	UiTheme.style_button(b, color, 16)
-	b.text = text
-	b.add_theme_font_size_override("font_size", fs)
-	b.pressed.connect(cb)
+static func _action(value: String, cb: Callable, affordable: bool, primary: bool) -> Button:
+	var b := _button(value, cb, primary, 4)
+	b.disabled = not affordable
+	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_expand(b)
 	return b
 
 
-func _delta_chip(pct: float, suffix: String) -> Control:
-	var good: bool = pct <= 0.0
-	var txt: String = "= cours" if absf(pct) < 0.5 else "%s %d %% %s" % ["−" if pct < 0 else "+", int(round(absf(pct))), suffix]
-	return UiTheme.chip(txt, UiTheme.GREEN if good else (UiTheme.ORANGE if pct < 15.0 else UiTheme.RED), 16)
-
-
-## o : {listing_id, name, seller, qty, unit_text, total_text, delta_pct, affordable, qty_buy_small, small_text}
 func _product_offer(o: Dictionary) -> Control:
-	var card: PanelContainer = _card()
-	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 14)
+	var card := _panel(ScreenModal.CARD, ScreenModal.LINE, 8, 8, 8)
+	card.custom_minimum_size.y = 105 * DENSITY
+	var h := _row(8)
 	card.add_child(h)
-	var left := VBoxContainer.new()
-	left.custom_minimum_size = Vector2(250, 0)
-	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	h.add_child(left)
-	var product_name := UiTheme.label(str(o["name"]), 28, UiTheme.TEXT, 5)
-	product_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	product_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	left.add_child(ProductPortrait.caption(str(o.get("product", "")), product_name, 64))
-	var seller := UiTheme.label("%s · %d en vente" % [str(o["seller"]), int(o["qty"])], 17, UiTheme.TEXT_SOFT, 3)
-	seller.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	left.add_child(seller)
-	left.add_child(UiTheme.label(str(o.get("left_text", "")), 15, UiTheme.TEXT_SOFT, 2))
-	var mid := VBoxContainer.new()
-	mid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	h.add_child(mid)
-	mid.add_child(UiTheme.label(str(o["unit_text"]) + " / u.", 28, UiTheme.GOLD, 5))
-	mid.add_child(_delta_chip(float(o["delta_pct"]), "vs cours"))
-	var lot := UiTheme.label("Lot · " + str(o.get("quote", "")), 17, UiTheme.TEXT_SOFT)
-	lot.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	mid.add_child(lot)
+	var identity := _row(4)
+	_expand(identity)
+	h.add_child(identity)
+	identity.add_child(ProductPortrait.make(o.product, 36 * DENSITY))
+	var description := _column(1)
+	description.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_expand(description)
+	identity.add_child(description)
+	description.add_child(_wrap(o.name, 16, ScreenModal.TEXT, ScreenModal.PLAYFAIR))
+	description.add_child(_wrap("%s · %s" % [o.seller, Money.grouped(o.qty)]))
+	description.add_child(_wrap(o.left_text, 11, ScreenModal.SOFT, _mono))
+	var prices := _column(3)
+	_expand(prices)
+	prices.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	prices.tooltip_text = "Montant des produits + frais d’achat"
+	h.add_child(prices)
+	var rate := _row(3)
+	rate.alignment = BoxContainer.ALIGNMENT_BEGIN
+	prices.add_child(rate)
+	rate.add_child(_bounded_label("%s/u." % o.unit_text, 13, ScreenModal.TEXT, ScreenModal.POPPINS_MEDIUM, 106))
+	var delta := _panel(ScreenModal.RAISED, ScreenModal.GOLD_EDGE, 4, 3, 0)
+	delta.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	delta.tooltip_text = "Écart par rapport au cours"
+	delta.add_child(_label("%+d %%" % roundi(o.delta_pct), 10, ScreenModal.GOLD))
+	rate.add_child(delta)
+	prices.add_child(_wrap("Lot %s" % o.quote, 11, ScreenModal.SOFT, _mono))
+	var actions := _column(4)
+	_expand(actions)
+	actions.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(actions)
+	actions.add_child(_action("Tout · %s" % o.total_text, buy_pressed.emit.bind(int(o.listing_id), int(o.qty)), o.affordable, true))
 	if int(o.qty) > 10:
-		var ten := UiTheme.label("10 unités · " + str(o.get("small_quote", "")), 17, UiTheme.TEXT_SOFT)
-		ten.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		mid.add_child(ten)
-	var btns := VBoxContainer.new()
-	btns.add_theme_constant_override("separation", 6)
-	h.add_child(btns)
-	var lid: int = int(o["listing_id"])
-	var b_all: Button = _btn("Tout · %s" % str(o["total_text"]), UiTheme.GREEN if bool(o["affordable"]) else UiTheme.GREY, 250, 50, func() -> void: buy_pressed.emit(lid, int(o["qty"])))
-	b_all.disabled = not bool(o["affordable"])
-	btns.add_child(b_all)
-	var small: int = mini(10, int(o["qty"]))
-	if int(o["qty"]) > 10:
-		var b10: Button = _btn("Acheter 10 · %s" % str(o["small_text"]), UiTheme.BLUE, 250, 42, func() -> void: buy_pressed.emit(lid, small), 17)
-		b10.disabled = not bool(o["small_affordable"])
-		btns.add_child(b10)
+		prices.add_child(_wrap("10 u. %s" % o.small_quote, 11, ScreenModal.SOFT, _mono))
+		actions.add_child(_action("Acheter 10 · %s" % o.small_text, buy_pressed.emit.bind(int(o.listing_id), 10), o.small_affordable, false))
 	return card
 
 
-func _grade_text(e: Dictionary) -> String:
-	return "Rang %s · Formation niv. %d" % [str(e.rarity), int(e.train_level)]
+static func _grade_text(e: Dictionary) -> String:
+	return "Rang %s · Formation niv. %d" % [e.rarity, e.train_level]
 
 
-## e : carte employé (voir main.gd `_employee_card`) + {listing_id, seller, price_text, delta_pct, affordable}
 func _employee_offer(e: Dictionary) -> Control:
-	var compact := UiTheme.compact_mode()
-	var card: PanelContainer = _card()
-	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 14)
-	card.add_child(h)
-	h.add_child(EmployeePortrait.make(e, 80))
-	var info := VBoxContainer.new()
-	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	h.add_child(info)
-	var line := HFlowContainer.new()
-	line.add_theme_constant_override("h_separation", 10)
-	info.add_child(line)
-	line.add_child(UiTheme.label(str(e["name"]), 26, UiTheme.TEXT, 5))
-	line.add_child(UiTheme.chip(str(e["spec_name"]), e["spec_color"], 16))
-	if int(e.get("manager_level", 0)) > 0:
-		line.add_child(UiTheme.chip("Manager niv. %d" % int(e["manager_level"]), UiTheme.GOLD, 16))
-	info.add_child(UiTheme.label("%d ans · %s" % [int(e.age), _grade_text(e)], 18, UiTheme.TEXT_SOFT, 3))
-	var skills := UiTheme.label(str(e["skills_text"]), 18, UiTheme.TEXT_SOFT, 3)
-	skills.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	info.add_child(skills)
-	if int(e.get("manager_level", 0)) > 0:
-		var bonus := UiTheme.label(str(e["bonus_text"]), 17, UiTheme.GOLD, 3)
-		bonus.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		info.add_child(bonus)
-	var seller := UiTheme.label("%s · %s · %s" % [str(e["wage_text"]), str(e["seller"]), str(e.get("left_text", ""))], 17, UiTheme.TEXT_SOFT, 3)
-	seller.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	info.add_child(seller)
-	var pr := VBoxContainer.new()
-	pr.custom_minimum_size = Vector2(190, 0)
-	h.add_child(pr)
-	pr.add_child(UiTheme.label(str(e["price_text"]), 28, UiTheme.GOLD, 5))
-	pr.add_child(_delta_chip(float(e["delta_pct"]), "vs valeur"))
-	var lid: int = int(e["listing_id"])
-	var action := "Société niv. %d" % int(e.required_level) if e.has("required_level") else "Acheter"
-	var buy: Button = _btn(action, UiTheme.GREEN if bool(e["affordable"]) else UiTheme.GREY, 150, 56, func() -> void: buy_pressed.emit(lid, 1), 21)
-	if bool(e["affordable"]):
-		buy.set_meta("tut", "hire")
-	buy.disabled = not bool(e["affordable"])
-	if compact:
-		pr.add_child(buy)
-	else:
-		h.add_child(buy)
+	var card := _panel(ScreenModal.CARD, ScreenModal.LINE, 8, 8, 5)
+	card.custom_minimum_size.y = 67 * DENSITY
+	var stack := _column(4)
+	card.add_child(stack)
+	var h := _row(7)
+	stack.add_child(h)
+	h.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	h.add_child(EmployeePortrait.make(e, 36 * DENSITY))
+	var identity := _column(0)
+	_expand(identity, 1.30)
+	identity.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(identity)
+	var name_row := HFlowContainer.new()
+	name_row.add_theme_constant_override("h_separation", 3 * DENSITY)
+	name_row.add_theme_constant_override("v_separation", 0)
+	identity.add_child(name_row)
+	name_row.add_child(_bounded_label(e.name, 15, ScreenModal.TEXT, ScreenModal.PLAYFAIR, 147))
+	var rank := _panel(ScreenModal.RAISED, ScreenModal.GOLD_EDGE, 4, 3, 0)
+	rank.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	rank.add_child(_label("Rang %s" % e.rarity, 10, ScreenModal.GOLD))
+	name_row.add_child(rank)
+	identity.add_child(_wrap("Formation niv. %d" % e.train_level, 11))
+	var specialty := str(e.spec_name)
+	if int(e.manager_level) > 0:
+		specialty = "Manager niv. %d · %s" % [e.manager_level, specialty]
+	identity.add_child(_wrap(specialty))
+	var price := _column(0)
+	_expand(price, 1.24)
+	price.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(price)
+	price.add_child(_wrap(e.price_text, 13, ScreenModal.TEXT, ScreenModal.POPPINS_SEMI))
+	price.add_child(_wrap(e.seller, 11, ScreenModal.SOFT, _mono))
+	var actions := _column(2)
+	_expand(actions, 0.96)
+	actions.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(actions)
+	var id := int(e.listing_id)
+	var caption := "Société niv. %d" % e.required_level if e.has("required_level") else "Recruter"
+	var hire := _action(caption, buy_pressed.emit.bind(id, 1), e.affordable, true)
+	if e.affordable:
+		hire.set_meta("tut", "hire")
+	actions.add_child(hire)
+	var detail := _wrap(("%d ans · %s · %s\n%s · Écart à la valeur %+d %%\n%s" % [e.age, e.wage_text, e.left_text, e.skills_text, roundi(e.delta_pct), e.bonus_text]).strip_edges())
+	stack.add_child(detail)
+	detail.visible = _expanded.has(id)
+	var more := _button("Détails", func() -> void:
+		detail.visible = not detail.visible
+		if detail.visible:
+			_expanded[id] = true
+		else:
+			_expanded.erase(id))
+	more.custom_minimum_size.y = 0
+	more.flat = true
+	actions.add_child(more)
 	return card
 
 
-## s : {id, name, qty, price_text, change_pct, hist}
 func _stock_row(s: Dictionary) -> Control:
-	var card: PanelContainer = _card()
-	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 10)
+	var card := _panel(ScreenModal.BODY, ScreenModal.LINE, 6, 8, 8)
+	card.custom_minimum_size.y = 74 * DENSITY
+	var sale := sell_product_pressed.emit.bind(str(s.id))
+	var h := _row(4)
 	card.add_child(h)
-	var left := VBoxContainer.new()
-	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	h.add_child(left)
-	var name_label := UiTheme.label("%s  × %d" % [str(s.name), int(s.qty)], 24, UiTheme.TEXT, 5)
-	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	left.add_child(ProductPortrait.caption(str(s.id), name_label, 46))
-	var avail: String = "Disponible au total : %d" % int(s["qty"])
-	if str(s.get("detail", "")) != "":
-		avail += "\n" + str(s["detail"])
-	var al: Label = UiTheme.label(avail, 16, UiTheme.TEXT_SOFT, 3)
-	al.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	al.custom_minimum_size = Vector2(200, 0)
-	left.add_child(al)
-	var pct: float = float(s["change_pct"])
-	var rate := UiTheme.label("Cours %s %s %.1f %%" % [str(s["price_text"]), "▲" if pct >= 0.0 else "▼", absf(pct)], 17, UiTheme.GREEN if pct >= 0.0 else UiTheme.RED, 3)
-	rate.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	left.add_child(rate)
-	var spark := Sparkline.new()
-	spark.custom_minimum_size = Vector2(110, 52)
-	spark.values = s["hist"]
-	spark.color = UiTheme.GREEN if pct >= 0.0 else UiTheme.RED
-	h.add_child(spark)
-	var pid: String = str(s["id"])
-	var sell_btn: Button = _btn("Vendre", UiTheme.ORANGE, 118, 52, func() -> void: sell_product_pressed.emit(pid), 20)
-	sell_btn.set_meta("tut", "sell_product")
-	h.add_child(sell_btn)
-	spark.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	card.gui_input.connect(func(ev: InputEvent) -> void:   # toucher le produit ouvre sa fiche « Stock et ventes »
-		if ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
-			sell_product_pressed.emit(pid))
+	var identity := _column(2)
+	identity.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_expand(identity)
+	h.add_child(identity)
+	identity.add_child(ProductPortrait.caption(s.id, _wrap("%s × %s" % [s.name, Money.grouped(s.qty)], 12, ScreenModal.TEXT, ScreenModal.POPPINS_MEDIUM), 19 * DENSITY))
+	identity.add_child(_wrap("Dispo · %s u." % Money.grouped(s.qty), 11, ScreenModal.SOFT, _mono))
+	var course := _wrap("%s  %s" % [s.price_text, ("%+.1f %%" % s.change_pct).replace(".", ",")], 11, ScreenModal.GOLD)
+	identity.add_child(course)
+	if s.hist.size() > 1:
+		var spark := Sparkline.new()
+		spark.values = s.hist
+		spark.color = ScreenModal.GOLD
+		spark.custom_minimum_size = Vector2(30, 18) * DENSITY
+		spark.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		spark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		h.add_child(spark)
+	var sell := _button("Vendre", sale, true)
+	sell.set_meta("tut", "sell_product")
+	h.add_child(sell)
+	# Le bouton sous la ligne s'annule aussi quand le joueur fait défiler son stock.
+	var target := Button.new()
+	target.flat = true
+	target.focus_mode = Control.FOCUS_NONE
+	target.tooltip_text = str(s.detail)
+	target.accessibility_name = "Vendre · %s" % s.name
+	target.pressed.connect(sale)
+	card.add_child(target)
+	card.move_child(target, 0)
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	identity.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return card
 
 
 func _team_row(e: Dictionary) -> Control:
-	var card: PanelContainer = _card()
-	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 10)
+	var card := _panel(ScreenModal.BODY, ScreenModal.LINE, 6, 8, 6)
+	var h := _row(5)
 	card.add_child(h)
-	h.add_child(EmployeePortrait.make(e, 64))
-	var left := VBoxContainer.new()
-	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	h.add_child(left)
-	left.add_child(UiTheme.label(str(e["name"]), 22, UiTheme.TEXT, 4))
-	var role := "Manager · " if int(e.manager_level) > 0 else ""
-	var summary := UiTheme.label("%s%s · %s\n%s" % [role, str(e.spec_name), str(e.value_text), _grade_text(e)], 16, UiTheme.TEXT_SOFT, 3)
-	summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	left.add_child(summary)
-	var id: int = int(e["id"])
-	h.add_child(_btn("Vendre", UiTheme.ORANGE, 118, 50, func() -> void: sell_employee_pressed.emit(id), 20))
+	h.add_child(EmployeePortrait.make(e, 28 * DENSITY))
+	var info := _column(1)
+	_expand(info)
+	h.add_child(info)
+	info.add_child(_wrap(e.name, 12, ScreenModal.TEXT, ScreenModal.POPPINS_MEDIUM))
+	info.add_child(_wrap("%s%s · %s" % ["Manager · " if int(e.manager_level) > 0 else "", e.spec_name, _grade_text(e)], 11, ScreenModal.GOLD))
+	info.add_child(_wrap("Est. %s" % e.value_text, 11, ScreenModal.SOFT, _mono))
+	if str(e.sale_status).is_empty():
+		var sell := _button("Vendre", sell_employee_pressed.emit.bind(int(e.id)))
+		sell.tooltip_text = e.assignment
+		h.add_child(sell)
+	else:
+		info.add_child(_wrap(e.sale_status, 11, ScreenModal.GOLD))
 	return card
 
 
-## l : {listing_id, kind, title, detail, price_text, delta_pct}
-func _my_listing_row(l: Dictionary) -> Control:
-	var card: PanelContainer = _card(UiTheme.NAVY_LIGHT.darkened(0.45))
-	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 10)
-	card.add_child(h)
-	var left := VBoxContainer.new()
-	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	h.add_child(left)
-	var title := UiTheme.label(str(l.title), 21, UiTheme.TEXT, 4)
-	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	left.add_child(ProductPortrait.caption(str(l.get("product", "")), title, 46) if l.kind == "product" else title)
-	var description := str(l.detail)
-	if l.kind == "employee":
-		var role := "Manager · " if int(l.manager_level) > 0 else ""
-		description = "%s%s · %s" % [role, str(l.spec_name), _grade_text(l)]
-	var detail := UiTheme.label("%s · %s" % [str(l.price_text), description], 16, UiTheme.GOLD, 3)
-	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	left.add_child(detail)
-	left.add_child(UiTheme.label(str(l.get("left_text", "")), 15, UiTheme.ORANGE if int(l.get("hours_left", 99)) <= 12 else UiTheme.TEXT_SOFT, 2))
-	var lid: int = int(l["listing_id"])
-	h.add_child(_btn("Prix", UiTheme.BLUE, 90, 46, func() -> void: relist_pressed.emit(lid), 18))
-	h.add_child(_btn("Retirer", UiTheme.GREY, 118, 46, func() -> void: cancel_pressed.emit(lid), 18))
+func _listing_row(l: Dictionary) -> Control:
+	var card := _panel(ScreenModal.BODY, ScreenModal.LINE, 6, 6, 4)
+	var stack := _column(2)
+	card.add_child(stack)
+	var title := _wrap(l.title, 12, ScreenModal.TEXT, ScreenModal.POPPINS_MEDIUM)
+	if l.kind == "product":
+		stack.add_child(ProductPortrait.caption(l.product, title, 20 * DENSITY))
+	else:
+		var who := _row(4)
+		stack.add_child(who)
+		who.add_child(EmployeePortrait.make(l, 24 * DENSITY))
+		who.add_child(title)
+	var description := str(l.detail) if l.kind == "product" else "%s · %s" % [l.spec_name, _grade_text(l)]
+	stack.add_child(_wrap("%s · %s" % [l.price_text, description], 11, ScreenModal.GOLD))
+	var actions := _row(4)
+	stack.add_child(actions)
+	actions.add_child(_wrap(l.left_text, 11, ScreenModal.SOFT, _mono))
+	actions.add_child(_button("Prix", relist_pressed.emit.bind(int(l.listing_id)), false, 5))
+	actions.add_child(_button("Retirer", cancel_pressed.emit.bind(int(l.listing_id)), false, 5))
 	return card

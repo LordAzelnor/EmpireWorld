@@ -261,20 +261,17 @@ func _ranking_banners() -> void:
 	var opened := []
 	panel.action_pressed.connect(func(id: String) -> void: opened.append(id))
 	for place in [1, 2, 3, 4, 9, 10, 20]:
-		var banner: Button = panel._box.get_child(place)
-		var tier: String = {1: "TITAN", 2: "ÉMERAUDE", 3: "DIAMANT", 4: "ARGENT", 9: "ARGENT", 10: "BRONZE", 20: "BRONZE"}[place]
+		var banner: Button = panel.ranking.players[100 - place]
+		var tier: String = {1:"TITAN", 2:"ÉMERAUDE", 3:"DIAMANT", 4:"ARGENT", 9:"ARGENT", 10:"BRONZE", 20:"BRONZE"}[place]
 		var labels := _texts(banner)
-		check(labels.has(tier) and labels.has(str(place)), "bandeau et médaillon du rang %d" % place)
-		if place == 10:
-			check(banner.get("_face").texture == rows[9]["avatar_texture"] and labels.has("1 280"), "portrait public et points fournis")
-		else:
-			check(labels.has("S") and labels.has("—"), "initiale et points absents au rang %d" % place)
-		check(labels.has("8"), "niveau du rang %d" % place)
+		check((labels.has(tier) or labels.has(tier.capitalize())) and labels.has(str(place)), "insigne du rang %d" % place)
+		var photos := banner.find_children("*", "TextureRect", true, false)
+		check(photos.any(func(p): return p.texture == rows[9]["avatar_texture"]) == (place == 10), "portrait ou initiales au rang %d" % place)
 		check(banner.accessibility_description.contains("Fortune · 440 $"), "critère de tri accessible")
 		await _press(banner)
 		check(opened.pop_back() == "player:%d" % (100 - place), "fiche du joueur au rang %d" % place)
-	var next := _btn(panel._box.get_child(21), "Fiche")
-	check(next != null, "carte standard à partir de la 21e place")
+	var next: Button = panel.ranking.players[79]
+	check(next != null, "fiche accessible au-delà des vingt insignes")
 	await _press(next)
 	check(opened.pop_back() == "player:79", "fiche du joueur au rang 21")
 	panel.queue_free()
@@ -335,7 +332,11 @@ func _mobile_panels(tag: String) -> void:
 		_mobile_scan(panel, small)
 		check(small.is_empty(), tag + "mobile : texte lisible et boutons au format du doigt " + str(small))
 		var card: Control = _modal_card(panel)
-		check(card != null and card.get_global_rect().position.y >= UiTheme.modal_top() - 1 and card.get_global_rect().end.y <= UiTheme.view_size().y + 1.0, tag + "mobile : fenêtre sous la barre du haut et dans l'écran")
+		if panel == companies:
+			var start := (root.get_final_transform() * card.get_global_rect().position)
+			check(start.distance_to(Vector2(12, 12)) <= 2 and root.get_visible_rect().grow(1).encloses(card.get_global_rect()), tag + "cadre Entreprises dans la zone sûre avec sa marge")
+		else:
+			check(card != null and card.get_global_rect().position.y >= UiTheme.modal_top() - 1 and card.get_global_rect().end.y <= UiTheme.view_size().y + 1.0, tag + "mobile : fenêtre sous la barre du haut et dans l'écran")
 		panel.queue_free()
 
 
@@ -415,7 +416,9 @@ func _outside_modal(scene: Node, chat: ChatDock, tag: String) -> void:
 	await process_frame
 	await process_frame
 	await create_timer(0.22).timeout  # La languette est de retour au bord après fermeture du tiroir.
-	var outside := root.get_final_transform() * chat._tab.get_global_rect().get_center()
+	var chat_point := chat._tab.get_global_rect().get_center()
+	chat_point.x = minf(chat_point.x, _modal_card(scene._panel).get_global_rect().position.x * 0.5)
+	var outside := root.get_final_transform() * chat_point
 	_click(outside, MOUSE_BUTTON_WHEEL_DOWN)
 	check(is_instance_valid(employees._picker), tag + "la molette ne ferme pas le sélecteur")
 	_click(outside)
@@ -922,8 +925,8 @@ func _run_recruitment(size: Vector2i) -> void:
 		for card in panel._left.get_children():
 			var content := _texts(card)
 			if not worker.is_empty() and worker.employee.name in content:
-				check("Extraction" in content and " ".join(content).contains("Rang %s · Formation niv. 1" % worker.employee.rarity), tag + "métier, rang et formation de la recrue")
-				buy = _btn(card, "Acheter")
+				check("Extraction" in content and ("Rang %s" % worker.employee.rarity) in content and "Formation niv. 1" in content, tag + "métier, rang et formation de la recrue")
+				buy = _btn(card, "Recruter")
 				break
 		var balance := st.cash()
 		var count := st.employees.size()

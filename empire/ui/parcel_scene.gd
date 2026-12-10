@@ -125,7 +125,7 @@ func _texture(relative: String) -> Texture2D:
 		_textures[path] = load(path) if ResourceLoader.exists(path) else null
 	return _textures[path]
 
-func _level_frame(level: int) -> Rect2:
+static func level_frame(level: int) -> Rect2:
 	var n := clampi(level, 1, 10) - 1
 	return Rect2(Vector2(n % 5, floori(n / 5.0)) * FRAME, FRAME)
 
@@ -179,7 +179,7 @@ func configure(info: Dictionary, selected: int, preview: String = "") -> void:
 			_moving = _moving or (art.active and (art.workers > 0 or art.smoke.is_finite()))
 	_pads.clear()
 	for pad: Dictionary in info.get("hq_pads", []):
-		_pads.append({"tex": _texture("buildings/" + str(pad.kind)), "frame": _level_frame(int(pad.level))} if pad.has("kind") else {})
+		_pads.append({"tex": _texture("buildings/" + str(pad.kind)), "frame": level_frame(int(pad.level))} if pad.has("kind") else {})
 	_layers = ParcelDecor.pieces(info, biome)
 	if _sites.is_empty() and _model:
 		_layers.append({"model": true, "y": MODEL_ANCHOR.y})
@@ -193,7 +193,7 @@ func configure(info: Dictionary, selected: int, preview: String = "") -> void:
 
 func _activity_art(kind: String, level: int, active: bool, workers: int, crop: String, ratio: float) -> Dictionary:
 	var tex := _texture("buildings/" + kind) if kind != "" else null
-	var frame := _level_frame(level)
+	var frame := level_frame(level)
 	if crop != "":
 		var field := _texture("crops/" + kind + "-" + crop)
 		if field:

@@ -323,7 +323,7 @@ func _go_back() -> bool:
 		_price_dialog = null
 		return true
 	if _info_panel != null and is_instance_valid(_info_panel):
-		_close_info()
+		_back_info()
 		return true
 	if _market_panel != null and is_instance_valid(_market_panel):
 		_close_market()
@@ -782,6 +782,10 @@ func _daily_check_in() -> void:
 
 func _refresh_wallet(tokens: int, state: GameState = null) -> void:
 	_hud.set_empire_tokens(tokens)
+	if is_instance_valid(_panel) and _panel.finance:
+		_panel.update_wallet((state if state != null else _state()).cash(), tokens)
+	if is_instance_valid(_market_panel):
+		_market_panel.update_wallet((state if state != null else _state()).cash(), tokens)
 	if _info_panel is PremiumShop:
 		if state == null:
 			state = _state()
@@ -1432,10 +1436,26 @@ func _on_nav_pressed(id: String) -> void:
 			_hud.toast("Bientôt disponible")
 
 
+func _back_info() -> void:
+	if _info_panel.ranking != null and _ranking_player >= 0:
+		_info_panel.ranking.close_profile()
+		_show_ranking(_ranking_metric)
+	elif _info_panel.has_meta("rank_return"):
+		var state: Dictionary = _info_panel.get_meta("rank_return")
+		_open_ranking(state.metric)
+		if is_instance_valid(_info_panel) and _info_panel.ranking != null:
+			_info_panel.ranking.restore(state)
+	else:
+		_close_info()
+
+
 func _close_info() -> void:
 	if _info_panel != null and is_instance_valid(_info_panel):
-		if _info_panel.title_text() == "Classement":
+		if _info_panel.ranking != null or _info_panel.has_meta("rank_return"):
 			_hud.highlight_nav()
+			if not is_instance_valid(_market_panel) and not is_instance_valid(_panel):
+				_search_layer.show()
+		_info_panel.hide()
 		_info_panel.queue_free()
 	_info_panel = null
 
@@ -1526,8 +1546,9 @@ func _all_rank_entries(st: GameState) -> Array:
 			var profile: Dictionary = remote.profiles.get(id,{})
 			row["company_name"] = profile.get("company_name",row.name)
 			row["name"] = profile.get("username",remote.username if row.is_player else row.name)
-			row["avatar_texture"] = AvatarAtlas.texture(AvatarAtlas.index_in(profile))
+			row["avatar_texture"] = AvatarAtlas.texture(AvatarAtlas.index_in(profile) if not profile.is_empty() or not row.is_player else _avatar_index())
 	else:
+		all[0]["avatar_texture"] = AvatarAtlas.texture(AvatarAtlas.index_in(st.society))
 		all.append_array(RankingRules.rival_entries(SEED, st.tick))
 	return all
 
@@ -1539,6 +1560,7 @@ func _open_ranking(metric: String) -> void:
 		return
 	_close_info()
 	_hud.highlight_nav("ranking")
+	_search_layer.hide()
 	_info_panel = InfoPanel.new("Classement")
 	add_child(_info_panel)
 	_info_panel.closed.connect(_close_info)
@@ -1552,6 +1574,8 @@ func _open_ranking(metric: String) -> void:
 				if int(entry.id) == int(id.substr(8)):
 					_chat.open_thread(int(entry.id), str((Authority.current as RemoteAuthority).profiles.get(int(entry.id),entry).get("username",entry.name)))
 					break
+		elif id == "ranking_back":
+			_back_info()
 		elif id == "contracts":
 			_open_contracts()
 		elif id.begins_with("propose:"):
@@ -1560,12 +1584,24 @@ func _open_ranking(metric: String) -> void:
 
 
 func _refresh_public_sheet() -> void:
-	if not is_instance_valid(_info_panel) or _info_panel.title_text() != "Classement":
+	if not is_instance_valid(_info_panel) or _info_panel.ranking == null:
 		return
 	if _ranking_player >= 0:
 		_show_player_sheet(_ranking_player,_ranking_metric)
 	else:
 		_show_ranking(_ranking_metric)
+
+
+## Le raccourci est uniquement visuel. La fiche, l’infobulle et le tri conservent les centimes.
+func _ranking_amount(cents: int) -> String:
+	if absi(cents) < 1000000:
+		return Money.amount(cents, true)
+	for unit: Array in [[100000000000000, "T"], [100000000000, "Md"], [100000000, "M"], [100000, "k"]]:
+		if absi(cents) >= int(unit[0]):
+			@warning_ignore("integer_division")
+			var short_cents := cents / (int(unit[0]) / 100)
+			return Money.amount(short_cents, true) + " " + str(unit[1])
+	return Money.amount(cents, true)
 
 
 func _show_ranking(metric: String) -> void:
@@ -1580,7 +1616,9 @@ func _show_ranking(metric: String) -> void:
 	for e in RankingRules.ranked(_all_rank_entries(st), metric):
 		var ed: Dictionary = e
 		var val: String = str(ed[metric]) if metric == "level" else Money.format_short(int(ed[metric]))
-		rows.append({"rank": int(ed["rank"]), "id": int(ed["id"]), "is_player": bool(ed["is_player"]), "name": str(ed["name"]) + ("  (toi)" if bool(ed["is_player"]) else ""),
+		rows.append({"rank": int(ed["rank"]), "id": int(ed["id"]), "is_player": bool(ed["is_player"]), "name": str(ed["name"]),
+			"compact": str(ed[metric]) if metric == "level" else _ranking_amount(int(ed[metric])),
+			"amount": str(ed[metric]) if metric == "level" else Money.amount(int(ed[metric]), true),
 			"level": int(ed["level"]), "points_text": ed.get("points_text", "—"), "avatar_texture": ed.get("avatar_texture"),
 			"metric_label": label, "company_name":ed.get("company_name",""),
 			"value_text": ("niv. " + val) if metric == "level" else val, "sub_text": "Niveau %d · %d entreprise(s) · %d parcelle(s)" % [int(ed["level"]), int(ed["enterprises"]), int(ed["parcels"])]})
@@ -1600,13 +1638,15 @@ func _show_player_sheet(pid: int, back_metric: String) -> void:
 					actions.append(["propose:" + str(ed.name), "Proposer un contrat", UiTheme.BLUE])
 				elif Authority.is_remote:
 					actions.append(["message:" + str(pid), "Message", UiTheme.GREEN])
-			_info_panel.show_sections([{"title": str(ed["name"]) + (" · société simulée" if bool(ed["simulated"]) else ""),
+			_info_panel.show_sections([{"id":pid, "title": str(ed["name"]) + (" · société simulée" if bool(ed["simulated"]) else ""),
 				"logo":ed.get("avatar_texture"), "company_name":ed.get("company_name",ed.name),
 				"rows": [["Compagnie", str(ed.get("company_name",ed.name))], ["Niveau", str(ed["level"])], ["Entreprises", str(ed["enterprises"])], ["Parcelles", str(ed["parcels"])],
 					["Valeur des entreprises", Money.format_short(int(ed["enterprise_value"]))], ["Chiffre d'affaires", Money.format_short(int(ed["sales_total"]))],
 					["Fortune", Money.format_short(int(ed["wealth"]))]],
 				"buttons": actions}])
 			return
+	_info_panel.ranking.close_profile()
+	_show_ranking(back_metric)
 
 
 func _open_shop() -> void:
@@ -1975,6 +2015,20 @@ func _deal_count(st: GameState, status: String) -> int:
 	return n
 
 
+func _contract_panel(title: String) -> void:
+	var back := {}
+	if is_instance_valid(_info_panel):
+		back = _info_panel.ranking.context() if _info_panel.ranking != null else _info_panel.get_meta("rank_return", {})
+	_close_info()
+	_info_panel = InfoPanel.new(title)
+	add_child(_info_panel)
+	if not back.is_empty():
+		_info_panel.set_meta("rank_return", back)
+		_search_layer.hide()
+		_hud.highlight_nav("ranking")
+	_info_panel.closed.connect(_back_info)
+
+
 ## Espace de gestion des contrats (Social → Mes contrats) : propositions reçues, contrats actifs, historique.
 func _open_contracts() -> void:
 	var st: GameState = _state()
@@ -2012,10 +2066,7 @@ func _open_contracts() -> void:
 				rows2.append(["Livré au total", str(int(dd["delivered"]))])
 				sections.append({"title": "Contrat terminé · %s" % str(dd["partner"]), "rows": rows2})
 	if _info_panel == null or not is_instance_valid(_info_panel) or _info_panel.title_text() != "Contrats":
-		_close_info()
-		_info_panel = InfoPanel.new("Contrats")
-		add_child(_info_panel)
-		_info_panel.closed.connect(_close_info)
+		_contract_panel("Contrats")
 		_info_panel.action_pressed.connect(_on_contract_action)
 	_info_panel.show_sections(sections)
 
@@ -2040,10 +2091,7 @@ func _on_contract_action(id: String) -> void:
 
 ## Social → fiche d'une société → Proposer un contrat : d'abord vendre ou acheter, puis la marchandise.
 func _propose_to(partner: String) -> void:
-	_close_info()
-	_info_panel = InfoPanel.new("Contrat avec %s" % partner)
-	add_child(_info_panel)
-	_info_panel.closed.connect(_close_info)
+	_contract_panel("Contrat avec %s" % partner)
 	_info_panel.action_pressed.connect(func(id: String) -> void: _pick_deal_product(id, partner))
 	_info_panel.show_sections([{"title": "Que veux-tu faire ?", "rows": [["Livraison", "à l'acceptation, puis selon la récurrence que tu choisis"]],
 		"buttons": [["seller", "Je lui vends une marchandise", UiTheme.BLUE], ["buyer", "Je lui achète une marchandise", UiTheme.BLUE]]}])
@@ -2063,10 +2111,7 @@ func _pick_deal_product(role: String, partner: String) -> void:
 	if sections.is_empty():
 		_hud.toast("Aucune marchandise en stock à vendre.")
 		return
-	_close_info()
-	_info_panel = InfoPanel.new("Je vends · quoi ?" if role == "seller" else "J'achète · quoi ?")
-	add_child(_info_panel)
-	_info_panel.closed.connect(_close_info)
+	_contract_panel("Je vends · quoi ?" if role == "seller" else "J'achète · quoi ?")
 	_info_panel.action_pressed.connect(func(id: String) -> void:
 		var pid2: String = id.substr(5)
 		_close_info()
@@ -2507,6 +2552,8 @@ func _companies_info(st: GameState) -> Dictionary:
 			if int(bd["enterprise_id"]) != int(ed["id"]):
 				continue
 			var info: Dictionary = _building_info(rs, st, bd)
+			info["type"] = str(bd["type"])
+			info["slot"] = int(bd.get("slot", 0))
 			info["parcel_id"] = int(bd["parcel_id"])
 			info["level"] = int(bd["level"])
 			info["lines"] = _company_lines(rs, bd)
@@ -2516,7 +2563,7 @@ func _companies_info(st: GameState) -> Dictionary:
 			if st.building_on(int(pid)).is_empty() and _parcels_by_id.has(pid):
 				var pc: Dictionary = _parcels_by_id[pid]
 				bare.append({"parcel_id": int(pid), "name": "%s · %s" % [ParcelAtlas.title(pc), str((_world["regions"][int(pc["region"])] as Dictionary)["name"])]})
-		ents.append({"id": int(ed["id"]), "name": str(ed["name"]), "family_id": str(ed["family"]), "color": _family_color(str(ed["family"])),
+		ents.append({"id": int(ed["id"]), "name": str(ed["name"]), "family_id": str(ed["family"]), "family_name": rs.family_name(str(ed.family)), "color": _family_color(str(ed["family"])),
 			"parcel_count": st.parcels_of(int(ed["id"])).size(), "buildings": blds, "bare": bare,
 			"stock": _enterprise_stock_rows(rs, st, int(ed["id"])), "capacity": StockRules.capacity(rs, st, int(ed["id"]))})
 	var stock: Array = []
@@ -2527,7 +2574,7 @@ func _companies_info(st: GameState) -> Dictionary:
 			stock.append({"id": str(pd["id"]), "name": str(pd["name"]), "qty": qty, "detail": _holders_text(st, str(pd["id"])),
 				"price_text": Money.format_short(MarketRules.price_cents(rs, st, SEED, str(pd["id"]))),
 				"value_text": Money.format_short(MarketRules.sale_cents(rs, st, SEED, str(pd["id"]), qty))})
-	return {"cash_text": Money.format_short(st.cash()), "enterprises": ents, "stock": stock}
+	return {"cash_text": Money.format_short(st.cash()), "cash_amount": Money.amount(st.cash()), "enterprises": ents, "stock": stock}
 
 
 func _open_inventory(eid: int = -1, product: String = "") -> void:
@@ -2543,6 +2590,7 @@ func _open_panel(tab: String = "companies") -> void:
 	var finance := tab in ["evolution", "stocks"]
 	if not is_instance_valid(_panel) or _panel.finance != finance:
 		_close_panel()
+		_search_layer.hide()
 		_panel = CompaniesPanel.new(finance)
 		add_child(_panel)
 		_panel.closed.connect(_close_panel)
@@ -2551,8 +2599,11 @@ func _open_panel(tab: String = "companies") -> void:
 		_panel.sell_pressed.connect(_on_sell_pressed)
 		_panel.sell_from_pressed.connect(func(eid: int, pid: String) -> void: _open_sale_overlay(pid, eid))
 		_panel.locate_pressed.connect(func(pid: int) -> void:
+			var slot := _panel.location_slot
 			_close_panel()
-			_open_parcel_view(pid))
+			_open_parcel_view(pid)
+			if slot > 0 and is_instance_valid(_parcel_view):
+				_parcel_view.activity_selected.emit(slot))
 	if tab == "employees":
 		_notifications.mark_menu_read("employees")
 		if _emp_panel == null:
@@ -2568,6 +2619,8 @@ func _open_panel(tab: String = "companies") -> void:
 func _close_panel() -> void:
 	if is_instance_valid(_panel):
 		_hud.highlight_nav()
+		if not is_instance_valid(_market_panel):
+			_search_layer.show()
 		_panel.hide()
 		_panel.queue_free()
 	_panel = null
@@ -2576,6 +2629,8 @@ func _close_panel() -> void:
 func _refresh_management(st: GameState) -> void:
 	if not is_instance_valid(_panel):
 		return
+	if _panel.finance:
+		_panel.update_wallet(st.cash(), st.empire_tokens)
 	match _panel.tab:
 		"evolution":
 			_panel.report.refresh(Authority.current as RemoteAuthority, st.cash())
@@ -2587,6 +2642,7 @@ func _refresh_management(st: GameState) -> void:
 func _refresh_panels(st: GameState) -> void:
 	_refresh_properties(st)
 	_refresh_management(st)
+	_refresh_public_sheet()
 	if _market_panel != null and is_instance_valid(_market_panel):
 		_market_panel.refresh(_market_info(st))
 	if _emp_panel != null and is_instance_valid(_emp_panel):
@@ -2622,6 +2678,25 @@ func _family_filters() -> Array:
 	return out
 
 
+func _market_sale_status(st: GameState, employee: Dictionary) -> String:
+	# Les employés simplement affectés restent vendables. Une commande commencée
+	# et une formation sont les deux blocages individuels de ListEmployee.
+	if EmployeeRules.is_training(employee):
+		return "En formation"
+	var building := st.building_by_id(int(employee.get("assigned", 0)))
+	var lines: Array = building.get("lines", [])
+	var slot := int(employee.get("line", 0))
+	if slot >= 0 and slot < lines.size():
+		var line: Dictionary = lines[slot]
+		if not line.queue.is_empty() and (line.running or int(line.queue[0].get("made", 0)) > 0):
+			return "Production en cours"
+	return ""
+
+
+func _market_quote(payment: Dictionary) -> String:
+	return "%s + %s f." % [Money.amount(payment.gross), Money.amount(payment.buyer_fee)]
+
+
 func _market_info(st: GameState) -> Dictionary:
 	var rs: Ruleset = DataRegistry.ruleset
 	var offers_p: Array = []
@@ -2638,7 +2713,7 @@ func _market_info(st: GameState) -> Dictionary:
 				var lot_price := TradeRules.settlement(rs, total)
 				var small_price := TradeRules.settlement(rs, small)
 				offers_p.append({"product": ld.product, "listing_id": int(ld["id"]), "family": rs.product_family(str(ld["product"]), true), "price_cents": int(ld["unit_cents"]), "name": rs.product_name(str(ld["product"])), "seller": str(ld["seller_name"]), "qty": int(ld["qty"]),
-					"unit_text": Money.format_short(int(ld["unit_cents"])), "total_text": Money.format_short(lot_price.debit), "quote": TradeRules.quote_text(lot_price, true), "small_quote": TradeRules.quote_text(small_price, true),
+					"unit_text": Money.format_short(int(ld["unit_cents"])), "total_text": Money.format_short(lot_price.debit), "quote": _market_quote(lot_price), "small_quote": _market_quote(small_price),
 					"delta_pct": (float(ld["unit_cents"]) / float(maxi(ref, 1)) - 1.0) * 100.0, "affordable": st.cash() >= int(lot_price.debit), "left_text": _npc_left_text(st) if str(ld["seller"]) == "npc" else "Expire dans %s" % _hours_text(maxi(int(ld.get("expires", st.tick)) - st.tick, 0)),
 					"small_text": Money.format_short(small_price.debit), "small_affordable": st.cash() >= int(small_price.debit)})
 			else:
@@ -2681,8 +2756,10 @@ func _market_info(st: GameState) -> Dictionary:
 				"change_pct": float(c["change"]), "hist": c["hist"]})
 	var team: Array = []
 	for e in st.employees:
-		team.append(_employee_card(rs, st, e))
-	return {"cash_text": Money.format_short(st.cash()), "offers_products": offers_p, "offers_employees": offers_e, "stock": stock, "team": team,
+		var card := _employee_card(rs, st, e)
+		card.sale_status = _market_sale_status(st, e)
+		team.append(card)
+	return {"cash": st.cash(), "tokens": st.empire_tokens, "offers_products": offers_p, "offers_employees": offers_e, "stock": stock, "team": team,
 		"my_listings": mine, "filters": _family_filters(), "count_text": "%d/%d" % [st.employees.size(), rs.max_employees(st.level())]}
 
 
@@ -2694,6 +2771,7 @@ func _open_market() -> void:
 		return
 	_close_market()
 	_hud.highlight_nav("market")
+	_search_layer.hide()
 	_market_panel = MarketPanel.new()
 	add_child(_market_panel)
 	_market_panel.closed.connect(_close_market)
@@ -2711,6 +2789,7 @@ func _close_market() -> void:
 	if _market_panel != null and is_instance_valid(_market_panel):
 		_hud.highlight_nav()
 		_market_panel.queue_free()
+		_search_layer.show()
 	_market_panel = null
 
 
@@ -3734,8 +3813,10 @@ func _training_info(st: GameState, employee_id: int) -> Dictionary:
 func _employees_info(st: GameState) -> Dictionary:
 	var rs: Ruleset = DataRegistry.ruleset
 	var team: Array = []
-	for e in st.employees:
-		team.append(_employee_card(rs, st, e))
+	for e: Dictionary in st.employees:
+		var card := _employee_card(rs, st, e)
+		card.suspended = e.suspended
+		team.append(card)
 	return {"count_text": "%d/%d employés" % [st.employees.size(), rs.max_employees(st.level())], "team": team, "filters": _family_filters()}
 
 
