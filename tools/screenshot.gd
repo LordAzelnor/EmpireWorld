@@ -217,8 +217,17 @@ func _initialize() -> void:
 	if args.has("--profile"):
 		scene.call("_open_profile")
 		await process_frame
-	if args.has("--settings"):
+	var sti: int = args.find("--settings")   # --settings [compte|confirm] : fenêtre Paramètres (onglet Compte, ou confirmation « Nouvelle partie »)
+	if sti >= 0:
 		scene.call("_open_settings")
+		await process_frame
+		await process_frame
+		var which: String = args[sti + 1] if sti + 1 < args.size() and not args[sti + 1].begins_with("--") else ""
+		if which in ["compte", "confirm"]:
+			(scene.get("_info_panel") as SettingsPanel).select_page("account")
+		if which == "confirm":
+			(scene.get("_info_panel") as SettingsPanel).call("_open_confirmation")
+		await process_frame
 		await process_frame
 	var shi: int = args.find("--shop")   # --shop [onglet] : ouvre la boutique premium (Packs, Employés, Ducats, Skins ou Jetons)
 	if shi >= 0:

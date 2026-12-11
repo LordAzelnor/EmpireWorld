@@ -335,6 +335,10 @@ func _go_back() -> bool:
 		if not (_info_panel as PremiumShop).cancel_confirmation():
 			_close_info()
 		return true
+	if _info_panel is SettingsPanel:   # d'abord la confirmation « Nouvelle partie », ensuite la fenêtre
+		if not (_info_panel as SettingsPanel).cancel_confirmation():
+			_close_info()
+		return true
 	if _hud != null and _hud.close_filter():
 		return true
 	if _chat and _chat.visible and _chat.close_top():
@@ -824,6 +828,8 @@ func _refresh_wallet(tokens: int, state: GameState = null) -> void:
 		_panel.update_wallet((state if state != null else _state()).cash(), tokens)
 	if is_instance_valid(_market_panel):
 		_market_panel.update_wallet((state if state != null else _state()).cash(), tokens)
+	if _info_panel is SettingsPanel:
+		(_info_panel as SettingsPanel).set_wallet(Money.amount((state if state != null else _state()).cash()), Money.grouped(tokens))
 	if _info_panel is PersonalProfile:
 		_info_panel.frame.set_wallet(Money.amount((state if state != null else _state()).cash()), Money.grouped(tokens))
 	if _info_panel is SocietyDialog:
@@ -1826,26 +1832,40 @@ func _open_boost(target: Dictionary, mode: String = "", notice: String = "") -> 
 
 func _open_settings() -> void:
 	_close_info()
-	_info_panel = InfoPanel.new("Paramètres")
-	add_child(_info_panel)
-	_info_panel.closed.connect(_close_info)
-	_info_panel.setting_changed.connect(func(key: String, value: Variant) -> void:
+	var panel := SettingsPanel.new()   # EW-043 : onglets Général / Compte ; InfoPanel n'en garde que les signaux
+	_info_panel = panel
+	add_child(panel)
+	panel.closed.connect(_close_info)
+	panel.setting_changed.connect(func(key: String, value: Variant) -> void:
 		GameSettings.set_value(key, value)
 		if key == "show_tutorial":
 			_tut_welcome = false
 		_refresh_tutorial(_state())
 		GameSettings.apply_ui_scale(get_window())
-		_info_panel.show_settings(GameSettings.SCHEMA, GameSettings.values, _settings_buttons()))
-	_info_panel.action_pressed.connect(func(id: String) -> void:
-		if id == "account":
+		panel.show_settings(GameSettings.SCHEMA, GameSettings.values, _settings_buttons()))
+	panel.action_pressed.connect(func(id: String) -> void:
+		if id == "profile":
+			_open_profile()
+		elif id == "account":
 			_settings_account()
 		elif id == "switch_account":
 			_switch_account()
-		elif id == "reset":
+		elif id == "reset":   # le panneau a déjà demandé la confirmation « Nouvelle partie »
 			_close_info()
-			_hud.show_modal("Nouvelle partie", "Recommencer une partie efface ta société et tes parcelles.",
-				[["reset", "Effacer et recommencer", UiTheme.RED], ["close", "Annuler", UiTheme.BLUE]]))
-	_info_panel.show_settings(GameSettings.SCHEMA, GameSettings.values, _settings_buttons())
+			_on_modal_choice("reset"))
+	panel.show_settings(GameSettings.SCHEMA, GameSettings.values, _settings_buttons())
+	_refresh_open_settings()
+
+
+## Identité et soldes réels de la fenêtre Paramètres ; rappelée quand l'avatar, le profil ou un solde change.
+func _refresh_open_settings() -> void:
+	if not _info_panel is SettingsPanel:
+		return
+	var st := _state()
+	var panel := _info_panel as SettingsPanel
+	panel.set_identity({"username": _hud_pseudo() if st.has_society() else "", "company": str(st.society.get("name", "")),
+		"avatar": _avatar_index() if st.has_society() else 0, "level": st.level() if st.has_society() else 1})
+	panel.set_wallet(Money.amount(st.cash()), Money.grouped(st.empire_tokens))
 
 
 func _settings_buttons() -> Array:
@@ -1893,6 +1913,7 @@ func _open_profile() -> void:
 func _refresh_open_profile() -> void:
 	if _info_panel is PersonalProfile:
 		_info_panel.update_view(_profile_info(_state()))
+	_refresh_open_settings()
 
 
 func _profile_info(st: GameState) -> Dictionary:

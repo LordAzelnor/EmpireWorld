@@ -361,3 +361,18 @@ La fenêtre de la cloche est une liste unique, du plus récent au plus ancien, g
 | Téléphone (aperçu `--phone`) | 915 × 412 | [Liste](captures/ew-042/liste-915x412.png) · [Vide](captures/ew-042/vide-915x412.png) |
 
 Tests : `empire/tests/run_notifications_tests.gd` (`-- --1280x720`, `--1920x1080`, `--844x390 --phone`, `--915x412 --phone`) couvre messages seuls, liste mixte, lecture individuelle et groupée, nouvelle alerte, réouverture, rappel de compte, repère `modal_close` et placement (PC : 70 % centré ; téléphone : 96 % × 94 % dans la zone sûre). Captures : `tools/screenshot.gd --notif-demo [panel|empty|unread] [--phone]`.
+
+
+## EW-043 · Paramètres
+
+La fenêtre Paramètres suit la maquette EW-043 : en-tête fixe avec roue dentée, titre, onglets « Général » / « Compte » centrés, soldes réels et croix ; deux colonnes (réglages à 61 %, encadré de raccourcis à droite). Écarts assumés : la classe `small` de la maquette (taille « Réduite ») n'est pas rejouée, car le choix applique déjà `content_scale_factor = 0.85` à la fenêtre du jeu ; le segment actif est un aplat or (moyenne du dégradé de la maquette) ; la confirmation « Nouvelle partie » est affichée dans la fenêtre (même texte et mêmes boutons que la confirmation existante du HUD), ce qui permet d'y revenir par Échap ou Annuler.
+
+| Support | Résolution | Captures |
+| --- | --- | --- |
+| PC | 1280 × 720 | [Général](captures/ew-043/general-1280x720.png) · [Compte](captures/ew-043/compte-1280x720.png) |
+| PC | 1920 × 1080 | [Général](captures/ew-043/general-1920x1080.png) |
+| Téléphone (aperçu `--phone`) | 667 × 320 | [Général](captures/ew-043/general-667x320.png) |
+| Téléphone (aperçu `--phone`) | 844 × 390 | [Général](captures/ew-043/general-844x390.png) · [Compte](captures/ew-043/compte-844x390.png) · [Confirmation](captures/ew-043/confirmation-844x390.png) |
+| Téléphone (aperçu `--phone`) | 915 × 412 | [Compte](captures/ew-043/compte-915x412.png) |
+
+Tests : `empire/tests/run_settings_tests.gd` (`-- --1280x720`, `--1920x1080`, `--667x320 --phone`, `--844x390 --phone`, `--915x412 --phone`) couvre les deux onglets, les soldes réels et très grands, les noms longs, les trois tailles d'interface, les interrupteurs (une seule émission, clavier), la réouverture, la persistance après rechargement du fichier, les actions conditionnelles et la confirmation (ouverture, Annuler, Échap, retour système, clic extérieur).
