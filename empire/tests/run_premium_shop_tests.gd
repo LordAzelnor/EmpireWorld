@@ -87,12 +87,18 @@ func _check_shop(game: Node, auth: LocalAuthority, shop: PremiumShop) -> void:
 	shop._confirm_purchase()
 	check(auth.state.empire_tokens == 44 and auth.state.employees.size() == team + 3, "double appui, trois recrues et un seul débit")
 	check(game._hud._tokens_label.text == "44" and shop.token_balance.text == "44", "soldes synchronisés")
-	var roster := shop.find_child("ViewRoster", true, false) as Button
+	var reveal = game._reward_view
+	check(is_instance_valid(reveal), "ouverture après attribution du pack")
+	if not is_instance_valid(reveal):
+		return
+	if reveal.phase == "opening":
+		await press(reveal.primary)
+	var roster: Button = reveal.roster_button
 	check(is_instance_valid(roster), "résultat et accès à l’effectif")
 	if is_instance_valid(roster):
-		var labels := shop._overlay.find_children("*", "Label", true, false)
+		var labels: Array = reveal.find_children("*", "Label", true, false).map(func(l: Label): return l.text)
 		for emp: Dictionary in auth.state.employees.slice(team):
-			check(labels.any(func(l: Label) -> bool: return emp.name in l.text and emp.rarity in l.text and auth._rs.family_name(emp.spec) in l.text), "identité et spécialité de la recrue")
+			check(labels.has(emp.name) and labels.has("Rang " + str(emp.rarity)) and labels.has(auth._rs.family_name(emp.spec)), "identité et spécialité de la recrue")
 		await snap("recrues-" + size_tag)
 		await press(roster)
 		check(is_instance_valid(game._emp_panel), "ouverture de l’effectif")

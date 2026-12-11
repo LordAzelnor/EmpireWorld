@@ -1,15 +1,19 @@
 class_name MissionsDock
 extends Control
-## Onglet « Missions » flottant sur le bord droit de l'écran : une languette qui ouvre un panneau coulissant.
-## Aucun état de jeu ici : main.gd fournit les sections (même format que InfoPanel) et reçoit les actions.
-
+## Accès indépendants de la carte. Le panneau ne contient que les autres missions du catalogue.
+const S := preload("res://empire/ui/management_style.gd")
+const M := preload("res://empire/ui/screen_modal.gd")
+const D := S.D
 signal action_pressed(id: String)
 
-# Grand écran : valeurs d'origine. Téléphone (mode compact) : languette au format du doigt, sous la barre du haut, panneau plus large.
+# Panneau des missions supplémentaires, sous le HUD.
 var PANEL_W: float = float(UiTheme.sp(230)) if UiTheme.compact_mode() else 470.0
 var TAB_W: float = float(UiTheme.fs(84, 38))
 var TAB_TOP: float = float(UiTheme.sp(60)) if UiTheme.compact_mode() else 114.0
 
+var shortcuts := VBoxContainer.new()
+var _gift: Button
+var _other: Button
 var _tab: Button
 var _badge: Label
 var _panel: PanelContainer
@@ -52,21 +56,63 @@ func _init() -> void:
 	_box.add_theme_constant_override("separation", 10)
 	scroll.add_child(_box)
 	UiTheme.mobile_fit(_panel)   # téléphone : textes lisibles, boutons au format du doigt
-	# petite languette carrée en haut à droite, sous la roue crantée
-	_tab = Button.new()
-	UiTheme.style_button(_tab, UiTheme.ORANGE, 20)
-	_anchor_top_right(_tab, TAB_W, TAB_W, -16.0, TAB_TOP)
-	_tab.pressed.connect(toggle)
-	_tab.set_meta("tut", "missions_tab")   # cible du tutoriel
-	add_child(_tab)
-	var icon_px: float = TAB_W * 48.0 / 84.0
-	var icon: UiIcon = UiIcon.make(UiIcon.Kind.STAR, icon_px)
-	icon.position = Vector2((TAB_W - icon_px) / 2.0, (TAB_W - icon_px) / 2.0 - 3.0)
-	_tab.add_child(icon)
-	_badge = UiTheme.label("!", 20, Color.WHITE, 4)
-	_badge.position = Vector2(TAB_W - 24, -8)
-	_badge.visible = false
+	shortcuts.add_theme_constant_override("separation", 6 * D)
+	add_child(shortcuts)
+	_tab = _shortcut("Récompenses\nquotidiennes", preload("res://empire/ui/daily_calendar.svg"), "daily")
+	_tab.set_meta("tut", "missions_tab")
+	_gift = _shortcut("Employé offert", preload("res://empire/ui/employee_gift.svg"), "gift")
+	_gift.set_meta("tut", "gift_shortcut")
+	_other = _shortcut("Missions", UiIcon.atlas_texture(UiIcon.Kind.TROPHY), "other")
+	_badge = S.label("1", 10, M.INK, M.POPPINS_SEMI)
+	_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_badge.add_theme_stylebox_override("normal", S.box(M.GOLD, M.GOLD_EDGE, 8, 3))
+	_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_badge.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	_badge.offset_left = -16 * D
 	_tab.add_child(_badge)
+	_gift.hide()
+	_other.hide()
+	resized.connect(_layout_shortcuts)
+
+
+func _ready() -> void:
+	_layout_shortcuts()
+
+
+func _layout_shortcuts() -> void:
+	var unit := size.x / maxf(UiTheme.window_size().x, 1)
+	if unit <= 0.0:
+		return
+	var safe := UiTheme.safe_rect(size)
+	var compact := UiTheme.phone_layout()
+	shortcuts.scale = Vector2.ONE * unit / D
+	shortcuts.size.x = (157 if compact else 175) * D
+	shortcuts.position = Vector2(safe.end.x - (12 * unit + shortcuts.size.x * shortcuts.scale.x), safe.position.y + (61 if compact else 75) * unit)
+
+
+func _shortcut(caption: String, icon: Texture2D, id: String) -> Button:
+	var btn := Button.new()
+	btn.text = caption
+	btn.icon = icon
+	btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	btn.expand_icon = true
+	btn.accessibility_name = caption.replace("\n", " ")
+	btn.custom_minimum_size = Vector2(0, 49) * D
+	btn.add_theme_constant_override("icon_max_width", 22 * D)
+	btn.add_theme_constant_override("h_separation", 8 * D)
+	btn.add_theme_font_override("font", M.POPPINS_MEDIUM)
+	btn.add_theme_font_size_override("font_size", 12 * D)
+	for key: String in ["normal","hover","pressed","focus"]:
+		btn.add_theme_stylebox_override(key, S.box(M.RAISED if key != "normal" else M.BAR, M.GOLD_EDGE if id == "gift" or key == "focus" else M.LINE, 5, 9, 2))
+	btn.add_theme_color_override("font_color", M.GOLD if id == "gift" else M.TEXT)
+	btn.pressed.connect(func() -> void:
+		if id == "other":
+			open_panel()
+		else:
+			close_panel()
+			action_pressed.emit(id))
+	shortcuts.add_child(btn)
+	return btn
 
 
 func _anchor_top_right(c: Control, w: float, h: float, right_margin: float, top: float) -> void:
@@ -81,15 +127,9 @@ func _anchor_top_right(c: Control, w: float, h: float, right_margin: float, top:
 	c.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 
 
-func toggle() -> void:
-	if _open:
-		close_panel()
-	else:
-		open_panel()
-
-
 func open_panel() -> void:
 	_open = true
+	shortcuts.hide()
 	_panel.visible = true
 	_panel.modulate.a = 0.0
 	_panel.position.x += 40.0
@@ -100,7 +140,7 @@ func open_panel() -> void:
 
 
 func set_shown(v: bool) -> void:
-	_tab.visible = v
+	shortcuts.visible = v and not _open
 	if not v:
 		close_panel()
 
@@ -115,7 +155,9 @@ func is_open() -> bool:
 
 
 ## sections = [{title, rows: [[libellé, valeur], …], buttons: [[id, texte, couleur, désactivé?], …]}] ; pending = nombre de récompenses à récupérer.
-func refresh(sections: Array, pending: int) -> void:
+func refresh(sections: Array, pending: int, gift_available: bool) -> void:
+	_gift.visible = gift_available
+	_other.visible = not sections.is_empty()
 	_badge.visible = pending > 0
 	_badge.text = str(pending)
 	var sig: String = str(sections)

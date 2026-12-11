@@ -248,6 +248,14 @@ static func from_dict(d: Dictionary) -> GameState:
 		s.society["cash"] = int(s.society.get("cash", 0))
 		s.society["level"] = int(s.society.get("level", 1))
 		s.society["xp"] = int(s.society.get("xp", 0))
+		if soc.has("unseen_recruits"):
+			var receipts := {}
+			for key: String in soc.unseen_recruits:
+				var recruits := []
+				for e: Dictionary in soc.unseen_recruits[key]:
+					recruits.append(_employee_from(e))
+				receipts[key] = recruits
+			s.society.unseen_recruits = receipts
 		if s.society.has("next_employee_id"):
 			s.society.next_employee_id = int(s.society.next_employee_id)
 		s.society["sales_total"] = int(s.society.get("sales_total", 0))

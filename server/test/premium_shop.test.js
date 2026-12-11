@@ -83,6 +83,16 @@ test('boutique en ligne : achat en jetons unique, rejeu après redémarrage et i
     const neighbour = await login('voisinboutique');
     assert.equal(neighbour.state.empire_tokens, 0);
     assert.deepEqual(neighbour.state.owned_skins, []);
+    const receiptId = results[0].events.find(e => e.type === 'PremiumOfferBought').payload.receipt_id;
+    const pending = buyer.state.society.unseen_recruits[receiptId];
+    assert.deepEqual(pending.map(e => [e.id, e.name, e.rarity, e.skills]), recruits.map(e => [e.id, e.name, e.rarity, e.skills]));
+    assert.equal(neighbour.state.society.unseen_recruits?.[receiptId], undefined);
+    assertOk(await buyer.cmd('RecruitRevealSeen', {receipt_id: receiptId}));
+    assertOk(await buyer.cmd('RecruitRevealSeen', {receipt_id: receiptId}));
+    await buyer.sync();
+    assert.equal(buyer.state.society.unseen_recruits[receiptId], undefined);
+    assert.equal(buyer.state.employees.length, initialTeam + 3);
+    assert.equal(buyer.state.empire_tokens, 15);
     const events = await rawQuery(db.url, "SELECT kind, count(*)::int AS n FROM events WHERE kind IN ('PremiumOfferBought','TaskAccelerated') GROUP BY kind ORDER BY kind");
     assert.deepEqual(events, [{kind:'PremiumOfferBought', n:2}, {kind:'TaskAccelerated', n:1}]);
   } finally {

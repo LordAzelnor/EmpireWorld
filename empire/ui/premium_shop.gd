@@ -2,7 +2,6 @@ class_name PremiumShop
 extends InfoPanel
 ## Le catalogue décrit les offres. L'autorité confirme chaque achat avant de modifier le portefeuille.
 signal purchase_requested(quote: Dictionary)
-signal roster_requested
 
 const TABS := ["Packs", "Employés", "Ducats", "Skins", "Jetons"]
 const SILVER := preload("res://empire/atlas/monnaies/ducat.png")
@@ -925,22 +924,9 @@ func _confirm_purchase() -> void:
 	purchase_requested.emit(_quote.duplicate(true))
 
 
-func show_recruits(recruits: Array) -> void:
-	cancel_confirmation()
-	var content := _dialog_content()
-	content.add_child(_label("Recrutement confirmé", 36, 18))
-	for employee: Dictionary in recruits:
-		var row := HBoxContainer.new()
-		content.add_child(row)
-		row.add_child(EmployeePortrait.make({"portrait": EmployeeRules.portrait_index(_rules, employee), "rarity": employee.rarity}, UiTheme.fs(60, 33)))
-		row.add_child(_label("%s · %s · %s" % [employee.name, employee.rarity, _rules.family_name(employee.spec)], 26, 13))
-	var roster := _button("Voir l’effectif", 26, 14)
-	roster.name = "ViewRoster"
-	roster.pressed.connect(roster_requested.emit)
-	content.add_child(roster)
-	var close := _button("Fermer", 26, 13)
-	close.pressed.connect(cancel_confirmation)
-	content.add_child(close)
+func pending_connection(status: String) -> void:
+	if is_instance_valid(_notice) and not _pending.is_empty():
+		_notice.text = "Connexion interrompue. En attente de la confirmation du serveur…" if status == "reconnecting" else "Achat en cours…"
 
 
 func purchase_result(message: String, accepted: bool, review_again: bool = false) -> void:

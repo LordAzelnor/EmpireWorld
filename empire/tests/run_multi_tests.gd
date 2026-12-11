@@ -355,8 +355,14 @@ func test_employee_market() -> void:
 	check_eq(str(won["role"]), "worker", "emp : employé ordinaire")
 	check_eq(_reason(_do(2, "ClaimMission", {"mission_id": "first_employee"})), "already_claimed", "emp : récompense unique")
 	check_eq(_reason(_do(2, "ClaimMission", {"mission_id": "nope"})), "unknown_mission", "emp : mission inconnue")
-	# Sauvegarde : aller-retour SQL
+	# Le reçu privé provient de cette attribution, même après conversion en lignes SQL.
+	var state: GameState = (_host.engines[2] as LocalAuthority).state
+	var saved := HoldingCodec.from_rows(JSON.parse_string(JSON.stringify(HoldingCodec.to_rows(2, state))))
+	check_eq(saved.society.unseen_recruits["mission:first_employee"][0].id, won.id, "reçu du cadeau restauré")
 	test_codec_roundtrip()
+	var team := state.employees.size()
+	check(_ok(_do(2, "RecruitRevealSeen", {"receipt_id": "mission:first_employee"})), "consultation du cadeau")
+	check(state.society.unseen_recruits.is_empty() and state.employees.size() == team, "consultation sans nouveau gain")
 
 
 ## Identifiant local de la première annonce publiée par le joueur `hid` (les annonces PNJ de sa vue sont ignorées).

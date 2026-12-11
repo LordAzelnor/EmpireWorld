@@ -282,3 +282,38 @@ Les planches placent le HTML à gauche et le jeu à droite. Android réserve la 
 Le profil et ses deux sous-fenêtres se trouvent dans `empire/ui/personal_profile.gd`, `empire/ui/profile_frame.gd` et `empire/ui/avatar_picker.gd`. `main.gd` alimente les écrans depuis les règles et l’autorité actives. `modal_backdrop.gd` prend en charge les entrées derrière le profil et `remote_authority.gd` transmet le retrait d’avatar au compte. Le scénario est rejouable avec `--script res://empire/tests/run_profile_layout_tests.gd`.
 
 Comparaison visuelle du profil EW-038 — `final result: passed`.
+
+## EW-040 · Récompenses quotidiennes, cadeau et packs d’employés
+
+Depuis la carte, le premier bouton ouvre le calendrier de sept jours du catalogue. Son badge disparaît après récupération. Le deuxième bouton apparaît après le premier bâtiment et donne accès à l’employé offert. Une équipe complète conserve le droit au cadeau. La petite fenêtre indique la gratuité et les rangs autorisés par la mission.
+
+Les captures proviennent de Godot 4.7.2. Les planches présentent la maquette à gauche et le jeu à droite. Les couleurs de rang proviennent de la palette utilisée par le jeu pour ses employés. Chaque fiche présente le portrait attribué, la spécialité et les six compétences réelles. [Comparaison Android](captures/ew-040/comparaison-mobile.webp) · [Comparaison PC](captures/ew-040/comparaison-pc.webp)
+
+| Format vérifié | Carte | Calendrier | Cadeau fermé | Ouverture | Trois recrues |
+| --- | --- | --- | --- | --- | --- |
+| APK Android, 740 × 360 | [Carte](captures/ew-040/android-740x360/carte.png) | [Calendrier](captures/ew-040/android-740x360/calendrier.png) | [Cadeau](captures/ew-040/android-740x360/cadeau.png) | [Ouverture](captures/ew-040/android-740x360/ouverture.png) | [Résultat](captures/ew-040/android-740x360/pack-trois.png) |
+| APK Android, 844 × 390 avec encoche simulée | [Carte](captures/ew-040/encoche-844x390/carte.png) | [Calendrier](captures/ew-040/encoche-844x390/calendrier.png) | [Cadeau](captures/ew-040/encoche-844x390/cadeau.png) | [Ouverture](captures/ew-040/encoche-844x390/ouverture.png) | [Résultat](captures/ew-040/encoche-844x390/pack-trois.png) |
+| PC, 1280 × 720 | [Carte](captures/ew-040/1280x720/carte.png) | [Calendrier](captures/ew-040/1280x720/calendrier.png) | [Cadeau](captures/ew-040/1280x720/cadeau.png) | [Ouverture](captures/ew-040/1280x720/ouverture.png) | [Résultat](captures/ew-040/1280x720/pack-trois.png) |
+| PC, 1920 × 1080 | [Carte](captures/ew-040/1920x1080/carte.png) | [Calendrier](captures/ew-040/1920x1080/calendrier.png) | [Cadeau](captures/ew-040/1920x1080/cadeau.png) | [Ouverture](captures/ew-040/1920x1080/ouverture.png) | [Résultat](captures/ew-040/1920x1080/pack-trois.png) |
+
+### Vidéos des trois familles
+
+Les vidéos ont été enregistrées dans le client Godot à 844 × 390, à 24 images par seconde, avec un cadeau et des achats de recette réellement attribués. Chaque clip va jusqu’aux fiches des employés.
+
+| Famille | Meilleur rang du reçu filmé | Vidéo |
+| --- | --- | --- |
+| H / G / F | F | [Ouverture simple](captures/ew-040/ouverture-bas.mp4) |
+| E / D | D | [Double anneau](captures/ew-040/ouverture-moyen.mp4) |
+| C / B | C | [Rayons](captures/ew-040/ouverture-haut.mp4) |
+
+### Résultats de recette
+
+- Le scénario EW-040 a réussi 58 vérifications par format sur émulateur Android et 60 par format sur PC. Il couvre le calendrier direct, les badges indépendants, l’équipe complète, le double appui, le refus simulé de l’autorité, le rechargement du reçu depuis une sauvegarde et le cadeau déjà consulté.
+- Le même scénario a acheté les packs de un, deux et trois employés, contrôlé le débit et l’effectif avant et après « Passer » et « Continuer », ainsi que le passage direct aux résultats avec la réduction des animations. Le rang B reste le meilleur dans les deux ordres F/D/B et B/D/F.
+- Le toucher Android a ouvert le cadeau depuis la carte. La petite fenêtre reste centrée dans la zone sûre, avec une largeur maximale de 475 unités. Sur PC, le calendrier et la révélation occupent 70 % du viewport dans chaque dimension. Le contrôle a également redimensionné la fenêtre pendant le résultat.
+- Sur PostgreSQL, `server/test/premium_shop.test.js` a retrouvé les trois mêmes recrues après redémarrage. Deux requêtes d’achat portant le même identifiant produisent un seul débit. Un autre compte ne voit pas le reçu. Deux confirmations de lecture conservent le même solde et le même effectif.
+- Les suites Godot `run_tests`, `run_multi_tests`, `run_ui_tests`, `run_premium_shop_tests` et `run_interface_layout_tests` ont réussi. Les reçus passent par la sauvegarde de la société et les lignes PostgreSQL existantes. La reprise en ligne après reconnexion utilise le serveur EW-040. Pour un cadeau ancien sans reçu, le client respecte la mission déjà accomplie.
+
+Les tests d’interface se relancent avec `--script res://empire/tests/run_reward_reveal_tests.gd`. Les fichiers principaux sont `main.gd`, `missions_dock.gd`, `recruit_reveal.gd`, `recruit_glow.gdshader`, `local_authority.gd` et `game_state.gd`.
+
+Comparaison visuelle EW-040 — `final result: passed`.

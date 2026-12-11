@@ -114,6 +114,8 @@ func submit(command: GameCommand) -> CommandResult:
 			result = _upgrade_hq(command.payload)
 		"ClaimDaily":
 			result = _claim_daily(command.payload)
+		"RecruitRevealSeen":
+			result = _see_recruit_receipt(str(command.payload.get("receipt_id", "")))
 		"ClaimMission":
 			result = _claim_mission(command.payload)
 		"AssignManager":
@@ -264,6 +266,10 @@ func _buy_premium_offer(command: GameCommand) -> CommandResult:
 	if tokens < int(command.payload.get("after_tokens", 0)) or int(society.cash) < int(command.payload.get("after_cash", 0)) or not _same_json(command.payload.get("rewards", []), offer.rewards):
 		return CommandResult.rejected("offer_changed")
 	var data := {"offer_id": offer_id, "recruits": recruits, "tokens": tokens, "cash": society.cash}
+	if not recruits.is_empty():
+		# L’identifiant réservé ne se recycle pas, même après revente ou redémarrage du serveur.
+		data["receipt_id"] = "pack:%d" % int(recruits[0].id)
+		_keep_recruit_receipt(society, data.receipt_id, recruits)
 	var receipts := _receipt(command, "PremiumOfferBought", data)
 	if not _save({"society": society, "empire_tokens": tokens, "employees": employees, "shop_receipts": receipts}):
 		return CommandResult.rejected("save_failed")
@@ -1137,20 +1143,50 @@ func _claim_mission(payload: Dictionary) -> CommandResult:
 	if not TutorialRules.is_done(str(m.get("condition", "")), state, {}, -1):
 		return CommandResult.rejected("mission_not_done")
 	var events: Array = []
+	var society := state.society.duplicate()
+	var employees := state.employees.duplicate()
+	var completed := done.duplicate()
+	var data := {"mission_id": id}
 	var reward: Dictionary = m.get("reward", {})
 	if reward.has("employee"):
-		if state.employees.size() >= _rs.max_employees(state.level()):
-			return CommandResult.rejected("employee_cap_reached")   # la mission reste à récupérer
-		var spec: Dictionary = reward["employee"]
-		var key: String = "%s|%s" % [id, str(state.society.get("name", ""))]
-		var e: Dictionary = EmployeeRules.reward(_rs, _seed, key, EmployeeRules.reserve_id(state.society, state.employees, state.listings), spec.get("rarities", []))
-		state.employees.append(e)
+		if employees.size() >= _rs.max_employees(state.level()):
+			return CommandResult.rejected("employee_cap_reached")
+		var spec: Dictionary = reward.employee
+		var key := "%s|%s" % [id, str(society.get("name", ""))]
+		var eid := EmployeeRules.reserve_id(society, employees, state.listings)
+		var e := EmployeeRules.reward(_rs, _seed, key, eid, spec.get("rarities", []))
+		employees.append(e)
 		events.append(GameEvent.make("EmployeeHired", {"employee": e.duplicate(true), "price": 0}, state.tick))
-	done.append(id)
-	state.society["missions_done"] = done
-	events.append(GameEvent.make("MissionClaimed", {"mission_id": id}, state.tick))
-	_save()
+		data["receipt_id"] = "mission:" + id
+		_keep_recruit_receipt(society, data.receipt_id, [e])
+	completed.append(id)
+	society.missions_done = completed
+	if not _save({"society": society, "employees": employees}):
+		return CommandResult.rejected("save_failed")
+	state.society = society
+	state.employees = employees
+	events.append(GameEvent.make("MissionClaimed", data, state.tick))
 	return CommandResult.ok(events)
+
+
+## Photos des recrues au moment de la transaction, conservées jusqu’à consultation.
+## Le droit au gain reste dans missions_done ou dans le reçu d’achat idempotent.
+func _keep_recruit_receipt(society: Dictionary, key: String, employees: Array) -> void:
+	var pending: Dictionary = society.get("unseen_recruits", {}).duplicate()
+	pending[key] = employees.duplicate(true)
+	society.unseen_recruits = pending
+
+
+func _see_recruit_receipt(key: String) -> CommandResult:
+	var pending: Dictionary = state.society.get("unseen_recruits", {}).duplicate()
+	if not pending.erase(key):
+		return CommandResult.ok()
+	var society := state.society.duplicate()
+	society.unseen_recruits = pending
+	if not _save({"society": society}):
+		return CommandResult.rejected("save_failed")
+	state.society = society
+	return CommandResult.ok([GameEvent.make("RecruitRevealSeen", {"receipt_id": key}, state.tick)])
 
 
 # --- Ventes aux PNJ (bâtiments de vente) ---------------------------------------------------------

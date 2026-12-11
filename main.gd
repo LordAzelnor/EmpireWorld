@@ -13,7 +13,7 @@ const WORLD_EVENTS := [
 	"EmployeeHired", "ListingCreated", "ListingCancelled", "ListingExpired", "ListingRelisted",
 	"ListingBought", "ListingSold", "EmployeeAssigned", "ManagerAssigned", "BuildingUpgraded",
 	"UpgradeStarted", "HqUpgradeStarted", "HqUpgraded", "CheckedIn", "DailyClaimed",
-	"MissionClaimed", "SaleStarted", "SaleCancelled", "SaleDone", "DealUpdated", "DealDelivered",
+	"MissionClaimed", "RecruitRevealSeen", "SaleStarted", "SaleCancelled", "SaleDone", "DealUpdated", "DealDelivered",
 	"DealEnded", "DealSkipped", "ProductionChanged", "ProductionQueued", "EmployeeDismissed", "ProductionOrderDone",
 	"WagesPaid", "WagesUnpaid", "TrainingStarted", "TrainingDone", "RemoteSynced"
 ]
@@ -54,7 +54,12 @@ var _shop_layer: CanvasLayer
 var _boost_layer: CanvasLayer
 var _boost_pending := false
 var _shop_pending := ""
-var _shop_recruits: Array = []
+const RecruitReveal := preload("res://empire/ui/recruit_reveal.gd")
+const GIFT_MISSION := "first_employee"
+const GIFT_RECEIPT := "mission:" + GIFT_MISSION
+var _reward_view: RecruitReveal
+var _reward_layer: CanvasLayer
+var _gift_wait := false
 var _offline_report: Dictionary = {}
 var _missions_dock: MissionsDock = null
 var _tut_flags: Dictionary = {}
@@ -287,6 +292,10 @@ func _on_session_lost() -> void:
 	if not Authority.is_remote or _relogin_open or _verification_open:
 		return
 	_relogin_open = true
+	if is_instance_valid(_reward_view):
+		_reward_view.hide()
+		_reward_view.queue_free()
+		_reward_view = null
 	_chat.reset_session()
 	_clear_session()
 	_hud.toast("Session expirée : reconnecte-toi.")
@@ -304,6 +313,9 @@ func _on_session_lost() -> void:
 ## Retourne false si on est déjà au niveau le plus haut (carte du monde).
 func _go_back() -> bool:
 	if _relogin_open:
+		return true
+	if is_instance_valid(_reward_view) and not _reward_view.is_queued_for_deletion():
+		_reward_view.back()
 		return true
 	if _info_panel is PersonalProfile:
 		_info_panel.close_top()
@@ -366,14 +378,14 @@ func _process(_dt: float) -> void:
 	var world_view: bool = _open_region_index < 0 and not (_parcel_view != null and is_instance_valid(_parcel_view)) \
 		and not (_panel != null and is_instance_valid(_panel)) and not (_info_panel != null and is_instance_valid(_info_panel)) \
 		and not (_market_panel != null and is_instance_valid(_market_panel)) and not (_emp_panel != null and is_instance_valid(_emp_panel))
-	_missions_dock.set_shown(world_view and not _hud.is_card_open())
+	_missions_dock.set_shown(world_view and not _hud.is_card_open() and not is_instance_valid(_reward_view))
 	_chat.set_map_context(_map_only_view())
 
 
 ## Vrai quand seule la carte est à l'écran (monde ou région, quel que soit le zoom) : aucun onglet, fiche, fenêtre ni popup ouvert.
 ## La languette du tchat n'apparaît que dans ce cas.
 func _map_only_view() -> bool:
-	for node: Variant in [_parcel_view, _panel, _info_panel, _market_panel, _emp_panel, _sale_overlay, _price_dialog, _notif_panel]:
+	for node: Variant in [_reward_view, _parcel_view, _panel, _info_panel, _market_panel, _emp_panel, _sale_overlay, _price_dialog, _notif_panel]:
 		if is_instance_valid(node):   # variante : une fenêtre déjà libérée ne doit pas être typée en Node
 			return false
 	if _relogin_open or _verification_open or is_instance_valid(_founding) and _founding.visible:
@@ -483,7 +495,12 @@ func _start() -> void:
 		remote.account_changed.connect(_refresh_reminder)
 		_refresh_reminder()
 		_hud.set_version_text(AppVersion.label(remote.server_version, remote.server_build))
-		Authority.status_changed.connect(func(st_text: String) -> void: _hud.set_connection(st_text, remote.pending_count()))
+		Authority.status_changed.connect(func(st_text: String) -> void:
+			_hud.set_connection(st_text, remote.pending_count())
+			if is_instance_valid(_reward_view):
+				_reward_view.connection_status(st_text)
+			if not _shop_pending.is_empty() and _info_panel is PremiumShop:
+				_info_panel.pending_connection(st_text))
 		Authority.pending_changed.connect(func(n: int) -> void: _hud.set_connection(remote.status, n))
 	_search_layer = CanvasLayer.new()   # au-dessus des panneaux : la recherche reste accessible sur tous les écrans de jeu
 	_search_layer.layer = 30
@@ -1671,13 +1688,16 @@ func _open_shop() -> void:
 	_shop_layer.add_child(shop)
 	shop.closed.connect(_close_info)
 	shop.purchase_requested.connect(_buy_shop_offer)
-	shop.roster_requested.connect(func() -> void:
-		_close_info()
-		_open_employees())
-	if not _shop_recruits.is_empty():
-		shop.show_recruits(_shop_recruits)
-		_shop_recruits = []
 	_refresh_wallet(_state().empire_tokens)
+	_resume_shop_receipt()
+
+
+func _resume_shop_receipt() -> void:
+	var pending: Dictionary = _state().society.get("unseen_recruits", {})
+	for key: String in pending:
+		if key.begins_with("pack:") and not pending[key].is_empty():
+			_show_recruit_result(key, pending[key], true)
+			return
 
 
 func _buy_shop_offer(quote: Dictionary) -> void:
@@ -1686,19 +1706,21 @@ func _buy_shop_offer(quote: Dictionary) -> void:
 	_shop_pending = str(quote.offer_id)
 	_refresh_wallet(_state().empire_tokens)
 	var command := GameCommand.make("BuyPremiumOffer", quote)
+	var source := Authority.current
 	Authority.send(command, func(result: CommandResult) -> void:
 		_shop_pending = ""
+		if Authority.current != source:
+			return
 		_refresh_all()
 		var message := "Achat confirmé" if result.accepted else _reason_text(result.reason_code)
-		for event: GameEvent in result.events:
-			if event.type == "PremiumOfferBought":
-				_shop_recruits = event.payload.get("recruits", [])
 		if _info_panel is PremiumShop:
-			if not _shop_recruits.is_empty():
-				(_info_panel as PremiumShop).show_recruits(_shop_recruits)
-				_shop_recruits = []
-			else:
-				(_info_panel as PremiumShop).purchase_result(message, result.accepted, result.reason_code in ["offer_changed", "insufficient_tokens", "employee_cap_reached"])
+			if result.accepted:
+				for event: GameEvent in result.events:
+					if event.type == "PremiumOfferBought" and not event.payload.get("recruits", []).is_empty():
+						_info_panel.cancel_confirmation()
+						_show_recruit_result(str(event.payload.get("receipt_id", "")), event.payload.recruits, true)
+						return
+			_info_panel.purchase_result(message, result.accepted, result.reason_code in ["offer_changed", "insufficient_tokens", "employee_cap_reached"])
 		else:
 			_hud.toast(message))
 
@@ -1977,7 +1999,7 @@ func _reward_date() -> String:
 func _maybe_daily_prompt() -> void:
 	var st: GameState = _state()
 	if st.has_society() and str(st.society.get("last_claim", "")) != _reward_date():
-		_hud.toast("Récompense du jour disponible : ouvre l'onglet Missions à droite !")
+		_hud.toast("Ta récompense du jour est disponible. Touche Récompenses quotidiennes sur la carte.")
 
 
 ## Calendrier et missions à récompense unique dans l’onglet flottant Missions.
@@ -2001,27 +2023,121 @@ func _refresh_missions() -> void:
 				"energy": rs.daily_refills_energy(i + 1), "state": state, "label": ["✓ Récupéré", "Disponible", "À venir"][state]})
 		_info_panel.update_view({"cash": Money.amount(st.cash()), "tokens": Money.grouped(st.empire_tokens), "days": days,
 			"current": cur, "streak": streak, "error": _daily_error, "pending": _daily_wait})
-	var sections: Array = [{"title": "Récompenses quotidiennes", "rows": [["Série", str(streak)]],
-		"buttons": [["daily", "Voir le calendrier", UiTheme.BLUE, false]]}]
-	var pending: int = 0 if claimed else 1
+	var sections: Array = []
+	var gift_available := false
 	var done_ids: Array = st.society.get("missions_done", [])
-	for m in rs.missions:   # missions à récompense unique (missions.json) : un employé gagné, jamais acheté
-		var md: Dictionary = m
-		var mid: String = str(md["id"])
-		var is_done: bool = done_ids.has(mid)
-		var ready: bool = not is_done and TutorialRules.is_done(str(md.get("condition", "")), st, {}, -1)
-		if ready:
-			pending += 1
-		var label: String = "Déjà récupérée" if is_done else ("Récupérer l'employé" if ready else "À accomplir")
+	var receipts: Dictionary = st.society.get("unseen_recruits", {})
+	for md: Dictionary in rs.missions:
+		var mid := str(md.id)
+		var is_done := done_ids.has(mid)
+		var ready := not is_done and TutorialRules.is_done(str(md.condition), st, {}, -1)
+		if mid == GIFT_MISSION and md.get("reward", {}).has("employee"):
+			gift_available = ready or not receipts.get(GIFT_RECEIPT, []).is_empty()
+			continue
+		var label := "Déjà récupérée" if is_done else ("Récupérer" if ready else "À accomplir")
 		sections.append({"title": str(md.get("title", mid)), "rows": [[str(md.get("text", "")), "✓" if is_done else ""]],
 			"buttons": [["claim:" + mid, label, UiTheme.GREEN if ready else UiTheme.GREY, not ready]]})
-	_missions_dock.refresh(sections, pending)
+	_missions_dock.refresh(sections, 0 if claimed else 1, gift_available)
 
 
-func _open_missions() -> void:
-	if _missions_dock != null:
+func _new_reward(caption: String, compact := false) -> RecruitReveal:
+	if is_instance_valid(_reward_view):
+		_reward_view.hide()
+		_reward_view.queue_free()
+	if not is_instance_valid(_reward_layer):
+		_reward_layer = CanvasLayer.new()
+		_reward_layer.layer = 42
+		add_child(_reward_layer)
+	_reward_view = RecruitReveal.new(caption, compact)
+	_reward_layer.add_child(_reward_view)
+	return _reward_view
+
+
+func _open_gift() -> void:
+	var st := _state()
+	var pending: Array = st.society.get("unseen_recruits", {}).get(GIFT_RECEIPT, [])
+	if not pending.is_empty():
+		_show_recruit_result(GIFT_RECEIPT, pending, false)
+		return
+	var mission := DataRegistry.ruleset.mission(GIFT_MISSION)
+	if mission.is_empty() or st.society.get("missions_done", []).has(GIFT_MISSION) or not TutorialRules.is_done(mission.condition, st, {}, -1):
+		return
+	var dialog := _new_reward(mission.title, true)
+	dialog.offer(mission)
+	dialog.open_gift.connect(_claim_gift)
+	if _gift_wait:
+		dialog.wait_for_reply(true)
+
+
+func _claim_gift() -> void:
+	if _gift_wait:
+		return
+	var society := _state().society
+	if society.get("missions_done", []).has(GIFT_MISSION):
+		var pending: Array = society.get("unseen_recruits", {}).get(GIFT_RECEIPT, [])
+		if pending.is_empty():
+			_reward_view.closed_offer()
+		else:
+			_show_recruit_result(GIFT_RECEIPT, pending, false)
+		return
+	_gift_wait = true
+	var source := Authority.current
+	Authority.send(GameCommand.make("ClaimMission", {"mission_id": GIFT_MISSION}), func(res: CommandResult) -> void:
+		_gift_wait = false
+		if source != Authority.current:
+			return
 		_refresh_missions()
-		_missions_dock.open_panel()
+		if not is_instance_valid(_reward_view) or _reward_view.is_queued_for_deletion() or _reward_view.phase != "offer":
+			return
+		if not res.accepted:
+			_reward_view.wait_for_reply(false, res.detail if not res.detail.is_empty() else _reason_text(res.reason_code))
+			return
+		var recruits := []
+		var key := ""
+		for event: GameEvent in res.events:
+			if event.type == "EmployeeHired" and event.payload.has("employee"):
+				recruits.append(event.payload.employee)
+			if event.type == "MissionClaimed":
+				key = str(event.payload.get("receipt_id", ""))
+		if recruits.is_empty():
+			recruits = _state().society.get("unseen_recruits", {}).get(GIFT_RECEIPT, [])
+			key = GIFT_RECEIPT
+		if recruits.is_empty():
+			_reward_view.closed_offer()
+		else:
+			_show_recruit_result(key, recruits, false))
+
+
+func _show_recruit_result(key: String, employees: Array, shop: bool) -> void:
+	if not key.is_empty() and is_instance_valid(_reward_view) and not _reward_view.is_queued_for_deletion() and _reward_view.receipt_id == key:
+		return
+	var dialog := _new_reward("Votre nouvelle recrue" if employees.size() == 1 else "Vos nouvelles recrues")
+	dialog.reveal(DataRegistry.ruleset, key, employees, shop)
+	dialog.consulted.connect(func(roster: bool) -> void:
+		dialog.wait_for_reply(true)
+		# Une ancienne autorité peut retourner les employés sans identifiant de reçu persistant.
+		if key.is_empty():
+			_finish_reveal(dialog, roster, shop)
+			return
+		Authority.send(GameCommand.make("RecruitRevealSeen", {"receipt_id": key}), func(res: CommandResult) -> void:
+			if not is_instance_valid(dialog) or dialog != _reward_view:
+				return
+			if res.accepted:
+				_finish_reveal(dialog, roster, shop)
+			else:
+				dialog.wait_for_reply(false, res.detail if not res.detail.is_empty() else _reason_text(res.reason_code))))
+
+
+func _finish_reveal(dialog: RecruitReveal, roster: bool, shop: bool) -> void:
+	dialog.hide()
+	dialog.queue_free()
+	_reward_view = null
+	_refresh_missions()
+	if roster:
+		_close_info()
+		_open_employees()
+	elif shop and _info_panel is PremiumShop:
+		_resume_shop_receipt()
 
 
 func _deal_count(st: GameState, status: String) -> int:
@@ -2161,6 +2277,9 @@ func _pick_deal_product(role: String, partner: String) -> void:
 
 
 func _on_mission_action(id: String) -> void:
+	if id == "gift":
+		_open_gift()
+		return
 	if id == "daily":
 		_daily_error = ""
 		_contract_panel("Récompenses quotidiennes")
@@ -2169,7 +2288,7 @@ func _on_mission_action(id: String) -> void:
 		return
 	if id.begins_with("claim:"):
 		Authority.send(GameCommand.make("ClaimMission", {"mission_id": id.substr(6)}), func(res: CommandResult) -> void:
-			_hud.toast("Employé offert : il rejoint ton équipe !" if res.accepted else (res.detail if not res.detail.is_empty() else _reason_text(res.reason_code)))
+			_hud.toast("Récompense récupérée !" if res.accepted else (res.detail if not res.detail.is_empty() else _reason_text(res.reason_code)))
 			_refresh_missions())
 		return
 	if id != "claim" or _daily_wait or str(_state().society.get("last_claim", "")) == _reward_date():
