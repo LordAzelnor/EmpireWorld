@@ -236,12 +236,14 @@ func to_dict() -> Dictionary:
 	}
 
 
-static func from_dict(d: Dictionary) -> GameState:
+static func from_dict(d: Dictionary, legacy_owner := "") -> GameState:
 	var s := GameState.new()
 	s.owned_skins = d.get("owned_skins", []).duplicate()
 	s.shop_receipts = d.get("shop_receipts", {}).duplicate()
 	s.empire_tokens = int(d.get("empire_tokens", 0))
 	var soc: Dictionary = d.get("society", {})
+	if legacy_owner.is_empty():
+		legacy_owner = str(soc.get("name", ""))
 	for k in soc:
 		s.society[k] = soc[k]
 	if s.has_society():
@@ -253,7 +255,7 @@ static func from_dict(d: Dictionary) -> GameState:
 			for key: String in soc.unseen_recruits:
 				var recruits := []
 				for e: Dictionary in soc.unseen_recruits[key]:
-					recruits.append(_employee_from(e))
+					recruits.append(_employee_from(e, legacy_owner))
 				receipts[key] = recruits
 			s.society.unseen_recruits = receipts
 		if s.society.has("next_employee_id"):
@@ -283,6 +285,8 @@ static func from_dict(d: Dictionary) -> GameState:
 			var q: Array = []
 			for o in (ln as Dictionary).get("queue", []):
 				q.append({"task_id": str(o.get("task_id", "legacy-%d" % q.size())), "recipe": int((o as Dictionary)["recipe"]), "left": int((o as Dictionary)["left"]), "made": int((o as Dictionary).get("made", 0)), "qty0": int((o as Dictionary).get("qty0", 0))})
+				if o.has("cycle_energy_milli"):
+					q.back()["cycle_energy_milli"] = int(o.cycle_energy_milli)
 			var line_out: Dictionary = {"queue": q, "acc": int((ln as Dictionary).get("acc", 0)), "running": bool((ln as Dictionary).get("running", false)),
 				"e_paid": int((ln as Dictionary).get("e_paid", 0)), "cyc": int((ln as Dictionary).get("cyc", 0))}
 			if (ln as Dictionary).has("progress"):
@@ -321,13 +325,13 @@ static func from_dict(d: Dictionary) -> GameState:
 	s.next_building_id = int(d.get("next_building_id", s.buildings.size() + 1))
 	s.tick = int(d.get("tick", 0))
 	for e in d.get("employees", []):
-		s.employees.append(_employee_from(e))
+		s.employees.append(_employee_from(e, legacy_owner))
 	s.next_listing_id = int(d.get("next_listing_id", 1))
 	for l in d.get("listings", []):
 		var ld: Dictionary = l
 		s.listings.append({"id": int(ld["id"]), "kind": str(ld["kind"]), "seller": str(ld["seller"]), "seller_name": str(ld.get("seller_name", "")),
 			"product": str(ld.get("product", "")), "qty": int(ld.get("qty", 1)), "unit_cents": int(ld["unit_cents"]), "expires": int(ld.get("expires", s.tick + ListingRules.LISTING_HOURS)),
-			"employee": _employee_from(ld["employee"]) if not (ld.get("employee", {}) as Dictionary).is_empty() else {},
+			"employee": _employee_from(ld["employee"], legacy_owner) if not (ld.get("employee", {}) as Dictionary).is_empty() else {},
 			"qty0": int(ld.get("qty0", ld.get("qty", 1))), "sold": int(ld.get("sold", 0)), "earned": int(ld.get("earned", 0)), "acc": int(ld.get("acc", 0)), "src": _src_from(ld.get("src", []))})
 	for h in d.get("hired_candidates", []):
 		s.hired_candidates.append(int(h))
@@ -344,7 +348,7 @@ static func from_dict(d: Dictionary) -> GameState:
 		var fd: Dictionary = fl
 		var is_emp: bool = str(fd.get("kind", "product")) == "employee"
 		s.foreign_listings.append({"id": int(fd["id"]), "kind": "employee" if is_emp else "product", "seller": "other", "holding_id": int(fd.get("holding_id", 0)), "seller_name": str(fd.get("seller_name", "")),
-			"product": str(fd.get("product", "")), "qty": int(fd["qty"]), "unit_cents": int(fd["unit_cents"]), "expires": int(fd.get("expires", 0)), "employee": _employee_from(fd.get("employee", {})) if is_emp else {}})
+			"product": str(fd.get("product", "")), "qty": int(fd["qty"]), "unit_cents": int(fd["unit_cents"]), "expires": int(fd.get("expires", 0)), "employee": _employee_from(fd.get("employee", {}), "holding-%d" % int(fd.get("holding_id", 0))) if is_emp else {}})
 	var mk: Dictionary = d.get("market", {})
 	for k in mk:
 		var hist: Array = []
@@ -369,13 +373,18 @@ static func _training_from(t: Dictionary) -> Dictionary:
 		"assigned": int(t.get("assigned", 0)), "line": int(t.get("line", 0)), "enterprise": int(t.get("enterprise", 0))}
 
 
-static func _employee_from(ed: Dictionary) -> Dictionary:
+static func _employee_from(ed: Dictionary, legacy_owner := "") -> Dictionary:
 	var sk: Dictionary = {}
 	for k in (ed["skills"] as Dictionary):
 		sk[str(k)] = int(ed["skills"][k])
-	return {"id": int(ed["id"]), "name": str(ed["name"]), "age": int(ed["age"]), "rarity": str(ed["rarity"]),
+	var person := {"id": int(ed["id"]), "name": str(ed["name"]), "age": int(ed["age"]), "rarity": str(ed["rarity"]),
 		"skills": sk, "spec": str(ed["spec"]), "assigned": int(ed.get("assigned", 0)), "line": int(ed.get("line", 0)), "role": str(ed.get("role", "worker")), "enterprise": int(ed.get("enterprise", 0)), "suspended": bool(ed.get("suspended", false)),
 		"train_level": int(ed.get("train_level", 1)), "training": _training_from(ed.get("training", {}))}
+	if ed.has("talent"):
+		person.talent = ed.talent.duplicate(true)
+		for field: String in ["version", "job_pct", "trait_pct"]:
+			person.talent[field] = int(person.talent[field])
+	return EmployeeRules.with_profile(person, legacy_owner)
 
 
 func listing(id: int) -> Dictionary:

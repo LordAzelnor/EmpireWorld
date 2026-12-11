@@ -461,7 +461,7 @@ func _produce(rs: Ruleset, a: LocalAuthority, parcel_id: int, recipe: int = 0, l
 	var count: int = maxi(hours * 1000 / ProductionRules.unit_milli_hours(rec, mult), 1)
 	# l'énergie de toute la commande doit être disponible : réserve pleine, commande réduite à ce qu'elle permet
 	a.state.energy_pool = EnergyRules.total_cap_milli(rs, a.state)
-	var cycle_milli: int = rs.energy_cycle_cost(str(rs.building(str(b["type"]))["family"]), rec) * 1000
+	var cycle_milli: int = ProductionRules.crew_cycle_energy(rs, a.state, b, rec, a.state.team_of_line(int(b.id), line))
 	var batch: int = ProductionRules.batch_units(rec)
 	while count > 1 and ProductionRules.order_energy_milli(cycle_milli, batch, count) > a.state.energy_pool:
 		count -= 1
@@ -1043,7 +1043,7 @@ func test_energy(rs: Ruleset) -> void:
 	var a: LocalAuthority = setup[0]
 	var pid: int = setup[1]
 	var b: Dictionary = setup[2]
-	var cost: int = rs.energy_cycle_cost("agriculture", rs.recipe_at(rs.building("field_wheat"), 0)) * 1000
+	var cost := ProductionRules.crew_cycle_energy(rs, a.state, b, ProductionRules.recipe_at(rs, b, 0), a.state.team_of_line(int(b.id), 0))
 	var unit_e: int = ProductionRules.ceil_share(cost, 100, 1)
 	check(unit_e > 0 and unit_e < cost, "une unité ne consomme qu'une part de l'énergie d'un cycle")
 	check_eq(a.state.energy_pool, rs.energy_cap(1) * 1000 - unit_e, "la première unité consomme sa part d'énergie au lancement")
@@ -1595,8 +1595,8 @@ func test_shared_energy(rs: Ruleset) -> void:
 	check_eq(cap_total, EnergyRules.cap_milli(rs, farm) + EnergyRules.cap_milli(rs, mill), "plafond commun = somme des bâtiments")
 	check(a.state.energy_ready, "réserve initialisée par la première construction")
 	# deux opérations de deux entreprises se partagent le solde
-	var c1: int = rs.energy_cycle_cost("agriculture", rs.recipe_at(rs.building("field_wheat"), 0)) * 1000
-	var c2: int = rs.energy_cycle_cost("transformation", rs.recipe_at(rs.building("mill"), 0)) * 1000
+	var c1 := ProductionRules.crew_cycle_energy(rs, a.state, farm, ProductionRules.recipe_at(rs, farm, 0), a.state.team_of_line(int(farm.id), 0))
+	var c2 := ProductionRules.crew_cycle_energy(rs, a.state, mill, ProductionRules.recipe_at(rs, mill, 0), a.state.team_of_line(int(mill.id), 0))
 	StockRules.set_total(rs, a.state, "wheat", 500)
 	for bb in [farm, mill]:
 		var ln: Dictionary = ((bb as Dictionary)["lines"] as Array)[0]
@@ -1642,11 +1642,14 @@ func test_shared_energy(rs: Ruleset) -> void:
 	var f2: Dictionary = (farm["lines"] as Array)[0]
 	f2["queue"] = [{"recipe": 0, "left": -1, "made": 0, "qty0": 0}]
 	f2["running"] = false
-	a.state.energy_pool = u1
+	# Un ordre ancien sans coût mémorisé conserve le tarif de référence.
+	var legacy_recipe := ProductionRules.recipe_at(rs, farm, 0)
+	var legacy_unit := ProductionRules.ceil_share(rs.energy_cycle_cost("agriculture", legacy_recipe) * 1000, ProductionRules.batch_units(legacy_recipe), 1)
+	a.state.energy_pool = legacy_unit
 	a.call("_try_start", farm, 0)
-	check_eq(a.state.energy_pool, 0, "démarrage : énergie débitée de la réserve commune")
+	check_eq(a.state.energy_pool, 0, "ordre ancien : énergie de référence débitée de la réserve commune")
 	a.call("_refund_line", farm, 0)
-	check_eq(a.state.energy_pool, u1, "annulation : énergie rendue")
+	check_eq(a.state.energy_pool, legacy_unit, "annulation : énergie réellement payée rendue")
 
 
 func _legacy_v1_dict(rs: Ruleset, a: LocalAuthority, world_seed: int) -> Dictionary:
@@ -1965,7 +1968,7 @@ func test_manual_orders(rs: Ruleset) -> void:
 	var n_max: int = 24 * 1000 / umh
 	check_eq(a.submit(GameCommand.make("StartProduction", {"parcel_id": int(field["id"]), "line": 0, "recipe": 0, "count": n_max + 1})).reason_code, "too_long", "au-delà de 24 h : refusé")
 	# énergie : toute la commande doit être payable au départ, sinon rien ne démarre
-	var cycle_milli: int = rs.energy_cycle_cost("agriculture", rec) * 1000
+	var cycle_milli := ProductionRules.crew_cycle_energy(rs, a.state, b, rec, a.state.team_of_line(int(b.id), 0))
 	var batch: int = ProductionRules.batch_units(rec)
 	var pool0: int = EnergyRules.now_milli(rs, a.state)
 	check(ProductionRules.order_energy_milli(cycle_milli, batch, n_max) > pool0, "24 h de blé coûtent plus d'énergie que la réserve")

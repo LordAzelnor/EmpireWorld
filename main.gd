@@ -312,6 +312,17 @@ func _on_session_lost() -> void:
 ## Retour arrière universel (bouton Retour Android, touche Échap) : ferme la couche la plus haute.
 ## Retourne false si on est déjà au niveau le plus haut (carte du monde).
 func _go_back() -> bool:
+	var root := get_tree().root
+	var detail := root.get_node_or_null("EmployeeDetailLayer/EmployeeDetails")
+	if is_instance_valid(detail):
+		detail.dismissed.emit()
+		return true
+	var draft := root.get_node_or_null("OrderLayer/OrderDialog") as OrderDialog
+	if is_instance_valid(draft):
+		draft.close_dialog()
+		return true
+	if is_instance_valid(_search) and _search.is_modal_open():
+		return _search.close_top()
 	if _relogin_open:
 		return true
 	if is_instance_valid(_reward_view) and not _reward_view.is_queued_for_deletion():
@@ -910,6 +921,9 @@ func _reason_text(code: String) -> String:
 		"not_a_manager": return "Cet employé n'est pas un manager."
 		"manager_taken": return "Cette entreprise a déjà un manager."
 		"unknown_enterprise": return "Entreprise inconnue."
+		"team_changed": return "L’équipe a changé depuis ton choix. Vérifie les postes avant de relancer."
+		"employee_busy": return "Déjà affecté à une autre ligne. Libère cet employé pour le déplacer."
+		"employee_unavailable": return "Cet employé est indisponible pour la ligne."
 		"team_full": return "Tous les postes de ce bâtiment sont occupés (améliore-le pour en avoir plus)."
 		"unknown_line": return "Cette ligne de production n'existe pas."
 		"queue_full": return "La file de production est pleine."
@@ -3045,7 +3059,7 @@ func _activity_sites(rs: Ruleset, st: GameState, pid: int) -> Array:
 			for li in b.lines.size():
 				var line: Dictionary = b.lines[li]
 				var sale: Dictionary = line.get("sale", {})
-				var selling := not sale.is_empty() and int(Authority.current.call("sale_rate_milli", b, sale)) > 0
+				var selling := not sale.is_empty() and int(Authority.current.call("sale_rate_milli", b, sale, li)) > 0
 				if int(b.upgrade_to) == 0 and (selling or (line.running and ProductionRules.line_mult_permille(rs, st, b, li) > 0)):
 					site.active = true
 					site.workers = st.team_of_line(int(b.id), li).size()
@@ -3220,7 +3234,7 @@ func _parcel_view_info(st: GameState, pid: int, slot: int = 0) -> Dictionary:
 				if miss_inputs:
 					state_l = "missing_input"
 				if not miss_inputs:
-					var e_need: int = ProductionRules.ceil_share(int(cur_rec["energy_cycle"]) * 1000, q_u, made_h + 1)
+					var e_need: int = ProductionRules.ceil_share(int(ld.queue[0].get("cycle_energy_milli", int(cur_rec["energy_cycle"]) * 1000)), q_u, made_h + 1)
 					if EnergyRules.now_milli(rs, st) < e_need:
 						state_l = "energy"
 						status_l = "En attente d'énergie commune (%s requis)" % _energy_text(e_need)
@@ -3305,6 +3319,12 @@ func _parcel_view_info(st: GameState, pid: int, slot: int = 0) -> Dictionary:
 			"yield_pct": EmployeeRules.team_yield_permille(rs, [ed2], family) / 10, "where": where,
 			"wage_text": "%s / jour" % Money.format_short(EmployeeRules.wage_cents_per_day(rs, ed2))})
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["yield_pct"]) > int(b["yield_pct"]))
+	var roster := _line_roster(int(built.id))
+	for card: Dictionary in roster:
+		for group: Array in [posts, rows]:
+			for row: Dictionary in group:
+				if row.get("id", -1) == card.id:
+					row.merge(card, false)
 	info["pool"] = rows
 	info["energy_now_milli"] = EnergyRules.now_milli(rs, st)
 	info["energy_cap_milli"] = EnergyRules.total_cap_milli(rs, st)
@@ -3314,6 +3334,7 @@ func _parcel_view_info(st: GameState, pid: int, slot: int = 0) -> Dictionary:
 	info["warehouse"] = {"stock": _enterprise_stock_rows(rs, st, ent_id), "capacity": StockRules.capacity(rs, st, ent_id)}   # stock de l'entreprise propriétaire de la parcelle
 	info["building"] = {"building_id": int(built["id"]), "type": str(built["type"]), "name": str(def["name"]), "level": level, "max_level": rs.building_max_level(), "status": str(base["status"]),
 		"ratio": main_ratio, "running": any_running, "yield_text": yield_text, "upgrade": up, "levels": levels, "free_slots": slots - n_assigned, "posts": posts, "free_count": free_count,
+		"roster": roster, "refresh_roster": _line_roster.bind(int(built.id)), "project_team": _project_line_team.bind(int(built.id)), "launch_team": _launch_line_team.bind(pid, int(built.id)),
 		"team_text": "%d/%d postes" % [n_assigned, slots], "recipes": recipes, "lines": lines_out, "slots": slots,
 		"upgrading": upgrading, "upgrade_to": up_to, "up_ratio": up_ratio, "upgrade_left_text": "reste %s" % _hours_text(left)}
 	var stock_rows: Array = []
@@ -3410,7 +3431,7 @@ func _product_sale_info(rs: Ruleset, st: GameState, pid: String) -> Dictionary:
 			if not sale.is_empty() and str(sale["product"]) == pid:
 				mine = int(sale["left"])
 				s_reserved += mine
-				var rate: int = int(Authority.current.call("sale_rate_milli", b, sale))
+				var rate: int = int(Authority.current.call("sale_rate_milli", b, sale, li))
 				var speed_text: String
 				if rate <= 0:
 					speed_text = "Écoulement nul : plus personne n'achète à ce prix, baisse-le."
@@ -3423,7 +3444,7 @@ func _product_sale_info(rs: Ruleset, st: GameState, pid: String) -> Dictionary:
 				var capf: int = maxi(cap - reserved, 0)
 				var eid_t: int = int(b["enterprise_id"])
 				targets.append({"parcel_id": int(b["parcel_id"]), "building_id": int(b.id), "line": li, "label": label, "free": free, "capacity_free": capf, "qty": mine,
-					"base_rate_milli": rs.product_sale_speed_milli(pid) * rs.sales_level_curve_permille(int(b["level"])) / 1000 * ProductionRules.shelf_quality(rs, st, b) / 1000,
+					"base_rate_milli": rs.product_sale_speed_milli(pid) * rs.sales_level_curve_permille(int(b["level"])) / 1000 * ProductionRules.shelf_quality(rs, st, b, li) / 1000,
 					"tol_ref_cents": maxi(cours * rs.sales_tolerance_permille(bdef) / 1000, 1), "revenue_permille": ProductionRules.sales_revenue_permille(rs, st, eid_t)})
 				if free:
 					free_n += 1
@@ -3663,7 +3684,7 @@ func _sales_info(info: Dictionary, rs: Ruleset, st: GameState, built: Dictionary
 			var pid: String = str(sale["product"])
 			var ref: int = MarketRules.price_cents(rs, st, SEED, pid)
 			var ratio: int = int(sale["unit_cents"]) * 1000 / maxi(ref, 1)
-			var rate: int = int(Authority.current.call("sale_rate_milli", built, sale))
+			var rate: int = int(Authority.current.call("sale_rate_milli", built, sale, li))
 			total_left += int(sale["left"])
 			total_qty += int(sale["qty"])
 			e["product"] = rs.product_name(pid)
@@ -3928,12 +3949,14 @@ func _employee_card(rs: Ruleset, st: GameState, e: Dictionary) -> Dictionary:
 	fams.sort_custom(func(a: String, b: String) -> bool: return int(skills[a]) > int(skills[b]))
 	for f in fams.slice(0, 3):
 		names.append("%s %d" % [rs.family_name(str(f)), int(skills[f])])
+	var context_family := ""
 	var assignment: String = "Libre : à affecter à un bâtiment"
 	var assigned: bool = false
 	if int(e["assigned"]) != 0:
 		for b in st.buildings:
 			if int((b as Dictionary)["id"]) == int(e["assigned"]):
-				assignment = "%s · parcelle n° %d" % [str(rs.building(str((b as Dictionary)["type"]))["name"]), int((b as Dictionary)["parcel_id"])]
+				context_family = str(rs.building(str(b.type)).family)
+				assignment = "Parcelle n° %d → %s → Ligne %d" % [int(b.parcel_id), str(rs.building(str(b.type)).name), int(e.get("line", 0)) + 1]
 				assigned = true
 	var mlevel: int = EmployeeRules.manager_level(rs, e)
 	var bonus_text: String = ""
@@ -3946,13 +3969,13 @@ func _employee_card(rs: Ruleset, st: GameState, e: Dictionary) -> Dictionary:
 		var bp: Dictionary = rs.employees["manager"]["bonus_permille_per_level"]
 		bonus_text = "Production +%d %% · Ventes +%d %% · Coûts −%d %%" % [mlevel * int(bp["production"]) / 10, mlevel * int(bp["sales"]) / 10, mlevel * int(bp["upgrade_cost"]) / 10]
 	if bool(e["suspended"]):
-		assignment = "Suspendu (salaire impayé)"
+		assignment = "Suspendu (salaire impayé)" + (" · " + assignment if assigned else "")
 	var trn: Dictionary = e.get("training", {})
 	if not trn.is_empty():
 		assignment = "En formation : %s %d → %d · fin prévue %s (dans %s)" % [rs.family_name(str(trn["skill"])), int(trn["from"]), int(trn["to"]), _game_time_text(int(trn["end"])), _hours_text(maxi(int(trn["end"]) - st.tick, 0))]
 		assigned = true
 	return {
-		"training": not trn.is_empty(), "train_level": int(e.get("train_level", 1)),
+		"person": e, "context_family": context_family, "training": not trn.is_empty(), "train_level": int(e.get("train_level", 1)),
 		"manager_level": mlevel, "bonus_text": bonus_text,
 		"id": int(e["id"]), "name": str(e["name"]), "rarity": str(e["rarity"]), "portrait": EmployeeRules.portrait_index(rs, e),
 		"rarity_color": WorldMapView.RARITY_COLORS.get(str(e["rarity"]), UiTheme.GREY),
@@ -3966,6 +3989,46 @@ func _employee_card(rs: Ruleset, st: GameState, e: Dictionary) -> Dictionary:
 
 
 ## Date de jeu d'un instant (heures écoulées) : « An 1 · Jour 2 · 04 h ».
+func _line_roster(bid: int) -> Array:
+	var st := _state()
+	var rs: Ruleset = DataRegistry.ruleset
+	var b := st.building_by_id(bid)
+	var roster := []
+	if not b.is_empty():
+		for e: Dictionary in st.employees:
+			var card := _employee_card(rs, st, e)
+			card.context_family = str(rs.building(str(b.type)).family)
+			roster.append(card)
+	return roster
+
+
+func _project_line_team(ids: Array, li: int, recipe_idx: int, bid: int) -> Dictionary:
+	var st := _state()
+	var b := st.building_by_id(bid)
+	if b.is_empty() or li >= b.lines.size():
+		return {"error": "Bâtiment ou ligne indisponible."}
+	var rs: Ruleset = DataRegistry.ruleset
+	var draft := ProductionRules.draft_team(rs, st, b, li, ids)
+	if draft.has("error"):
+		return {"error": _reason_text(draft.error)}
+	var recipe := ProductionRules.recipe_at(rs, b, recipe_idx)
+	var have := {}
+	for item: Dictionary in recipe.inputs:
+		have[str(item.product)] = st.stock(str(item.product))
+	return {"unit_mh": ProductionRules.unit_milli_hours(recipe, ProductionRules.team_mult_permille(rs, st, b, draft.team)),
+		"e_cycle_milli": ProductionRules.crew_cycle_energy(rs, st, b, recipe, draft.team), "have": have, "energy": EnergyRules.now_milli(rs, st)}
+
+
+func _launch_line_team(ids: Array, expected: Array, li: int, recipe: int, count: int, request_id: String, reply: Callable, pid: int, bid: int) -> void:
+	var cmd := GameCommand.make("StartProduction", {"parcel_id": pid, "building_id": bid, "line": li, "recipe": recipe, "count": count, "team": ids.duplicate(), "expected_team": expected.duplicate()})
+	cmd.command_id = request_id
+	Authority.send(cmd, func(res: CommandResult) -> void:
+		if res.accepted:
+			_hud.toast("Production lancée !")
+		if reply.is_valid():
+			reply.call(res.accepted, res.detail if not res.detail.is_empty() else _reason_text(res.reason_code), res.reason_code))
+
+
 func _game_time_text(tick: int) -> String:
 	var d: Dictionary = GameTime.describe(tick)
 	return "An %d · Jour %d · %02d h" % [int(d["year"]) + 1, int(d["day_of_year"]) + 1, int(d["hour"])]

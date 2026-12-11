@@ -538,7 +538,7 @@ func _employee_offer(e: Dictionary) -> Control:
 	name_row.add_theme_constant_override("h_separation", 3 * DENSITY)
 	name_row.add_theme_constant_override("v_separation", 0)
 	identity.add_child(name_row)
-	name_row.add_child(_bounded_label(e.name, 15, ScreenModal.TEXT, ScreenModal.PLAYFAIR, 147))
+	name_row.add_child(EmployeePortrait.link(_bounded_label(e.name, 15, ScreenModal.TEXT, ScreenModal.PLAYFAIR, 147), e))
 	var rank := _panel(ScreenModal.RAISED, ScreenModal.GOLD_EDGE, 4, 3, 0)
 	rank.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	rank.add_child(_label("Rang %s" % e.rarity, 10, ScreenModal.GOLD))

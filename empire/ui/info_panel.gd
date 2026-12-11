@@ -68,6 +68,14 @@ func _init(title: String = "", standard_layout: bool = true) -> void:
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	outer.add_child(scroll)
 	_scroll = scroll
+	if not UiTheme.phone_layout() and title not in ["Devis de travaux", "Enchère foncière", "Céder ce terrain nu"]:
+		center.offset_top = 0
+		scroll.custom_minimum_size = Vector2.ZERO
+		scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		outer.custom_minimum_size = Vector2.ZERO
+		var fit := func() -> void: card.custom_minimum_size = UiTheme.modal_rect(size).size
+		resized.connect(fit)
+		fit.call_deferred()
 	_box = VBoxContainer.new()
 	_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_box.add_theme_constant_override("separation", 12)

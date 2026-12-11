@@ -106,7 +106,7 @@ func _employee_row(e: Dictionary) -> Control:
 	var heading := S.flow(5)
 	heading.name = "EmployeeHeading"
 	info.add_child(heading)
-	heading.add_child(S.name_label(e.name, 205))
+	heading.add_child(EmployeePortrait.link(S.name_label(e.name, 205), e))
 	heading.add_child(S.badge(e.spec_name))
 	if int(e.manager_level) > 0:
 		heading.add_child(S.badge("Manager niv. %d" % e.manager_level))

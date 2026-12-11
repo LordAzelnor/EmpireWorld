@@ -250,10 +250,11 @@ func _card(e: Dictionary) -> PanelContainer:
 	var v := S.col(2)
 	card.add_child(v)
 	_center_label(v, "Rang " + str(e.rarity), 12, color)
-	var portrait := EmployeePortrait.make({"portrait": EmployeeRules.portrait_index(_rules, e), "rarity_color": color}, (54 if UiTheme.phone_layout() else 68) * D)
+	var portrait := EmployeePortrait.make({"portrait": EmployeeRules.portrait_index(_rules, e), "rarity_color": color, "rarity": e.rarity, "person": e}, (54 if UiTheme.phone_layout() else 68) * D)
 	portrait.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	v.add_child(portrait)
 	_center_label(v, str(e.name), 15, M.TEXT)
+	EmployeePortrait.link(v.get_child(-1), {"person": e, "rarity": e.rarity, "portrait": EmployeeRules.portrait_index(_rules, e), "rarity_color": color})
 	_center_label(v, _rules.family_name(e.spec), 12, M.TEXT)
 	v.add_child(M.rule())
 	for family: String in EmployeeRules.FAMILIES:

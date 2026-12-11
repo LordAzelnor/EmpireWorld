@@ -105,9 +105,9 @@ func _bar_h() -> float:
 func _apply_layout() -> void:
 	if _bar == null:
 		return
-	_bar.visible = _active or _modal != null
+	_bar.visible = not _compact() or _active or _modal != null
 	_edit.add_theme_font_size_override("font_size", UiTheme.fs(22, 14))
-	var width: float = UiTheme.sp(UiTheme.window_size().x * 0.9) if _compact() else 590.0
+	var width: float = UiTheme.sp(UiTheme.window_size().x * 0.9) if _compact() else (anchor.size.x if is_instance_valid(anchor) else 335.0)
 	_bar.custom_minimum_size = Vector2(width, _bar_h())
 	_bar.size = _bar.custom_minimum_size
 	_follow_anchor()
@@ -118,8 +118,16 @@ func _follow_anchor() -> void:
 	if not is_instance_valid(anchor) or not anchor.is_inside_tree():
 		_glass.hide()
 		return
-	_glass.show()
+	_glass.visible = _compact()
 	var r := anchor.get_global_rect()
+	if not _compact():
+		_bar.custom_minimum_size = Vector2(maxf(1, r.size.x), _bar_h())
+		_bar.size = _bar.custom_minimum_size
+		var point := Vector2(r.position.x, r.get_center().y - _bar.size.y * 0.5)
+		if _bar.position != point:
+			_bar.position = point
+			_layout_drop()
+		return
 	_glass.position = r.position
 	_glass.size = r.size
 	if not _bar.visible:

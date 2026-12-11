@@ -372,7 +372,12 @@ static func phone_layout() -> bool:
 static func modal_rect(view: Vector2) -> Rect2:
 	if phone_layout():
 		return available_rect(view)
-	return Rect2(view * 0.15, view * 0.7)
+	var available := available_rect(view)
+	var pixels := window_size().max(Vector2.ONE)
+	var scale := view / pixels
+	var space := (available.size - Vector2.ONE * 16 * scale).max(Vector2.ONE)
+	var target := (available.size * 0.7).max(Vector2(620, 340) * scale).min(space)
+	return Rect2(available.get_center() - target * 0.5, target)
 
 
 ## Le clavier peut réduire la zone visible sans redimensionner le canevas.

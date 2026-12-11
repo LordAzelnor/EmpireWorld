@@ -1,0 +1,97 @@
+{
+  "version": 1,
+  "max_percent": 20,
+  "ranks": {
+    "H": [
+      [
+        3,
+        1
+      ]
+    ],
+    "G": [
+      [
+        4,
+        2
+      ]
+    ],
+    "F": [
+      [
+        6,
+        2
+      ]
+    ],
+    "E": [
+      [
+        8,
+        3
+      ],
+      [
+        7,
+        4
+      ]
+    ],
+    "D": [
+      [
+        10,
+        4
+      ]
+    ],
+    "C": [
+      [
+        12,
+        5
+      ]
+    ],
+    "B": [
+      [
+        14,
+        6
+      ],
+      [
+        12,
+        8
+      ]
+    ]
+  },
+  "jobs": [
+    "cadence",
+    "energy"
+  ],
+  "traits": {
+    "economical": {
+      "name": "Économe",
+      "target": "energy",
+      "families": [
+        "agriculture",
+        "extraction",
+        "transformation",
+        "manufacturing",
+        "services_tech"
+      ]
+    },
+    "methodical": {
+      "name": "Méthodique",
+      "target": "cadence",
+      "families": [
+        "agriculture",
+        "extraction",
+        "transformation",
+        "manufacturing"
+      ]
+    },
+    "versatile": {
+      "name": "Organisé",
+      "target": "cadence",
+      "families": [
+        "commerce",
+        "services_tech",
+        "manufacturing"
+      ]
+    },
+    "frugal": {
+      "name": "Sobre",
+      "target": "wage",
+      "families": []
+    }
+  }
+}

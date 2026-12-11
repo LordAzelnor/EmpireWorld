@@ -4,6 +4,27 @@
 
 ---
 
+## Règles en production depuis EW-041
+
+Un employé conserve deux effets individuels. Le bonus métier demande une ligne de sa spécialité. Le trait s’applique aux catégories indiquées sur la fiche. Le profil enregistre ses types d’effets, ses valeurs, une identité d’origine et la version du barème. Les employés créés avant EW-041 reçoivent leur profil à partir de leur société, de leur identité et de leur rang. Les annonces, les reçus de recrutement et les effectifs passent par le même lecteur. Un transfert peut attribuer un nouvel identifiant local à la recrue et conserve son profil.
+
+| Rang | Métier / trait |
+| --- | --- |
+| H | 3 % / 1 % |
+| G | 4 % / 2 % |
+| F | 6 % / 2 % |
+| E | 8 % / 3 % ou 7 % / 4 % |
+| D | 10 % / 4 % |
+| C | 12 % / 5 % |
+| B | 14 % / 6 % ou 12 % / 8 % |
+
+- **Cadence.** Le bonus augmente la contribution de l’employé au travail horaire de sa ligne ou au débit de son rayon. En production, la compétence de famille conserve sa courbe et la formation améliore cette compétence. Le bonus métier remplace l’ancienne prime d’affinité. Les contributions de l’équipe gardent les rendements dégressifs et les bornes du catalogue.
+- **Énergie.** La réduction porte sur le coût en millièmes du lot de référence. Deux effets du même employé se combinent sur ce coût. Entre employés, la plus forte réduction s’applique entièrement, puis les suivantes s’appliquent au solde avec le poids collectif du catalogue (60 %). Le coût du lot est mémorisé au lancement. Chaque unité consomme sa part cumulée avec l’arrondi du moteur. Les anciens ordres gardent leur coût de référence et les unités déjà payées gardent leur paiement.
+- **Salaire.** Le trait Sobre réduit uniquement le salaire journalier de son titulaire, arrondi au centime. Les autres employés gardent leur salaire. Le montant économisé dépend du salaire de base. Le gain de temps d’une ligne dépend aussi du travail disponible, de l’énergie et des intrants. Le jeu évalue chaque effet sur sa propre base économique.
+- Les effets individuels sont bornés à 20 %. La formation conserve son prix, sa durée et sa limite de compétence. Le manager conserve ses fonctions d’entreprise. Ses effets de ligne utilisent la famille de chaque bâtiment qu’il supervise. Les bonus propres à la parcelle et les prix d’achat de terrains conservent leurs calculs.
+
+Le formulaire conserve le choix des recrues jusqu’à la confirmation. La commande `StartProduction` revalide l’équipe attendue, les affectations, les postes partagés entre lignes du bâtiment, la recette, la durée, l’énergie, les matières et la place pour la première unité. Le reçu et la première consommation sont enregistrés avec l’ordre. Le serveur utilise l’idempotence PostgreSQL par compte. La sauvegarde solo conserve le reçu pour une reprise après redémarrage. [Configuration](../empire/data/employee_effects.json) · [Calcul des employés](../empire/core/game/employee_rules.gd) · [Calcul des lignes](../empire/core/game/production_rules.gd)
+
 ## 1. Principes
 
 1. **Chaque employé est un individu unique** : âge, statistiques, bonus, rareté, trajectoire.

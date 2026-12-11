@@ -701,7 +701,7 @@ func _build_profile() -> Button:
 	identity.add_theme_constant_override("separation", 4)
 	portrait.add_child(identity)
 	_name_label = UiTheme.label("Joueur", UiTheme.fs(22, 12))
-	_name_label.custom_minimum_size.x = UiTheme.fs(190, 57)
+	_name_label.custom_minimum_size.x = UiTheme.fs(150, 57)
 	_name_label.clip_text = true
 	_name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	identity.add_child(_name_label)
@@ -751,7 +751,7 @@ func _build_top_bar() -> void:
 	_top_bar.add_child(_search_slot)
 	var size_search := func() -> void:
 		var side := UiTheme.tap() if narrow else player.get_combined_minimum_size().y
-		_search_slot.custom_minimum_size = Vector2.ONE * side
+		_search_slot.custom_minimum_size = Vector2.ONE * side if UiTheme.compact_mode() else Vector2(335, side)
 	player.minimum_size_changed.connect(size_search)
 	size_search.call()
 
@@ -768,11 +768,11 @@ func _build_top_bar() -> void:
 	_top_resources = HBoxContainer.new()
 	_top_resources.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	strip.add_child(_top_resources)
-	_energy_label = UiTheme.label("—", UiTheme.fs(34, 11 if narrow else 12))
+	_energy_label = UiTheme.label("—", UiTheme.fs(24, 11 if narrow else 12))
 	_energy_label.name = "EnergyLabel"
-	_parcels_label = UiTheme.label("0", UiTheme.fs(34, 11 if narrow else 12))
-	_money_label = UiTheme.label("—", UiTheme.fs(35, 11 if narrow else 13))
-	_tokens_label = UiTheme.label("0", UiTheme.fs(35, 11 if narrow else 13), Color("#eac16e"))
+	_parcels_label = UiTheme.label("0", UiTheme.fs(24, 11 if narrow else 12))
+	_money_label = UiTheme.label("—", UiTheme.fs(24, 11 if narrow else 13))
+	_tokens_label = UiTheme.label("0", UiTheme.fs(24, 11 if narrow else 13), Color("#eac16e"))
 	if narrow:
 		# Sur les petits téléphones, resserrer les chiffres garde les centimes et les cibles de 44 unités.
 		var figures := FontVariation.new()
@@ -780,7 +780,7 @@ func _build_top_bar() -> void:
 		figures.spacing_glyph = -UiTheme.sp(0.8)
 		for label: Label in [_energy_label, _money_label, _tokens_label]:
 			label.add_theme_font_override("font", figures)
-	var icon_side := UiTheme.fs(40, 13 if narrow else 16)
+	var icon_side := UiTheme.fs(32, 13 if narrow else 16)
 	_top_resources.add_child(_resource_button("EnergyPill", "Énergie", "hud_energy", _counter(UiIcon.make(UiIcon.Kind.BOLT, icon_side), _energy_label), energy_pressed.emit))
 	_top_resources.add_child(_resource_button("ParcelPill", "Mes parcelles", "hud_parcels", _counter(UiIcon.make(UiIcon.Kind.PIN, icon_side), _parcels_label), properties_pressed.emit))
 	var money := _counter(_coin(preload("res://empire/atlas/monnaies/ducat.png")), _money_label)
@@ -813,13 +813,13 @@ func _build_top_bar() -> void:
 
 
 func _top_action_size() -> float:
-	return UiTheme.tap() if UiTheme.compact_mode() else 110.0
+	return UiTheme.tap() if UiTheme.compact_mode() else 62.0
 
 
 func _top_action(kind: UiIcon.Kind, caption: String, destination: String) -> Button:
 	var center := CenterContainer.new()
 	center.custom_minimum_size.x = _top_action_size()
-	center.add_child(UiIcon.make(kind, UiTheme.fs(44, 20)))
+	center.add_child(UiIcon.make(kind, UiTheme.fs(30, 20)))
 	var button := _resource_button(destination.capitalize(), caption, "", center, nav_pressed.emit.bind(destination))
 	return button
 
@@ -836,13 +836,13 @@ func _bar_separator() -> Control:
 func _fit_status_bar() -> void:
 	var compact := UiTheme.compact_mode()
 	var narrow := _narrow_status_bar()
-	var margin := UiTheme.sp(2 if narrow else 5) if compact else 40
-	var gap := UiTheme.sp(2 if narrow else 5) if compact else clampi(roundi(size.x * 0.04), 16, 100)
+	var margin := UiTheme.sp(2 if narrow else 5) if compact else 14
+	var gap := UiTheme.sp(2 if narrow else 5) if compact else 12
 	_top_bar.add_theme_constant_override("separation", gap)
-	_top_resources.add_theme_constant_override("separation", 0 if compact else 10)
+	_top_resources.add_theme_constant_override("separation", 0 if compact else 7)
 	_top_bar.offset_left = margin
 	_top_bar.offset_right = -margin
-	_top_bar.offset_top = UiTheme.sp(2) if compact else 12
+	_top_bar.offset_top = UiTheme.sp(2) if compact else 0
 	_top_bar.offset_bottom = _top_bar.offset_top + _top_bar.get_combined_minimum_size().y
 
 
@@ -970,7 +970,7 @@ func set_nav(items: Array, active: String = "") -> void:
 		c.queue_free()
 	_nav_buttons.clear()
 	# Téléphone : tous les boutons s'élargissent juste assez pour que le plus long libellé tienne dans sa boîte.
-	var nav_w: float = float(UiTheme.fs(132, 48))
+	var nav_w: float = float(UiTheme.fs(158, 48))
 	if UiTheme.compact_mode():
 		for spec in items:
 			var tw: float = UiTheme.bold_font().get_string_size(str((spec as Array)[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, UiTheme.fs(18, 9)).x
@@ -978,10 +978,11 @@ func set_nav(items: Array, active: String = "") -> void:
 	for spec in items:
 		var id: String = str((spec as Array)[0])
 		var b := Button.new()
-		b.custom_minimum_size = Vector2(UiTheme.sp(minf(100, UiTheme.window_size().x / items.size())), UiTheme.sp(53)) if landscape else Vector2(nav_w, UiTheme.fs(136,47))
+		b.custom_minimum_size = Vector2(UiTheme.sp(minf(100, UiTheme.window_size().x / items.size())), UiTheme.sp(53)) if landscape else Vector2(nav_w, UiTheme.fs(68,47))
 		UiTheme.style_button(b, UiTheme.NAVY_LIGHT)
 		_nav_face(b, id == _base_nav)
-		var col := VBoxContainer.new()
+		var col := BoxContainer.new()
+		col.vertical = UiTheme.compact_mode()
 		col.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 8)
 		col.offset_bottom -= 6.0
 		col.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -993,14 +994,14 @@ func set_nav(items: Array, active: String = "") -> void:
 			illustration.texture = nav_texture(id)
 			illustration.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			illustration.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-			illustration.custom_minimum_size = Vector2(UiTheme.fs(102,32),UiTheme.fs(66,22))
+			illustration.custom_minimum_size = Vector2(UiTheme.fs(40,32),UiTheme.fs(40,22))
 			illustration.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			icon = illustration
 		else:
 			var kind: UiIcon.Kind = (spec as Array)[2]
 			if landscape and id in ["p:upgrade", "p:zone", "p:build"]:
 				kind = UiIcon.Kind.PICKAXE
-			icon = UiIcon.make(kind, UiTheme.sp(18) if landscape else UiTheme.fs(66,22))
+			icon = UiIcon.make(kind, UiTheme.sp(18) if landscape else UiTheme.fs(36,22))
 		icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		col.add_child(icon)
 		var name_label: Label = UiTheme.label(str((spec as Array)[1]), UiTheme.fs(18,9), UiTheme.A_ACTION if id == _base_nav else UiTheme.A_TEXT, 4)
@@ -1085,7 +1086,7 @@ func _build_zoom() -> void:
 	UiTheme.ignore_mouse(col)
 	col.add_theme_constant_override("separation", 12)
 	add_child(col)
-	var zp: float = float(UiTheme.fs(70, 32))   # téléphone : boutons de zoom plus gros
+	var zp: float = float(UiTheme.fs(58, 32))   # téléphone : boutons de zoom plus gros
 	var plus: Button = _icon_button(UiIcon.Kind.PLUS, UiTheme.BLUE, zp)
 	plus.name = "ZoomIn"
 	plus.pressed.connect(func() -> void: zoom_pressed.emit(1.5))
@@ -1118,11 +1119,11 @@ func _build_zoom() -> void:
 	col.offset_bottom = -24.0
 	var arrange := func() -> void:
 		var landscape := UiTheme.compact_mode() and UiTheme.window_size().aspect() > 1
-		col.columns = 2 if landscape else 1
+		col.columns = 2 if landscape else (1 if UiTheme.compact_mode() else 4)
 		var sep := UiTheme.sp(4) if landscape else 12
 		col.add_theme_constant_override("h_separation", sep)
 		col.add_theme_constant_override("v_separation", sep)
-		var side := ceilf(UiTheme.tap()) if landscape else float(UiTheme.fs(70, 32))
+		var side := ceilf(UiTheme.tap()) if landscape else float(UiTheme.fs(58, 32))
 		for button in [plus, minus, home, legend_btn]:
 			button.custom_minimum_size = Vector2(side, side)
 		var left := UiTheme.sp(6) if landscape else 24
@@ -1356,7 +1357,7 @@ func _build_version_label() -> void:
 ## Même Boutique que le compteur premium du bandeau.
 func _build_shop_tab() -> void:
 	var w: float = float(UiTheme.fs(164, 60))
-	var h: float = float(UiTheme.fs(164, 58))
+	var h: float = float(UiTheme.fs(68, 58))
 	_shop_tab = Button.new()
 	_shop_tab.custom_minimum_size = Vector2(w, h)
 	UiTheme.style_button(_shop_tab, UiTheme.NAVY_LIGHT, 24, UiTheme.GOLD)
@@ -1370,13 +1371,14 @@ func _build_shop_tab() -> void:
 	_shop_tab.offset_left = -24.0 - w
 	_shop_tab.offset_bottom = -36.0
 	_shop_tab.offset_top = -36.0 - h
-	var col := VBoxContainer.new()
+	var col := BoxContainer.new()
+	col.vertical = UiTheme.compact_mode()
 	col.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 8)
 	col.offset_bottom -= 6.0
 	col.alignment = BoxContainer.ALIGNMENT_CENTER
 	col.add_theme_constant_override("separation", 2)
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var icon: UiIcon = UiIcon.make(UiIcon.Kind.SHOP, UiTheme.fs(80, 28))
+	var icon: UiIcon = UiIcon.make(UiIcon.Kind.SHOP, UiTheme.fs(40, 28))
 	icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	col.add_child(icon)
 	var name_label: Label = UiTheme.label("Boutique", UiTheme.fs(22, 10), UiTheme.TEXT, 4)

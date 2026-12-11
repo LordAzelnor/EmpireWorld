@@ -317,3 +317,33 @@ Les vidéos ont été enregistrées dans le client Godot à 844 × 390, à 24 im
 Les tests d’interface se relancent avec `--script res://empire/tests/run_reward_reveal_tests.gd`. Les fichiers principaux sont `main.gd`, `missions_dock.gd`, `recruit_reveal.gd`, `recruit_glow.gdshader`, `local_authority.gd` et `game_state.gd`.
 
 Comparaison visuelle EW-040 — `final result: passed`.
+
+## EW-041 — Employés, équipes de production et interface PC
+
+Dans la gestion d’un bâtiment, chaque ligne affiche son équipe. Le formulaire de production conserve le produit, la quantité et la sélection pendant la consultation d’une fiche employé. Une confirmation engage l’équipe, l’ordre et la première consommation ensemble. Les postes disponibles sont communs aux lignes d’un même bâtiment. La fiche précise le métier, le trait, leur portée et leur activation dans la famille choisie.
+
+Les trois HTML du kit ont servi de références visuelles. Les captures suivantes proviennent du jeu exécutant le scénario de recette. Le numéro en filigrane des captures de développement peut différer de celui de l’APK installable.
+
+| Support | Résolution | Captures | Vérifications du scénario |
+| --- | --- | --- | --- |
+| Windows | 1280 × 720 | [Production](captures/ew-041/1280x720/production.png) | 174 réussies |
+| Windows | 1366 × 768 | [Carte](captures/ew-041/1366x768/carte.png) · [Lignes](captures/ew-041/1366x768/lignes.png) · [Production](captures/ew-041/1366x768/production.png) · [Fiche](captures/ew-041/1366x768/fiche.png) | 174 réussies |
+| Windows | 1920 × 1080 | [Production](captures/ew-041/1920x1080/production.png) | 174 réussies |
+| Windows | 2560 × 1440 | [Production](captures/ew-041/2560x1440/production.png) | 175 réussies, dont la taille réelle de la fenêtre |
+| Android sur émulateur | 844 × 390 | [Lignes](captures/ew-041/android-844x390/lignes.png) · [Production](captures/ew-041/android-844x390/production.png) · [Fiche](captures/ew-041/android-844x390/fiche.png) | 165 réussies dans l’APK de recette |
+| Android sur émulateur | 915 × 412 | [Production](captures/ew-041/android-915x412/production.png) | 165 réussies dans la même APK |
+| Chrome, export Godot WebGL | 1280 × 720 | Parcours production et menus PC | 169 réussies |
+
+Le scénario a vérifié la migration répétée d’un employé ancien, le salaire individuel, les bonus hors métier, le plafond par effet et l’identité des 50 recrues du Bureau. Il a composé une équipe de deux personnes, consulté une fiche, annulé, puis lancé et rechargé une commande. Les refus pour énergie, intrants, équipe ou postes, ainsi qu’un échec d’écriture simulé, ont laissé les affectations et les ressources intactes. Les tests ont aussi contrôlé la commande voisine et la reprise avec le même identifiant de requête.
+
+Les suites Godot solo, multijoueur et interface ont respectivement validé 2 071, 157 et 491 contrôles. Les suites marché, disposition générale, boutique premium et révélation EW-040 ont réussi. Sur PostgreSQL, les deux tests d’intégration de `minibases.test.js` et `premium_shop.test.js` ont réussi. Le premier couvre le même lancement soumis simultanément, la reconnexion, la persistance du profil et sa transmission lors d’une vente.
+
+Les grandes fenêtres PC utilisent la zone centrée à 70 % du viewport. La recherche clavier, le choix d’équipe et le retour depuis une fiche ont été exercés dans le client. Les essais Android ont utilisé un émulateur en paysage. Le téléphone physique et le changement de mise à l’échelle du système restent à vérifier. À la fermeture automatique du scénario Web, Godot a signalé des ressources et des objets encore en mémoire après la dernière assertion.
+
+### Lancer et reproduire
+
+Depuis la racine du dépôt, lancer le jeu avec `godot --path .`. Pour reproduire le scénario interactif de recette à une taille donnée, utiliser par exemple `godot --path . --rendering-method gl_compatibility --resolution 1366x768 --script res://empire/tests/run_line_team_tests.gd`. Pour exporter un commit propre, exécuter `powershell -File tools/stamp-build.ps1`, puis `godot --headless --path . --export-debug Android EmpireWorld.apk` avec les modèles d’export et le SDK Android du projet.
+
+Le détail du barème, de la migration, des arrondis et du cumul se trouve dans les [règles des employés](docs/EMPLOYEES.md#règles-en-production-depuis-ew-041). La [configuration](empire/data/employee_effects.json), le [formulaire](empire/ui/order_dialog.gd), la [fiche partagée](empire/ui/employee_details.gd), les [calculs de production](empire/core/game/production_rules.gd) et la [validation autoritaire](empire/net/authority/local_authority.gd) portent les changements principaux.
+
+Comparaison visuelle EW-041 — `final result: passed`.

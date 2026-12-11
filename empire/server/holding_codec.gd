@@ -99,4 +99,4 @@ static func from_rows(rows: Dictionary) -> GameState:
 			"earned": int(ld.get("earned_cents", 0)), "acc": int(ld.get("acc", 0)), "src": ld.get("src", []), "employee": ld.get("employee", {})})
 	listings.append_array(extra.get("npc_listings", []))
 	d["listings"] = listings
-	return GameState.from_dict(d)
+	return GameState.from_dict(d, "holding-%d" % int(rows.get("holding_id", 0)))

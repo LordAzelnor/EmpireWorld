@@ -13,7 +13,7 @@ func _initialize() -> void:
 
 func _button(node: Node, prefix: String) -> Button:
 	for b: Button in node.find_children("*", "Button", true, false):
-		if b.text.begins_with(prefix) and b.is_visible_in_tree() and not b.is_queued_for_deletion():
+		if (b.text.begins_with(prefix) or b.accessibility_name == prefix) and b.is_visible_in_tree() and not b.is_queued_for_deletion():
 			return b
 	return null
 

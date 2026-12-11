@@ -85,20 +85,48 @@ static func real_text(mh: int, tick_s: float) -> String:
 # --- Construction ---------------------------------------------------------------------------------------------
 
 func _init() -> void:
+	name = "OrderDialog"
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 
 
 var _submitted := false
+var _crew: Array = []
+var _expected_team: Array = []
+var _only_free := true
+var _family := ""
+var _crew_box: VBoxContainer
+var _draft_error := ""
+var _reply_error := ""
+var _request_key := ""
+var _request_id := ""
 
 func open(ctx: Dictionary) -> void:
 	_submitted = false
 	_ctx = ctx
+	_crew.clear()
+	_expected_team = _assigned_ids()
+	for card: Dictionary in ctx.get("roster", []):
+		var e: Dictionary = card.person
+		if _on_line(e) and not bool(e.suspended) and not EmployeeRules.is_training(e):
+			_crew.append(int(e.id))
 	_cfg_screen = str(ctx.get("kind", "")) == "production" and ctx.has("screen")
 	var items: Array = ctx["items"]
 	_sel = 0
 	_build_frame()
 	_select(clampi(int(ctx.get("select", 0)), 0, items.size() - 1) if not items.is_empty() else -1)
+
+
+func _assigned_ids() -> Array:
+	var ids := []
+	for card: Dictionary in _ctx.get("roster", []):
+		if _on_line(card.person):
+			ids.append(int(card.id))
+	return ids
+
+
+func _on_line(e: Dictionary) -> bool:
+	return int(e.assigned) == int(_ctx.bid) and int(e.get("line", 0)) == int(_ctx.line)
 
 
 func _kind() -> String:
@@ -358,6 +386,7 @@ func _build_screen_frame() -> void:
 		if back is Callable and (back as Callable).is_valid():
 			(back as Callable).call(id))
 	_screen_modal.hide_status()
+	_screen_modal.add_footer_button("Retour aux lignes", "secondary", close_dialog)
 	_body = _screen_modal.body
 	_dur_prefix = ""
 	_go = _screen_modal.add_footer_button(str(_ctx["go_text"]), "primary", _submit)
@@ -616,6 +645,13 @@ func _render_screen() -> void:
 	space2.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	space2.custom_minimum_size.y = ScreenModal.r(8)
 	rv.add_child(space2)
+	if _ctx.has("roster"):
+		var panel := PanelContainer.new()
+		panel.add_theme_stylebox_override("panel", ScreenModal.box(ScreenModal.BAR, ScreenModal.GOLD_EDGE, 8, 12, 8))
+		rv.add_child(panel)
+		_crew_box = VBoxContainer.new()
+		panel.add_child(_crew_box)
+		_build_crew()
 	if bool(sc.get("favored", false)) and str(sc.get("bonus", "")) != "":
 		var info := PanelContainer.new()
 		info.add_theme_stylebox_override("panel", ScreenModal.box(ScreenModal.BAR, ScreenModal.LINE, 8.0, 14.0, 7.0))
@@ -635,6 +671,92 @@ func _render_screen() -> void:
 
 
 ## Mise à jour des cartes Énergie / Valeur / Durée de l'écran de configuration.
+func _build_crew() -> void:
+	for child in _crew_box.get_children():
+		_crew_box.remove_child(child)
+		child.queue_free()
+	var occupied := 0
+	for card: Dictionary in _ctx.roster:
+		var e: Dictionary = card.person
+		if int(e.assigned) == int(_ctx.bid) and not _on_line(e):
+			occupied += 1
+	var free := int(_ctx.slots) - occupied - _crew.size()
+	_crew_box.add_child(ScreenModal.text("Équipe de la ligne %d · %d employé%s" % [int(_ctx.line) + 1, _crew.size(), "s" if _crew.size() > 1 else ""], 18, ScreenModal.GOLD, "semi"))
+	_crew_box.add_child(ScreenModal.text("%d / %d postes utilisés · %d disponibles" % [occupied + _crew.size(), int(_ctx.slots), free], 14, ScreenModal.SOFT))
+	var filters := HFlowContainer.new()
+	_crew_box.add_child(filters)
+	var toggle := CheckButton.new()
+	toggle.text = "Disponibles uniquement"
+	toggle.button_pressed = _only_free
+	toggle.add_theme_font_size_override("font_size", ScreenModal.fs(14))
+	toggle.toggled.connect(func(on: bool) -> void:
+		_only_free = on
+		_build_crew())
+	toggle.custom_minimum_size.y = UiTheme.tap()
+	filters.add_child(toggle)
+	var families := OptionButton.new()
+	families.add_theme_font_size_override("font_size", ScreenModal.fs(14))
+	families.add_item("Toutes les spécialités")
+	var rs: Ruleset = get_node("/root/DataRegistry").ruleset
+	for f: String in EmployeeRules.FAMILIES:
+		families.add_item(rs.family_name(f))
+		if f == _family:
+			families.select(families.item_count - 1)
+	families.item_selected.connect(func(i: int) -> void:
+		_family = "" if i == 0 else str(EmployeeRules.FAMILIES[i - 1])
+		_build_crew())
+	families.custom_minimum_size.y = UiTheme.tap()
+	filters.add_child(families)
+	for card: Dictionary in _ctx.roster:
+		var e: Dictionary = card.person
+		var selected := _crew.has(int(e.id))
+		var unavailable := EmployeeRules.is_manager(e) or EmployeeRules.is_training(e) or bool(e.suspended) or (int(e.assigned) != 0 and not _on_line(e))
+		if not selected and ((_only_free and unavailable) or (_family != "" and _family != e.spec)):
+			continue
+		var row := HBoxContainer.new()
+		_crew_box.add_child(row)
+		var portrait := EmployeePortrait.make(card, maxf(UiTheme.tap(), ScreenModal.r(36)))
+		portrait.name = "Portrait%d" % int(e.id)
+		row.add_child(portrait)
+		var details := VBoxContainer.new()
+		details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(details)
+		var heading := ScreenModal.text("%s · %s" % [e.name, card.spec_name], 15, ScreenModal.TEXT, "semi")
+		heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		details.add_child(EmployeePortrait.link(heading, card))
+		var notes := PackedStringArray()
+		for effect: Dictionary in EmployeeRules.effects(e, card.context_family):
+			notes.append("%s %s%d %% · %s" % [EmployeeRules.EFFECT_LABELS[effect.target], "+" if effect.target == "cadence" else "−", int(effect.pct), "actif" if effect.active else "inactif"])
+		var detail := ScreenModal.text(str(card.assignment) if unavailable else "   ".join(notes), 13, ScreenModal.SOFT)
+		detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		details.add_child(detail)
+		var action := _quick_button("Retirer" if selected else ("Occupé" if unavailable else "Ajouter"), func() -> void:
+			if selected:
+				_crew.erase(int(e.id))
+			else:
+				_crew.append(int(e.id))
+			_reply_error = ""
+			_build_crew()
+			_update())
+		action.name = "Select%d" % int(e.id)
+		action.disabled = _submitted or (not selected and (free <= 0 or unavailable))
+		action.custom_minimum_size.y = maxf(UiTheme.tap(), action.custom_minimum_size.y)
+		action.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(action)
+
+
+func _refresh_quote(it: Dictionary) -> void:
+	if not _ctx.has("project_team") or it.is_empty():
+		return
+	var quote: Dictionary = _ctx.project_team.call(_crew, int(_ctx.line), int(it.id))
+	_draft_error = str(quote.get("error", ""))
+	if _draft_error.is_empty():
+		it.unit_mh = quote.unit_mh
+		it.e_cycle_milli = quote.e_cycle_milli
+		it.have = quote.have
+		_ctx.energy_milli = quote.energy
+
+
 func _update_screen(it: Dictionary, r: Dictionary) -> void:
 	var n := parsed_qty()
 	var cap := _cap()
@@ -672,6 +794,11 @@ func _cap() -> int:
 	if it.is_empty():
 		return 0
 	var n: int = _cap_time()
+	if _ctx.has("roster"):
+		if not _draft_error.is_empty():
+			return 0
+		for i: Dictionary in it.raw.inputs:
+			n = mini(n, int(it.have.get(i.product, 0)) * int(it.batch) / maxi(1, int(i.qty)))
 	if _kind() == "production":
 		n = mini(n, max_qty_energy(it, int(_ctx.get("energy_milli", 0))))
 	return n
@@ -697,6 +824,9 @@ func validate() -> Dictionary:
 	var it: Dictionary = _item()
 	if it.is_empty():
 		return {"ok": false, "msg": ""}
+	_refresh_quote(it)
+	if not _draft_error.is_empty():
+		return {"ok": false, "msg": _draft_error}
 	var n: int = parsed_qty()
 	if n < 0:
 		return {"ok": false, "msg": "Quantité : un nombre entier, de 1 à %d." % MAX_QTY}
@@ -717,6 +847,8 @@ func validate() -> Dictionary:
 	if _kind() == "production" and energy_milli(it, n) > int(_ctx.get("energy_milli", 0)):
 		var emax: int = max_qty_energy(it, int(_ctx.get("energy_milli", 0)))
 		return {"ok": false, "msg": "Énergie insuffisante : %d au maximum." % emax if emax > 0 else "Énergie insuffisante.", "mh": mh}
+	if _ctx.has("roster") and n > _cap():
+		return {"ok": false, "msg": "Matières premières insuffisantes · maximum %d." % _cap(), "mh": mh}
 	return {"ok": true, "qty": n, "unit": unit, "mh": mh, "msg": ""}
 
 
@@ -743,7 +875,13 @@ func _update() -> void:
 			_detail.add_child(_lbl(str(r["msg"]), 20, 11, UiTheme.A_WARN))
 	if not it.is_empty() and parsed_qty() > 0:
 		_fill_detail(it, parsed_qty(), r)
-	_go.disabled = not bool(r["ok"])
+	_go.disabled = _submitted or not bool(r["ok"])
+	if _cfg_screen and _ctx.has("roster"):
+		var note := _reply_error if not _reply_error.is_empty() else str(r.get("msg", ""))
+		if note.is_empty():
+			_screen_modal.hide_status()
+		else:
+			_screen_modal.set_status(note, UiTheme.A_WARN)
 	_max_btn.disabled = _cap() < 1
 	if _cfg_screen:
 		_update_screen(it, r)
@@ -785,5 +923,32 @@ func _submit() -> void:
 		return
 	var it: Dictionary = _item()
 	_submitted = true
+	if _ctx.has("launch_team"):
+		var key := JSON.stringify([_crew, int(it.id), int(r.qty)])
+		if key != _request_key:
+			_request_id = GameCommand.new_id()
+			_request_key = key
+		_go.disabled = true
+		_ctx.launch_team.call(_crew, _expected_team, int(_ctx.line), int(it.id), int(r.qty), _request_id, _on_launch_reply)
+		return
 	confirmed.emit(it["id"], int(r["qty"]), int(r["unit"]))
 	close_dialog()
+
+
+func _on_launch_reply(ok: bool, message: String, code: String) -> void:
+	if ok:
+		close_dialog()
+		return
+	_submitted = false
+	if code not in ["timeout", "disconnected", "network_error", "connection_lost"]:
+		_request_key = ""
+	_reply_error = message
+	if _ctx.has("refresh_roster"):
+		_ctx.roster = _ctx.refresh_roster.call()
+		_expected_team = _assigned_ids()
+		var present := []
+		for card: Dictionary in _ctx.roster:
+			present.append(int(card.id))
+		_crew = _crew.filter(func(id: int) -> bool: return present.has(id))
+	_build_crew()
+	_update()

@@ -303,8 +303,8 @@ func market_flow_rate_milli(listing: Dictionary) -> int:
 	return _calc.market_flow_rate_milli(listing)
 
 
-func sale_rate_milli(b: Dictionary, sale: Dictionary) -> int:
-	return _calc.sale_rate_milli(b, sale)
+func sale_rate_milli(b: Dictionary, sale: Dictionary, li := 0) -> int:
+	return _calc.sale_rate_milli(b, sale, li)
 
 
 ## Secondes avant une échéance annoncée par le serveur (compte à rebours sur l'heure du SERVEUR).

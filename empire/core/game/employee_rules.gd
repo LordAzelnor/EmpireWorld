@@ -8,6 +8,59 @@ extends RefCounted
 const FAMILIES: Array = ["agriculture", "extraction", "transformation", "manufacturing", "commerce", "services_tech"]
 
 
+const EFFECTS = preload("res://empire/data/employee_effects.json")
+const EFFECT_LABELS := {"cadence": "Cadence", "energy": "Énergie consommée", "wage": "Salaire individuel"}
+
+
+## Le profil versionné suit la personne, même si le marché change son identifiant local.
+static func with_profile(e: Dictionary, origin := "") -> Dictionary:
+	if e.has("talent") and int(e.talent.get("version", 0)) == 1:
+		return e
+	var seed_text := "%s|%s|%s|%s|%s|%s" % [origin, e.get("id", 0), e.get("name", ""), e.get("age", 0), e.get("rarity", "H"), e.get("spec", "")]
+	var cfg: Dictionary = EFFECTS.data
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_text.hash()
+	var options: Array = cfg.ranks.get(str(e.get("rarity", "H")), cfg.ranks.H)
+	var pair: Array = options[rng.randi_range(0, options.size() - 1)]
+	var traits: Array = cfg.traits.keys()
+	traits.sort()
+	e["talent"] = {"version": 1, "origin": seed_text.sha256_text(), "job": "cadence" if e.get("spec") == "commerce" else cfg.jobs[rng.randi_range(0, cfg.jobs.size() - 1)],
+		"trait": traits[rng.randi_range(0, traits.size() - 1)], "job_pct": int(pair[0]), "trait_pct": int(pair[1])}
+	return e
+
+
+static func effects(e: Dictionary, family: String) -> Array:
+	var t: Dictionary = with_profile(e).talent
+	var trait_def: Dictionary = EFFECTS.data.traits[str(t.trait)]
+	var cap := int(EFFECTS.data.max_percent)
+	var personal := str(trait_def.target) == "wage"
+	return [{"name": "Bonus métier", "target": str(t.job), "pct": clampi(int(t.job_pct), 0, cap),
+		"families": [str(e.spec)], "active": family == str(e.spec) and not family.is_empty()},
+		{"name": str(trait_def.name), "target": str(trait_def.target), "pct": clampi(int(t.trait_pct), 0, cap),
+		"families": trait_def.families, "active": personal or (not family.is_empty() and (trait_def.families.is_empty() or trait_def.families.has(family)))}]
+
+
+static func percent(e: Dictionary, family: String, target: String) -> int:
+	var pct := 0
+	for effect: Dictionary in effects(e, family):
+		if effect.active and effect.target == target:
+			pct += int(effect.pct)
+	return pct
+
+
+static func crew_energy_permille(rs: Ruleset, team: Array, family: String) -> int:
+	var savings: Array[int] = []
+	for person: Dictionary in team:
+		savings.append(percent(person, family, "energy") * 10)
+	savings.sort()
+	savings.reverse()
+	var remaining := 1000
+	for i in savings.size():
+		var weight := 1000 if i == 0 else int(rs.employees.second_worker_weight_permille)
+		remaining = roundi(remaining * (1.0 - savings[i] * weight / 1000000.0))
+	return remaining
+
+
 static func _rarity_entry(rs: Ruleset, id: String) -> Dictionary:
 	for r in rs.employees.get("rarities", []):
 		if str((r as Dictionary)["id"]) == id:
@@ -60,7 +113,8 @@ static func manager_bonus_permille(rs: Ruleset, e: Dictionary, kind: String) -> 
 
 
 static func wage_cents_per_day(rs: Ruleset, e: Dictionary) -> int:
-	return value_cents(rs, e) * int(rs.employees["wage_permille_per_day"]) / 1000
+	var base := value_cents(rs, e) * int(rs.employees["wage_permille_per_day"]) / 1000
+	return roundi(base * (100 - percent(e, "", "wage")) / 100.0)
 
 
 static func pool_price_cents(rs: Ruleset, e: Dictionary) -> int:
@@ -77,11 +131,11 @@ static func hire_blocked(rs: Ruleset, buyer: GameState, employee: Dictionary, pr
 	return ""
 
 
-## Efficacité brute dans un bâtiment de la famille `family` : (compétence/100)^γ × (1 + affinité).
+## Travail de base d’un employé, pondéré par ses effets de cadence actifs dans cette famille.
 static func efficiency(rs: Ruleset, e: Dictionary, family: String) -> float:
 	var skill: float = float((e["skills"] as Dictionary).get(family, 0)) / 100.0
 	var gamma: float = float(rs.employees["gamma_permille"]) / 1000.0
-	var aff: float = float(rs.employees["spec_bonus_permille"]) / 1000.0 if str(e["spec"]) == family else 0.0
+	var aff := percent(e, family, "cadence") / 100.0
 	return pow(maxf(skill, 0.0), gamma) * (1.0 + aff)
 
 
@@ -136,7 +190,7 @@ static func _build(rs: Ruleset, rng: RandomNumberGenerator, cid: int, rar: Dicti
 		skills[f] = clampi(int(round(v)), 5, 100)
 	var firsts: Array = rs.employees["first_names"]
 	var lasts: Array = rs.employees["last_names"]
-	return {
+	return with_profile({
 		"id": cid,
 		"role": "manager" if is_mgr else "worker",
 		"enterprise": 0,
@@ -149,7 +203,7 @@ static func _build(rs: Ruleset, rng: RandomNumberGenerator, cid: int, rar: Dicti
 		"suspended": false,
 		"train_level": 1,
 		"training": {},
-	}
+	}, str(rng.state))
 
 
 ## Huit recrues par famille, puis deux managers. L’identité et le prix sont stables pendant la rotation.
@@ -277,13 +331,13 @@ static func pool(rs: Ruleset, world_seed: int, tick: int, hired: Array) -> Array
 
 
 ## Employé de départ : rarité E, spécialisé dans le métier choisi.
-static func starter(rs: Ruleset, family: String, id: int, name: String) -> Dictionary:
+static func starter(rs: Ruleset, family: String, id: int, name: String, origin := "") -> Dictionary:
 	var st: Dictionary = rs.employees["starter"]
 	var skills: Dictionary = {}
 	for f in FAMILIES:
 		skills[f] = int(st["skill"]) - 14
 	skills[family] = int(st["skill"])
-	return {"id": id, "name": name, "age": int(st["age"]), "rarity": str(st["rarity"]), "skills": skills, "spec": family, "assigned": 0, "suspended": false, "train_level": 1, "training": {}}
+	return with_profile({"id": id, "name": name, "age": int(st["age"]), "rarity": str(st["rarity"]), "skills": skills, "spec": family, "assigned": 0, "suspended": false, "train_level": 1, "training": {}}, origin)
 
 
 # --- Formation (une compétence, un point, payé en centimes) ---------------------------------------------------

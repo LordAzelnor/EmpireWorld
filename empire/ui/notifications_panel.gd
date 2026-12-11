@@ -35,10 +35,19 @@ func open(center: NotificationCenter) -> void:
 	m.add_theme_constant_override("margin_top", UiTheme.sp(14) if comp else 90)
 	m.add_theme_constant_override("margin_bottom", UiTheme.sp(14) if comp else 90)
 	add_child(m)
+	if not UiTheme.phone_layout():
+		var fit := func() -> void:
+			var area := UiTheme.modal_rect(size)
+			for side_name: String in ["left", "right"]:
+				m.add_theme_constant_override("margin_" + side_name, roundi(area.position.x))
+			for side_name: String in ["top", "bottom"]:
+				m.add_theme_constant_override("margin_" + side_name, roundi(area.position.y))
+		resized.connect(fit)
+		fit.call_deferred()
 	var panel := PanelContainer.new()
 	dim.panel = panel
 	panel.add_theme_stylebox_override("panel", UiTheme.a_box(UiTheme.A_PANEL, UiTheme.A_BORDER, 0, 4, UiTheme.sp(12) if comp else 22))
-	panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER if UiTheme.phone_layout() else Control.SIZE_EXPAND_FILL
 	m.add_child(panel)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", UiTheme.sp(6) if comp else 12)
@@ -72,7 +81,8 @@ func open(center: NotificationCenter) -> void:
 	var scroll := ScrollContainer.new()
 	UiTheme.touch_scroll(scroll)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.custom_minimum_size = Vector2(0, UiTheme.sp(230) if comp else 640)
+	scroll.custom_minimum_size = Vector2(0, UiTheme.sp(230) if UiTheme.phone_layout() else 0)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(scroll)
 	_list = VBoxContainer.new()

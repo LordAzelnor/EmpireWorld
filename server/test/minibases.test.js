@@ -15,7 +15,7 @@ test('Fonte Boa : exploitation mixte, reprise, migration et achat de la 101ᵉ p
   const hid = player.holdingId;
   // Préconditions d'une partie bien installée. Les bâtiments, stocks et lignes passent par les commandes normales.
   await sql(`UPDATE holdings SET level=30, cash_cents=100000000,
-    extra=jsonb_set(extra, '{employees}', (extra->'employees') || jsonb_build_array((extra->'employees'->0) || '{"id":1000001}'::jsonb))
+    extra=jsonb_set(extra, '{employees}', (extra->'employees') || jsonb_build_array(((extra->'employees'->0) - 'talent') || '{"id":1000001}'::jsonb))
     WHERE id=$1`, [hid]);
   await svc.world.mutex.run(() => svc.world.reloadAll());
   assertOk(await player.cmd('AcquireParcel', {parcel_id:570,price_cents:157467}), 'achat de Fonte Boa');
@@ -28,9 +28,16 @@ test('Fonte Boa : exploitation mixte, reprise, migration et achat de la 101ᵉ p
   const [orchard, market] = player.state.buildings;
   assert.equal(orchard.slot,0); assert.equal(market.slot,1);
   assert.notEqual(orchard.id, market.id);
-  for (const [i, b] of [orchard,market].entries())
-    assertOk(await player.cmd('AssignEmployee', { employee_id:1000000+i, building_id:b.id }), 'affectation');
-  assertOk(await player.cmd('StartProduction', {parcel_id:570, building_id:orchard.id, recipe:0, line:0, count:80}), 'fruits');
+  assertOk(await player.cmd('AssignEmployee', { employee_id:1000001, building_id:market.id }), 'équipe du commerce');
+  const start = {parcel_id:570, building_id:orchard.id, recipe:0, line:0, count:80, team:[1000000]};
+  assert.equal((await player.cmd('StartProduction', {...start, team:[1000001]})).reason, 'employee_busy');
+  const launchId = newId();
+  const replies = await Promise.all([player.cmd('StartProduction', start, launchId), player.cmd('StartProduction', start, launchId)]);
+  for (const reply of replies) assertOk(reply, 'lancement atomique rejouable');
+  await player.sync();
+  assert.equal(player.state.buildings[0].lines[0].queue.length, 1);
+  const talents = player.state.employees.map(e => e.talent);
+  assert.notEqual(talents[0].origin, talents[1].origin);
   assert.equal((await player.cmd('StartProduction', {parcel_id:571, building_id:orchard.id, recipe:0, line:0, count:1})).accepted,false);
   const attempts = await Promise.all([0,market.id].map(building_id=>player.cmd('AssignEmployee',{ employee_id:1000000,building_id })));
   for (const rejection of attempts) {
@@ -66,6 +73,8 @@ test('Fonte Boa : exploitation mixte, reprise, migration et achat de la 101ᵉ p
   await second.login(); await second.sync();
   assert.deepEqual(second.state.buildings, player.state.buildings);
   assert.deepEqual(second.state.employees.map(e=>e.assigned), [orchard.id,market.id]);
+  assert.deepEqual(second.state.employees.map(e => e.talent), talents);
+  assertOk(await second.cmd('StartProduction', start, launchId), 'reprise après reconnexion');
   assert.equal(second.state.buildings[1].lines[0].sale.left,5);
   const cash = second.cash;
   await hour(); await second.sync();

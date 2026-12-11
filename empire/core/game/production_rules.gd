@@ -104,14 +104,56 @@ static func real_text(seconds: float) -> String:
 ## Multiplicateur de production d'une ligne en ‰ (1000 = nominal) : rendement de l'équipe, manager et siège (production), niveau du bâtiment.
 ## 0 sans employé sur la ligne (production en pause).
 static func line_mult_permille(rs: Ruleset, st: GameState, b: Dictionary, li: int) -> int:
-	var team: Array = st.team_of_line(int(b["id"]), li)
+	return team_mult_permille(rs, st, b, st.team_of_line(int(b["id"]), li))
+
+
+static func team_mult_permille(rs: Ruleset, st: GameState, b: Dictionary, team: Array) -> int:
 	if team.is_empty():
 		return 0
 	var eid: int = int(b["enterprise_id"])
 	var y: int = EmployeeRules.team_yield_permille(rs, team, str(rs.building(str(b["type"]))["family"]))
 	y = y * (1000 + EmployeeRules.manager_bonus_permille(rs, st.manager_of(eid), "production") + rs.hq_bonus("management", "production_permille_per_level", st.hq_level(eid, "management"))) / 1000
+	var manager := st.manager_of(eid)
+	if not manager.is_empty():
+		y = y * (100 + EmployeeRules.percent(manager, str(rs.building(str(b.type)).family), "cadence")) / 100
 	y = y * site_multiplier(rs, b) / 1000
 	return maxi(y * rs.building_output_permille(int(b["level"])) / 1000, 1)
+
+
+static func crew_cycle_energy(rs: Ruleset, st: GameState, b: Dictionary, recipe: Dictionary, team: Array) -> int:
+	var family := str(rs.building(str(b.type)).family)
+	var staff := team.duplicate()
+	var manager := st.manager_of(int(b.enterprise_id))
+	if not manager.is_empty():
+		staff.append(manager)
+	return rs.energy_cycle_cost(family, recipe) * EmployeeRules.crew_energy_permille(rs, staff, family)
+
+
+## Les postes sont partagés entre toutes les lignes de ce seul bâtiment.
+static func draft_team(rs: Ruleset, st: GameState, b: Dictionary, li: int, ids: Array) -> Dictionary:
+	if ids.is_empty():
+		return {"error": "no_staff"}
+	var occupied := 0
+	for person: Dictionary in st.employees:
+		if int(person.assigned) == int(b.id) and int(person.get("line", 0)) != li:
+			occupied += 1
+	if occupied + ids.size() > rs.staff_slots(int(b.level)):
+		return {"error": "team_full"}
+	var team: Array = []
+	var seen := {}
+	for id in ids:
+		if typeof(id) != TYPE_INT and (typeof(id) != TYPE_FLOAT or id != floor(id)):
+			return {"error": "unknown_employee"}
+		var e := st.employee(int(id))
+		if e.is_empty() or seen.has(int(id)):
+			return {"error": "unknown_employee"}
+		if EmployeeRules.is_manager(e) or EmployeeRules.is_training(e) or bool(e.suspended):
+			return {"error": "employee_unavailable"}
+		if int(e.assigned) != 0 and (int(e.assigned) != int(b.id) or int(e.get("line", 0)) != li):
+			return {"error": "employee_busy"}
+		seen[int(id)] = true
+		team.append(e)
+	return {"team": team}
 
 
 ## Lot équivalent entier. La durée et les coûts restent proportionnels, même pour une recette d'une seule voiture.
@@ -150,8 +192,20 @@ static func site_multiplier(rs: Ruleset, b: Dictionary) -> int:
 	return 1000 + (int(b.get("effects", {}).get("speed", 0)))
 
 
-static func shelf_quality(rs: Ruleset, st: GameState, b: Dictionary) -> int:
-	return sales_quality(rs, st, int(b.enterprise_id)) * (1000 + int(b.get("effects", {}).get("retail", 0))) / 1000
+static func shelf_quality(rs: Ruleset, st: GameState, b: Dictionary, li := 0) -> int:
+	var bonuses: Array[int] = []
+	var staff := st.team_of_line(int(b.id), li)
+	var manager := st.manager_of(int(b.enterprise_id))
+	if not manager.is_empty():
+		staff.append(manager)
+	for e: Dictionary in staff:
+		bonuses.append(EmployeeRules.percent(e, "commerce", "cadence") * 10)
+	bonuses.sort()
+	bonuses.reverse()
+	var crew_rate := 1000
+	for i in bonuses.size():
+		crew_rate += bonuses[i] * (1000 if i == 0 else int(rs.employees.second_worker_weight_permille)) / 1000
+	return crew_rate * sales_quality(rs, st, int(b.enterprise_id)) / 1000 * (1000 + int(b.get("effects", {}).get("retail", 0))) / 1000
 
 
 ## Qualité de vente d'une entreprise en ‰ : manager de vente et bureau d'entreprise. Accélère l'écoulement (rayons et annonces).

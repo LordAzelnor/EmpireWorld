@@ -74,6 +74,7 @@ var _show_other_activities := false
 var _expanded_stats := {"Ce bâtiment": true}
 var _shade_press := Vector2.INF
 var _screen: ScreenModal = null         # fiche de production en fenêtre quasi plein écran (téléphone en paysage)
+var _order_dialog: OrderDialog
 var _screen_layer: CanvasLayer = null
 var _scroll_home: VBoxContainer         # emplacement d'origine de la zone défilante (volet latéral)
 
@@ -275,14 +276,14 @@ func _sync_sheet() -> void:
 	_shade.visible = mobile_landscape() and _sheet_open and not screen
 	_margin.visible = not mobile_landscape() or (_sheet_open and not screen)
 	if _screen_layer != null:
-		_screen_layer.visible = screen
+		_screen_layer.visible = screen and not is_instance_valid(_order_dialog)
 	if not screen:
 		_attach_scroll(_scroll_home)
 
 
 ## Téléphone en paysage : la fiche de production s'ouvre en fenêtre quasi plein écran (ScreenModal) au lieu du volet latéral.
 func _use_screen() -> bool:
-	return ((_sheet_open and mobile_landscape()) or (not mobile_landscape() and _view == "sale" and _prod != "")) and section == "production" and bool(_info.get("built", false)) and bool(_info.get("owned", true))
+	return (_sheet_open or (not mobile_landscape() and _view == "sale" and _prod != "")) and section == "production" and bool(_info.get("built", false)) and bool(_info.get("owned", true))
 
 
 ## Vrai quand la fenêtre plein écran de la fiche de production est affichée (couche 38).
@@ -299,7 +300,7 @@ func _ensure_screen() -> void:
 		_screen.closed.connect(_close_mobile_sheet)
 		_screen.tab_picked.connect(_pick_view)
 		_screen_layer.add_child(_screen)
-	_screen_layer.visible = true
+	_screen_layer.visible = not is_instance_valid(_order_dialog)
 
 
 ## La zone défilante du volet sert aussi de corps à la fenêtre (stock, flux, rayons) : on la déplace sans la reconstruire.
@@ -312,7 +313,7 @@ func _attach_scroll(parent: Control) -> void:
 
 
 func _close_mobile_sheet() -> void:
-	if not mobile_landscape():
+	if not mobile_landscape() and not _sheet_open:
 		_back_to_products()
 		return
 	_hist.clear()
@@ -360,7 +361,7 @@ func open_activity() -> void:
 ## Sections : production, team, upgrade, stats, parcels (bâtiment construit) ; build, stats, parcels (terrain nu
 ## possédé) ; zone, parcels (parcelle libre).
 func set_section(id: String) -> void:
-	_sheet_open = mobile_landscape()
+	_sheet_open = mobile_landscape() or id == "production"
 	_hist.clear()
 	_return_line = -1
 	_lock = {}
@@ -736,7 +737,7 @@ func set_can_return(v: bool) -> void:
 ## Arrivée depuis « Voir le rayon » : ouvre la vue des emplacements en mettant l'emplacement en évidence.
 ## Ouvre la production sur une ligne précise et l'amène à l'écran (recherche « Voir la ligne »).
 func focus_line(line: int) -> void:
-	_sheet_open = mobile_landscape()
+	_sheet_open = true
 	section = "production"
 	_view = "prod"
 	_hist.clear()
@@ -907,15 +908,24 @@ func _screen_lines(b: Dictionary) -> void:
 	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	row.add_theme_constant_override("separation", ScreenModal.r(19))
-	holder.add_child(row)
-	for k in total:
-		row.add_child(_line_tile(b, lines[k], k) if k < lines.size() else _locked_tile(k))
+	var layout := VBoxContainer.new()
+	layout.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	layout.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	holder.add_child(layout)
+	layout.add_child(row)
+	for k in lines.size():
+		row.add_child(_line_tile(b, lines[k], k))
+	if total > lines.size():
+		var future := HFlowContainer.new()
+		layout.add_child(future)
+		for k in range(lines.size(), total):
+			future.add_child(_locked_tile(k))
 	var d: Dictionary = lines[_sel_line]
 	var li: int = int(d["index"])
 	var queue: Array = d["queue"]
 	var idle := queue.is_empty()
 	var state := str(d["state"])
-	_screen.set_status("Statut actuel : %s · Ligne %d sélectionnée" % ["À l'arrêt" if idle else _state_text(d), li + 1],
+	_screen.set_status("%s · Ligne %d · %s" % ["À l'arrêt" if idle else _state_text(d), li + 1, b.team_text],
 		ScreenModal.GOLD if idle else (UiTheme.GREEN if state == "running" else UiTheme.A_WARN))
 	if not _hist.is_empty():
 		_screen.add_footer_button("← Retour", "secondary", _back_context)
@@ -923,14 +933,13 @@ func _screen_lines(b: Dictionary) -> void:
 		_screen.add_footer_button("← Retour à la vue précédente", "secondary", func() -> void: return_pressed.emit())
 	if idle:
 		if (d["staff"] as Array).is_empty():
-			var go_team := _screen.add_footer_button("Affecter un employé", "primary", func() -> void:
+			var manage := _screen.add_footer_button("Affecter un employé", "secondary", func() -> void:
 				_push()
 				_return_line = li
 				_goto_section("team"))
-			go_team.set_meta("tut", "goto_team")
-		else:
-			var start := _screen.add_footer_button("Lancer la production", "primary", func() -> void: _open_production_dialog(b, d))
-			start.set_meta("tut", "add_order")
+			manage.set_meta("tut", "goto_team")
+		var start := _screen.add_footer_button("Lancer la production", "primary", func() -> void: _open_production_dialog(b, d))
+		start.set_meta("tut", "add_order")
 	else:
 		var cur: Dictionary = queue[0]
 		_screen.add_footer_button("Arrêter", "secondary", func() -> void: remove_order_pressed.emit(li, 0))
@@ -1011,6 +1020,12 @@ func _line_tile(b: Dictionary, d: Dictionary, k: int) -> Control:
 			v.add_child(_tile_text("Reste : %s" % ProductionRules.real_text(rest_u * float(d["unit_secs"])).replace(".", ","), 13, ScreenModal.SOFT, "medium"))
 		if state != "running":
 			_pause_banner(v, d, li)
+	var crew := HFlowContainer.new()
+	v.add_child(crew)
+	for person: Dictionary in b.get("roster", []):
+		if int(person.person.assigned) == int(b.building_id) and int(person.person.get("line", 0)) == li:
+			crew.add_child(EmployeePortrait.make(person, UiTheme.fs(44, 38)))
+	v.add_child(_tile_text("%d employé%s" % [d.staff.size(), "s" if d.staff.size() > 1 else ""], 13, ScreenModal.SOFT))
 	var gap2 := Control.new()
 	gap2.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	gap2.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1030,34 +1045,8 @@ func _line_tile(b: Dictionary, d: Dictionary, k: int) -> Control:
 
 ## Carte d'une ligne pas encore débloquée : fond creusé, cadenas, niveau de déblocage.
 func _locked_tile(k: int) -> Control:
-	var tile := PanelContainer.new()
+	var tile := _chip("Ligne %d · niveau %d requis" % [k + 1, _line_unlock_level(k)], ScreenModal.SOFT)
 	tile.name = "LineLocked%d" % k
-	tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tile.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	tile.custom_minimum_size = Vector2(UiTheme.sp(60), ScreenModal.r(150))
-	tile.add_theme_stylebox_override("panel", _tile_box(false, true))
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", ScreenModal.r(4))
-	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	tile.add_child(v)
-	var top := HBoxContainer.new()
-	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	v.add_child(top)
-	var name_l := ScreenModal.text("Ligne %d" % (k + 1), 19, ScreenModal.SOFT, "semi")
-	name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top.add_child(name_l)
-	var lock := UiIcon.make(UiIcon.Kind.LOCK, ScreenModal.r(18))
-	lock.modulate = ScreenModal.SOFT
-	lock.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top.add_child(lock)
-	var gap := Control.new()
-	gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	v.add_child(gap)
-	v.add_child(_tile_text("Emplacement verrouillé", 18, ScreenModal.SOFT))
-	var lv := _line_unlock_level(k)
-	if lv > 0:
-		v.add_child(_tile_text("Débloqué au niveau %d" % lv, 13, ScreenModal.SOFT, "semi"))
 	return tile
 
 
@@ -1120,10 +1109,9 @@ func _line_card(b: Dictionary, d: Dictionary) -> void:
 				_goto_section("team"))
 			go_team.set_meta("tut", "goto_team")
 			v.add_child(go_team)
-		else:
-			var start_btn: Button = _abtn("Lancer la production", "primary", func() -> void: _open_production_dialog(b, d))
-			start_btn.set_meta("tut", "add_order")
-			v.add_child(start_btn)
+		var start_btn: Button = _abtn("Lancer la production", "primary", func() -> void: _open_production_dialog(b, d))
+		start_btn.set_meta("tut", "add_order")
+		v.add_child(start_btn)
 		return
 	var cur: Dictionary = queue[0]
 	var total: int = int(cur["total"])
@@ -1197,16 +1185,17 @@ func _goto_section(id: String) -> void:
 
 ## Ouvre la modale sur la racine de l'arbre : elle reste affichée pendant que la vue parcelle se reconstruit à chaque tick.
 func _show_dialog(dlg: OrderDialog) -> void:
-	if not _use_screen():
-		get_tree().root.add_child(dlg)
-		return
+	_order_dialog = dlg
 	var layer := CanvasLayer.new()   # fenêtre plein écran : au-dessus de la fiche de production (couche 38)
+	layer.name = "OrderLayer"
+	dlg.name = "OrderDialog"
 	layer.layer = 39
 	layer.add_child(dlg)
 	get_tree().root.add_child(layer)
 	if _screen_layer != null:
 		_screen_layer.visible = false
 	dlg.tree_exited.connect(func() -> void:
+		_order_dialog = null
 		layer.queue_free()
 		if is_inside_tree():
 			_sync_sheet())
@@ -1215,9 +1204,7 @@ func _show_dialog(dlg: OrderDialog) -> void:
 ## Production : un produit par recette du bâtiment ; la durée d'une unité tient compte de l'équipe de la ligne.
 func _open_production_dialog(b: Dictionary, d: Dictionary) -> void:
 	var li: int = int(d["index"])
-	var mult: int = int(d["mult"])
-	if mult <= 0:
-		return
+	var mult := maxi(int(d["mult"]), 1)
 	var items: Array = []
 	var select: int = 0
 	for r in b["recipes"]:
@@ -1244,7 +1231,15 @@ func _open_production_dialog(b: Dictionary, d: Dictionary) -> void:
 		queue_pressed.emit(li, int(id), qty))
 	var ctx := {"kind": "production", "title": "Lancer la production", "go_text": "Lancer la production", "tick_s": float(_info.get("tick_s", 150.0)),
 		"max_hours": int(_info.get("max_hours", 24)), "items": items, "select": select, "energy_milli": int(_info.get("energy_now_milli", 0))}
-	if _use_screen():   # téléphone en paysage : configuration dans la même fenêtre que les lignes (en-tête, onglets, monnaies)
+	if b.has("roster"):
+		ctx["roster"] = b.roster
+		ctx["line"] = li
+		ctx["bid"] = int(b.building_id)
+		ctx["slots"] = int(b.slots)
+		ctx["refresh_roster"] = b.refresh_roster
+		ctx["project_team"] = b.project_team
+		ctx["launch_team"] = b.launch_team
+	if _use_screen() or b.has("roster"):
 		var head := _screen_head(b)
 		head["cadence"] = cadence_bonus(str(head["bonus"]))
 		head["line_text"] = "Ligne %d · %s" % [li + 1, _state_text(d)]
@@ -1797,7 +1792,7 @@ func _sec_team(b: Dictionary) -> void:
 			line = HBoxContainer.new()
 			line.add_theme_constant_override("separation", 10)
 			v.add_child(line)
-			line.add_child(UiTheme.label(str(p.name), 26, UiTheme.TEXT, 5))
+			line.add_child(EmployeePortrait.link(UiTheme.label(str(p.name), 26, UiTheme.TEXT, 5), p))
 			line.add_child(UiTheme.chip(str(p.spec_name), p.spec_color, 16))
 		line.add_child(UiTheme.chip("Ligne %d" % (int(p.line) + 1), UiTheme.GOLD, UiTheme.sp(11) if narrow else 16))
 		_line(v, "%s · salaire %s" % [p.yield_text, p.wage_text], 18, UiTheme.RED if bool(p.suspended) else UiTheme.GREEN)

@@ -24,7 +24,40 @@ static func make(card: Dictionary, px: float = 72.0) -> EmployeePortrait:
 	p.custom_minimum_size = Vector2(px, px)
 	p.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if card.has("person"):
+		link(p, card)
 	return p
+
+
+## Superpose une cible clavier/tactile sans changer les dimensions de l’identité.
+static func link(control: Control, card: Dictionary) -> Control:
+	if not card.has("person"):
+		return control
+	var button := Button.new()
+	button.flat = true
+	button.accessibility_name = "Fiche de %s" % card.person.name
+	button.tooltip_text = button.accessibility_name
+	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	control.add_child(button)
+	button.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	button.pressed.connect(func() -> void: show_details(button, card))
+	return control
+
+
+static func show_details(origin: Control, card: Dictionary) -> void:
+	var tree := origin.get_tree()
+	if tree.root.has_node("EmployeeDetailLayer"):
+		return
+	var layer := CanvasLayer.new()
+	layer.name = "EmployeeDetailLayer"
+	layer.layer = 100
+	tree.root.add_child(layer)
+	var frame = load("res://empire/ui/employee_details.gd").new(card, origin.get_node("/root/DataRegistry").ruleset)
+	layer.add_child(frame)
+	frame.dismissed.connect(func() -> void:
+		layer.queue_free()
+		if is_instance_valid(origin) and origin.is_visible_in_tree():
+			origin.grab_focus.call_deferred())
 
 
 ## En largeur réduite, le portrait et le nom précèdent les badges qui reviennent à la ligne.
@@ -45,7 +78,7 @@ static func heading(parent: Control, employee: Dictionary, prefix: String = "", 
 	var title := UiTheme.a_label(prefix + str(employee.name), UiTheme.sp(14), UiTheme.A_TEXT, true)
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(title)
+	head.add_child(link(title, employee))
 	var badges := HFlowContainer.new()
 	content.add_child(badges)
 	badges.add_child(UiTheme.chip(str(employee.spec_name), employee.spec_color, UiTheme.sp(11)))

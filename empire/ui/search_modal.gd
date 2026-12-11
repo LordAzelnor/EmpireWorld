@@ -46,7 +46,7 @@ func _init() -> void:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", UiTheme.sp(6) if comp else 12)
 	var w: float = float(UiTheme.window_size().x) / UiTheme.design_k() if comp else 1180.0
-	box.custom_minimum_size = Vector2(minf(w * 0.86, 1180.0), 0)
+	box.custom_minimum_size = Vector2(minf(w * 0.86, 1180.0), 0) if comp else Vector2.ZERO
 	panel.add_child(box)
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 12)
@@ -75,6 +75,13 @@ func _init() -> void:
 	var vh: float = float(UiTheme.window_size().y) / UiTheme.design_k() if comp else 1080.0
 	_scroll.custom_minimum_size = Vector2(0, maxf(vh * 0.52, 120.0) if comp else 560.0)
 	box.add_child(_scroll)
+	if not UiTheme.phone_layout():
+		box.custom_minimum_size = Vector2.ZERO
+		_scroll.custom_minimum_size = Vector2.ZERO
+		_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		var fit := func() -> void: panel.custom_minimum_size = UiTheme.modal_rect(size).size
+		resized.connect(fit)
+		fit.call_deferred()
 	_list = VBoxContainer.new()
 	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_list.add_theme_constant_override("separation", UiTheme.sp(4) if comp else 8)

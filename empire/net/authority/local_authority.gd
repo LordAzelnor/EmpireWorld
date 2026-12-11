@@ -62,7 +62,7 @@ func snapshot() -> Dictionary:
 
 
 func submit(command: GameCommand) -> CommandResult:
-	if command.type in ["BuyPremiumOffer", "AccelerateTask"]:
+	if command.type in ["BuyPremiumOffer", "AccelerateTask"] or (command.type == "StartProduction" and command.payload.has("team")):
 		var replay := _premium_replay(command)
 		if replay != null:
 			return replay
@@ -73,7 +73,7 @@ func submit(command: GameCommand) -> CommandResult:
 		"Ping":
 			result = CommandResult.ok([GameEvent.make("Pong", {"echo": command.payload.get("echo", "")}, state.tick)])
 		"FoundSociety":
-			result = _found_society(command.payload)
+			result = _found_society(command.payload, command.command_id)
 		"RenameSociety":
 			var name := str(command.payload.get("name","")).strip_edges()
 			if not state.has_society() or name.length() < 2 or name.length() > 24:
@@ -103,7 +103,7 @@ func submit(command: GameCommand) -> CommandResult:
 		"BuildBuilding":
 			result = _build_building(command.payload)
 		"StartProduction":
-			result = _start_production(command.payload)
+			result = _start_production(command)
 		"RemoveOrder":
 			result = _remove_order(command.payload)
 		"UpgradeBuilding":
@@ -160,7 +160,7 @@ func submit(command: GameCommand) -> CommandResult:
 
 # --- Commandes ----------------------------------------------------------------
 
-func _found_society(payload: Dictionary) -> CommandResult:
+func _found_society(payload: Dictionary, origin: String) -> CommandResult:
 	if state.has_society():
 		return CommandResult.rejected("society_exists")
 	var society_name: String = str(payload.get("name", "")).strip_edges()
@@ -173,7 +173,7 @@ func _found_society(payload: Dictionary) -> CommandResult:
 		return CommandResult.rejected("family_locked")
 	state.society = {"name": society_name, "cash": _rs.starting_cash(), "level": 1, "xp": 0}
 	var enterprise: Dictionary = _new_enterprise(family)
-	state.employees.append(EmployeeRules.starter(_rs, family, STARTER_ID, "Marc Lefèvre"))
+	state.employees.append(EmployeeRules.starter(_rs, family, STARTER_ID, "Marc Lefèvre", origin))
 	_refresh_npc_listings()
 	_refresh_deals()
 	_save()
@@ -619,7 +619,8 @@ func _check_recipe(b: Dictionary, idx: int) -> bool:
 
 ## Démarre une production sur une ligne libre : `count` unités (1 à MAX_ORDER_UNITS) d'une recette, pour une durée de jeu d'au plus
 ## `max_order_hours` heures avec l'équipe actuelle. Rien ne démarre tout seul : ni la construction, ni l'affectation d'un employé.
-func _start_production(payload: Dictionary) -> CommandResult:
+func _start_production(command: GameCommand) -> CommandResult:
+	var payload := command.payload
 	var ref: Dictionary = _line_ref(payload)
 	if ref.has("error"):
 		return CommandResult.rejected(str(ref["error"]))
@@ -636,20 +637,68 @@ func _start_production(payload: Dictionary) -> CommandResult:
 	var count: int = int(payload.get("count", 0))
 	if count < 1 or count > ProductionRules.MAX_ORDER_UNITS:
 		return CommandResult.rejected("invalid_count")
-	var mult: int = production_mult(b, li)
+	var team := state.team_of_line(int(b.id), li)
+	var selecting := payload.has("team")
+	if selecting:
+		if not payload.team is Array:
+			return CommandResult.rejected("unknown_employee")
+		if payload.has("expected_team"):
+			if not payload.expected_team is Array:
+				return CommandResult.rejected("team_changed")
+			var prior: Array = []
+			for e: Dictionary in state.employees:
+				if int(e.assigned) == int(b.id) and int(e.get("line", 0)) == li:
+					prior.append(int(e.id))
+			var expected: Array = []
+			for id in payload.expected_team:
+				if typeof(id) != TYPE_INT and (typeof(id) != TYPE_FLOAT or id != floor(id)):
+					return CommandResult.rejected("team_changed")
+				expected.append(int(id))
+			prior.sort()
+			expected.sort()
+			if not _same_json(prior, expected):
+				return CommandResult.rejected("team_changed")
+		var draft := ProductionRules.draft_team(_rs, state, b, li, payload.team)
+		if draft.has("error"):
+			return CommandResult.rejected(draft.error)
+		team = draft.team
+	var mult := ProductionRules.team_mult_permille(_rs, state, b, team)
 	if mult <= 0:
 		return CommandResult.rejected("no_staff")
 	var recipe: Dictionary = ProductionRules.recipe_at(_rs, b, idx)
 	if ProductionRules.unit_milli_hours(recipe, mult) * count > _rs.max_order_hours() * 1000:
 		return CommandResult.rejected("too_long")
-	var family: String = str(_rs.building(str(b["type"]))["family"])
+	var cycle_energy := ProductionRules.crew_cycle_energy(_rs, state, b, recipe, team)
+	if EnergyRules.now_milli(_rs, state) < ProductionRules.order_energy_milli(cycle_energy, ProductionRules.batch_units(recipe), count):
+		return CommandResult.rejected("no_energy")
+	var before := {}
+	if selecting:
+		for need: Dictionary in ProductionRules.inputs_for(recipe, count):
+			if state.stock(str(need.product)) < int(need.qty):
+				return CommandResult.rejected("missing_inputs")
+		if not _unit_fits(b, recipe, 1):
+			return CommandResult.rejected("warehouse_full")
+		if not save_path.is_empty():
+			before = state.to_dict()
+		for e: Dictionary in state.employees:
+			if int(e.assigned) == int(b.id) and int(e.get("line", 0)) == li:
+				e.assigned = 0
+				e.line = 0
+		for e: Dictionary in team:
+			e.assigned = int(b.id)
+			e.line = li
 	_init_energy_if_built()
-	if _energy_now() < ProductionRules.order_energy_milli(_rs.energy_cycle_cost(family, recipe) * 1000, ProductionRules.batch_units(recipe), count):
-		return CommandResult.rejected("no_energy")   # pas assez d'énergie pour toute la commande : rien ne démarre
-	q.append(_new_order(idx, count))
-	_start_all(b)
-	_save()
-	return CommandResult.ok([GameEvent.make("ProductionQueued", {"building_id": int(b["id"]), "line": li}, state.tick)])
+	var order := _new_order(idx, count)
+	order.cycle_energy_milli = cycle_energy
+	q.append(order)
+	_pay_unit(b, li)
+	var data := {"building_id": int(b.id), "line": li}
+	if selecting:
+		state.shop_receipts = _receipt(command, "ProductionQueued", data)
+	if not _save() and not before.is_empty():
+		state = GameState.from_dict(before)
+		return CommandResult.rejected("save_failed")
+	return CommandResult.ok([GameEvent.make("ProductionQueued", data, state.tick)])
 
 
 ## Commande de production : `units` unités à fabriquer (0 ou moins = en continu).
@@ -1199,8 +1248,8 @@ func _sales_building(payload: Dictionary) -> Dictionary:
 
 
 ## Bonus de vente (‰) : managers de vente et bureau d'entreprise. La capacité vient du niveau du bâtiment (courbe de sales.json).
-func _sales_quality(b: Dictionary) -> int:
-	return ProductionRules.shelf_quality(_rs, state, b)
+func _sales_quality(b: Dictionary, li: int) -> int:
+	return ProductionRules.shelf_quality(_rs, state, b, li)
 
 
 func _start_sale(payload: Dictionary) -> CommandResult:
@@ -1232,7 +1281,7 @@ func _start_sale(payload: Dictionary) -> CommandResult:
 	var unit: int = int(payload.get("unit_cents", 0))
 	if unit < 1 or unit > _ref_price(pid) * ListingRules.MAX_PRICE_FACTOR:
 		return CommandResult.rejected("bad_price")
-	var rate: int = sale_rate_milli(b, {"product": pid, "unit_cents": unit})
+	var rate: int = sale_rate_milli(b, {"product": pid, "unit_cents": unit}, li)
 	if rate <= 0:
 		return CommandResult.rejected("no_buyers")   # à ce prix, plus personne n'achète
 	if (qty * 1000000 + rate - 1) / rate > _rs.max_order_hours() * 1000:
@@ -1262,23 +1311,23 @@ func _cancel_sale(payload: Dictionary) -> CommandResult:
 
 ## Vitesse d'écoulement d'une vente (millièmes d'unité par heure de jeu) :
 ## vitesse de base du produit × courbe du niveau du bâtiment × bonus × facteur de prix (tolérance propre au bâtiment).
-func sale_rate_milli(b: Dictionary, sale: Dictionary) -> int:
+func sale_rate_milli(b: Dictionary, sale: Dictionary, li := 0) -> int:
 	var def: Dictionary = _rs.building(str(b["type"]))
 	var ref: int = maxi(_ref_price(str(sale["product"])) * _rs.sales_tolerance_permille(def) / 1000, 1)
 	var ratio: int = int(sale["unit_cents"]) * 1000 / ref
 	var base: int = _rs.product_sale_speed_milli(str(sale["product"])) * _rs.sales_level_curve_permille(int(b["level"])) / 1000
-	return base * _sales_quality(b) / 1000 * _rs.sales_speed_permille(ratio) / 1000
+	return base * _sales_quality(b, li) / 1000 * _rs.sales_speed_permille(ratio) / 1000
 
 
 func _tick_sales(b: Dictionary) -> void:
 	var eid: int = int(b["enterprise_id"])
 	var earned_total: int = 0
-	for ln in b["lines"]:
-		var line: Dictionary = ln
+	for li in b.lines.size():
+		var line: Dictionary = b.lines[li]
 		var sale: Dictionary = line.get("sale", {})
 		if sale.is_empty():
 			continue
-		sale["acc"] = int(sale["acc"]) + sale_rate_milli(b, sale)
+		sale["acc"] = int(sale["acc"]) + sale_rate_milli(b, sale, li)
 		var units: int = mini(int(sale["acc"]) / 1000, int(sale["left"]))
 		sale["acc"] = int(sale["acc"]) % 1000
 		if units <= 0:
@@ -1862,7 +1911,7 @@ func _pay_unit(b: Dictionary, li: int, progress: Dictionary = {}) -> bool:
 			progress.blocked_by = "missing_inputs"
 			return false
 	var family: String = str(_rs.building(str(b["type"]))["family"])
-	var e_cost: int = ProductionRules.ceil_share(_rs.energy_cycle_cost(family, recipe) * 1000, q, n)
+	var e_cost: int = ProductionRules.ceil_share(int(order.get("cycle_energy_milli", _rs.energy_cycle_cost(family, recipe) * 1000)), q, n)
 	if e_cost > 0 and _energy_now() < e_cost:
 		progress.blocked_by = "no_energy"
 		return false
