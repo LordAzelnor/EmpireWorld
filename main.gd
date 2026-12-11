@@ -661,6 +661,7 @@ func _refresh_tick_energy(tick: int) -> void:
 ## Centre de notifications : fins de production, travaux, ventes, contrats, formations, finances (cloche + badges des menus).
 var _notifications := NotificationCenter.new()
 var _notif_panel: NotificationsPanel = null
+var _notif_layer: CanvasLayer = null
 const NOTIF_MENUS: Array = ["companies", "market", "finance", "ranking"]
 
 
@@ -708,7 +709,7 @@ func _notify_event(event: GameEvent) -> void:
 
 
 func _on_notifications_changed() -> void:
-	_hud.set_unread(_notifications.unread_total())
+	_hud.set_unread(_notifications.alert_unread_total())   # la cloche ne compte pas les messages privés (badge Social)
 	for m in NOTIF_MENUS:
 		var count := _notifications.unread_for_menu(m)
 		if m == "companies":
@@ -719,8 +720,12 @@ func _on_notifications_changed() -> void:
 func _open_notifications() -> void:
 	if _notif_panel != null and is_instance_valid(_notif_panel):
 		return
+	if not is_instance_valid(_notif_layer):
+		_notif_layer = CanvasLayer.new()
+		_notif_layer.layer = 36   # au-dessus de la loupe (30) et du tchat (32), sous la boutique (38)
+		add_child(_notif_layer)
 	_notif_panel = NotificationsPanel.new()
-	get_tree().root.add_child(_notif_panel)
+	_notif_layer.add_child(_notif_panel)
 	_notif_panel.activated.connect(_on_notification_activated)
 	_notif_panel.open(_notifications)
 	if is_instance_valid(_email_reminder):

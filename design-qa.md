@@ -347,3 +347,17 @@ Depuis la racine du dépôt, lancer le jeu avec `godot --path .`. Pour reproduir
 Le détail du barème, de la migration, des arrondis et du cumul se trouve dans les [règles des employés](docs/EMPLOYEES.md#règles-en-production-depuis-ew-041). La [configuration](empire/data/employee_effects.json), le [formulaire](empire/ui/order_dialog.gd), la [fiche partagée](empire/ui/employee_details.gd), les [calculs de production](empire/core/game/production_rules.gd) et la [validation autoritaire](empire/net/authority/local_authority.gd) portent les changements principaux.
 
 Comparaison visuelle EW-041 — `final result: passed`.
+
+
+## EW-042 · Notifications simplifiées
+
+La fenêtre de la cloche est une liste unique, du plus récent au plus ancien, groupée par jour (« Aujourd’hui », « Hier », puis la date). L’en-tête reste fixe (cloche, titre, onglets « Toutes » / « Non lues » avec compteur, « Tout marquer comme lu », croix) ; seule la liste défile. Les messages privés n’y apparaissent plus : ils restent dans Social (`NotificationCenter.is_alert`, `alerts()`, `alert_unread_total()` ; `unread_total()` et `unread_for_menu()` gardent les messages pour le badge Social). La cloche, le filtre « Non lues » et l’état vide ne comptent que les alertes. Les états vides (« Aucune notification », « Tout est lu » + retour à « Toutes ») reprennent la maquette.
+
+| Support | Résolution | Captures |
+| --- | --- | --- |
+| PC | 1280 × 720 | [Liste](captures/ew-042/liste-1280x720.png) |
+| PC | 1920 × 1080 | [Liste](captures/ew-042/liste-1920x1080.png) |
+| Téléphone (aperçu `--phone`) | 844 × 390 | [Liste](captures/ew-042/liste-844x390.png) · [Non lues](captures/ew-042/non-lues-844x390.png) |
+| Téléphone (aperçu `--phone`) | 915 × 412 | [Liste](captures/ew-042/liste-915x412.png) · [Vide](captures/ew-042/vide-915x412.png) |
+
+Tests : `empire/tests/run_notifications_tests.gd` (`-- --1280x720`, `--1920x1080`, `--844x390 --phone`, `--915x412 --phone`) couvre messages seuls, liste mixte, lecture individuelle et groupée, nouvelle alerte, réouverture, rappel de compte, repère `modal_close` et placement (PC : 70 % centré ; téléphone : 96 % × 94 % dans la zone sûre). Captures : `tools/screenshot.gd --notif-demo [panel|empty|unread] [--phone]`.

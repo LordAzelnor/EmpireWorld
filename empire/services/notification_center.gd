@@ -77,6 +77,23 @@ func _find(key: String) -> Dictionary:
 	return {}
 
 
+## Alertes = toutes les notifications sauf les messages privés. Les messages vivent dans le tchat et dans le badge Social :
+## ils ne figurent ni dans la fenêtre des notifications, ni sur la cloche, ni dans son filtre « Non lues » ni dans ses états vides.
+## Ce filtre commun est l'unique manière de les écarter ; aucune donnée n'est supprimée.
+static func is_alert(it: Dictionary) -> bool:
+	return str(it.get("kind", "")) != "message"
+
+
+## Alertes les plus récentes d'abord ; `only_unread` ne garde que les non lues.
+func alerts(only_unread: bool = false) -> Array:
+	return items.filter(func(it: Dictionary) -> bool: return is_alert(it) and (not only_unread or not bool(it["read"])))
+
+
+## Compteur de la cloche et du filtre « Non lues » (hors messages).
+func alert_unread_total() -> int:
+	return alerts(true).size()
+
+
 func unread_total() -> int:
 	var n := 0
 	for it: Dictionary in items:
@@ -138,3 +155,45 @@ static func time_ago(unix_time: float, now: float = -1.0) -> String:
 	if s < 86400:
 		return "il y a %d h" % (s / 3600)
 	return "il y a %d j" % (s / 86400)
+
+
+const MONTHS: PackedStringArray = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"]
+const SYSTEM_OFFSET: int = 0x7fffffff
+
+
+## Décalage local en secondes (fuseau du système) ; un `offset` explicite sert aux tests.
+static func local_offset(offset: int = SYSTEM_OFFSET) -> int:
+	return int(Time.get_time_zone_from_system().bias) * 60 if offset == SYSTEM_OFFSET else offset
+
+
+static func day_index(unix_time: float, offset: int = SYSTEM_OFFSET) -> int:
+	return floori((unix_time + local_offset(offset)) / 86400.0)
+
+
+## Titre de groupe : « Aujourd’hui », « Hier », puis « 8 décembre » (avec l'année si ce n'est pas l'année en cours).
+static func day_label(unix_time: float, now: float = -1.0, offset: int = SYSTEM_OFFSET) -> String:
+	var current: float = Time.get_unix_time_from_system() if now < 0.0 else now
+	var gap: int = day_index(current, offset) - day_index(unix_time, offset)
+	if gap <= 0:
+		return "Aujourd’hui"
+	if gap == 1:
+		return "Hier"
+	var date: Dictionary = Time.get_datetime_dict_from_unix_time(int(unix_time) + local_offset(offset))
+	var text: String = "%d %s" % [int(date["day"]), MONTHS[int(date["month"]) - 1]]
+	if int(date["year"]) != int(Time.get_datetime_dict_from_unix_time(int(current) + local_offset(offset))["year"]):
+		text += " %d" % int(date["year"])
+	return text
+
+
+static func clock_text(unix_time: float, offset: int = SYSTEM_OFFSET) -> String:
+	var date: Dictionary = Time.get_datetime_dict_from_unix_time(int(unix_time) + local_offset(offset))
+	return "%02d h %02d" % [int(date["hour"]), int(date["minute"])]
+
+
+## Colonne de droite d'une ligne : temps écoulé aujourd'hui (« Il y a 5 min »), heure (« 16 h 42 ») les jours précédents.
+static func when_text(unix_time: float, now: float = -1.0, offset: int = SYSTEM_OFFSET) -> String:
+	var current: float = Time.get_unix_time_from_system() if now < 0.0 else now
+	if day_index(current, offset) - day_index(unix_time, offset) > 0:
+		return clock_text(unix_time, offset)
+	var ago: String = time_ago(unix_time, current)
+	return ago.substr(0, 1).to_upper() + ago.substr(1)

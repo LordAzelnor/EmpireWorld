@@ -25,6 +25,7 @@ func _initialize() -> void:
 		await process_frame
 		root.get_node("GameSettings").values["ui_scale"] = float(args[sc + 1])
 	root.get_node("Authority").set("online_default", false)   # ces outils jouent en solo (le jeu, lui, démarre en ligne)
+	UiTheme.preview_phone = args.has("--phone")   # --phone : mise en page téléphone (aperçu sur PC)
 	var scene: Node = load("res://main.tscn").instantiate()
 	root.add_child(scene)
 	await process_frame
@@ -162,8 +163,24 @@ func _initialize() -> void:
 			if str(it["kind"]) in ["contract", "event"]:
 				it["read"] = true
 		nc.changed.emit()
-		if args[args.find("--notif-demo") + 1] == "panel":
+		var demo_mode: String = args[args.find("--notif-demo") + 1]
+		if demo_mode == "empty":   # seuls les messages privés : la liste de la cloche reste vide
+			for k in range(nc.items.size() - 1, -1, -1):
+				if str((nc.items[k] as Dictionary)["kind"]) != "message":
+					nc.items.remove_at(k)
+			nc.changed.emit()
+		else:   # les trois plus anciennes passent à la veille (groupes par jour)
+			var older := 0
+			for m in range(nc.items.size() - 1, -1, -1):
+				if str((nc.items[m] as Dictionary)["kind"]) != "message" and older < 3:
+					(nc.items[m] as Dictionary)["time"] = float((nc.items[m] as Dictionary)["time"]) - 86400.0 - 600.0 * older
+					older += 1
+			nc.changed.emit()
+		if demo_mode in ["panel", "empty", "unread"]:
 			scene.call("_open_notifications")
+			if demo_mode == "unread":
+				await process_frame
+				(scene.get("_notif_panel") as NotificationsPanel).call("_choose", true)
 		await process_frame
 	if args.has("--legend"):
 		scene.get("_hud").call("toggle_legend")
