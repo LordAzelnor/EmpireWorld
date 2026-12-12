@@ -595,19 +595,12 @@ func _render_section(i: Dictionary, keep_scroll: int) -> void:
 			_sec_team(i["building"])
 		"building_card":
 			_sec_building_card()
-		"upgrade", "building_upgrade":
+		"upgrade":
 			_section_title.text = "Améliorer · " + str(i.place_name).get_slice(" · ", 0)
-			var tabs := HBoxContainer.new()
-			_right.add_child(tabs)
-			for key: String in ["upgrade", "building_upgrade"]:
-				var tab := _abtn("Parcelle" if key == "upgrade" else "Bâtiment", "primary" if key == section else "secondary", set_section.bind(key))
-				tab.disabled = key == "building_upgrade" and not i.built
-				tab.size_flags_horizontal = SIZE_EXPAND_FILL
-				tabs.add_child(tab)
-			if section == "building_upgrade":
-				_sec_upgrade(i.building)
-			else:
-				_sec_plot_upgrade()
+			_sec_plot_upgrade()
+		"building_upgrade":
+			_section_title.text = "Améliorer le bâtiment"
+			_sec_upgrade(i.building)
 		"hqbuild":
 			_section_title.text = "Emplacement %d" % (hq_slot + 1)
 			_sec_hqbuild()
