@@ -41,7 +41,8 @@
 			if (missing.length) {
 				showFailure('Fonctionnalités manquantes dans ce navigateur : ' + missing.join(', '));
 			} else {
-				const engine = new Engine($GODOT_CONFIG);
+				const GODOT_CONFIG = $GODOT_CONFIG;
+				const engine = new Engine(GODOT_CONFIG);
 				engine.startGame({}).catch(showFailure);
 			}
 		}

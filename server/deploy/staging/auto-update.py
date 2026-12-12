@@ -1,6 +1,5 @@
 #!/usr/bin/python3 -I
 """Déploie les commits de main sur le staging. Installer hors du dépôt, en root."""
-import fcntl
 import json
 import os
 import re
@@ -104,14 +103,17 @@ def publish_web(revision):
 
 def web_ready(route):
     try:
+        expected = (WEB / route.strip("/") / "index.html").read_bytes()
+        if not expected or b"$GODOT_CONFIG" in expected:
+            return False
         for entry in ("/", "/jeu/0/index.html"):
             with urlopen(ORIGIN + entry, timeout=3) as response:
                 if (response.geturl() != ORIGIN + route or
                         response.headers.get("Cache-Control") != "no-store" or
-                        b"GODOT_CONFIG" not in response.read()):
+                        response.read(len(expected) + 1) != expected):
                     return False
         return True
-    except (URLError, TimeoutError):
+    except OSError:
         return False
 
 
@@ -155,6 +157,8 @@ def update():
 
 
 if __name__ == "__main__":
+    import fcntl
+
     STATE.mkdir(mode=0o755, exist_ok=True)
     with (STATE / "update.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
