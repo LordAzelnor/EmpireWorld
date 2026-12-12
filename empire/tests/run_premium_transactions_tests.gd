@@ -142,8 +142,9 @@ func test_boost(world: Dictionary) -> void:
 	var bid := int(b.id)
 	var eid := int(b.enterprise_id)
 	var works := {"kind":"building","id":bid,"level":2}
-	var hq := {"kind":"hq","id":eid,"level":2,"hq_kind":"warehouse"}
-	a.state.enterprise(eid).hq.merge({"upgrade_kind":"warehouse","upgrade_left":23,"upgrade_to":2}, true)
+	var hq := {"kind":"hq","epoch":a.state.plot_state(pid).epoch,"id":pid,"level":2,"hq_kind":"warehouse"}
+	a.state.plot_state(pid).level = 3
+	a.state.plot_state(pid).services.warehouse = {"level":1,"slot":0,"upgrade_left":23,"upgrade_to":2}
 	b.upgrade_to = 2
 	for minutes: int in [15,23,60]:
 		b.upgrade_left = minutes
@@ -157,14 +158,14 @@ func test_boost(world: Dictionary) -> void:
 	var partial_cmd := GameCommand.make("AccelerateTask", partial)
 	var tokens := a.state.empire_tokens
 	check(a.submit(partial_cmd).accepted, "accélérer les travaux")
-	check(a.state.tick == time and a.state.building_by_id(bid).upgrade_left == 45 and a.state.enterprise(eid).hq.upgrade_left == 23, "horloge et deuxième chantier intacts")
+	check(a.state.tick == time and a.state.building_by_id(bid).upgrade_left == 45 and a.state.service(pid,"warehouse").upgrade_left == 23, "horloge et deuxième chantier intacts")
 	check(a.submit(partial_cmd).replayed and a.state.empire_tokens == tokens-3, "double accélération ignorée")
 	var finish := GameCommand.make("AccelerateTask", quote(works))
 	var res := a.submit(finish)
 	check(res.accepted and a.state.building_by_id(bid).level == 2 and res.events.any(func(e:GameEvent)->bool: return e.type == "BuildingUpgraded"), "fin normale du chantier")
 	var after := a.state.empire_tokens
 	check(a.submit(GameCommand.make("AccelerateTask", finish.payload)).reason_code == "task_gone" and a.state.empire_tokens == after, "tâche terminée avant confirmation")
-	check(a.submit(GameCommand.make("AccelerateTask", quote(hq))).accepted and a.state.enterprise(eid).hq.warehouse == 2, "fin du chantier du siège")
+	check(a.submit(GameCommand.make("AccelerateTask", quote(hq))).accepted and a.state.service_level(pid,"warehouse") == 2, "fin du chantier du siège")
 	check(a.submit(GameCommand.make("AssignEmployee", {"employee_id":1000000,"building_id":bid})).accepted, "équipe de production")
 	b = a.state.building_by_id(bid)
 	a.state.energy_pool = EnergyRules.total_cap_milli(rs, a.state)
@@ -183,10 +184,10 @@ func test_boost(world: Dictionary) -> void:
 	var full := quote(target)
 	check(full.units == 120 and full.finished, "devis de la commande déjà commencée")
 	var room := StockRules.room(rs,a.state,eid,"wheat")
-	StockRules.deposit(a.state,eid,"wheat",room)
+	StockRules.deposit(a.state,eid,"wheat",room,pid)
 	check(quote(target).get("error") == "warehouse_full", "entrepôt plein")
 	check(a.submit(GameCommand.make("AccelerateTask",full)).reason_code == "warehouse_full", "aucun débit si bloqué")
-	a.state.stocks[eid].wheat -= 2
+	StockRules.take(a.state, "wheat", 2, eid, pid)
 	var limited := quote(target)
 	check(limited.get("units") == 2 and limited.limited and limited.price < full.price, "gain limité à la place disponible")
 	check(a.submit(GameCommand.make("AccelerateTask", full)).reason_code == "quote_changed", "nouvel accord pour le gain réduit")
@@ -194,7 +195,7 @@ func test_boost(world: Dictionary) -> void:
 	var balance := a.state.empire_tokens
 	check(a.submit(GameCommand.make("AccelerateTask", limited)).accepted, "achat de deux livraisons")
 	check(a.state.stock("wheat") == before+2 and a.state.empire_tokens == balance-int(limited.price), "seules les livraisons utilisables sont facturées")
-	a.state.stocks[eid].wheat = 2
+	StockRules.set_total(rs, a.state, "wheat", 2)
 	var remaining := quote(target)
 	var saved_cmd := GameCommand.make("AccelerateTask",remaining)
 	check(a.submit(saved_cmd).accepted and a.state.building_by_id(bid).lines[0].queue.is_empty(), "livraison des 118 unités restantes")

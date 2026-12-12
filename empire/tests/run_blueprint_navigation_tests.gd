@@ -231,9 +231,10 @@ func navigation() -> void:
 	if game._parcel_view != null:
 		var scene: ParcelScene = game._parcel_view._scene
 		await tap(scene.get_global_transform_with_canvas() * (scene._origin()+Vector2(scene.ACTIVITY_CENTERS[0])*scene._scale_factor()))
-		check(scene._open_button.visible,"sélection et surbrillance")
-		await press(scene._open_button)
+		check(scene._outline.visible and game._parcel_view.section == "building_card","sélection et surbrillance")
+		await press(game._parcel_view._footer.get_child(0))
 		check(game._parcel_view.section == "production" and game._activity_slot == 0,"ouvrir le verger")
+		await press(game._parcel_view._screen.close_button)
 		await press(game._hud._nav_buttons["p:back"])
 	await press(game._hud._nav_buttons.map)
 	await rest()

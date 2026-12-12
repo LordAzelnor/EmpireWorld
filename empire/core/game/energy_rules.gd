@@ -10,14 +10,23 @@ extends RefCounted
 
 ## Couverture (‰ du besoin) rechargée chaque heure pour une entreprise.
 static func coverage(rs: Ruleset, state: GameState, enterprise_id: int) -> int:
-	var log_pm: int = rs.hq_bonus("logistics", "energy_regen_permille_per_level", state.hq_level(enterprise_id, "logistics"))
-	return rs.energy_coverage_permille(state.tick / 24, int(state.society.get("streak", 0)), log_pm)
+	return rs.energy_coverage_permille(state.tick / 24, int(state.society.get("streak", 0)), 0)
+
+
+static func sale_cost(rs: Ruleset, state: GameState, src: Array, qty: int) -> int:
+	var weighted := qty * 10000
+	for row: Dictionary in src:
+		var cut := mini(6000, state.plot_bonus(rs, int(row.get("parcel", 0)), "logistics", "sale_energy_cut_permille_per_level"))
+		weighted -= int(row.qty) * cut
+	var divisor := 10 * rs.energy_sale_units_per_energy()
+	return (weighted + divisor - 1) / divisor
 
 
 ## Contribution d'un bâtiment à la régénération horaire (millièmes).
 static func regen_milli(rs: Ruleset, state: GameState, b: Dictionary) -> int:
 	var family: String = str(rs.building(str(b["type"]))["family"])
-	return rs.energy_need_milli(family, int(b["level"])) * coverage(rs, state, int(b["enterprise_id"])) / 1000
+	var local := state.plot_bonus(rs, int(b.parcel_id), "logistics", "energy_regen_permille_per_level")
+	return rs.energy_need_milli(family, int(b["level"])) * (coverage(rs, state, int(b.enterprise_id)) * 10 + local) / 10000
 
 
 ## Contribution d'un bâtiment au plafond (millièmes).

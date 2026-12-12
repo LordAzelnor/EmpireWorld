@@ -107,12 +107,16 @@ static func line_mult_permille(rs: Ruleset, st: GameState, b: Dictionary, li: in
 	return team_mult_permille(rs, st, b, st.team_of_line(int(b["id"]), li))
 
 
-static func team_mult_permille(rs: Ruleset, st: GameState, b: Dictionary, team: Array) -> int:
+static func team_mult_permille(rs: Ruleset, st: GameState, b: Dictionary, team: Array, office_level := -1) -> int:
 	if team.is_empty():
 		return 0
 	var eid: int = int(b["enterprise_id"])
 	var y: int = EmployeeRules.team_yield_permille(rs, team, str(rs.building(str(b["type"]))["family"]))
-	y = y * (1000 + EmployeeRules.manager_bonus_permille(rs, st.manager_of(eid), "production") + rs.hq_bonus("management", "production_permille_per_level", st.hq_level(eid, "management"))) / 1000
+	var plot := int(b.parcel_id)
+	var office := st.service_level(plot, "management") if office_level < 0 else office_level
+	var local := GameState.Land.bonus(rs, st.plot_level(plot), "management", "production_permille_per_level", office)
+	y = y * ((1000 + EmployeeRules.manager_bonus_permille(rs, st.manager_of(eid), "production")) * 10 + local) / 10000
+	y = y * GameState.Land.factor(st.plot_level(int(b.parcel_id))) / 10000
 	var manager := st.manager_of(eid)
 	if not manager.is_empty():
 		y = y * (100 + EmployeeRules.percent(manager, str(rs.building(str(b.type)).family), "cadence")) / 100
@@ -205,12 +209,12 @@ static func shelf_quality(rs: Ruleset, st: GameState, b: Dictionary, li := 0) ->
 	var crew_rate := 1000
 	for i in bonuses.size():
 		crew_rate += bonuses[i] * (1000 if i == 0 else int(rs.employees.second_worker_weight_permille)) / 1000
-	return crew_rate * sales_quality(rs, st, int(b.enterprise_id)) / 1000 * (1000 + int(b.get("effects", {}).get("retail", 0))) / 1000
+	return crew_rate * sales_quality(rs, st, int(b.enterprise_id)) / 1000 * (1000 + int(b.get("effects", {}).get("retail", 0))) / 1000 * GameState.Land.factor(st.plot_level(int(b.parcel_id))) / 10000
 
 
 ## Qualité de vente d'une entreprise en ‰ : manager de vente et bureau d'entreprise. Accélère l'écoulement (rayons et annonces).
 static func sales_quality(rs: Ruleset, st: GameState, eid: int) -> int:
-	return 1000 + EmployeeRules.manager_bonus_permille(rs, st.manager_of(eid), "sales") + rs.hq_bonus("management", "production_permille_per_level", st.hq_level(eid, "management"))
+	return 1000 + EmployeeRules.manager_bonus_permille(rs, st.manager_of(eid), "sales")
 
 
 ## Bonus de revenu des ventes en ‰ : manager de vente puis niveau de société.

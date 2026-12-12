@@ -132,7 +132,7 @@ func terrain_test() -> void:
 	check(upper.size() == 5 and "puits_couvert" in upper.values() and "panneau_direction" in upper.values(), "taïga C avant achat")
 	await photograph_plot("03-taiga-c")
 	command("AcquireParcel", {"parcel_id":pid,"rank":1,"price_cents":rs.purchase_price(a._parcels[pid], a.state.owned_count())})
-	a.state.parcel_tiers[str(pid)] = 3 # Ancienne parcelle déjà débloquée, prête à construire.
+	a.state.parcel_development[str(pid)].level = 7 # Ancienne parcelle déjà débloquée, prête à construire.
 	game._open_parcel_view(pid)
 	await settle()
 	var previous := visual_decor(game._parcel_view._scene)
@@ -149,7 +149,7 @@ func terrain_test() -> void:
 		previous = current
 		await photograph_plot("0%d-parcelle-%d" % [5 + slot, slot + 1])
 	command("UpgradeBuilding", {"parcel_id":pid,"building_id":a.state.building_on(pid,1).id})
-	command("UpgradeHq", {"enterprise_id":a.state.owners[pid], "kind":"warehouse", "parcel_id":pid, "slot":0})
+	command("UpgradeHq", {"epoch":a.state.plot_state(pid).get("epoch",0), "enterprise_id":a.state.owners[pid], "kind":"warehouse", "target":1, "parcel_id":pid, "slot":0})
 	game._open_parcel_view(pid)
 	await settle()
 	check(visual_decor(game._parcel_view._scene) == previous, "améliorations ou chantier initial de gestion sans nouveau décor")
@@ -162,9 +162,12 @@ func terrain_test() -> void:
 	for slot in BUILDINGS.size():
 		var scene: ParcelScene = game._parcel_view._scene
 		await tap_scene(scene, scene._origin() + Vector2(scene.ACTIVITY_CENTERS[slot]) * scene._scale_factor())
-		check(scene._open_button.visible and scene._inspected_slot == slot, "sélection du site %d" % slot)
-		await tap_scene(scene, scene._open_button.get_rect().get_center())
-		check(game._activity_slot == slot and game._parcel_view.section == "production", "Ouvrir site %d" % slot)
+		check(game._parcel_view.section == "building_card" and scene._inspected_slot == slot, "sélection du site %d" % slot)
+		await press(game._parcel_view._footer.get_child(0))
+		check(game._activity_slot == slot and game._parcel_view.section == "production", "Gérer le site %d" % slot)
+		await press(game._parcel_view._screen.close_button)
+		if game._parcel_view.mobile_landscape():
+			await press(game._parcel_view._close_sheet)
 	a.advance(12)
 	game._open_parcel_view(pid)
 	await settle()
@@ -175,7 +178,7 @@ func terrain_test() -> void:
 	var info: Dictionary = game._parcel_view._info.building
 	game._parcel_view._open_production_dialog(info, info.lines[0])
 	await settle()
-	var dialog := root.get_children().back() as OrderDialog
+	var dialog := root.get_node_or_null("OrderLayer/OrderDialog") as OrderDialog
 	check(dialog != null, "modale de recette")
 	if dialog != null:
 		var recipe_icons := portraits(dialog._detail)

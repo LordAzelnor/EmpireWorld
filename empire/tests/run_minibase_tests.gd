@@ -59,7 +59,7 @@ func _run() -> void:
 	check(a._rs.purchase_price(fonte_boa,39) == land_price,"foncier indépendant du projet")
 	_check_three_sites(a)
 	# Reprise de la base historique à trois emplacements pour comparer le même modèle économique.
-	a.state.parcel_tiers["570"] = 3
+	a.state.parcel_development["570"].level = 7
 	action(a, "BuildBuilding", {"parcel_id":570, "slot":0, "building_id":"orchard"})
 	action(a, "BuildBuilding", {"parcel_id":570, "slot":1, "building_id":"supermarket"})
 	var orchard := a.state.building_on(570, 0)
@@ -86,7 +86,7 @@ func _run() -> void:
 	var move := a.submit(GameCommand.make("AssignEmployee", {"employee_id":LocalAuthority.STARTER_ID, "building_id":neutral.id}))
 	check(not move.accepted and move.detail.contains("Fonte Boa"), "réaffectation refusée avec parcelle")
 	var normal_rate := EmployeeRules.team_yield_permille(a._rs, [a.state.employee(LocalAuthority.STARTER_ID)], "agriculture")
-	check(not neutral.favored and orchard.favored and favored_rate == normal_rate * 1100 / 1000, "cadence agricole +10 %")
+	check(not neutral.favored and orchard.favored and favored_rate == (normal_rate * GameState.Land.factor(a.state.plot_level(570)) / 10000) * 1100 / 1000, "cadence agricole +10 %")
 	# Ouvrir depuis la fiche de la carte, puis manipuler la scène via les entrées du viewport.
 	game._on_parcel_selected(a._parcels[570])
 	await process_frame
@@ -95,41 +95,44 @@ func _run() -> void:
 			button.pressed.emit()
 			break
 	await create_timer(0.25).timeout
-	check(game._parcel_view != null and game._parcel_view.section == "stats", "fiche carte vers parcelle")
+	check(game._parcel_view != null and game._parcel_view.section == "building_card", "fiche carte vers parcelle")
 	if game._parcel_view == null:
 		quit(1)
 		return
 	var scene: ParcelScene = game._parcel_view._scene
 	var point := _site_point(scene, 0)
 	_tap(scene, point)
-	check(scene._inspected_slot == 0 and scene._open_button.visible and game._parcel_view.section == "stats", "premier toucher sélectionne seulement")
+	check(scene._inspected_slot == 0 and scene._outline.visible and game._parcel_view.section == "building_card", "premier toucher ouvre la fiche")
+	if game._parcel_view.mobile_landscape():
+		game._parcel_view._close_mobile_sheet()
 	_tap(scene, _site_point(scene, 1))
 	check(scene._inspected_slot == 1, "déplacement de la sélection")
+	if game._parcel_view.mobile_landscape():
+		game._parcel_view._close_mobile_sheet()
 	_tap(scene, Vector2(3, 3))
-	check(not scene._open_button.visible, "zone neutre efface la sélection")
+	check(not scene._outline.visible, "zone neutre efface la sélection")
 	var pan_before := scene._pan
 	_finger(scene, point, 0, true)
 	_drag(scene, point + Vector2(45, 28), 0)
 	_finger(scene, point + Vector2(45, 28), 0, false)
-	check(scene._pan != pan_before and not scene._open_button.visible, "glisser déplace sans ouvrir")
+	check(scene._pan != pan_before and not scene._outline.visible, "glisser déplace sans ouvrir")
 	var middle := scene.size * 0.5
 	_finger(scene, middle - Vector2(40,0), 0, true)
 	_finger(scene, middle + Vector2(40,0), 1, true)
 	_drag(scene, middle + Vector2(76,0), 1)
 	_finger(scene, middle + Vector2(76,0), 1, false)
 	_finger(scene, middle - Vector2(40,0), 0, false)
-	check(scene._zoom > 1 and not scene._open_button.visible, "pincement sans ouvrir la fiche")
+	check(scene._zoom > 1 and not scene._outline.visible, "pincement sans ouvrir la fiche")
 	for slot in [1, 2, 0]:
 		scene = game._parcel_view._scene
 		_tap(scene, _site_point(scene, slot))
 		if slot != 2:
-			check(scene._inspected_slot == slot and scene._open_button.visible, "sélection par la scène %d" % slot)
-			check(Rect2(Vector2.ZERO, scene.size).encloses(scene._open_button.get_rect()), "bulle dans les limites")
-			_tap(scene, scene._open_button.get_rect().get_center())
+			check(scene._inspected_slot == slot and scene._outline.visible, "sélection par la scène %d" % slot)
+			check(game._parcel_view._footer.visible, "actions de la fiche visibles")
 		await process_frame
 		await process_frame
 		check(game._activity_slot == slot, "ouverture du bon site %d" % slot)
-		check(game._parcel_view.section == ("build" if slot == 2 else "production"), "panneau du site %d" % slot)
+		check(game._parcel_view.section == ("build" if slot == 2 else "building_card"), "panneau du site %d" % slot)
 		if game._parcel_view.mobile_landscape():
 			game._go_back()
 			await process_frame
@@ -231,11 +234,11 @@ func _check_three_sites(base: LocalAuthority) -> void:
 		a.state = GameState.from_dict(base.snapshot().duplicate(true))
 		for slot in GameState.ACTIVITY_SLOTS:
 			if slot > 0:
-				var previous := a.state.building_on(570, slot - 1)
-				previous.level = 6
-				action(a, "UpgradeBuilding", {"parcel_id": 570, "building_id": previous.id})
+				var target := int(GameState.Land.rules.activity_levels[slot])
+				a.state.plot_state(570).level = target - 1
+				action(a, "UpgradeParcel", {"epoch":a.state.plot_state(570).get("epoch",0), "parcel_id":570, "target":target})
 				check(a.state.available_sites(570) == slot, "travaux payés encore en cours")
-				a.advance(int(previous.upgrade_left))
+				a.advance(GameState.Land.hours(target))
 			action(a, "BuildBuilding", {"parcel_id": 570, "slot": slot, "building_id": kind})
 			check(a.state.building_on(570, slot).type == kind, "trois sites de type " + kind)
 		var occupied := a.submit(GameCommand.make("BuildBuilding", {"parcel_id": 570, "slot": 2, "building_id": kind}))

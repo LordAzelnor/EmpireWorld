@@ -1,0 +1,28 @@
+{
+	"max_level": 10,
+	"productivity_bps_per_level": 200,
+	"activity_levels": [
+		1,
+		4,
+		7
+	],
+	"service_levels": {
+		"management": 2,
+		"warehouse": 3,
+		"logistics": 5
+	},
+	"price_factor_cents": 50000,
+	"hours": [
+		0,
+		0,
+		2,
+		4,
+		8,
+		12,
+		18,
+		24,
+		36,
+		48,
+		72
+	]
+}

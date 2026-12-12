@@ -477,7 +477,7 @@ func _run(size: Vector2i) -> void:
 	await _press(shortcuts.finance)
 	check(scene._panel.tab == "evolution", tag+"finance ouvre Évolution")
 	await _press(scene._panel._tabs.stocks)
-	check(" ".join(_texts(scene.get("_panel"))).contains("Ferme Test"),tag+"stock attribué à sa société")
+	check(" ".join(_texts(scene.get("_panel"))).contains(str(player.society.name)),tag+"stock attribué à sa société")
 	scene.call("_close_panel")
 	var mail: Button = hud.find_child("NotificationsButton", true, false)
 	var chat: ChatDock = scene.get("_chat")

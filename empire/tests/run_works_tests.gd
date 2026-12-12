@@ -17,6 +17,7 @@ func key(code: Key) -> void:
 	for down in [true, false]:
 		var event := InputEventKey.new()
 		event.keycode = code
+		event.physical_keycode = code
 		event.pressed = down
 		root.push_input(event)
 		await process_frame
@@ -42,7 +43,7 @@ func _run() -> void:
 	a.state.society.cash = 100000000
 	command("AcquireParcel", {"parcel_id":46, "price_cents":71493, "rank":1})
 	command("AcquireParcel", {"parcel_id":570, "price_cents":193633, "rank":2})
-	a.state.parcel_tiers["570"] = 2
+	a.state.parcel_development["570"].level = 4
 	command("BuildBuilding", {"parcel_id":570, "slot":0, "building_id":"orchard"})
 	command("BuildBuilding", {"parcel_id":570, "slot":1, "building_id":"supermarket"})
 	command("BuildBuilding", {"parcel_id":46, "slot":0, "building_id":"field_wheat"})
@@ -71,8 +72,9 @@ func _run() -> void:
 		energy.grab_focus()
 		await key(KEY_TAB)
 		check(root.gui_get_focus_owner() == pin, "Tab de l’éclair au pointeur")
+		var previous_activations := int(count[1])
 		await key(KEY_ENTER)
-		check(count == [1,3] and game._info_panel is PropertyPanel, "Entrée active le pointeur une fois")
+		check(count == [1,previous_activations + 1] and game._info_panel is PropertyPanel, "Entrée active le pointeur une fois")
 		game._close_info()
 		await settle()
 	await press(pin)
@@ -85,7 +87,7 @@ func _run() -> void:
 	command("UpgradeBuilding", {"parcel_id":570, "building_id":a.state.building_on(570,1).id})
 	await settle()
 	check(panel._work_rows.has(570) and panel.works[570][0].name == "Supermarché", "chantier au deuxième emplacement, liste ouverte")
-	command("UpgradeHq", {"enterprise_id":a.state.owners[570], "kind":"warehouse", "parcel_id":570, "slot":0})
+	command("UpgradeHq", {"epoch":a.state.plot_state(570).get("epoch",0), "enterprise_id":a.state.owners[570], "kind":"warehouse", "target":1, "parcel_id":570, "slot":0})
 	await settle()
 	if not panel._work_rows.has(570) or panel.works[570].size() != 2:
 		check(false, "deux chantiers localisés")

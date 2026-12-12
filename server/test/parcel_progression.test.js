@@ -29,6 +29,8 @@ test('EW-002 : seuils locaux, travaux, devis et reprise PostgreSQL', async t => 
     t.diagnostic('Parcelle '+id+' · rang '+rank+' · devis/débit '+terms.price_cents+' centimes');
   };
   assert.notEqual(purchaseQuote(A,1).price_cents,purchaseQuote(B,1).price_cents);
+  const incompatible = await a.http('POST','/v1/commands',{ protocol:1, command_id:newId(), type:'AcquireParcel',payload:purchaseQuote(B,1) });
+  assert.equal(incompatible.status,409);
   await buy(B, 1);
   assert.equal((await a.cmd('AcquireParcel', purchaseQuote(A, 1))).reason, 'land_price_changed');
   await buy(A, 2);
@@ -51,11 +53,6 @@ test('EW-002 : seuils locaux, travaux, devis et reprise PostgreSQL', async t => 
   await a.sync();
   const first = a.state.buildings[0].id;
   // Préparer le dernier niveau avant le seuil. Les chantiers et leur achèvement utilisent les commandes normales.
-  const levelSix = async index => {
-    await sql("UPDATE holdings SET extra=jsonb_set(extra, $2::text[], '6') WHERE id=$1",
-      [a.holdingId,['buildings',String(index),'level']]);
-    await reload();
-  };
   const advance = async hours => {
     await svc.world.mutex.run(async () => {
       const row = await sql('UPDATE worlds SET epoch_ms=epoch_ms-$1::bigint*tick_ms WHERE id=1 RETURNING epoch_ms',[hours]);
@@ -68,21 +65,29 @@ test('EW-002 : seuils locaux, travaux, devis et reprise PostgreSQL', async t => 
     await a.sync();
     return a.state.buildings.find(b=>b.id===building).upgrade_left;
   };
-  await levelSix(0);
-  let hours=await upgrade(first);
-  await advance(hours-1);
+  const land = async target => {
+    await a.sync(-1);
+    const before = a.cash, price = 50000 * target * (target - 1);
+    const id = newId(), args = {parcel_id:A, epoch:a.state.parcel_development[A].epoch, target, cost:price};
+    assertOk(await a.cmd('UpgradeParcel', args, id), 'chantier terrain');
+    assert.equal((await a.cmd('UpgradeParcel', args, id)).replayed,true);
+    await a.sync(-1);
+    assert.equal(a.cash,before-price);
+    const hours = a.state.parcel_development[A].upgrade_left;
+    await advance(hours-1);
+    if ([4,7].includes(target)) await checkLock(A,target === 4 ? 1 : 2);
+    await advance(1);
+    await a.sync(-1);
+    assert.equal(a.state.parcel_development[A].level,target);
+  };
+  await advance(await upgrade(first));
   await checkLock(A,1);
-  await advance(1);
+  for (const n of [2,3,4]) await land(n);
   await checkLock(B,1);
   assertOk(await build(A,1),'deuxième verger');
-  await advance(await upgrade(first));
-  await checkLock(A,2);
   await a.sync();
   const second=a.state.buildings[1].id;
-  await levelSix(1);
-  hours=await upgrade(second);
-  await checkLock(A,2);
-  await advance(hours);
+  for (const n of [5,6,7]) await land(n);
   assertOk(await build(A,2),'troisième verger');
   await a.sync();
   const third = a.state.buildings[2].id;
@@ -91,12 +96,12 @@ test('EW-002 : seuils locaux, travaux, devis et reprise PostgreSQL', async t => 
   await a.sync();
   const saved=structuredClone(a.state.buildings[2]);
   const team=structuredClone(a.state.employees);
-  await sql("UPDATE holdings SET extra=jsonb_set(jsonb_set(extra-'parcel_tiers','{buildings,0,level}','1'),'{buildings,1,level}','1') WHERE id=$1",[a.holdingId]);
+  await assert.rejects(sql("UPDATE holdings SET extra=extra-'parcel_schema' WHERE id=$1",[a.holdingId]), {code:'23514'});
   await reload();
   const reconnected=new Player(svc.base,'DeuxParcelles');
   await reconnected.login(); await reconnected.sync();
-  assert.equal(reconnected.state.parcel_tiers[A],3);
-  assert.equal(reconnected.state.parcel_tiers[B] ?? 1,1);
+  assert.equal(reconnected.state.parcel_development[A].level,7);
+  assert.equal(reconnected.state.parcel_development[B].level,1);
   assert.deepEqual(reconnected.state.buildings[2],saved);
   assert.deepEqual(reconnected.state.employees,team);
   assert.ok(saved.lines[0].queue.length);
@@ -105,14 +110,14 @@ test('EW-002 : seuils locaux, travaux, devis et reprise PostgreSQL', async t => 
 
   // EW-006 : la seconde activité et le chantier de gestion partagent un terrain,
   // tandis que la production du troisième bâtiment reste un ordre ordinaire.
-  hours = await upgrade(second);
-  assertOk(await a.cmd('UpgradeHq', { enterprise_id: a.state.owners[A], kind: 'warehouse', parcel_id: A, slot: 0 }), 'entrepôt sur A');
+  const hours = await upgrade(second);
+  assertOk(await a.cmd('UpgradeHq', { enterprise_id: a.state.owners[A], kind: 'warehouse', epoch:a.state.parcel_development[A].epoch, target: 1, parcel_id: A, slot: 0 }), 'entrepôt sur A');
   const session = new Player(svc.base, 'DeuxParcelles');
   await session.login();
   await session.sync();
-  const hq = session.state.enterprises.find(e => e.id === session.state.owners[A]).hq;
-  assert.equal(hq.place.warehouse.parcel, A);
-  assert.equal(hq.upgrade_kind, 'warehouse');
+  const hq = session.state.parcel_development[A].services.warehouse;
+  assert.equal(hq.slot, 0);
+  assert.equal(hq.upgrade_to, 1);
   assert.equal(session.state.buildings.find(b => b.id === second).upgrade_left, hours);
   assert.equal((await session.http('POST', '/v1/auth/logout')).status, 200);
   await advance(Math.max(hours, hq.upgrade_left));
@@ -120,7 +125,7 @@ test('EW-002 : seuils locaux, travaux, devis et reprise PostgreSQL', async t => 
   await session.login();
   await session.sync(-1);
   assert.equal(session.state.buildings.find(b => b.id === second).upgrade_to, 0);
-  assert.equal(session.state.enterprises.find(e => e.id === session.state.owners[A]).hq.upgrade_to, 0);
+  assert.equal(session.state.parcel_development[A].services.warehouse.upgrade_to, 0);
 
   // EW-016 : le serveur récupère aussi l'avantage d'une carrière déjà bâtie.
   await buy(1629, 3);

@@ -65,13 +65,8 @@ func enterprise(id: int) -> Dictionary:
 	return {}
 
 
-## Id de la première entreprise dont la famille accepte la parcelle (famille 1 ou 2), ou -1.
-func enterprise_for_families(family: String, family2: String) -> int:
-	for e in enterprises:
-		var d: Dictionary = e
-		if str(d["family"]) == family or (family2 != "" and str(d["family"]) == family2):
-			return int(d["id"])
-	return -1
+func company_id() -> int:
+	return int(enterprises[0].id) if enterprises.size() == 1 else -1
 
 
 func parcels_of(enterprise_id: int) -> Array:
@@ -83,32 +78,39 @@ func parcels_of(enterprise_id: int) -> Array:
 
 
 const ACTIVITY_SLOTS := 3
-const SITE_UNLOCK_LEVEL := 7
-# Seuls les paliers supérieurs à 1 sont stockés, avec les mêmes clés texte que les sauvegardes JSON.
-var parcel_tiers: Dictionary = {}
+const Land := preload("res://empire/core/game/parcel_development.gd")
+const Migration := preload("res://empire/core/game/parcel_migration.gd")
+var parcel_development: Dictionary = {}
+var plot_stocks: Dictionary = {}  # Sous-ensemble localisé des stocks d’entreprise.
+var migration_error := ""
+
+
+func plot_state(pid: int) -> Dictionary:
+	return parcel_development.get(str(pid), Land.fresh())
+
+
+func plot_level(pid: int) -> int:
+	return int(plot_state(pid).level)
+
+
+func service(pid: int, kind: String) -> Dictionary:
+	return plot_state(pid).services.get(kind, {})
+
+
+func service_level(pid: int, kind: String) -> int:
+	return int(service(pid, kind).get("level", 0))
+
+
+func plot_bonus(rs: Ruleset, pid: int, kind: String, key: String) -> int:
+	return Land.bonus(rs, plot_level(pid), kind, key, service_level(pid, kind))
 
 
 func available_sites(parcel_id: int) -> int:
-	return int(parcel_tiers.get(str(parcel_id), 1))
+	return Land.sites(plot_level(parcel_id))
 
 
-func record_site_progress(b: Dictionary) -> void:
-	var pid := int(b.parcel_id)
-	if not owners.has(pid):
-		return
-	var slot := int(b.get("slot", 0))
-	var tier := mini(ACTIVITY_SLOTS, slot + 1 + int(int(b.get("level", 1)) >= SITE_UNLOCK_LEVEL))
-	if tier > available_sites(pid):
-		parcel_tiers[str(pid)] = tier
-
-
-func site_requirement(rs: Ruleset, pid: int, slot: int) -> String:
-	var label := "Premier bâtiment" if slot == 1 else "Deuxième bâtiment"
-	var reason := "%s requis au niveau %d" % [label, SITE_UNLOCK_LEVEL]
-	var previous := building_on(pid, slot - 1)
-	if not previous.is_empty():
-		reason += " · %s · niv. %d/%d" % [rs.building(str(previous.type)).name, int(previous.level), SITE_UNLOCK_LEVEL]
-	return reason
+func site_requirement(_rs: Ruleset, _pid: int, slot: int) -> String:
+	return "Niveau de parcelle %d requis" % int(Land.rules.activity_levels[slot])
 
 
 func building_on(parcel_id: int, slot: int = -1) -> Dictionary:
@@ -161,11 +163,6 @@ func team_of(building_id: int) -> Array:
 	return team
 
 
-## Niveau d'un bâtiment d'entreprise (0 = pas construit).
-func hq_level(enterprise_id: int, kind: String) -> int:
-	return int((enterprise(enterprise_id).get("hq", {}) as Dictionary).get(kind, 0))
-
-
 ## Entreprise propriétaire d'un bâtiment, ou {}.
 func enterprise_of_building(b: Dictionary) -> Dictionary:
 	return enterprise(int(b.get("enterprise_id", -1)))
@@ -200,12 +197,10 @@ static func _hq_from(h: Dictionary) -> Dictionary:
 
 ## Bâtiment d'entreprise posé sur l'emplacement `slot` de la parcelle (id du type), ou "".
 func hq_at(parcel_id: int, slot: int) -> String:
-	var eid: int = int(owners.get(parcel_id, -1))
-	var place: Dictionary = (enterprise(eid).get("hq", {}) as Dictionary).get("place", {})
-	for k in place:
-		var pd: Dictionary = place[k]
-		if int(pd["parcel"]) == parcel_id and int(pd["slot"]) == slot:
-			return str(k)
+	var services: Dictionary = plot_state(parcel_id).services
+	for kind in services:
+		if int(services[kind].slot) == slot:
+			return str(kind)
 	return ""
 
 
@@ -220,7 +215,9 @@ func to_dict() -> Dictionary:
 		"shop_receipts": shop_receipts.duplicate(),
 		"enterprises": enterprises.duplicate(true),
 		"owners": o,
-		"parcel_tiers": parcel_tiers.duplicate(),
+		"parcel_schema": 1,
+		"parcel_development": parcel_development.duplicate(true),
+		"plot_stocks": plot_stocks.duplicate(true),
 		"energy_pool": energy_pool,
 		"energy_ready": energy_ready,
 		"next_enterprise_id": next_enterprise_id,
@@ -238,6 +235,32 @@ func to_dict() -> Dictionary:
 
 static func from_dict(d: Dictionary, legacy_owner := "") -> GameState:
 	var s := GameState.new()
+	if int(d.get("parcel_schema", 0)) > 1:
+		s.migration_error = "Version des parcelles incompatible"
+		return s
+	if int(d.get("parcel_schema", 0)) == 0 and not d.get("society", {}).is_empty():
+		var converted := Migration.upgrade(d)
+		if converted.has("error"):
+			s.migration_error = str(converted.error)
+			return s
+		d = converted.data
+	if not d.get("society", {}).is_empty() and d.get("enterprises", []).size() != 1:
+		s.migration_error = "Nombre d’entreprises incompatible avec la version de la sauvegarde"
+		return s
+	for key in d.get("parcel_development", {}):
+		var plot: Dictionary = d.parcel_development[key].duplicate(true)
+		for field in ["level", "upgrade_to", "upgrade_left", "epoch"]:
+			if plot.has(field):
+				plot[field] = int(plot[field])
+		for task: Dictionary in plot.services.values():
+			for field in ["level", "upgrade_to", "upgrade_left", "slot"]:
+				task[field] = int(task[field])
+		s.parcel_development[str(key)] = plot
+	for key in d.get("plot_stocks", {}):
+		var amounts := {}
+		for product in d.plot_stocks[key]:
+			amounts[product] = int(d.plot_stocks[key][product])
+		s.plot_stocks[str(key)] = amounts
 	s.owned_skins = d.get("owned_skins", []).duplicate()
 	s.shop_receipts = d.get("shop_receipts", {}).duplicate()
 	s.empire_tokens = int(d.get("empire_tokens", 0))
@@ -249,6 +272,8 @@ static func from_dict(d: Dictionary, legacy_owner := "") -> GameState:
 	if s.has_society():
 		s.society["cash"] = int(s.society.get("cash", 0))
 		s.society["level"] = int(s.society.get("level", 1))
+		if s.society.has("plot_epoch"):
+			s.society.plot_epoch = int(s.society.plot_epoch)
 		s.society["xp"] = int(s.society.get("xp", 0))
 		if soc.has("unseen_recruits"):
 			var receipts := {}
@@ -271,12 +296,12 @@ static func from_dict(d: Dictionary, legacy_owner := "") -> GameState:
 	s.energy_ready = bool(d.get("energy_ready", false))
 	var owners_in: Dictionary = d.get("owners", {})
 	for k in owners_in:
+		if int(owners_in[k]) != s.company_id():
+			s.migration_error = "Parcelle %s : propriétaire inconnu" % k
+			return s
 		s.owners[int(k)] = int(owners_in[k])
-	for key in d.get("parcel_tiers", {}):
-		if s.owners.has(int(key)):
-			var tier := clampi(int(d.parcel_tiers[key]), 1, ACTIVITY_SLOTS)
-			if tier > 1:
-				s.parcel_tiers[str(key)] = tier
+		if not s.parcel_development.has(str(k)):
+			s.parcel_development[str(k)] = Land.fresh()
 	s.next_enterprise_id = int(d.get("next_enterprise_id", s.enterprises.size() + 1))
 	for b in d.get("buildings", []):
 		var bd: Dictionary = b
@@ -294,7 +319,7 @@ static func from_dict(d: Dictionary, legacy_owner := "") -> GameState:
 			if (ln as Dictionary).has("taken"):
 				var taken_in: Array = []
 				for t in ((ln as Dictionary)["taken"] as Array):
-					taken_in.append({"product": str((t as Dictionary)["product"]), "eid": int((t as Dictionary)["eid"]), "qty": int((t as Dictionary)["qty"])})
+					taken_in.append({"parcel": int(t.get("parcel", 0)), "product": str((t as Dictionary)["product"]), "eid": int((t as Dictionary)["eid"]), "qty": int((t as Dictionary)["qty"])})
 				line_out["taken"] = taken_in
 			var sale_in: Dictionary = (ln as Dictionary).get("sale", {})
 			if not sale_in.is_empty():
@@ -308,7 +333,7 @@ static func from_dict(d: Dictionary, legacy_owner := "") -> GameState:
 			"type": str(bd["type"]), "level": int(bd.get("level", 1)), "progress": int(bd.get("progress", 0)), "running": bool(bd.get("running", false)),
 			"lines": lines, "upgrade_to": int(bd.get("upgrade_to", 0)), "upgrade_left": int(bd.get("upgrade_left", 0)), "cycles": int(bd.get("cycles", 0))})
 		# Un bâtiment existant (travaux payés compris) conserve sa place. Seul son niveau terminé ouvre la suivante.
-		s.record_site_progress(bd)
+
 	var inv: Dictionary = d.get("inventory", {})   # ancienne sauvegarde : inventaire global
 	for k in inv:
 		s.legacy_inventory[str(k)] = int(inv[k])
@@ -362,7 +387,7 @@ static func from_dict(d: Dictionary, legacy_owner := "") -> GameState:
 static func _src_from(a: Variant) -> Array:
 	var out: Array = []
 	for x in (a as Array):
-		out.append({"eid": int((x as Dictionary)["eid"]), "qty": int((x as Dictionary)["qty"])})
+		out.append({"parcel": int(x.get("parcel", 0)), "eid": int((x as Dictionary)["eid"]), "qty": int((x as Dictionary)["qty"])})
 	return out
 
 

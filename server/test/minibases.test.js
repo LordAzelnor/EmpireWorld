@@ -20,7 +20,7 @@ test('Fonte Boa : exploitation mixte, reprise, migration et achat de la 101ᵉ p
   await svc.world.mutex.run(() => svc.world.reloadAll());
   assertOk(await player.cmd('AcquireParcel', {parcel_id:570,price_cents:157467}), 'achat de Fonte Boa');
   // Ancienne exploitation à deux activités de niveau 1, conservée pour la simulation de rendement.
-  await sql("UPDATE holdings SET extra=jsonb_set(extra,'{parcel_tiers}','{\"570\":2}'::jsonb) WHERE id=$1",[hid]);
+  await sql("UPDATE holdings SET extra=jsonb_set(extra,'{parcel_development,570,level}','4') WHERE id=$1",[hid]);
   await svc.world.mutex.run(() => svc.world.reloadAll());
   for (const [slot, type] of ['orchard','supermarket'].entries())
     assertOk(await player.cmd('BuildBuilding', { parcel_id:570, slot, building_id:type }), type);
@@ -86,9 +86,9 @@ test('Fonte Boa : exploitation mixte, reprise, migration et achat de la 101ᵉ p
   assert.equal(second.state.buildings[0].lines[0].queue.length,0);
   assertOk(await second.cmd('AssignEmployee',{employee_id:1000000,building_id:0}), 'libéré après fin hors ligne');
   await sql("UPDATE holdings SET cash_cents=1000000000000 WHERE id=$1",[hid]);
-  // Le nombre total inclut un autre entrepôt de la même société.
-  await sql("INSERT INTO enterprises (world_id, holding_id, id, name, family, hq) SELECT world_id,holding_id,2,'Magasins','commerce',hq FROM enterprises WHERE holding_id=$1 AND id=1", [hid]);
-  await sql("INSERT INTO parcel_owners (world_id,parcel_id,holding_id,enterprise_id) SELECT 1,parcel_id,$1,2 FROM world_parcels WHERE world_id=1 AND parcel_id<>570 ORDER BY parcel_id LIMIT 99", [hid]);
+  // Les 100 parcelles du patrimoine partagent l'identifiant de fondation.
+  const ownerId = second.state.enterprises[0].id;
+  await sql("INSERT INTO parcel_owners (world_id,parcel_id,holding_id,enterprise_id) SELECT 1,parcel_id,$1,$2 FROM world_parcels WHERE world_id=1 AND parcel_id<>570 ORDER BY parcel_id LIMIT 99", [hid,ownerId]);
   await svc.world.mutex.run(() => svc.world.reloadAll());
   await player.sync();
   const owned = Object.keys(player.state.owners).map(Number);
@@ -109,13 +109,13 @@ test('Fonte Boa : exploitation mixte, reprise, migration et achat de la 101ᵉ p
   await player.sync();
   assert.equal(Object.keys(player.state.owners).length,101);
   assert.equal(player.cash,before-offers[winner].price_cents);
-  assert.equal(player.state.owners[offers[winner].parcel_id],winner+1);
+  assert.equal(player.state.owners[offers[winner].parcel_id],ownerId);
   const other=1-winner;
   const repriced=await parcelOffers(godot.port,['agriculture','commerce'][other],1,Object.keys(player.state.owners).map(Number),101);
   assert.equal(repriced.ids[0],offers[other].parcel_id);
   assertOk(await player.cmd('AcquireParcel',{parcel_id:repriced.ids[0],price_cents:repriced.prices[0],rank:102}),'acceptation du nouveau rang');
   await player.sync();
-  assert.equal(player.state.owners[repriced.ids[0]],other+1);
+  assert.equal(player.state.owners[repriced.ids[0]],ownerId);
   assert.equal(player.cash,before-offers[winner].price_cents-repriced.prices[0]);
   const next = await parcelOffers(godot.port,'agriculture',1,Object.keys(player.state.owners).map(Number),102);
   await sql('UPDATE holdings SET cash_cents=1 WHERE id=$1',[hid]);

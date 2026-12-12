@@ -45,12 +45,7 @@ static func totals(state: GameState) -> Dictionary:
 
 ## Entreprise qui reçoit un produit sans destination explicite : celle de sa famille, sinon la plus ancienne, sinon 0.
 static func default_enterprise(rs: Ruleset, state: GameState, pid: String) -> int:
-	var fam: String = rs.product_family(pid)
-	if fam != "":
-		var e: int = state.enterprise_for_families(fam, "")
-		if e >= 0:
-			return e
-	return oldest_enterprise(state)
+	return maxi(state.company_id(), 0)
 
 
 static func oldest_enterprise(state: GameState) -> int:
@@ -63,66 +58,110 @@ static func oldest_enterprise(state: GameState) -> int:
 
 
 static func capacity(rs: Ruleset, state: GameState, eid: int) -> int:
-	return rs.warehouse_capacity(state.hq_level(eid, "warehouse"))
+	var parcels := state.parcels_of(eid)
+	var cap := 0
+	for plot in parcels:
+		cap += plot_capacity(rs, state, int(plot))
+	return cap if not parcels.is_empty() else rs.warehouse_capacity(0)
 
 
-## Place libre pour un produit dans l'entrepôt d'une entreprise (capacité par produit).
-static func room(rs: Ruleset, state: GameState, eid: int, pid: String) -> int:
-	return maxi(capacity(rs, state, eid) - in_enterprise(state, eid, pid), 0)
+static func plot_capacity(rs: Ruleset, state: GameState, plot: int) -> int:
+	return GameState.Land.capacity(rs, state.plot_level(plot), state.service_level(plot, "warehouse"))
+
+
+static func in_plot(state: GameState, plot: int, product: String) -> int:
+	return int(state.plot_stocks.get(str(plot), {}).get(product, 0))
+
+
+static func room(rs: Ruleset, state: GameState, eid: int, pid: String, plot := 0) -> int:
+	var company_room := maxi(capacity(rs, state, eid) - in_enterprise(state, eid, pid), 0)
+	if plot > 0:
+		return mini(company_room, maxi(plot_capacity(rs, state, plot) - in_plot(state, plot, pid), 0))
+	return company_room
 
 
 ## Crédit brut (sans contrôle de capacité) ; ne fait rien pour une quantité nulle ou négative.
-static func deposit(state: GameState, eid: int, pid: String, qty: int) -> void:
+static func deposit(state: GameState, eid: int, pid: String, qty: int, plot := 0) -> void:
 	if qty <= 0:
 		return
 	var inv: Dictionary = state.stocks.get(eid, {})
 	inv[pid] = int(inv.get(pid, 0)) + qty
 	state.stocks[eid] = inv
+	if plot > 0 and int(state.owners.get(plot, -1)) == eid:
+		var local: Dictionary = state.plot_stocks.get(str(plot), {})
+		local[pid] = int(local.get(pid, 0)) + qty
+		state.plot_stocks[str(plot)] = local
 
 
 ## Crédit à la destination par défaut du produit.
 static func give(rs: Ruleset, state: GameState, pid: String, qty: int) -> void:
-	deposit(state, default_enterprise(rs, state, pid), pid, qty)
+	var eid := default_enterprise(rs, state, pid)
+	var remaining := qty
+	var parcels := state.parcels_of(eid)
+	parcels.sort()
+	for plot in parcels:
+		var n := mini(remaining, room(rs, state, eid, pid, int(plot)))
+		deposit(state, eid, pid, n, int(plot))
+		remaining -= n
+		if remaining <= 0:
+			return
+	deposit(state, eid, pid, remaining)
 
 
 ## Prélève `qty` unités (tout ou rien). Renvoie la provenance [{eid, qty}] ; [] si impossible.
-static func take(state: GameState, pid: String, qty: int, prefer_eid: int = -1) -> Array:
+static func sources(state: GameState, pid: String, qty: int, prefer_eid := -1, plot := 0) -> Array:
 	if qty <= 0 or total(state, pid) < qty:
 		return []
-	var order: Array = []
-	if state.stocks.has(prefer_eid):
-		order.append(prefer_eid)
-	var ids: Array = state.stocks.keys()
-	ids.sort()
-	for eid in ids:
-		if int(eid) != prefer_eid:
-			order.append(int(eid))
-	var left: int = qty
-	var src: Array = []
-	for eid in order:
-		if left <= 0:
-			break
-		var have: int = in_enterprise(state, int(eid), pid)
-		var t: int = mini(have, left)
-		if t <= 0:
-			continue
-		var inv: Dictionary = state.stocks[eid]
-		if have - t <= 0:
-			inv.erase(pid)
-		else:
-			inv[pid] = have - t
-		src.append({"eid": int(eid), "qty": t})
-		left -= t
-	return src
+	var eids := state.stocks.keys()
+	eids.sort()
+	if eids.has(prefer_eid):
+		eids.erase(prefer_eid)
+		eids.push_front(prefer_eid)
+	var result := []
+	var left := qty
+	for eid in eids:
+		var parcels := state.parcels_of(int(eid))
+		parcels.sort()
+		if parcels.has(plot):
+			parcels.erase(plot)
+			parcels.push_front(plot)
+		var residual := in_enterprise(state, int(eid), pid)
+		for p in parcels:
+			var have := in_plot(state, int(p), pid)
+			residual -= have
+			var n := mini(left, have)
+			if n > 0:
+				result.append({"eid": int(eid), "parcel": int(p), "qty": n})
+				left -= n
+		var n := mini(left, residual)
+		if n > 0:
+			result.append({"eid": int(eid), "parcel": 0, "qty": n})
+			left -= n
+	return result if left == 0 else []
+
+
+static func take(state: GameState, pid: String, qty: int, prefer_eid := -1, plot := 0) -> Array:
+	var result := sources(state, pid, qty, prefer_eid, plot)
+	for row: Dictionary in result:
+		_subtract(state.stocks[int(row.eid)], pid, int(row.qty))
+		if int(row.parcel) > 0:
+			_subtract(state.plot_stocks[str(row.parcel)], pid, int(row.qty))
+	return result
+
+
+static func _subtract(inv: Dictionary, product: String, n: int) -> void:
+	inv[product] = int(inv[product]) - n
+	if int(inv[product]) == 0:
+		inv.erase(product)
 
 
 ## Restitue une provenance (annulation, expiration, remboursement) à ses entrepôts d'origine.
 static func give_back(rs: Ruleset, state: GameState, pid: String, src: Array, fallback_qty: int = 0) -> void:
 	if src.is_empty():
-		give(rs, state, pid, fallback_qty)   # ancienne réservation sans provenance
+		deposit(state, default_enterprise(rs, state, pid), pid, fallback_qty)   # ancienne réservation sans provenance
 		return
 	for s in src:
-		deposit(state, int((s as Dictionary)["eid"]), pid, int((s as Dictionary)["qty"]))
+		deposit(state, int((s as Dictionary)["eid"]), pid, int((s as Dictionary)["qty"]), int(s.get("parcel", 0)))
 
 
 ## Réduit une provenance de `units` unités consommées (dans l'ordre de prélèvement) ; renvoie la provenance mise à jour.
@@ -173,12 +212,14 @@ static func migrate_inventory(rs: Ruleset, state: GameState) -> void:
 	for pid in ids:
 		var q: int = int(state.legacy_inventory[pid])
 		if q > 0:
-			give(rs, state, str(pid), q)
+			deposit(state, default_enterprise(rs, state, pid), str(pid), q)
 	state.legacy_inventory.clear()
 
 
 ## Outil de test / de capture : fixe le total d'un produit (retire tout, puis crédite la destination par défaut).
 static func set_total(rs: Ruleset, state: GameState, pid: String, qty: int) -> void:
+	for inv: Dictionary in state.plot_stocks.values():
+		inv.erase(pid)
 	for eid in state.stocks:
 		(state.stocks[eid] as Dictionary).erase(pid)
 	give(rs, state, pid, qty)

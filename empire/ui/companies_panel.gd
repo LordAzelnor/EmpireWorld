@@ -146,7 +146,7 @@ func _build_management() -> void:
 	var serif := FontVariation.new()
 	serif.base_font = ScreenModal.PLAYFAIR
 	serif.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): 650}
-	top.add_child(S.label("Entreprises", 25, ScreenModal.TEXT, serif))
+	top.add_child(S.label("Entreprise", 25, ScreenModal.TEXT, serif))
 	var tabs := S.panel(ScreenModal.CARD, ScreenModal.LINE, 6, 3, 3)
 	tabs.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	top.add_child(tabs)
@@ -154,7 +154,7 @@ func _build_management() -> void:
 	tabs.add_child(switches)
 	var group := ButtonGroup.new()
 	for key: String in ["companies", "employees"]:
-		var b := S.button("Entreprises" if key == "companies" else "Employés", tab_requested.emit.bind(key), "tab")
+		var b := S.button("Entreprise" if key == "companies" else "Employés", tab_requested.emit.bind(key), "tab")
 		b.toggle_mode = true
 		b.button_group = group
 		_tabs[key] = b
@@ -241,7 +241,7 @@ func refresh(info: Dictionary) -> void:
 		c.queue_free()
 	_focus_nodes.clear()
 	if not finance:
-		_box.add_child(S.label("Mes entreprises", 15, ScreenModal.TEXT, ScreenModal.POPPINS_SEMI))
+		_box.add_child(S.label("Mon entreprise", 15, ScreenModal.TEXT, ScreenModal.POPPINS_SEMI))
 		if info.get("enterprises", []).is_empty():
 			_box.add_child(S.label("Aucune entreprise.", 12, ScreenModal.SOFT))
 	for e in info.get("enterprises", []):

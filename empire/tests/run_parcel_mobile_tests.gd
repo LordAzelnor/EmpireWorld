@@ -259,7 +259,7 @@ func _run() -> void:
 	authority.state.society.level = 15
 	authority.state.society.cash = 3000000
 	for p: Dictionary in authority.world().parcels:
-		if p.biome_key == "rainforest" and game._acquire_action(authority._rs, authority.state, p).action == "acquire":
+		if p.biome_key == "rainforest" and "agriculture" in [p.family, p.family2] and game._acquire_action(authority._rs, authority.state, p).action == "acquire":
 			if free_id < 0 or str(p.name).begins_with("Équateur ·"):
 				free_id = p.id
 			if free_id == p.id and str(p.name).begins_with("Équateur · Forêt au nord"):
@@ -325,7 +325,7 @@ func _run() -> void:
 	await create_timer(2.7).timeout
 	var scene := v._scene
 	await tap(scene, site(scene, 0))
-	check(scene._inspected_slot == 0 and scene._outline.visible and scene._open_button.visible and not v._sheet_open, "premier toucher et silhouette")
+	check(scene._inspected_slot == 0 and scene._outline.visible and v._sheet_open and v.section == "building_card", "premier toucher et silhouette")
 	check(v._mobile._progress.visible, "progression réelle visible")
 	layout(v)
 	await capture("batiment-selectionne")
@@ -342,22 +342,25 @@ func _run() -> void:
 	check(not v._sheet_open and scene._inspected_slot == 0, "croix conserve la sélection")
 	await tap(scene, site(scene, 1))
 	check(game._hud._toast_label.text == authority.state.site_requirement(authority._rs,free_id,1), "premier cadenas")
+	await close_sheet(v)
 	field.level = 7
-	authority.state.record_site_progress(field)
+	authority.state.parcel_development[str(free_id)].level = 4
 	command("BuildBuilding", {"parcel_id":free_id, "building_id":"supermarket", "slot":1})
 	var eid := int(field.enterprise_id)
-	StockRules.deposit(authority.state, eid, "wheat", StockRules.room(authority._rs, authority.state, eid, "wheat"))
+	StockRules.deposit(authority.state, eid, "wheat", StockRules.room(authority._rs, authority.state, eid, "wheat", free_id), free_id)
 	authority.advance(2)
 	v.refresh(game._parcel_view_info(authority.state, free_id, 0))
 	await settle()
 	await tap(scene, site(scene, 1))
-	check(v._info.activity_slot == 1 and scene._inspected_slot == 1 and not v._sheet_open, "sélection du supermarché")
+	check(v._info.activity_slot == 1 and scene._inspected_slot == 1 and v.section == "building_card" and v._sheet_open, "sélection du supermarché")
+	await close_sheet(v)
 	await tap(scene, site(scene, 0))
 	check(v._info.activity_slot == 0 and scene._inspected_slot == 0, "déplacement de la sélection au champ")
 	check(v._mobile._action == "stock" and v._mobile._status.text.contains("Voir le stock"), "priorité au stock réel")
 	check(game._hud._nav_buttons.size() == 6, "six destinations de la parcelle achetée")
+	await close_sheet(v)
 	await details(v)
-	var bubble := scene._open_button.get_rect().get_center()
+	var bubble := site(scene, 0)
 	touch(scene, bubble, true)
 	var end := bubble + Vector2(UiTheme.sp(24), UiTheme.sp(8))
 	var drag := InputEventScreenDrag.new()
@@ -365,26 +368,33 @@ func _run() -> void:
 	root.push_input(drag)
 	touch(scene, end, false)
 	await settle()
-	check(not v._sheet_open and scene._inspected_slot == 0, "glisser sur Ouvrir conserve la sélection")
-	await tap(scene, scene._open_button.get_rect().get_center())
+	check(not v._sheet_open and scene._inspected_slot == 0, "glisser sur le bâtiment conserve la sélection")
+	await tap(scene, site(scene, 0))
+	await click(v._footer.get_child(0))
 	check(v._sheet_open and v.section == "production" and v._view == "prod", "Ouvrir affiche la gestion")
 	check(v._use_screen() and v._screen.visible, "la gestion de production s'ouvre en fenêtre plein écran")
 	var panel_rect: Rect2 = v._screen._panel.get_global_rect()
-	check(panel_rect.size.x >= v.size.x * 0.95 and panel_rect.size.y >= v.size.y * 0.95 and UiTheme.safe_rect(v.size).encloses(panel_rect), "fenêtre de production : presque tout l'écran, marge régulière")
-	check(absf((panel_rect.position.x - 0.0) - (v.size.x - panel_rect.end.x)) < 3.0 and absf(panel_rect.position.y - (v.size.y - panel_rect.end.y)) < 3.0, "fenêtre de production centrée")
+	var expected := UiTheme.modal_rect(v._screen.size)
+	check(panel_rect.is_equal_approx(expected), "dimensions natives de la fenêtre de production")
 	check(v._screen.body.find_children("Line*", "PanelContainer", true, false).size() == authority._rs.building_lines(authority._rs.building_max_level()), "une carte par ligne de production, débloquée ou non")
 	for tab_name in ["Stock et vente", "Vue des flux", "Production"]:
 		await click(sheet_tab(v, tab_name))
 		check(v._section_title.text == tab_name, "onglet de gestion · " + tab_name)
 	game._go_back()
 	await settle()
+	if v._sheet_open:
+		await close_sheet(v)
 	await tap(scene, site(scene, 2))
 	check(game._hud._toast_label.text == authority.state.site_requirement(authority._rs,free_id,2), "deuxième cadenas et bâtiment requis au niveau 7")
+	await close_sheet(v)
 	await click(v._mobile._primary)
 	check(v._sheet_open and v._view == "sale" and v._prod == "wheat", "stock du produit du champ")
 	game._go_back()
 	await settle()
-	check(not v._sheet_open and v._scene == scene and scene._inspected_slot == 0 and scene._open_button.visible, "retour du stock sur le bâtiment sélectionné")
+	check(v._prod.is_empty(), "retour à la liste des produits")
+	game._go_back()
+	await settle()
+	check(not v._sheet_open and v._scene == scene and scene._inspected_slot == 0 and scene._outline.visible, "retour du stock sur le bâtiment sélectionné")
 	await click(game._hud._nav_buttons["p:parcels"])
 	var listing: Dictionary = game._parcel_view_info(authority.state, free_id, 0)
 	listing.parcels[0].title = "Équateur · Forêt au nord (3.88°N, 21.38°E) · n° 1774"
@@ -434,7 +444,7 @@ func _run() -> void:
 	check_width(game._panel._box, game._panel._scroll.get_global_rect())
 	game._open_panel("employees")
 	await settle()
-	check_width(game._panel._employees, game._panel._scroll.get_global_rect())
+	check_width(game._emp_panel._box, game._panel._scroll.get_global_rect())
 	var train := button_named(game._emp_panel, "Former")
 	if train:
 		game._panel._scroll.ensure_control_visible(train)

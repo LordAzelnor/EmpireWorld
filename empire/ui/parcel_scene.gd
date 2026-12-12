@@ -16,9 +16,7 @@ const SITE_SCALE := 0.53
 const MODEL_ANCHOR := Vector2(400, 227)
 var _sites: Array = []
 var _inspected_slot := -1
-var _open_button := Button.new()
 var _outline := Sprite2D.new()
-var _bubble_face := Label.new()
 var _pin := StyleBoxFlat.new()
 var _zoom := 1.0
 var _pan := Vector2.ZERO
@@ -42,13 +40,7 @@ var _elapsed := 0.0
 var _pid := -1
 var _built := false
 var _hover := ""
-var mobile_landscape := false:
-	set(value):
-		mobile_landscape = value
-		_bubble_face.visible = value
-		_open_button.flat = value
-		_open_button.text = "" if value else "Ouvrir"
-		_open_button.custom_minimum_size = Vector2(UiTheme.sp(70) if value else 0, UiTheme.tap())
+var mobile_landscape := false
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -64,33 +56,6 @@ func _init() -> void:
 	_pin.border_color = Color("#d5d6b7")
 	_pin.set_border_width_all(1)
 	_pin.set_corner_radius_all(5)
-	_open_button.text = "Ouvrir"
-	_open_button.accessibility_name = "Ouvrir le bâtiment sélectionné"
-	UiTheme.atlas_button(_open_button, "primary", UiTheme.tap(), UiTheme.fs(20, 12))
-	# Le même gestionnaire de relâchement distingue un toucher d'un glissé sur la bulle.
-	_open_button.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_open_button.pressed.connect(_open_selected)
-	add_child(_open_button)
-	_bubble_face.text = "Ouvrir"
-	_bubble_face.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_bubble_face.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_bubble_face.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_bubble_face.add_theme_font_override("font", UiTheme.bold_font())
-	_bubble_face.add_theme_font_size_override("font_size", UiTheme.sp(13))
-	_bubble_face.add_theme_color_override("font_color", Color("#253343"))
-	var gold := UiTheme.a_box(Color("#ffe0a2"), Color("#ffe6af"), 0, 4, UiTheme.sp(9))
-	_bubble_face.add_theme_stylebox_override("normal", gold)
-	_open_button.add_child(_bubble_face)
-	_bubble_face.set_anchors_and_offsets_preset(PRESET_FULL_RECT, PRESET_MODE_MINSIZE, UiTheme.sp(3))
-	_bubble_face.offset_top = UiTheme.sp(7)
-	_bubble_face.offset_bottom = -UiTheme.sp(7)
-	var pointer := Polygon2D.new()
-	var k := UiTheme.design_k()
-	pointer.polygon = PackedVector2Array([Vector2(23, 28)*k, Vector2(33, 28)*k, Vector2(28, 35)*k])
-	pointer.color = gold.bg_color
-	_bubble_face.add_child(pointer)
-	_bubble_face.hide()
-	_open_button.hide()
 	resized.connect(_view_changed)
 
 func _ready() -> void:
@@ -227,6 +192,10 @@ func _spot(pos: Vector2) -> String:
 			if Rect2(PAD_CENTERS[i] - Vector2(40, 23), Vector2(80, 46)).has_point(p):
 				return "hq:%d" % i
 	if not _sites.is_empty():
+		# La base visible d’un site reste sélectionnable sous le toit d’un voisin.
+		for i in _sites.size():
+			if Rect2(site_center(i) - Vector2(30, 13), Vector2(60, 26)).has_point(p):
+				return "activity:%d" % i
 		for i in range(_sites.size() - 1, -1, -1):
 			var center := site_center(i)
 			var factor := _site_scale() / SITE_SCALE if _sites[i].tex != null else 1.0
@@ -262,46 +231,38 @@ func select_site(slot: int) -> void:
 		site_selected.emit(slot)
 
 
-func _open_selected() -> void:
-	if _open_button.visible:
-		spot_pressed.emit("activity:%d" % _inspected_slot)
+func site_image(slot: int) -> Texture2D:
+	if slot < 0 or slot >= _sites.size() or _sites[slot].tex == null:
+		return null
+	var image := AtlasTexture.new()
+	image.atlas = _sites[slot].tex
+	image.region = _sites[slot].frame
+	return image
 
 
 func _view_changed() -> void:
 	var extent := BOARD.size * _scale_factor()
 	var limit := (extent - size).max(Vector2.ZERO) * 0.5 + size * 0.22
 	_pan = _pan.clamp(-limit, limit)
-	_open_button.visible = _inspected_slot >= 0 and _inspected_slot < _sites.size() and _sites[_inspected_slot].occupied
-	_outline.visible = mobile_landscape and _open_button.visible and _sites[_inspected_slot].tex != null
-	if _open_button.visible:
-		_open_button.accessibility_name = "Ouvrir · " + str(_sites[_inspected_slot].name)
-		_open_button.reset_size()
-		var anchor := _origin() + site_center(_inspected_slot) * _scale_factor()
-		var offset := Vector2(32 * _scale_factor(), -_open_button.size.y - 20 * _scale_factor())
-		if mobile_landscape:
-			offset = Vector2(-_open_button.size.x * 0.21, -_open_button.size.y - 52 * _scale_factor())
-		if _outline.visible:
-			var site: Dictionary = _sites[_inspected_slot]
-			var scale_art := _scale_factor() * _site_scale()
-			_outline.texture = site.tex
-			_outline.region_rect = site.frame
-			_outline.scale = BUILDING.size / FRAME * scale_art
-			_outline.position = anchor + (BUILDING.get_center() - MODEL_ANCHOR) * scale_art
-		_open_button.position = (anchor + offset).clamp(Vector2.ZERO, (size - _open_button.size).max(Vector2.ZERO))
+	_outline.visible = _inspected_slot >= 0 and _inspected_slot < _sites.size() and _sites[_inspected_slot].tex != null
+	if _outline.visible:
+		var site: Dictionary = _sites[_inspected_slot]
+		var scale_art := _scale_factor() * _site_scale()
+		_outline.texture = site.tex
+		_outline.region_rect = site.frame
+		_outline.scale = BUILDING.size / FRAME * scale_art
+		_outline.position = _origin() + site_center(_inspected_slot) * _scale_factor() + (BUILDING.get_center() - MODEL_ANCHOR) * scale_art
 	queue_redraw()
 
 
 func _tap_at(point: Vector2) -> void:
-	if _open_button.visible and _open_button.get_rect().has_point(point):
-		_open_selected()
-		return
 	var spot := _spot(point)
 	if spot.begins_with("activity:"):
 		var slot := int(spot.get_slice(":", 1))
 		if _sites[slot].occupied:
 			select_site(slot)
 			return
-	if spot == "" or not mobile_landscape:
+	if spot == "":
 		select_site(-1)
 	if not spot.is_empty():
 		spot_pressed.emit(spot)

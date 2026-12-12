@@ -27,6 +27,7 @@ var _busy: bool = false
 
 static func reason_text(code: String) -> String:
 	match code:
+		"protocol_incompatible": return "Mise à jour nécessaire pour rejoindre cette version du monde."
 		"atlas_incompatible": return "Le client et le serveur utilisent des atlas différents. Vérifie la version du monde."
 		"server_unreachable": return "Serveur injoignable. Vérifie ta connexion puis réessaie."
 		"bad_credentials": return "Pseudo ou mot de passe incorrect."

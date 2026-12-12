@@ -96,6 +96,9 @@ func login(p_username: String, password: String, create: bool = false, registrat
 		last_error = "server_unreachable"
 		return {"ok": false, "error": last_error}
 	var wj: Dictionary = w["json"]
+	if int(wj.get("protocol", 0)) != 2:
+		last_error = "protocol_incompatible"
+		return {"ok": false, "error": last_error}
 	if not _accept_atlas(wj):
 		last_error = "atlas_incompatible"
 		return {"ok": false, "error": last_error}
@@ -201,6 +204,9 @@ func resume(p_username: String, p_token: String) -> Dictionary:
 		last_error = "server_unreachable"
 		return {"ok": false, "error": last_error}
 	var wj: Dictionary = w["json"]
+	if int(wj.get("protocol", 0)) != 2:
+		last_error = "protocol_incompatible"
+		return {"ok": false, "error": last_error}
 	if not _accept_atlas(wj):
 		last_error = "atlas_incompatible"
 		return {"ok": false, "error": last_error}
@@ -338,7 +344,7 @@ func _run_queue() -> void:
 func _deliver(command: GameCommand) -> CommandResult:
 	var attempt: int = 0
 	while not _disposed:
-		var body: Dictionary = {"command_id": command.command_id, "type": command.type, "payload": command.payload}
+		var body: Dictionary = {"protocol": 2, "command_id": command.command_id, "type": command.type, "payload": command.payload}
 		var r: Dictionary = await net.request(HTTPClient.METHOD_POST, "/v1/commands", body, token)
 		if not bool(r["net_error"]):
 			var st: int = int(r["status"])

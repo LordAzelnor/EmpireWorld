@@ -54,16 +54,20 @@ func ensure_holding(hid: int) -> LocalAuthority:
 
 
 ## Installe une société lue en base (démarrage ou reprise après redémarrage de ce processus).
-func load_holding(rows: Dictionary) -> void:
+func load_holding(rows: Dictionary) -> String:
 	var hid: int = int(rows["holding_id"])
+	var restored := HoldingCodec.from_rows(rows)
+	if not restored.migration_error.is_empty():
+		return restored.migration_error
 	var a: LocalAuthority = ensure_holding(hid)
-	a.state = HoldingCodec.from_rows(rows)
-	a.restore_activity_sites()
+	a.state = restored
+	a.restore_holding()
 	a.purge_npc_employees()
 	a.state.world_owners = owners_all
 	if not a.state.has_society():
 		a.state.tick = tick
 	_rebuild_owners()
+	return ""
 
 
 func set_tick(t: int) -> void:
@@ -422,6 +426,14 @@ func deadlines_of(hid: int) -> Array:
 			var left: int = maxi(ProductionRules.unit_work(recipe) - int(line.get("acc", 0)), 0)
 			var budget: int = maxi(ProductionRules.hour_budget(mult), 1)
 			out.append({"kind": "production_unit", "ref": "b%d:l%d" % [int(b["id"]), li], "due_tick": st.tick + maxi((left + budget - 1) / budget, 1)})
+	for key in st.parcel_development:
+		var plot := st.plot_state(int(key))
+		if int(plot.upgrade_to) > 0:
+			out.append({"kind":"parcel_upgrade", "ref":"p%s" % key, "due_tick":st.tick + int(plot.upgrade_left)})
+		for kind in plot.services:
+			var service: Dictionary = plot.services[kind]
+			if int(service.upgrade_to) > 0:
+				out.append({"kind":"service_upgrade", "ref":"p%s:%s" % [key,kind], "due_tick":st.tick + int(service.upgrade_left)})
 	for l in st.listings:
 		var ld: Dictionary = l
 		if str(ld["seller"]) == "player":

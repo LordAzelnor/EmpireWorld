@@ -34,10 +34,12 @@ test('boutique en ligne : achat en jetons unique, rejeu après redémarrage et i
     }
 
     // Compte de recette possédant déjà le skin EW-027 et un chantier du siège.
+    assertOk(await buyer.cmd('AcquireParcel', {parcel_id:46,rank:1,price_cents:71493}));
     await rawQuery(db.url, "UPDATE holdings SET extra = extra || $1::jsonb WHERE id = $2",
       [JSON.stringify({ empire_tokens: 120, owned_skins: ['atelier_art_deco'] }), buyer.holdingId]);
-    await rawQuery(db.url, "UPDATE enterprises SET hq = hq || $1::jsonb WHERE holding_id = $2",
-      [JSON.stringify({upgrade_kind: 'warehouse', upgrade_left: 23, upgrade_to: 2}), buyer.holdingId]);
+    const plotId = 46;
+    await rawQuery(db.url, "UPDATE holdings SET extra=jsonb_set(jsonb_set(extra,'{parcel_development,46,level}','3'),'{parcel_development,46,services,warehouse}',$1::jsonb) WHERE id=$2",
+      [JSON.stringify({slot:0, level:1, upgrade_left:23, upgrade_to:2}), buyer.holdingId]);
     await restart();
     buyer = await login('boutiquetest');
     const initialTeam = buyer.state.employees.length;
@@ -58,8 +60,7 @@ test('boutique en ligne : achat en jetons unique, rejeu après redémarrage et i
     const conversion = {offer_id: 'ducats_1000', rewards: [{type: 'ducats', qty: 1000}], price: 25,
       after_tokens: 20, after_cash: initialCash + 100000};
     assertOk(await buyer.cmd('BuyPremiumOffer', conversion));
-    const enterpriseId = buyer.state.enterprises[0].id;
-    const boost = {target: {kind:'hq', id:enterpriseId, level:2, hq_kind:'warehouse'}, mode:'finish',
+    const boost = {target: {kind:'hq', epoch:buyer.state.parcel_development[plotId].epoch, id:plotId, level:2, hq_kind:'warehouse'}, mode:'finish',
       finished:true, units:0, after_ms:0, price:5, after_tokens:15};
     const boostId = newId();
     const completion = await buyer.cmd('AccelerateTask', boost, boostId);
@@ -74,7 +75,7 @@ test('boutique en ligne : achat en jetons unique, rejeu après redémarrage et i
     assert.equal((await buyer.cmd('AccelerateTask', boost, boostId)).replayed, true);
     assert.equal(buyer.state.empire_tokens, 15);
     assert.equal(buyer.cash, initialCash + 100000);
-    assert.equal(buyer.state.enterprises[0].hq.warehouse, 2);
+    assert.equal(buyer.state.parcel_development[plotId].services.warehouse.level, 2);
     assert.equal(buyer.state.employees.length, initialTeam + 3);
     for (const emp of recruits) {
       assert.equal(buyer.state.employees.find(e => e.id === emp.id)?.name, emp.name);

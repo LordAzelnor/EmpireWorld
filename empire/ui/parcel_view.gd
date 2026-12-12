@@ -9,6 +9,7 @@ signal activity_picked(slot: int)
 signal activity_selected(slot: int)
 signal build_pressed(building_id: String)
 signal upgrade_pressed()
+signal parcel_upgrade_pressed()
 signal assign_pressed(employee_id: int, line: int)
 signal unassign_pressed(employee_id: int)
 signal boost_requested(target: Dictionary)
@@ -69,6 +70,9 @@ const MobileOverview := preload("res://empire/ui/parcel_mobile_overview.gd")
 var _mobile: MobileOverview
 var _shade := ColorRect.new()
 var _close_sheet: Button
+var _footer := VBoxContainer.new()
+var _estimate_units := 100
+var _from_building_card := false
 var _sheet_open := false
 var _show_other_activities := false
 var _expanded_stats := {"Ce bâtiment": true}
@@ -132,11 +136,12 @@ func _init() -> void:
 	_scene.custom_minimum_size = Vector2(560, 300)
 	_scene.spot_pressed.connect(_on_spot)
 	_scene.site_selected.connect(func(slot: int) -> void:
-		if mobile_landscape() and slot != _info.get("activity_slot", -1):
+		if slot != int(_info.get("activity_slot", -1)):
 			_sel_line = 0
 			_view = "prod"
 			_prod = ""
-			activity_selected.emit(slot))
+		activity_selected.emit(slot)
+		set_section("building_card"))
 	_left.add_child(_scene)
 	_status_box = VBoxContainer.new()
 	_status_box.add_theme_constant_override("separation", 4)
@@ -162,6 +167,7 @@ func _init() -> void:
 	rv.add_theme_constant_override("separation", 10)
 	rpanel.add_child(rv)
 	_section_title = UiTheme.a_label("", _s(11 if _compact else 20), UiTheme.A_ACTION, true)
+	_section_title.clip_text = true
 	_section_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	var heading := HBoxContainer.new()
 	rv.add_child(heading)
@@ -192,6 +198,7 @@ func _init() -> void:
 	_right.add_theme_constant_override("separation", 10)
 	rpad.add_child(_right)
 	_help_slot = VBoxContainer.new()
+	rv.add_child(_footer)
 	rv.add_child(_help_slot)
 	UiTheme.mobile_fit(rv, 1.0)   # téléphone : plancher de lisibilité et cibles tactiles pour les sections encore en tailles de bureau
 	resized.connect(_layout)
@@ -241,7 +248,8 @@ func _layout() -> void:
 		_section_title.add_theme_font_override("font", MobileOverview.SERIF)
 		_section_title.add_theme_font_size_override("font_size", UiTheme.sp(21))
 	else:
-		_sheet_open = false
+		if was_mobile:
+			_sheet_open = false
 		_margin.add_theme_constant_override("margin_left", 30)
 		_margin.add_theme_constant_override("margin_right", 30)
 		_layout_regular()
@@ -313,6 +321,9 @@ func _attach_scroll(parent: Control) -> void:
 
 
 func _close_mobile_sheet() -> void:
+	if _from_building_card and section == "production":
+		set_section("building_card")
+		return
 	if not mobile_landscape() and not _sheet_open:
 		_back_to_products()
 		return
@@ -361,6 +372,7 @@ func open_activity() -> void:
 ## Sections : production, team, upgrade, stats, parcels (bâtiment construit) ; build, stats, parcels (terrain nu
 ## possédé) ; zone, parcels (parcelle libre).
 func set_section(id: String) -> void:
+	_from_building_card = false
 	_sheet_open = mobile_landscape() or id == "production"
 	_hist.clear()
 	_return_line = -1
@@ -474,6 +486,8 @@ func _render() -> void:
 	_clear(_tags)
 	_clear(_status_box)
 	_clear(_right)
+	_clear(_footer)
+	_footer.visible = section == "building_card"
 	var i: Dictionary = _info
 	var built: bool = bool(i["built"])
 	var owned: bool = bool(i.get("owned", true))
@@ -481,11 +495,11 @@ func _render() -> void:
 	if not owned:
 		allowed = ["zone", "parcels"]
 	elif not built:
-		allowed = ["build", "stats", "parcels"]
+		allowed = ["build", "stats", "parcels", "upgrade"]
 		if i.has("hq_pads"):
 			allowed.append_array(["hq", "hqbuild"])
 	else:
-		allowed = ["production", "team", "upgrade", "stats", "parcels", "hq", "hqbuild"]
+		allowed = ["production", "building_card", "building_upgrade", "team", "upgrade", "stats", "parcels", "hq", "hqbuild"]
 	if mobile_landscape():
 		allowed.append("details")
 	if not allowed.has(section):
@@ -523,6 +537,7 @@ func _render_terrain(i: Dictionary, owned: bool, built: bool) -> void:
 	tags.add_child(UiTheme.chip(str(i["biome"]), i["biome_color"], UiTheme.fs(18,9)))
 	tags.add_child(UiTheme.chip(str(i["region"]), UiTheme.NAVY_LIGHT, UiTheme.fs(18,9)))
 	if owned and i.has("sites"):
+		tags.add_child(_abtn("Parcelle · niv. %d" % i.plot_level, "secondary", set_section.bind("upgrade")))
 		var sites := HBoxContainer.new()
 		_status_box.add_child(sites)
 		for index in GameState.ACTIVITY_SLOTS:
@@ -530,11 +545,22 @@ func _render_terrain(i: Dictionary, owned: bool, built: bool) -> void:
 			var btn := _abtn("Activité %d" % (index + 1), "primary" if index == i.activity_slot else "secondary", func() -> void: _pick_site(index))
 			btn.tooltip_text = str(site.get("name", "Construire")) if site.open else str(site.requirement)
 			if not site.open:
-				btn.text = "Act. %d · niv. 7" % (index + 1)
+				btn.text = "Act. %d · niv. %d" % [index + 1, GameState.Land.rules.activity_levels[index]]
+			if site.has("id"):
+				btn.icon = _scene.site_image(index)
+				btn.expand_icon = true
+				btn.text = "%s\nActivité %d · niv. %d" % [site.name, index + 1, site.level]
+			elif site.open:
+				btn.text = "Construire\nActivité %d" % (index + 1)
+			btn.custom_minimum_size.y = maxi(UiTheme.sp(58), UiTheme.tap())
+			btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			btn.size_flags_horizontal = SIZE_EXPAND_FILL
 			sites.add_child(btn)
 		if i.sites[i.activity_slot].get("favored", false):
 			_status_box.add_child(_lbl(str(i.sites[i.activity_slot].bonus_text), 20, 12, UiTheme.GREEN))
-	# état sous le terrain
+	# La fiche présente déjà le statut, le niveau et la cadence du site.
+	if built and not _compact:
+		return
 	if built:
 		var b: Dictionary = i["building"]
 		_status_box.add_child(UiTheme.label("%s · niveau %d/%d" % [str(b["name"]), int(b["level"]), int(b["max_level"])], UiTheme.fs(26,13), UiTheme.TEXT, 5))
@@ -567,9 +593,21 @@ func _render_section(i: Dictionary, keep_scroll: int) -> void:
 		"team":
 			_section_title.text = "Employés · %s" % str(i["building"]["team_text"])
 			_sec_team(i["building"])
-		"upgrade":
-			_section_title.text = "Améliorations"
-			_sec_upgrade(i["building"])
+		"building_card":
+			_sec_building_card()
+		"upgrade", "building_upgrade":
+			_section_title.text = "Améliorer · " + str(i.place_name).get_slice(" · ", 0)
+			var tabs := HBoxContainer.new()
+			_right.add_child(tabs)
+			for key: String in ["upgrade", "building_upgrade"]:
+				var tab := _abtn("Parcelle" if key == "upgrade" else "Bâtiment", "primary" if key == section else "secondary", set_section.bind(key))
+				tab.disabled = key == "building_upgrade" and not i.built
+				tab.size_flags_horizontal = SIZE_EXPAND_FILL
+				tabs.add_child(tab)
+			if section == "building_upgrade":
+				_sec_upgrade(i.building)
+			else:
+				_sec_plot_upgrade()
 		"hqbuild":
 			_section_title.text = "Emplacement %d" % (hq_slot + 1)
 			_sec_hqbuild()
@@ -585,12 +623,83 @@ func _render_section(i: Dictionary, keep_scroll: int) -> void:
 		_:
 			_section_title.text = {"sale": _sale_title(), "flow": "Vue des flux"}.get(_view, "Rayons" if i.has("sales_lines") else "Production")
 			_sec_production(i["building"])
-	if not mobile_landscape() and str(_section_title.text) != "":
+	if not mobile_landscape() and section not in ["building_card","upgrade","building_upgrade"] and str(_section_title.text) != "":
 		_section_title.text = "%s  /  %s" % [str(_section_title.text).to_upper(), str(i["title"]).to_upper()]
 	if keep_scroll > 0 and _scroll != null:
 		_scroll.set_deferred("scroll_vertical", keep_scroll)
 	else:
 		_scroll.scroll_vertical = 0
+
+
+func _sec_building_card() -> void:
+	var b: Dictionary = _info.building
+	_section_title.text = "Bâtiment · " + str(_info.place_name).get_slice(" · ", 0)
+	var identity := HBoxContainer.new()
+	_right.add_child(identity)
+	var image := TextureRect.new()
+	image.texture = _scene.site_image(int(_info.activity_slot))
+	image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	image.custom_minimum_size = Vector2(UiTheme.sp(79), UiTheme.sp(53))
+	identity.add_child(image)
+	var titles := VBoxContainer.new()
+	titles.size_flags_horizontal = SIZE_EXPAND_FILL
+	identity.add_child(titles)
+	titles.add_child(_lbl(str(b.name), 29, 17, UiTheme.A_TEXT, true))
+	_line(titles, "Activité %d · Niveau %d/%d" % [int(_info.activity_slot) + 1, b.level, b.max_level], UiTheme.fs(18, 12))
+	for status: Dictionary in _info.card_lines:
+		var row := _vbox(_card_for_status())
+		var head := HBoxContainer.new()
+		row.add_child(head)
+		if not str(status.get("product_id", "")).is_empty():
+			head.add_child(ProductPortrait.make(status.product_id, UiTheme.sp(24)))
+		head.add_child(_lbl(status.title, 22, 14, UiTheme.A_TEXT, true))
+		_line(row, status.detail, UiTheme.fs(18, 12))
+		if float(status.ratio) >= 0:
+			row.add_child(_bar(status.ratio, UiTheme.GOLD))
+	_line(_right, "Employés · %s     %s · %d" % [b.team_text, "Rayons" if _info.has("sales_lines") else "Lignes", b.lines.size()], UiTheme.fs(20, 12))
+	_section_head(_right, "Sur cette parcelle")
+	_right.add_child(_abtn("Parcelle · niveau %d    %s" % [_info.plot_level, _info.plot_bonus], "secondary", set_section.bind("upgrade")))
+	for d: Dictionary in _info.hq_list:
+		if not d.placed:
+			continue
+		var button := _abtn("%s · %s" % [d.name, d.bonus_now], "secondary", func() -> void:
+			hq_slot = int(d.slot)
+			set_section("hq"))
+		button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_right.add_child(button)
+	_footer.add_child(_abtn("Gérer les ventes" if _info.has("sales_lines") else "Gérer la production", "primary", func() -> void:
+		open_activity()
+		_from_building_card = true))
+	var maxed := int(b.level) >= int(b.max_level)
+	var upgrade := _abtn("Niveau maximum" if maxed else "Améliorer le bâtiment", "secondary", set_section.bind("building_upgrade"))
+	var hammer := UiIcon.make(UiIcon.Kind.HAMMER, UiTheme.sp(19))
+	upgrade.add_child(hammer)
+	hammer.mouse_filter = MOUSE_FILTER_IGNORE
+	hammer.set_anchors_and_offsets_preset(PRESET_CENTER_LEFT)
+	hammer.position.x = UiTheme.sp(9)
+	upgrade.add_theme_color_override("font_color", UiTheme.GOLD)
+	upgrade.disabled = maxed
+	_footer.add_child(upgrade)
+
+
+func _card_for_status() -> PanelContainer:
+	var card := _acard()
+	_right.add_child(card)
+	return card
+
+
+func _sec_plot_upgrade() -> void:
+	var p: Dictionary = _info.plot_work
+	_line(_right, "%s · n° %d" % [_info.place_name, _info.id], UiTheme.fs(23, 15))
+	_line(_right, "Parcelle · niveau %d/%d · Productivité %s" % [_info.plot_level, p.max, _info.plot_bonus], UiTheme.fs(22, 14))
+	_line(_right, str(p.note), UiTheme.fs(19, 12))
+	if p.busy:
+		_right.add_child(_abtn("Accélérer", "primary", func() -> void: boost_requested.emit({"kind": "parcel", "epoch": _info.plot_epoch, "id": _info.id, "level": p.target})))
+	elif int(_info.plot_level) < int(p.max):
+		var btn := _abtn("Améliorer · " + str(p.cost_text), "primary", func() -> void: parcel_upgrade_pressed.emit())
+		btn.disabled = not p.can
+		_right.add_child(btn)
 
 
 func _terrain_details() -> void:
@@ -710,6 +819,9 @@ func _push() -> void:
 
 ## Retour à la vue précédente (ligne, produit, flux) ; faux s'il n'y en a pas.
 func go_back() -> bool:
+	if _from_building_card and section == "production" and _hist.is_empty() and _view == "prod":
+		_close_mobile_sheet()
+		return true
 	if section == "production" and _view == "sale" and _prod != "" and _hist.is_empty():
 		_back_to_products()
 		return true
@@ -1446,6 +1558,14 @@ func _on_flow_step(kind: String, data: Dictionary) -> void:
 # --- Améliorations -----------------------------------------------------------------------------
 
 func _sec_upgrade(b: Dictionary) -> void:
+	_right.add_child(_lbl("%s · Activité %d · Niveau %d" % [b.name, int(_info.activity_slot) + 1, b.level], 26, 16, UiTheme.GOLD, true))
+	if not b.upgrade.is_empty():
+		var proposal: Dictionary = b.upgrade
+		_line(_right, str(proposal.note), UiTheme.fs(19, 12))
+		var submit := _abtn("Améliorer · " + str(proposal.cost_text), "primary", func() -> void: upgrade_pressed.emit())
+		submit.disabled = not proposal.ok
+		submit.set_meta("tut", "upgrade")
+		_right.add_child(submit)
 	_right.add_child(_abtn("Devis de travaux", "secondary", func() -> void: action_pressed.emit("quote")))
 	if bool(b["upgrading"]):
 		var wc: PanelContainer = _card(Color(0.3, 0.24, 0.08))
@@ -1473,18 +1593,9 @@ func _sec_upgrade(b: Dictionary) -> void:
 			h.add_child(UiTheme.chip("Atteint", UiTheme.GREEN, 20))
 		elif bool(d["building"]):
 			h.add_child(UiTheme.chip("En travaux", UiTheme.GOLD, 20))
-		elif bool(d["next"]):
-			var btn: Button = _btn("Améliorer · %s" % str(d["cost_text"]), UiTheme.GREEN if bool(d["ok"]) else UiTheme.GREY, 270, 60, func() -> void: upgrade_pressed.emit(), 20)
-			btn.set_meta("tut", "upgrade")
-			btn.disabled = not bool(d["ok"])
-			btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			h.add_child(btn)
 		elif not bool(d["current"]):
 			h.add_child(UiTheme.chip(str(d["cost_text"]), UiTheme.GREY, 20))
 		_right.add_child(card)
-	var up: Dictionary = b["upgrade"]
-	if not up.is_empty():
-		_line(_right, str(up["note"]), 19, UiTheme.TEXT_SOFT if bool(up["ok"]) else UiTheme.ORANGE)   # à la ligne : une note longue élargissait toute la fiche au-delà de l'écran
 
 
 # --- Entreprise (stats) ------------------------------------------------------------------------
@@ -1657,7 +1768,7 @@ func _hq_entry(kind: String) -> Dictionary:
 
 ## Emplacement libre : choix du bâtiment d'entreprise à y construire (un exemplaire de chaque par entreprise).
 func _sec_hqbuild() -> void:
-	_line(_right, "Construis un bâtiment d'entreprise ici. Ses bonus profitent à toutes les parcelles de l'entreprise.", 19)
+	_line(_right, "Choisis un service pour cette parcelle.", 19)
 	var any: bool = false
 	for h in _info.get("hq_list", []):
 		var d: Dictionary = h
@@ -1665,7 +1776,7 @@ func _sec_hqbuild() -> void:
 			continue
 		any = true
 		var card: PanelContainer = _card()
-		var row := HBoxContainer.new()
+		var row := BoxContainer.new()
 		row.add_theme_constant_override("separation", 12)
 		card.add_child(row)
 		var v := VBoxContainer.new()
@@ -1679,6 +1790,8 @@ func _sec_hqbuild() -> void:
 		var kind: String = str(d["kind"])
 		var slot: int = hq_slot
 		var b: Button = _btn("Construire · %s · %s" % [str(d["cost_text"]), str(d["hours_text"])], UiTheme.GREEN if bool(d["can"]) else UiTheme.GREY, 280, 64, func() -> void: hq_build_pressed.emit(slot, kind), 19)
+		row.vertical = mobile_landscape()
+		b.custom_minimum_size = Vector2(0, UiTheme.tap())
 		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		b.disabled = not bool(d["can"])
 		row.add_child(b)
@@ -1699,7 +1812,16 @@ func _sec_hq() -> void:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 6)
 	card.add_child(v)
-	v.add_child(UiTheme.label("%s · niveau %d/%d" % [str(d["name"]), int(d["level"]), int(d["max"])], 28, UiTheme.GOLD, 5))
+	var picture := TextureRect.new()
+	var atlas := AtlasTexture.new()
+	atlas.atlas = _scene._texture("buildings/" + str(d.kind))
+	atlas.region = ParcelScene.level_frame(maxi(1, int(d.level)))
+	picture.texture = atlas
+	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	picture.custom_minimum_size.y = UiTheme.sp(66)
+	v.add_child(picture)
+	v.add_child(_lbl("%s · niveau %d/%d" % [d.name, d.level, d.max], 27, 16, UiTheme.GOLD, true))
 	_line(v, str(d["desc"]), 18)
 	_line(v, "Effet actuel : %s" % str(d["bonus_now"]), 20, UiTheme.TEXT)
 	if str(d["bonus_next"]) != "":
@@ -1710,14 +1832,33 @@ func _sec_hq() -> void:
 		_line(v, str(d["note"]), 19, UiTheme.GOLD if bool(d["building"]) else UiTheme.ORANGE)
 	_right.add_child(card)
 	if bool(d["building"]):
-		_right.add_child(_abtn("Accélérer", "primary", func() -> void: boost_requested.emit({"kind": "hq", "id": d.enterprise_id, "hq_kind": d.kind, "level": d.upgrade_to})))
+		_right.add_child(_abtn("Accélérer", "primary", func() -> void: boost_requested.emit({"kind": "hq", "epoch": _info.plot_epoch, "id": _info.id, "hq_kind": d.kind, "level": d.upgrade_to})))
 	if str(d["cost_text"]) != "" and not bool(d["building"]):
 		var kind: String = str(d["kind"])
 		var up: Button = _btn("Améliorer · %s · %s" % [str(d["cost_text"]), str(d["hours_text"])], UiTheme.GREEN if bool(d["can"]) else UiTheme.GREY, 0, 64, func() -> void: hq_upgrade_pressed.emit(kind), 22)
 		up.disabled = not bool(d["can"])
 		_right.add_child(up)
-	if str(d["kind"]) == "warehouse":
+	if d.kind == "warehouse":
 		_warehouse_stock_card()
+	elif d.kind == "management":
+		_section_head(_right, "Production sur cette parcelle")
+		for rate: String in d.rates:
+			_line(_right, rate, UiTheme.fs(19, 12))
+	elif d.kind == "logistics":
+		_line(_right, "Recharge des bâtiments · %s / h de jeu" % d.regen, UiTheme.fs(20, 13))
+		_line(_right, "Estimer une vente depuis cette parcelle", UiTheme.fs(20, 13))
+		var qty := SpinBox.new()
+		qty.min_value = 1
+		qty.max_value = 1000000
+		qty.value = _estimate_units
+		_right.add_child(qty)
+		var estimate := _lbl("", 20, 13)
+		_right.add_child(estimate)
+		var update := func(value: float) -> void:
+			_estimate_units = int(value)
+			estimate.text = "%s d’énergie pour %d unités" % [d.estimate.call(_estimate_units), _estimate_units]
+		qty.value_changed.connect(update)
+		update.call(qty.value)
 	var lc: PanelContainer = _card()
 	var lv := VBoxContainer.new()
 	lv.add_theme_constant_override("separation", 4)
@@ -1738,7 +1879,7 @@ func _warehouse_stock_card() -> void:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 8)
 	card.add_child(v)
-	v.add_child(UiTheme.label("Stock de l'entreprise", 24, UiTheme.GOLD, 4))
+	v.add_child(UiTheme.label("Stock disponible sur la parcelle", 24, UiTheme.GOLD, 4))
 	v.add_child(_abtn("Ouvrir mon inventaire", "secondary", func() -> void: inventory_requested.emit("")))
 	var rows: Array = w.get("stock", [])
 	if rows.is_empty():

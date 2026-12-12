@@ -1346,19 +1346,20 @@ func _parcel_works(st: GameState) -> Dictionary:
 				sites[pid] = []
 			sites[pid].append({"name": rs.building(str(building.type)).name, "action": "Amélioration niv. %d" % to,
 				"left": int(building.get("upgrade_left", -1))})
-	for enterprise: Dictionary in st.enterprises:
-		var hq: Dictionary = enterprise.hq
-		var kind := str(hq.get("upgrade_kind", ""))
-		var to := int(hq.get("upgrade_to", 0))
-		var place: Dictionary = hq.get("place", {}).get(kind, {})
-		var pid := int(place.get("parcel", -1))
-		if to <= 0 or int(st.owners.get(pid, -1)) != int(enterprise.id):
-			continue
-		if not sites.has(pid):
-			sites[pid] = []
-		sites[pid].append({"name": rs.hq_kind(kind).get("name", kind),
-			"action": "Construction" if to == 1 else "Amélioration niv. %d" % to,
-			"left": int(hq.get("upgrade_left", -1))})
+	for key in st.parcel_development:
+		var pid := int(key)
+		var land := st.plot_state(pid)
+		var tasks: Dictionary = land.services.duplicate()
+		tasks["parcel"] = land
+		for kind in tasks:
+			var task: Dictionary = tasks[kind]
+			var to := int(task.upgrade_to)
+			if to == 0:
+				continue
+			if not sites.has(pid):
+				sites[pid] = []
+			sites[pid].append({"name": "Parcelle" if kind == "parcel" else rs.hq_kind(kind).name,
+				"action": "Construction" if to == 1 else "Amélioration niv. %d" % to, "left": int(task.upgrade_left)})
 	for jobs: Array in sites.values():
 		jobs.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 			if a.left == b.left:
@@ -2522,7 +2523,7 @@ func _open_land_project(pid: int, preview: String = "") -> void:
 		var management := def.is_empty()
 		var current := int(built.get("level",0)) if built.get("type","") == kind else 0
 		if management and eid >= 0:
-			current = int(st.enterprise(eid).hq.get(kind,0))
+			current = st.service_level(pid, kind)
 		level.max_value = rs.hq_max_level() if management else rs.building_max_level()
 		level.min_value = maxi(1,current)
 		level.set_value_no_signal(clampi(int(level.value), int(level.min_value), int(level.max_value)))
@@ -2638,55 +2639,81 @@ func _hours_text(h: int) -> String:
 const HQ_SHORT: Dictionary = {"management": "Gestion", "warehouse": "Entrepôt", "logistics": "Logistique"}
 
 
-func _pct_text(pm: int) -> String:
-	return "%d" % (pm / 10) if pm % 10 == 0 else "%d,%d" % [pm / 10, pm % 10]
+func _bps_text(bps: int) -> String:
+	return String.num(float(bps) / 100.0, 2).replace(".", ",") + " %"
 
 
-## Effet d'un bâtiment d'entreprise à un niveau donné.
-func _hq_bonus_text(rs: Ruleset, kind: String, lvl: int) -> String:
+func _hq_bonus_text(rs: Ruleset, kind: String, lvl: int, plot_level: int) -> String:
 	match kind:
 		"management":
-			return "+%s %% de production" % _pct_text(rs.hq_bonus("management", "production_permille_per_level", lvl))
+			return "+%s de production" % _bps_text(GameState.Land.bonus(rs, plot_level, kind, "production_permille_per_level", lvl))
 		"warehouse":
-			return "Capacité de stockage %d par produit" % rs.warehouse_capacity(lvl)
-	return "+%s %% recharge d'énergie · −%s %% énergie de vente" % [_pct_text(rs.hq_bonus("logistics", "energy_regen_permille_per_level", lvl)),
-		_pct_text(mini(rs.hq_bonus("logistics", "sale_energy_cut_permille_per_level", lvl), 600))]
+			return "%d unités par produit" % GameState.Land.capacity(rs, plot_level, lvl)
+	return "+%s de recharge · −%s d’énergie de vente" % [
+		_bps_text(GameState.Land.bonus(rs, plot_level, kind, "energy_regen_permille_per_level", lvl)),
+		_bps_text(mini(GameState.Land.bonus(rs, plot_level, kind, "sale_energy_cut_permille_per_level", lvl), 6000))]
 
 
-## Bâtiments d'entreprise (gestion, entrepôt, logistique) : emplacement, niveau, bonus actuel/suivant, coût et état du chantier.
-func _hq_info(rs: Ruleset, st: GameState, ent: Dictionary) -> Array:
+func _hq_info(rs: Ruleset, st: GameState, pid: int) -> Array:
 	var out: Array = []
-	var hq: Dictionary = ent["hq"]
-	var busy: bool = int(hq["upgrade_to"]) > 0
-	for k in rs.hq_kinds():
-		var kd: Dictionary = k
-		var kind: String = str(kd["id"])
-		var lvl: int = int(hq[kind])
-		var to: int = lvl + 1
-		var maxed: bool = lvl >= rs.hq_max_level()
-		var building: bool = busy and str(hq["upgrade_kind"]) == kind
-		var cost: int = 0 if maxed else rs.hq_cost_cents(kind, to)
-		var need_lvl: int = 0 if maxed else rs.hq_min_player_level(to)
-		var note: String = ""
+	var land_level := st.plot_level(pid)
+	for kd: Dictionary in rs.hq_kinds():
+		var kind := str(kd.id)
+		var task := st.service(pid, kind)
+		var lvl := int(task.get("level", 0))
+		var to := lvl + 1
+		var maxed := lvl >= rs.hq_max_level()
+		var busy := int(task.get("upgrade_to", 0)) > 0
+		var cost := 0 if maxed else rs.hq_cost_cents(kind, to)
+		var required := int(GameState.Land.rules.service_levels[kind])
+		var note := ""
 		if maxed:
 			note = "Niveau maximum"
-		elif building:
-			note = "Travaux · %s" % _hours_text(int(hq["upgrade_left"]))
-		elif st.level() < need_lvl:
-			note = "Niveau de société %d requis" % need_lvl
 		elif busy:
-			note = "Un chantier est déjà en cours"
-		var place: Dictionary = (hq["place"] as Dictionary).get(kind, {})
+			note = "Travaux · %s restantes" % _hours_text(int(task.upgrade_left))
+		elif land_level < required:
+			note = "Parcelle de niveau %d requise" % required
+		elif st.level() < rs.hq_min_player_level(to):
+			note = "Société de niveau %d requise" % rs.hq_min_player_level(to)
+		elif st.cash() < cost:
+			note = "Fonds insuffisants"
 		var levels: Array = []
 		for l in range(1, rs.hq_max_level() + 1):
-			levels.append({"lv": l, "text": _hq_bonus_text(rs, kind, l), "reached": l <= lvl, "next": l == to and not maxed})
-		out.append({"enterprise_id": ent.id, "upgrade_to": hq.upgrade_to, "kind": kind, "name": str(kd["name"]), "short": str(HQ_SHORT.get(kind, kind)), "level": lvl, "max": rs.hq_max_level(), "desc": str(kd["desc"]),
-			"placed": not place.is_empty(), "parcel_id": int(place.get("parcel", 0)), "slot": int(place.get("slot", 0)),
-			"bonus_now": _hq_bonus_text(rs, kind, lvl) if lvl > 0 else "Pas encore construit", "bonus_next": "" if maxed else _hq_bonus_text(rs, kind, to), "levels": levels,
+			levels.append({"lv": l, "text": _hq_bonus_text(rs, kind, l, land_level), "reached": l <= lvl, "next": l == to})
+		out.append({"enterprise_id": st.company_id(), "upgrade_to": task.get("upgrade_to", 0), "kind": kind, "name": kd.name, "short": HQ_SHORT[kind], "level": lvl, "max": rs.hq_max_level(),
+			"desc": "Service local · %s · n° %d" % [_parcels_by_id[pid].name, pid], "placed": not task.is_empty(), "parcel_id": pid, "slot": task.get("slot", -1),
+			"bonus_now": _hq_bonus_text(rs, kind, lvl, land_level), "bonus_next": "" if maxed else _hq_bonus_text(rs, kind, to, land_level), "levels": levels,
 			"cost_text": "" if maxed else Money.format_short(cost), "hours_text": "" if maxed else _hours_text(rs.hq_hours(to)),
-			"can": not maxed and not busy and st.level() >= need_lvl and st.cash() >= cost, "note": note, "building": building,
-			"ratio": 1.0 - float(int(hq["upgrade_left"])) / float(maxi(rs.hq_hours(int(hq["upgrade_to"])), 1)) if building else 0.0,
-			"label": "Construire" if lvl == 0 and place.is_empty() else "Améliorer"})
+			"can": note.is_empty(), "note": note, "building": busy,
+			"ratio": 1.0 - float(task.upgrade_left) / maxi(rs.hq_hours(to), 1) if busy else 0.0, "label": "Construire" if task.is_empty() else "Améliorer"})
+		var entry: Dictionary = out.back()
+		if kind == "management":
+			var rates := PackedStringArray()
+			for building: Dictionary in st.buildings:
+				if int(building.parcel_id) != pid or rs.is_sales(rs.building(building.type)):
+					continue
+				for li in building.lines.size():
+					var line: Dictionary = building.lines[li]
+					var title := "%s · ligne %d" % [rs.building(building.type).name, li + 1]
+					if line.queue.is_empty():
+						rates.append(title + " · aucune commande")
+						continue
+					var recipe := ProductionRules.recipe_at(rs, building, int(line.queue[0].recipe))
+					var team := st.team_of_line(int(building.id), li)
+					var values := PackedStringArray()
+					for office in [lvl, mini(to, rs.hq_max_level())]:
+						var mult := ProductionRules.team_mult_permille(rs, st, building, team, office)
+						values.append(String.num(ProductionRules.units_per_hour_milli(recipe, mult) / 1000.0, 2))
+					rates.append(title + " · " + " → ".join(values) + " unités/h avec l’équipe")
+			entry.rates = rates if not rates.is_empty() else PackedStringArray(["Aucune ligne de production"])
+		elif kind == "logistics":
+			var regen := 0
+			for building: Dictionary in st.buildings:
+				if int(building.parcel_id) == pid:
+					regen += EnergyRules.regen_milli(rs, st, building)
+			entry.regen = _energy_text(regen)
+			entry.estimate = func(qty: int) -> String:
+				return _energy_text(EnergyRules.sale_cost(rs, st, [{"parcel": pid, "qty": qty}], qty))
 	return out
 
 
@@ -2776,7 +2803,14 @@ func _companies_info(st: GameState) -> Dictionary:
 			if st.building_on(int(pid)).is_empty() and _parcels_by_id.has(pid):
 				var pc: Dictionary = _parcels_by_id[pid]
 				bare.append({"parcel_id": int(pid), "name": "%s · %s" % [ParcelAtlas.title(pc), str((_world["regions"][int(pc["region"])] as Dictionary)["name"])]})
-		ents.append({"id": int(ed["id"]), "name": str(ed["name"]), "family_id": str(ed["family"]), "family_name": rs.family_name(str(ed.family)), "color": _family_color(str(ed["family"])),
+		var families := {}
+		for parcel_id in st.parcels_of(int(ed.id)):
+			if _parcels_by_id.has(parcel_id):
+				families[_parcels_by_id[parcel_id].family] = true
+		for building: Dictionary in st.buildings:
+			if int(building.enterprise_id) == int(ed.id):
+				families[rs.building(str(building.type)).family] = true
+		ents.append({"id": int(ed["id"]), "name": str(ed["name"]), "family_id": str(ed["family"]), "family_name": "Multi-activités" if families.size() > 1 else rs.family_name(str(families.keys()[0] if not families.is_empty() else ed.family)), "color": _family_color(str(ed["family"])),
 			"parcel_count": st.parcels_of(int(ed["id"])).size(), "buildings": blds, "bare": bare,
 			"stock": _enterprise_stock_rows(rs, st, int(ed["id"])), "capacity": StockRules.capacity(rs, st, int(ed["id"]))})
 	var stock: Array = []
@@ -3128,14 +3162,43 @@ func _parcel_view_info(st: GameState, pid: int, slot: int = 0) -> Dictionary:
 	info["activity_slot"] = slot
 
 	info["sites"] = _activity_sites(rs, st, pid)
-	var hq_list := _hq_info(rs, st, st.enterprise(eid)) if eid >= 0 else []
-	var pads: Array = [{}, {}, {}]
-	if not st.building_on(pid).is_empty():
+	var hq_list := _hq_info(rs, st, pid) if eid >= 0 else []
+	info["hq_list"] = hq_list
+	info["card_lines"] = []
+	if eid >= 0:
+		var plot := st.plot_state(pid)
+		var land_level := int(plot.level)
+		var maxed := land_level >= int(GameState.Land.rules.max_level)
+		var target := land_level + 1
+		var busy := int(plot.upgrade_to) > 0
+		var cost := 0 if maxed else GameState.Land.cost(target)
+		info["plot_epoch"] = int(plot.get("epoch", 0))
+		info["plot_level"] = land_level
+		info["plot_bonus"] = "+" + _bps_text(GameState.Land.factor(land_level) - 10000)
+		var note := "Niveau maximum"
+		if busy:
+			note = "Chantier vers le niveau %d · %d h de jeu restantes" % [plot.upgrade_to, plot.upgrade_left]
+		elif not maxed:
+			note = "Niveau %d · +%s de productivité · %d h de jeu" % [target, _bps_text(GameState.Land.factor(target) - 10000), GameState.Land.hours(target)]
+			if target in GameState.Land.rules.activity_levels:
+				note += " · Activité %d débloquée" % GameState.Land.sites(target)
+			for kind in HQ_SHORT:
+				if int(GameState.Land.rules.service_levels[kind]) == target:
+					note += " · " + str(HQ_SHORT[kind])
+			if st.cash() < cost:
+				note += " · Fonds insuffisants"
+		info["plot_work"] = {"max": GameState.Land.rules.max_level, "busy": busy, "target": target, "can": not maxed and not busy and st.cash() >= cost, "cost_text": Money.format(cost), "note": note}
+		var pads: Array = [{}, {}, {}]
 		for hd: Dictionary in hq_list:
-			if hd.placed and int(hd.parcel_id) == pid:
+			if hd.placed:
 				pads[int(hd.slot)] = {"kind": hd.kind, "name": hd.short, "level": hd.level, "building": hd.building, "ratio": hd.ratio}
 		info["hq_pads"] = pads
-	info["hq_list"] = hq_list
+		var stock_rows_local: Array = []
+		var amounts: Dictionary = st.plot_stocks.get(str(pid), {})
+		for product in amounts:
+			if int(amounts[product]) > 0:
+				stock_rows_local.append({"id": product, "name": rs.product_name(product), "qty": amounts[product]})
+		info["warehouse"] = {"capacity": StockRules.plot_capacity(rs, st, pid), "stock": stock_rows_local}
 	var built := st.building_on(pid, slot)
 	if built.is_empty():
 		info.merge(_parcel_construction_info(rs, st, parcel))
@@ -3356,8 +3419,6 @@ func _parcel_view_info(st: GameState, pid: int, slot: int = 0) -> Dictionary:
 	info["energy_cap_milli"] = EnergyRules.total_cap_milli(rs, st)
 	info["energy_text"] = "Énergie %s" % EnergyRules.text(rs, st)   # réserve commune à toutes les entreprises
 	info["energy_ratio"] = float(EnergyRules.now_milli(rs, st)) / float(maxi(EnergyRules.total_cap_milli(rs, st), 1))
-	var ent_id: int = int(st.owners.get(pid, -1))
-	info["warehouse"] = {"stock": _enterprise_stock_rows(rs, st, ent_id), "capacity": StockRules.capacity(rs, st, ent_id)}   # stock de l'entreprise propriétaire de la parcelle
 	info["building"] = {"building_id": int(built["id"]), "type": str(built["type"]), "name": str(def["name"]), "level": level, "max_level": rs.building_max_level(), "status": str(base["status"]),
 		"ratio": main_ratio, "running": any_running, "yield_text": yield_text, "upgrade": up, "levels": levels, "free_slots": slots - n_assigned, "posts": posts, "free_count": free_count,
 		"roster": roster, "refresh_roster": _line_roster.bind(int(built.id)), "project_team": _project_line_team.bind(int(built.id)), "launch_team": _launch_line_team.bind(pid, int(built.id)),
@@ -3401,6 +3462,18 @@ func _parcel_view_info(st: GameState, pid: int, slot: int = 0) -> Dictionary:
 	info["stats"] = _stats_sections(rs, st, eid, built, ", ".join(day_parts) if not day_parts.is_empty() else "aucune")
 	if rs.is_sales(def):
 		_sales_info(info, rs, st, built)
+		for shelf: Dictionary in info.sales_lines:
+			info.card_lines.append({"product_id":shelf.get("product_id", ""), "title": "Rayon %d · %s" % [shelf.index + 1, shelf.get("product", "Disponible")],
+				"detail": "%d/%d vendus · %s" % [shelf.sold, shelf.qty, shelf.speed_text] if shelf.busy else "Aucune vente en cours", "ratio": shelf.get("ratio", -1.0)})
+	else:
+		var choices := PackedStringArray()
+		for recipe: Dictionary in recipes:
+			choices.append(recipe.short)
+		for line: Dictionary in lines_out:
+			var order: Dictionary = {} if line.queue.is_empty() else line.queue[0]
+			info.card_lines.append({"product_id":order.get("product_id", ""), "title": "Ligne %d · %s" % [line.index + 1, order.get("product", "Disponible")],
+				"detail": "Recettes · " + ", ".join(choices) if order.is_empty() else "%s · %s · %s" % [line.status, order.count_text, line.output_text],
+				"ratio": line.order_ratio if not order.is_empty() else -1.0})
 	info["sale"] = _sale_overview(rs, st, built, def)
 	info["parcel_label"] = ParcelAtlas.title(_parcels_by_id[pid])
 	return info
@@ -3860,7 +3933,7 @@ func _open_parcel_view(pid: int, slot: int = -1) -> void:
 	_activity_slot = maxi(0, slot)
 	_parcel_view = ParcelView.new()
 	if slot < 0 and not st.building_on(pid).is_empty():
-		_parcel_view.section = "stats"
+		_parcel_view.section = "building_card"
 	add_child(_parcel_view)
 	move_child(_parcel_view, _hud.get_index())   # sous le HUD : barre du haut et menu restent visibles
 	_parcel_view.activity_selected.connect(func(next_slot: int) -> void:
@@ -3871,6 +3944,7 @@ func _open_parcel_view(pid: int, slot: int = -1) -> void:
 		var current := _state()
 		if next_slot >= current.available_sites(pid):
 			_hud.toast(current.site_requirement(DataRegistry.ruleset, pid, next_slot))
+			_parcel_view.set_section("upgrade")
 			return
 		if _parcel_view.mobile_landscape():
 			_activity_slot = next_slot
@@ -3881,23 +3955,14 @@ func _open_parcel_view(pid: int, slot: int = -1) -> void:
 	_parcel_view.build_pressed.connect(func(bid: String) -> void:
 		Authority.send(GameCommand.make("BuildBuilding", {"parcel_id": _parcel_view_id, "slot": _activity_slot, "building_id": bid}), func(res: CommandResult) -> void:
 			_hud.toast("Bâtiment construit !" if res.accepted else (res.detail if not res.detail.is_empty() else _reason_text(res.reason_code)))))
-	_parcel_view.upgrade_pressed.connect(func() -> void:
-		Authority.send(GameCommand.make("UpgradeBuilding", {"parcel_id": _parcel_view_id, "building_id": _selected_building_id()}), func(res: CommandResult) -> void:
-			_hud.toast("Travaux lancés !" if res.accepted else (res.detail if not res.detail.is_empty() else _reason_text(res.reason_code)))))
+	_parcel_view.upgrade_pressed.connect(func() -> void: _confirm_parcel_work(pid, "UpgradeBuilding"))
+	_parcel_view.parcel_upgrade_pressed.connect(func() -> void: _confirm_parcel_work(pid, "UpgradeParcel"))
 	_parcel_view.assign_pressed.connect(func(eid: int, line: int) -> void:
 		var b: Dictionary = _state().building_on(_parcel_view_id, _activity_slot)
 		_send("AssignEmployee", {"employee_id": eid, "building_id": int(b.get("id", 0)), "line": line}, "Employé affecté !"))
 	_parcel_view.unassign_pressed.connect(func(eid: int) -> void: _send("AssignEmployee", {"employee_id": eid, "building_id": 0}, "Employé libéré"))
-	_parcel_view.hq_build_pressed.connect(func(slot: int, kind: String) -> void:
-		var eid3: int = int(_state().owners.get(_parcel_view_id, -1))
-		Authority.send(GameCommand.make("UpgradeHq", {"enterprise_id": eid3, "kind": kind, "parcel_id": _parcel_view_id, "slot": slot}), func(res3: CommandResult) -> void:
-			_hud.toast("Chantier lancé !" if res3.accepted else _reason_text(res3.reason_code))
-			if res3.accepted and _parcel_view != null and is_instance_valid(_parcel_view):
-				_parcel_view.refresh(_parcel_view_info(_state(), _parcel_view_id, _activity_slot))
-				_parcel_view.set_section("hq")))
-	_parcel_view.hq_upgrade_pressed.connect(func(kind: String) -> void:
-		var eid4: int = int(_state().owners.get(_parcel_view_id, -1))
-		_send("UpgradeHq", {"enterprise_id": eid4, "kind": kind}, "Travaux lancés !"))
+	_parcel_view.hq_build_pressed.connect(func(pad: int, kind: String) -> void: _confirm_parcel_work(pid, "UpgradeHq", kind, pad))
+	_parcel_view.hq_upgrade_pressed.connect(func(kind: String) -> void: _confirm_parcel_work(pid, "UpgradeHq", kind, _parcel_view.hq_slot))
 	_parcel_view.inventory_requested.connect(func(product: String) -> void: _open_inventory(int(_state().owners.get(pid, -1)), product))
 	_wire_sale(_parcel_view)
 	_parcel_view.return_pressed.connect(_return_from_shelf)
@@ -3925,6 +3990,57 @@ func _open_parcel_view(pid: int, slot: int = -1) -> void:
 	_parcel_view.resized.connect(_sync_parcel_chrome)
 	_sync_parcel_chrome()
 	_refresh_tutorial(st)
+
+
+func _confirm_parcel_work(pid: int, type: String, kind := "", pad := -1) -> void:
+	var st := _state()
+	var plot := st.plot_state(pid)
+	var rs: Ruleset = DataRegistry.ruleset
+	var view := _parcel_view
+	var slot := _activity_slot
+	var args := {"parcel_id": pid, "epoch": int(plot.get("epoch", 0))}
+	var label := "Parcelle"
+	var hours: int
+	match type:
+		"UpgradeBuilding":
+			var building := st.building_on(pid, slot)
+			if building.is_empty() or int(building.level) >= rs.building_max_level():
+				return
+			args.building_id = building.id
+			args.target = int(building.level) + 1
+			args.cost = _upgrade_cost(rs, st, building, args.target)
+			label = rs.building(building.type).name
+			hours = rs.upgrade_hours(args.target)
+		"UpgradeHq":
+			args.merge({"enterprise_id": st.company_id(), "kind": kind, "slot": pad, "target": st.service_level(pid, kind) + 1})
+			if int(args.target) > rs.hq_max_level():
+				return
+			args.cost = rs.hq_cost_cents(kind, args.target)
+			hours = rs.hq_hours(args.target)
+			label = HQ_SHORT[kind]
+		"UpgradeParcel":
+			args.target = int(plot.level) + 1
+			if int(args.target) > int(GameState.Land.rules.max_level):
+				return
+			args.cost = GameState.Land.cost(args.target)
+			hours = GameState.Land.hours(args.target)
+		_:
+			return
+	var form := _land_form("Confirmer les travaux", pid)
+	form.add_child(UiTheme.label("%s · niveau %d · %s · %d h de jeu" % [label, args.target, Money.format(args.cost), hours], 24))
+	form.add_child(UiTheme.label("Solde après travaux · " + Money.format(st.cash() - int(args.cost)), 22))
+	_form_button(form, "Confirmer", func() -> void:
+		_close_info()
+		if not is_instance_valid(view) or view != _parcel_view or _parcel_view_id != pid or _activity_slot != slot:
+			return
+		Authority.send(GameCommand.make(type, args), func(result: CommandResult) -> void:
+			_hud.toast("Chantier lancé" if result.accepted else _reason_text(result.reason_code))
+			if result.accepted and is_instance_valid(view) and view == _parcel_view:
+				view.refresh(_parcel_view_info(_state(), pid, _activity_slot))
+				if type == "UpgradeHq":
+					view.hq_slot = pad
+					view.set_section("hq")))
+	_form_button(form, "Annuler", _close_info)
 
 
 ## Quitte la vue détaillée. `back_to_sheet` : retour à la carte avec la fiche de la parcelle rouverte

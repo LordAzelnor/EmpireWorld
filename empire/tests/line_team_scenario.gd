@@ -49,7 +49,7 @@ func run() -> void:
 	b.level = 7
 	while b.lines.size() < a._rs.lines_for(a._rs.building(b.type), b.level):
 		b.lines.append(b.lines[0].duplicate(true))
-	a.state.parcel_tiers[str(plot)] = 2
+	a.state.parcel_development[str(plot)].level = 4
 	command("BuildBuilding", {"parcel_id":plot,"building_id":"orchard","slot":1})
 	var worker: Dictionary = a.state.employee(LocalAuthority.STARTER_ID)
 	var miner: Dictionary

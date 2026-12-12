@@ -21,7 +21,7 @@ export function freePort() {
 export async function startDb() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ew-pg-'));
   const port = await freePort();
-  const pgs = new EmbeddedPostgres({ databaseDir: dir, user: 'empire', password: 'empire', port, persistent: false, onLog: () => {}, onError: () => {} });
+  const pgs = new EmbeddedPostgres({ databaseDir: dir, initdbFlags: ['--encoding=UTF8'], user: 'empire', password: 'empire', port, persistent: false, onLog: () => {}, onError: () => {} });
   await pgs.initialise();
   await pgs.start();
   await pgs.createDatabase('empire');
@@ -98,6 +98,7 @@ export async function waitFor(fn, { timeout = 30000, every = 100, what = 'condit
 export class Player {
   constructor(base, name) { this.base = base; this.name = name; this.token = null; this.cursor = 0; this.state = null; this.events = []; this.ws = null; }
   async http(method, url, body, { raw = false } = {}) {
+    if (url === '/v1/commands' && body) body = { protocol: 2, ...body };
     const res = await fetch(this.base + url, { method, headers: { 'content-type': 'application/json', ...(this.token ? { authorization: `Bearer ${this.token}` } : {}) }, body: body ? JSON.stringify(body) : undefined });
     if (raw) return res;
     const j = await res.json().catch(() => ({}));

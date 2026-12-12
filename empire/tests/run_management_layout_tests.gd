@@ -99,7 +99,7 @@ func _run() -> void:
 	check(is_instance_valid(panel) and panel.tab == "companies", "entrée Entreprises depuis le HUD")
 	var id := int(a.state.owners[field_plot])
 	var company := panel._box.get_node("Company%d" % id)
-	check(_has_label(company, "Agriculture") and _has_label(company, "En production") and _has_label(company, "Verrouillée") and _has_label(company, "terrain nu"), "famille, état, lignes et terrain nu")
+	check(_has_label(company, "Multi-activités") and _has_label(company, "En production") and _has_label(company, "Verrouillée") and _has_label(company, "terrain nu"), "famille, état, lignes et terrain nu")
 	var icon := company.find_children("*","TextureRect",true,false)[0] as TextureRect
 	check(icon.texture is AtlasTexture and (icon.texture as AtlasTexture).atlas.resource_path.ends_with("/field_wheat.webp"), "visuel du bâtiment")
 	check(panel._cash_label.text == Money.amount(a.state.cash()), "solde de la partie")
@@ -172,14 +172,16 @@ func _destinations(eid: int) -> void:
 	check(is_instance_valid(target) and game._panel._scroll.get_global_rect().intersects(target.get_global_rect()), "recherche vers le stock exact")
 	game._go_back()
 	await settle()
-	a.state.parcel_tiers[str(field_plot)] = 2
+	a.state.parcel_development[str(field_plot)].level = 4
 	_command("BuildBuilding", {"parcel_id":field_plot, "slot":1, "building_id":"orchard"})
 	for index in 3:
 		var pid := bare_plot if index == 2 else field_plot
 		await press(game._hud._nav_buttons.companies)
 		card = game._panel._box.get_node("Company%d" % eid)
 		var choices := card.find_children("*","Button",true,false).filter(func(b: Button) -> bool: return b.text == "Voir")
-		await press(choices[index])
+		var plots: Array = game._companies_info(a.state).enterprises[0].buildings
+		var wanted := plots.size() if index == 2 else plots.find_custom(func(b: Dictionary) -> bool: return int(b.parcel_id) == pid and int(b.slot) == index)
+		await press(choices[wanted])
 		check(is_instance_valid(game._parcel_view) and game._parcel_view_id == pid, "Voir ouvre la parcelle %d" % pid)
 		if index == 1:
 			check(game._activity_slot == 1, "Voir conserve le second bâtiment de la parcelle")
@@ -202,7 +204,7 @@ func _long_lists() -> void:
 	game._refresh_management(a.state)
 	await panel.focus_company(int(tail.id))
 	await settle()
-	check(panel._scroll.scroll_vertical > 0 and _has_label(panel._box, "Aucun bâtiment"), "ciblage et entreprise sans bâtiment")
+	check(_has_label(panel._box, tail.name) and _has_label(panel._box, "terrain nu"), "ciblage de l’entreprise et terrains nus")
 	var saved := panel._scroll.scroll_vertical
 	await press(panel._tabs.employees)
 	var staff: EmployeesPanel = game._emp_panel

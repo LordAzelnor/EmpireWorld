@@ -11,6 +11,7 @@ var _region := Label.new()
 var _place := Label.new()
 var _locality := Label.new()
 var _biome := Label.new()
+var _land_level := Button.new()
 var _bonus := Label.new()
 var _number := Label.new()
 var _primary := Button.new()
@@ -79,6 +80,10 @@ func _init() -> void:
 	head.add_child(bio)
 	bio.add_child(UiIcon.make(UiIcon.Kind.LEAF, UiTheme.sp(12)))
 	_label(bio, _biome, 12, Color("#c1d9d3"))
+	head.add_child(_land_level)
+	UiTheme.atlas_button(_land_level, "secondary", UiTheme.tap(), UiTheme.sp(12))
+	_land_level.size_flags_horizontal = SIZE_SHRINK_BEGIN
+	_land_level.pressed.connect(func() -> void: action_requested.emit("upgrade"))
 	_label(head, _bonus, 12, GOLD)
 	_bonus.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var details := Button.new()
@@ -166,6 +171,8 @@ func refresh(info: Dictionary, line: Dictionary, state_text: String) -> void:
 	_locality.text = place[1] if place.size() > 1 else ""
 	_locality.visible = _locality.text != ""
 	_biome.text = info.biome
+	_land_level.visible = info.owned
+	_land_level.text = "Niv. %d  ·  %s" % [int(info.get("plot_level", 1)), info.get("plot_bonus", "")]
 	_bonus.text = str(info.sites[info.activity_slot].get("bonus_text", "")) if info.built else "\n".join(info.bonuses)
 	_bonus.visible = not _bonus.text.is_empty()
 	_number.text = "N° %d" % info.id

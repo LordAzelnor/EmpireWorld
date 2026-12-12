@@ -9,6 +9,7 @@ const DEFAULT_PORT: int = 47001
 var _tcp := TCPServer.new()
 var _peer: StreamPeerTCP = null
 var _buf := PackedByteArray()
+var _migration_blocked := false
 var _host: WorldHost
 var _seed: int = 2026
 var _test_controls: bool = false   # --test-controls : opérations réservées aux tests automatisés (jamais en production)
@@ -88,9 +89,12 @@ func _handle(line: String) -> void:
 		return
 	var req: Dictionary = parsed
 	var rid: Variant = req.get("rid")
+	if _migration_blocked and req.get("op") not in ["reset", "hello", "validate_legacy_atlas"]:
+		_reply(rid, {"ok": false, "error": "migration_blocked"})
+		return
 	match str(req.get("op", "")):
 		"hello":
-			_reply(rid, {"ok": true, "protocol": 1, "atlas_version": ParcelAtlas.VERSION, "default_parcels": ParcelAtlas.COUNT, "seed": _seed, "tick": _host.tick, "parcels": (_host.world["parcels"] as Array).size(), "holdings": _host.engines.size()})
+			_reply(rid, {"ok": true, "protocol": 2, "atlas_version": ParcelAtlas.VERSION, "default_parcels": ParcelAtlas.COUNT, "seed": _seed, "tick": _host.tick, "parcels": (_host.world["parcels"] as Array).size(), "holdings": _host.engines.size()})
 		"validate_legacy_atlas":
 			var collision := ParcelAtlas.legacy_collision(_seed)
 			_reply(rid, {"ok": collision.is_empty(), "error": collision})
@@ -103,14 +107,20 @@ func _handle(line: String) -> void:
 					_reply(rid, {"ok": false, "error": "atlas_incompatible"})
 					return
 				world = ParcelAtlas.world(_seed, atlas.retired)
-			_host = WorldHost.new(rs, _seed, world)
-			_host.tick_milliseconds = maxi(1, int(req.get("tick_ms", 150000)))
-			_host.set_tick(int(req.get("tick", 0)))
+			var candidate := WorldHost.new(rs, _seed, world)
+			candidate.tick_milliseconds = maxi(1, int(req.get("tick_ms", 150000)))
+			candidate.set_tick(int(req.get("tick", 0)))
 			for lid in req.get("junior_hires", []):
-				_host.recruited_juniors.append(int(lid))
+				candidate.recruited_juniors.append(int(lid))
 			for rows in req.get("holdings", []):
-				_host.load_holding(rows)
-			_reply(rid, {"ok": true, "holdings": _host.engines.size(), "tick": _host.tick})
+				var issue := candidate.load_holding(rows)
+				if not issue.is_empty():
+					_reply(rid, {"ok": false, "error": "migration_blocked", "detail": issue, "holding_id": rows.holding_id})
+					_migration_blocked = true
+					return
+			_host = candidate
+			_migration_blocked = false
+			_reply(rid, {"ok": true, "holdings": candidate.engines.size(), "tick": candidate.tick})
 		"ensure":
 			_host.ensure_holding(int(req["holding_id"]))
 			_reply(rid, {"ok": true})

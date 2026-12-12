@@ -21,7 +21,7 @@ func _initialize() -> void:
 
 func sector_performance(a: LocalAuthority, mixed: Dictionary) -> void:
 	var rs := a._rs
-	var neutral := {"type":"supermarket", "enterprise_id":1, "level":1}
+	var neutral := {"id": 91, "parcel_id": 1629, "type":"supermarket", "enterprise_id":1, "level":1}
 	var sale := {"product":"fruit", "unit_cents":80}
 	var ordinary := a.sale_rate_milli(neutral, sale)
 	var shop := neutral.duplicate()

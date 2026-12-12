@@ -382,7 +382,7 @@ func test_game(rs: Ruleset) -> void:
 	check_eq(founded.events.size(), 2, "création : 2 événements")
 	check_eq(a.state.cash(), 1000000, "capital de départ 10 000 É")
 	check_eq(a.state.enterprises.size(), 1, "première entreprise créée")
-	check_eq(str(a.state.enterprises[0]["name"]), "Ferme Dupont", "nom de l'entreprise")
+	check_eq(str(a.state.enterprises[0]["name"]), "Dupont", "nom de l'entreprise")
 	check_eq(a.submit(GameCommand.make("FoundSociety", {"name": "Autre", "family": "commerce"})).reason_code, "society_exists", "une seule société")
 
 	var cmd: GameCommand = GameCommand.make("AcquireParcel", {"parcel_id": int(first["id"]), "price_cents":rs.purchase_price(first,0)})
@@ -404,15 +404,15 @@ func test_game(rs: Ruleset) -> void:
 	check(_buy(a, int(third["id"])).accepted, "troisième parcelle")
 	var fourth: Dictionary = _pick_parcel(world, cheap, "agriculture", [int(first["id"]), int(second["id"]), int(third["id"])])
 	check(_buy(a, int(fourth.id)).accepted, "achat au-delà de l’ancien quota")
-	# niveau 5 : l'extraction est débloquée, une entreprise est créée automatiquement
+	# niveau 5 : l'extraction est débloquée, la société conserve son entreprise
 	var a5: LocalAuthority = _new_authority(rs, world)
 	a5.submit(GameCommand.make("FoundSociety", {"name": "Dupont", "family": "agriculture"}))
 	a5.state.society["level"] = 5
 	_buy(a5, int(first["id"]))
 	var r5: CommandResult = _buy(a5, int(locked["id"]))
 	check(r5.accepted, "achat d'une parcelle d'un autre métier débloqué")
-	check_eq(a5.state.enterprises.size(), 2, "une entreprise est créée automatiquement")
-	check_eq(r5.events.size(), 4, "achat avec création : 4 événements")
+	check_eq(a5.state.enterprises.size(), 1, "la société conserve son entreprise")
+	check_eq(r5.events.size(), 3, "achat sans création")
 
 	var b: LocalAuthority = _new_authority(rs, world)
 	b.submit(GameCommand.make("FoundSociety", {"name": "Dupont", "family": "agriculture"}))
@@ -424,7 +424,7 @@ func test_game(rs: Ruleset) -> void:
 	var wrong: Dictionary = _pick_parcel(world, cheap, "extraction")
 	check_eq(_buy(b, int(wrong["id"])).reason_code, "family_locked", "extraction verrouillée au niveau 1")
 	b.state.society["level"] = 5
-	check_eq(_buy(b, int(wrong["id"])).reason_code, "no_matching_enterprise", "entreprise vide : seule sa famille est achetable")
+	check_eq(_buy(b, int(wrong["id"])).accepted, true, "terrain intersectoriel de la même entreprise")
 	b.state.society["level"] = 1
 	b.state.society["cash"] = 1000
 	var okp: Dictionary = _pick_parcel(world, cheap, "agriculture")
@@ -791,25 +791,25 @@ func test_upgrade(rs: Ruleset) -> void:
 	_produce(rs, a, int(field["id"]))
 	var cash0: int = a.state.cash()
 	var def: Dictionary = rs.building("field_wheat")
-	check(a.submit(GameCommand.make("UpgradeBuilding", {"parcel_id": int(field["id"])})).accepted, "amélioration niveau 2")
+	check(a.submit(GameCommand.make("UpgradeBuilding", {"parcel_id": int(field["id"]), "building_id": b.id})).accepted, "amélioration niveau 2")
 	check_eq(a.state.cash(), cash0 - rs.upgrade_cost_cents(def, 2), "coût d'amélioration débité")
 	check_eq(int(a.state.building_on(int(field["id"]))["level"]), 1, "travaux : toujours niveau 1")
-	check_eq(a.submit(GameCommand.make("UpgradeBuilding", {"parcel_id": int(field["id"])})).reason_code, "upgrading", "pas de double travaux")
+	check_eq(a.submit(GameCommand.make("UpgradeBuilding", {"parcel_id": int(field["id"]), "building_id": b.id})).reason_code, "upgrading", "pas de double travaux")
 	var stock_w: int = a.state.stock("wheat")
 	a.advance(rs.upgrade_hours(2) - 1)
 	check_eq(int(a.state.building_on(int(field["id"]))["level"]), 1, "travaux pas encore finis")
 	check_eq(a.state.stock("wheat"), stock_w, "pas de production pendant les travaux")
 	a.advance(1)
 	check_eq(int(a.state.building_on(int(field["id"]))["level"]), 2, "niveau 2 après les travaux")
-	check_eq(a.submit(GameCommand.make("UpgradeBuilding", {"parcel_id": int(field["id"])})).reason_code, "level_too_low", "niveau 3 : niveau de société requis")
+	check_eq(a.submit(GameCommand.make("UpgradeBuilding", {"parcel_id": int(field["id"]), "building_id": b.id})).reason_code, "level_too_low", "niveau 3 : niveau de société requis")
 	a.state.society["level"] = 20
 	a.state.society["cash"] = 100000000
 	for target in range(3, rs.building_max_level() + 1):
-		check(a.submit(GameCommand.make("UpgradeBuilding", {"parcel_id": int(field["id"])})).accepted, "amélioration niveau %d" % target)
+		check(a.submit(GameCommand.make("UpgradeBuilding", {"parcel_id": int(field["id"]), "building_id": b.id})).accepted, "amélioration niveau %d" % target)
 		a.state.society["cash"] = 1000000000
 		a.advance(rs.upgrade_hours(target))
 		check_eq(int(a.state.building_on(int(field["id"]))["level"]), target, "niveau %d atteint" % target)
-	check_eq(a.submit(GameCommand.make("UpgradeBuilding", {"parcel_id": int(field["id"])})).reason_code, "max_building_level", "niveau maximal")
+	check_eq(a.submit(GameCommand.make("UpgradeBuilding", {"parcel_id": int(field["id"]), "building_id": b.id})).reason_code, "max_building_level", "niveau maximal")
 	# production : le niveau 3 produit 1,5× plus
 	a.submit(GameCommand.make("RemoveOrder", {"parcel_id": int(field.id), "line": 0, "index": 0}))
 	a.state.stocks[int(b.enterprise_id)].erase("wheat")
@@ -1084,22 +1084,23 @@ func test_hq(rs: Ruleset) -> void:
 	var a: LocalAuthority = setup[0]
 	var pid: int = setup[1]
 	var eid: int = int(a.state.owners[pid])
-	check_eq(a.state.hq_level(eid, "management"), 0, "bureau non construit")
-	check_eq(a.submit(GameCommand.make("UpgradeHq", {"enterprise_id": 99, "kind": "management"})).reason_code, "unknown_enterprise", "entreprise inconnue")
-	check_eq(a.submit(GameCommand.make("UpgradeHq", {"enterprise_id": eid, "kind": "x"})).reason_code, "unknown_hq", "bâtiment inconnu")
+	a.state.parcel_development[str(pid)].level = 3
+	check_eq(a.state.service_level(pid, "management"), 0, "bureau non construit")
+	check_eq(a.submit(GameCommand.make("UpgradeHq", {"epoch":a.state.plot_state(pid).get("epoch",0), "parcel_id":pid,"enterprise_id": 99, "kind": "management"})).reason_code, "unknown_enterprise", "entreprise inconnue")
+	check_eq(a.submit(GameCommand.make("UpgradeHq", {"epoch":a.state.plot_state(pid).get("epoch",0), "parcel_id":pid,"enterprise_id": eid, "kind": "x"})).reason_code, "unknown_hq", "bâtiment inconnu")
 	var cash0: int = a.state.cash()
-	check_eq(a.submit(GameCommand.make("UpgradeHq", {"enterprise_id": eid, "kind": "management"})).reason_code, "hq_needs_spot", "emplacement obligatoire")
-	check_eq(a.submit(GameCommand.make("UpgradeHq", {"enterprise_id": eid, "kind": "management", "parcel_id": 9999, "slot": 0})).reason_code, "bad_spot", "parcelle invalide")
-	check_eq(a.submit(GameCommand.make("UpgradeHq", {"enterprise_id": eid, "kind": "management", "parcel_id": pid, "slot": 7})).reason_code, "hq_needs_spot", "emplacement hors limites")
-	check(a.submit(GameCommand.make("UpgradeHq", {"enterprise_id": eid, "kind": "management", "parcel_id": pid, "slot": 1})).accepted, "construction du bureau")
+	check_eq(a.submit(GameCommand.make("UpgradeHq", {"epoch":a.state.plot_state(pid).get("epoch",0), "parcel_id":pid,"enterprise_id": eid, "kind": "management"})).reason_code, "hq_needs_spot", "emplacement obligatoire")
+	check_eq(a.submit(GameCommand.make("UpgradeHq", {"epoch":a.state.plot_state(pid).get("epoch",0), "enterprise_id": eid, "kind": "management", "parcel_id": 9999, "slot": 0})).reason_code, "parcel_not_owned", "parcelle invalide")
+	check_eq(a.submit(GameCommand.make("UpgradeHq", {"epoch":a.state.plot_state(pid).get("epoch",0), "enterprise_id": eid, "kind": "management", "parcel_id": pid, "slot": 7})).reason_code, "hq_needs_spot", "emplacement hors limites")
+	check(a.submit(GameCommand.make("UpgradeHq", {"epoch":a.state.plot_state(pid).get("epoch",0), "enterprise_id": eid, "kind": "management", "parcel_id": pid, "slot": 1, "target":1})).accepted, "construction du bureau")
 	check_eq(a.state.hq_at(pid, 1), "management", "bureau posé sur l'emplacement 1")
 	check_eq(a.state.cash(), cash0 - rs.hq_cost_cents("management", 1), "coût débité")
-	check_eq(a.submit(GameCommand.make("UpgradeHq", {"enterprise_id": eid, "kind": "warehouse", "parcel_id": pid, "slot": 0})).reason_code, "hq_busy", "un chantier à la fois")
+	check_eq(a.submit(GameCommand.make("UpgradeHq", {"epoch":a.state.plot_state(pid).get("epoch",0), "enterprise_id": eid, "kind": "warehouse", "parcel_id": pid, "slot": 0})).reason_code, "quote_changed", "devis de chantier obligatoire")
 	a.advance(rs.hq_hours(1) - 1)
-	check_eq(a.state.hq_level(eid, "management"), 0, "travaux pas finis")
+	check_eq(a.state.service_level(pid, "management"), 0, "travaux pas finis")
 	a.advance(1)
-	check_eq(a.state.hq_level(eid, "management"), 1, "bureau niveau 1")
-	check_eq(a.submit(GameCommand.make("UpgradeHq", {"enterprise_id": eid, "kind": "management"})).reason_code, "level_too_low", "niveau de société requis")
+	check_eq(a.state.service_level(pid, "management"), 1, "bureau niveau 1")
+	check_eq(a.submit(GameCommand.make("UpgradeHq", {"epoch":a.state.plot_state(pid).get("epoch",0), "parcel_id":pid,"enterprise_id": eid, "kind": "management"})).reason_code, "level_too_low", "niveau de société requis")
 	# les bonus s'appliquent
 	check(rs.hq_bonus("management", "production_permille_per_level", 5) > rs.hq_bonus("management", "production_permille_per_level", 1), "bonus croissant")
 	check(rs.warehouse_capacity(3) > rs.warehouse_capacity(0), "capacité de l'entrepôt croissante")
@@ -1112,10 +1113,10 @@ func test_hq(rs: Ruleset) -> void:
 	check(not bool(line["running"]), "entrepôt plein : production bloquée")
 	# sauvegarde
 	var back: GameState = GameState.from_dict(JSON.parse_string(JSON.stringify(a.state.to_dict())))
-	check_eq(back.hq_level(eid, "management"), 1, "niveau du bureau sauvegardé")
+	check_eq(back.service_level(pid, "management"), 1, "niveau du bureau sauvegardé")
 	check_eq(back.hq_at(pid, 1), "management", "emplacement sauvegardé")
 	a.advance(1)
-	check_eq(a.submit(GameCommand.make("UpgradeHq", {"enterprise_id": eid, "kind": "warehouse", "parcel_id": pid, "slot": 1})).reason_code, "spot_taken", "emplacement déjà occupé")
+	check_eq(a.submit(GameCommand.make("UpgradeHq", {"epoch":a.state.plot_state(pid).get("epoch",0), "enterprise_id": eid, "kind": "warehouse", "parcel_id": pid, "slot": 1, "target":1})).reason_code, "spot_taken", "emplacement déjà occupé")
 
 
 func test_retention(rs: Ruleset) -> void:
@@ -1448,62 +1449,64 @@ func test_warehouses(rs: Ruleset) -> void:
 	var mill: Dictionary = t[4]
 	var ea: int = int(farm["enterprise_id"])
 	var eb: int = int(mill["enterprise_id"])
-	check(ea != eb, "deux entreprises distinctes")
+	var pa := int(farm.parcel_id)
+	var pb := int(mill.parcel_id)
+	check(ea == eb and pa != pb, "deux parcelles de la même entreprise")
 	check(a.state.stocks.has(ea) and a.state.stocks.has(eb), "chaque entreprise a son entrepôt dès sa création")
 	# A possède 7 blés, B en possède 5 ; un besoin de 9 lancé par B : il reste 3 chez A et 0 chez B
 	for pid in ["wheat", "flour"]:
 		StockRules.set_total(rs, a.state, pid, 0)
-	StockRules.deposit(a.state, ea, "wheat", 7)
-	StockRules.deposit(a.state, eb, "wheat", 5)
+	StockRules.deposit(a.state, ea, "wheat", 7, pa)
+	StockRules.deposit(a.state, eb, "wheat", 5, pb)
 	check_eq(a.state.stock("wheat"), 12, "disponible au total = somme des entrepôts")
 	var before: Dictionary = a.state.stocks.duplicate(true)
-	check(StockRules.take(a.state, "wheat", 13, eb).is_empty(), "quantité insuffisante : refus")
+	check(StockRules.take(a.state, "wheat", 13, eb, pb).is_empty(), "quantité insuffisante : refus")
 	check_eq(a.state.stocks, before, "refus : tous les soldes intacts")
-	var src: Array = StockRules.take(a.state, "wheat", 9, eb)
+	var src: Array = StockRules.take(a.state, "wheat", 9, eb, pb)
 	check_eq(StockRules.src_total(src), 9, "9 unités prélevées")
-	check_eq(StockRules.in_enterprise(a.state, eb, "wheat"), 0, "B vidé en premier")
-	check_eq(StockRules.in_enterprise(a.state, ea, "wheat"), 3, "il reste 3 chez A")
+	check_eq(StockRules.in_plot(a.state, pb, "wheat"), 0, "B vidé en premier")
+	check_eq(StockRules.in_plot(a.state, pa, "wheat"), 3, "il reste 3 chez A")
 	check_eq(a.state.stock("wheat"), 3, "ces 3 sont immédiatement disponibles à la vente")
-	check(StockRules.take(a.state, "wheat", 4, ea).is_empty(), "une commande de 4 est refusée")
+	check(StockRules.take(a.state, "wheat", 4, ea, pa).is_empty(), "une commande de 4 est refusée")
 	check_eq(a.state.stock("wheat"), 3, "…sans aucun mouvement")
 	# cycle du moulin (100 blés) lancé par B : d'abord B, puis A
 	StockRules.set_total(rs, a.state, "wheat", 0)
-	StockRules.deposit(a.state, ea, "wheat", 70)
-	StockRules.deposit(a.state, eb, "wheat", 1)
+	StockRules.deposit(a.state, ea, "wheat", 70, pa)
+	StockRules.deposit(a.state, eb, "wheat", 1, pb)
 	var line: Dictionary = (mill["lines"] as Array)[0]
 	line["running"] = false
 	a.call("_try_start", mill, 0)   # la 1re farine demande 2 blés
 	check(bool(line["running"]), "le moulin démarre avec les blés de deux entrepôts")
-	check_eq(StockRules.in_enterprise(a.state, eb, "wheat"), 0, "le moulin prélève d'abord chez B")
-	check_eq(StockRules.in_enterprise(a.state, ea, "wheat"), 69, "puis chez A")
+	check_eq(StockRules.in_plot(a.state, pb, "wheat"), 0, "le moulin prélève d'abord chez B")
+	check_eq(StockRules.in_plot(a.state, pa, "wheat"), 69, "puis chez A")
 	check_eq(StockRules.src_total(line["taken"]), 2, "provenance des intrants conservée")
 	a.call("_refund_line", mill, 0)
-	check_eq(StockRules.in_enterprise(a.state, eb, "wheat"), 1, "annulation : B retrouve son blé")
-	check_eq(StockRules.in_enterprise(a.state, ea, "wheat"), 70, "annulation : A retrouve ses 70")
+	check_eq(StockRules.in_plot(a.state, pb, "wheat"), 1, "annulation : B retrouve son blé")
+	check_eq(StockRules.in_plot(a.state, pa, "wheat"), 70, "annulation : A retrouve ses 70")
 	# annonce de 10 unités depuis deux entrepôts : 4 vendues, annulation, le reliquat revient à l'origine
 	StockRules.set_total(rs, a.state, "wheat", 0)
-	StockRules.deposit(a.state, ea, "wheat", 6)
-	StockRules.deposit(a.state, eb, "wheat", 4)
-	var cmd: CommandResult = a.submit(GameCommand.make("ListProduct", {"product": "wheat", "qty": 10, "unit_cents": 60, "enterprise_id": ea}))
+	StockRules.deposit(a.state, ea, "wheat", 6, pa)
+	StockRules.deposit(a.state, eb, "wheat", 4, pb)
+	var cmd: CommandResult = a.submit(GameCommand.make("ListProduct", {"product": "wheat", "qty": 10, "unit_cents": 60, "enterprise_id": ea, "parcel_id": pa}))
 	check(cmd.accepted, "annonce de 10 blés")
 	check_eq(a.state.stock("wheat"), 0, "une réservation rend les unités indisponibles partout")
 	check(not a.submit(GameCommand.make("ListProduct", {"product": "wheat", "qty": 1, "unit_cents": 60})).accepted, "pas de double réservation")
 	var l: Dictionary = a.state.listings[a.state.listings.size() - 1]
-	check_eq(l["src"], [{"eid": ea, "qty": 6}, {"eid": eb, "qty": 4}], "provenance : l'entrepôt de départ d'abord")
+	check_eq(l["src"], [{"eid": ea, "parcel": pa, "qty": 6}, {"eid": eb, "parcel": pb, "qty": 4}], "provenance : l'entrepôt de départ d'abord")
 	l["qty"] = 6   # 4 unités vendues : elles sortent de la provenance dans l'ordre du prélèvement
 	l["sold"] = 4
 	l["src"] = StockRules.consume(l["src"], 4)
 	var cash0: int = a.state.cash()
 	check(a.submit(GameCommand.make("CancelListing", {"listing_id": int(l["id"])})).accepted, "annulation de l'annonce")
-	check_eq(StockRules.in_enterprise(a.state, ea, "wheat"), 2, "A récupère son reliquat")
-	check_eq(StockRules.in_enterprise(a.state, eb, "wheat"), 4, "B récupère son reliquat")
+	check_eq(StockRules.in_plot(a.state, pa, "wheat"), 2, "A récupère son reliquat")
+	check_eq(StockRules.in_plot(a.state, pb, "wheat"), 4, "B récupère son reliquat")
 	check_eq(a.state.stock("wheat") + 4, 10, "total cumulé, ventes comprises = 10")
 	check_eq(a.state.cash(), cash0, "l'annulation ne crédite rien")
 	# la sauvegarde conserve annonce, provenance et suivi
-	check(a.submit(GameCommand.make("ListProduct", {"product": "wheat", "qty": 6, "unit_cents": 60, "enterprise_id": eb})).accepted, "nouvelle annonce")
+	check(a.submit(GameCommand.make("ListProduct", {"product": "wheat", "qty": 6, "unit_cents": 60, "enterprise_id": eb, "parcel_id": pb})).accepted, "nouvelle annonce")
 	var back: GameState = GameState.from_dict(JSON.parse_string(JSON.stringify(a.state.to_dict())))
 	var lb: Dictionary = back.listings[back.listings.size() - 1]
-	check_eq(lb["src"], [{"eid": eb, "qty": 4}, {"eid": ea, "qty": 2}], "provenance sauvegardée")
+	check_eq(lb["src"], [{"eid": eb, "parcel": pb, "qty": 4}, {"eid": ea, "parcel": pa, "qty": 2}], "provenance sauvegardée")
 	check_eq(int(lb["qty0"]), 6, "quantité initiale de l'annonce sauvegardée")
 	check_eq(back.stocks, a.state.stocks, "stocks par entreprise sauvegardés")
 	# achat sans destination : entreprise de la famille du produit ; capacité traitée avant l'achat
@@ -1520,21 +1523,21 @@ func test_warehouses(rs: Ruleset) -> void:
 	check_eq(StockRules.default_enterprise(rs, a.state, "wheat"), ea, "blé : entreprise agricole")
 	check_eq(StockRules.default_enterprise(rs, a.state, "phones"), ea, "sans entreprise de la famille : la plus ancienne")
 	# capacité : le cycle terminé attend de la place, rien n'est perdu ; deux lignes respectent la capacité
-	var cap: int = StockRules.capacity(rs, a.state, ea)
+	var cap: int = StockRules.plot_capacity(rs, a.state, pa)
 	(mill["lines"] as Array)[0]["queue"] = []   # le moulin ne doit pas consommer de blé pendant ce test
 	(mill["lines"] as Array)[0]["running"] = false
 	StockRules.set_total(rs, a.state, "wheat", 0)
-	StockRules.deposit(a.state, ea, "wheat", cap - 30)
+	StockRules.deposit(a.state, ea, "wheat", cap - 30, pa)
 	var fline: Dictionary = (farm["lines"] as Array)[0]
 	fline["running"] = true
 	fline["acc"] = 0
 	a.advance(3)
-	check_eq(StockRules.in_enterprise(a.state, ea, "wheat"), cap, "entrepôt plein : la production s'arrête pile à la capacité")
+	check_eq(StockRules.in_plot(a.state, pa, "wheat"), cap, "entrepôt plein : la production s'arrête pile à la capacité")
 	check(not bool(fline["running"]), "entrepôt plein : la ligne attend de la place sans rien prélever")
 	StockRules.set_total(rs, a.state, "wheat", 0)
 	a.advance(1)
-	check(StockRules.in_enterprise(a.state, ea, "wheat") > 0, "dès qu'il y a de la place, la production est créditée")
-	check_eq(StockRules.in_enterprise(a.state, eb, "wheat"), 0, "seule l'entreprise propriétaire est créditée")
+	check(StockRules.in_plot(a.state, pa, "wheat") > 0, "dès qu'il y a de la place, la production est créditée")
+	check_eq(StockRules.in_plot(a.state, pb, "wheat"), 0, "seule l'entreprise propriétaire est créditée")
 	# agrégats : bilan hors ligne (chaque entrepôt une fois)
 	var tot: Dictionary = StockRules.totals(a.state)
 	check_eq(int(tot.get("wheat", 0)), a.state.stock("wheat"), "totaux = somme des entrepôts, comptés une fois")
@@ -1836,7 +1839,7 @@ func test_unit_production(rs: Ruleset) -> void:
 	var a2: LocalAuthority = s2[0]
 	var b2: Dictionary = s2[2]
 	var m1: int = a1.production_mult(s1[2], 0)
-	(a2.state.enterprise(int(b2["enterprise_id"]))["hq"] as Dictionary)["management"] = 5
+	a2.state.parcel_development[str(b2.parcel_id)].services.management = {"slot":0, "level":5, "upgrade_to":0, "upgrade_left":0}
 	var m2: int = a2.production_mult(b2, 0)
 	check(m2 > m1, "le siège de gestion augmente le multiplicateur (%d > %d)" % [m2, m1])
 	StockRules.set_total(rs, a1.state, "wheat", 0)

@@ -91,7 +91,7 @@ func _run() -> void:
 	# Ancien site mixte et exploitation équipée. Les titres supplémentaires exercent la longue liste.
 	a.state.society.level = 15
 	a.state.society.cash = 100000000
-	a.state.parcel_tiers["570"] = 2
+	a.state.parcel_development["570"].level = 4
 	command("BuildBuilding", {"parcel_id":570,"slot":0,"building_id":"orchard"})
 	command("BuildBuilding", {"parcel_id":570,"slot":1,"building_id":"supermarket"})
 	var firm := a._new_enterprise("commerce")

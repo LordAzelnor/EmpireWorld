@@ -162,8 +162,9 @@ test('Comptes, changement de profil, sept jours, préférences et reprise', asyn
   assert.equal(peer.avatar, 37);
   assert.ok(!JSON.stringify([peer, (await b.sync()).state]).includes('@example.test'));
   const renamed = (await a.sync()).state;
-  for (const key of ['owners', 'buildings', 'employees', 'stocks', 'enterprises'])
+  for (const key of ['owners', 'buildings', 'employees', 'stocks'])
     assert.deepEqual(renamed[key], profileBefore[key]);
+  assert.deepEqual(renamed.enterprises, profileBefore.enterprises.map(e => ({...e, name:'Nord'})));
   assert.equal(renamed.society.name, 'Nord');
   assert.equal(renamed.society.cash, profileBefore.society.cash);
   assert.equal((await update('password', 'replacement', { current: 'wrong' })).error, 'current_password');

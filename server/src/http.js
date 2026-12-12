@@ -7,7 +7,7 @@ import { attachChat } from './chat.js';
 import { VERSION } from './version.js';
 import { HttpError, CrashSimulated } from './world.js';
 
-export const PROTOCOL = 1;
+export const PROTOCOL = 2;
 
 export function createApp({ world, auth, config, log }) {
   const app = express();
@@ -72,6 +72,7 @@ export function createApp({ world, auth, config, log }) {
   });
 
   app.post('/v1/commands', needGame, async (req, res) => {
+    if (req.body?.protocol !== PROTOCOL) throw new HttpError(409, 'protocol_incompatible', 'Version du client incompatible');
     const out = await world.submit(req.account, req.body);
     if (out.dropResponse) { req.socket.destroy(); return; }   // panne simulée (tests) : la commande est validée mais la réponse n'arrive jamais
     res.status(out.accepted ? 200 : 200).json(out);

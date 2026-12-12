@@ -153,9 +153,10 @@ func run() -> void:
 		var scene: ParcelScene = game._parcel_view._scene
 		var point := scene._origin() + Vector2(scene.ACTIVITY_CENTERS[0]) * scene._scale_factor()
 		await _tap(scene.get_global_transform_with_canvas() * point)
-		check(scene._open_button.visible and scene._inspected_slot == 0, "sélection du verger")
-		await press(scene._open_button)
+		check(game._parcel_view.section == "building_card" and scene._inspected_slot == 0, "sélection du verger")
+		await press(game._parcel_view._footer.get_child(0))
 		check(game._activity_slot == 0 and game._parcel_view.section == "production", "Ouvrir le bâtiment")
+		await press(game._parcel_view._screen.close_button)
 		await press(_button(game._hud, "tut", "nav_p:back"))
 		check(game._parcel_view == null and game._hud.is_card_open(), "retour à la fiche sur la carte")
 	print("EW-008 ", root.size, " · ", errors, " échec(s)")
