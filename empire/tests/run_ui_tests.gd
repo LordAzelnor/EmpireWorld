@@ -615,8 +615,11 @@ func _run(size: Vector2i) -> void:
 			await _press(b)
 			break
 	scene.call("_on_nav_pressed","p:parcels")
-	await _press(_btn(scene.get("_parcel_view"),"Ici"))
-	check(scene.get("_parcel_view_id") == pid,tag+"Ici ouvre la bonne exploitation")
+	await process_frame
+	await process_frame
+	var plot_row := (scene.get("_panel") as CompaniesPanel).find_child("Plot%d" % pid, true, false)
+	await _press(plot_row.find_child("Terrain", true, false) as Button)
+	check(scene.get("_parcel_view_id") == pid,tag+"Parcelles ouvre la bonne exploitation")
 	await process_frame
 	await process_frame
 	var pv: Control = scene.get("_parcel_view")
@@ -632,6 +635,7 @@ func _run(size: Vector2i) -> void:
 		check(summary.contains("Foncier · " + Money.format_short(0)),tag+"devis sans refacturation du terrain")
 		scene.call("_close_info")
 		await process_frame
+		await _press(hud._nav_buttons["p:production"])
 		var tx: String = " ".join(_texts(pv))
 		var stock_tab := "Stock et vente" if UiTheme.compact_mode() else "Stock et ventes"
 		var phone_sheet: bool = bool(pv.call("_use_screen"))   # téléphone en paysage : fenêtre de production, « Ligne 1 » et l'état « Libre » sont deux éléments

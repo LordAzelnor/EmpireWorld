@@ -32,6 +32,7 @@ var _model: Texture2D
 var _frame := Rect2()
 var _pads: Array = []
 var _service_labels: Array[Button] = []
+var _work_bars: Dictionary = {}
 var _layers: Array = []
 var _smoke := Vector2.INF
 var _workers := 0
@@ -142,11 +143,14 @@ func configure(info: Dictionary, selected: int, preview: String = "") -> void:
 			art["open"] = site.open
 			art["occupied"] = site.has("id")
 			art["name"] = site.get("name", "")
+			art["work_ratio"] = float(site.get("work_ratio", -1.0))
 			_sites.append(art)
 			_moving = _moving or (art.active and (art.workers > 0 or art.smoke.is_finite()))
 	_pads.clear()
 	for pad: Dictionary in info.get("hq_pads", []):
 		_pads.append({"name": pad.get("name", pad.get("kind", "")), "level": pad.get("level", 0), "tex": _texture("buildings/" + str(pad.kind)), "frame": level_frame(int(pad.level))} if pad.has("kind") else {})
+		if pad.has("kind") and pad.get("building", false) and int(pad.get("level", 0)) > 0:
+			_pads.back()["work_ratio"] = float(pad.get("ratio", 0.0))
 	_layers = ParcelDecor.pieces(info, biome)
 	if _sites.is_empty() and _model:
 		_layers.append({"model": true, "y": MODEL_ANCHOR.y})
@@ -255,7 +259,58 @@ func _view_changed() -> void:
 		_outline.scale = BUILDING.size / FRAME * scale_art
 		_outline.position = _origin() + site_center(_inspected_slot) * _scale_factor() + (BUILDING.get_center() - MODEL_ANCHOR) * scale_art
 	_position_services()
+	_position_work_bars()
 	queue_redraw()
+
+
+## Même transformation que les modèles, avec une épaisseur lisible à tout zoom.
+func _position_work_bars() -> void:
+	for bar: ProgressBar in _work_bars.values():
+		bar.hide()
+	var k := _scale_factor()
+	var unit := UiTheme.view_size().x / maxf(1.0, UiTheme.window_size().x)
+	var placed: Array[Rect2] = []
+	for hq in [false, true]:
+		var group := _pads if hq else _sites
+		for i in group.size():
+			var data: Dictionary = group[i]
+			var fraction := float(data.get("work_ratio", -1.0))
+			if fraction < 0.0:
+				continue
+			var center: Vector2 = PAD_CENTERS[i] if hq else site_center(i)
+			var pos := _origin() + center * k
+			if not Rect2(Vector2.ZERO, size).has_point(pos):
+				continue
+			var key := ("hq:" if hq else "site:") + str(i)
+			if not _work_bars.has(key):
+				var created := UiTheme.work_bar()
+				add_child(created)
+				_work_bars[key] = created
+			var bar: ProgressBar = _work_bars[key]
+			var width := minf(size.x, clampf(k * (58 if hq else 100), 30 * unit, 88 * unit))
+			var height := maxf(5.0 * unit, minf(8.0 * unit, k * 8))
+			var rise := (52.0 if hq else 147.0 * _site_scale()) * k
+			var location := Vector2(clampf(pos.x - width * 0.5, 0, size.x - width), maxf(0, pos.y - rise - height))
+			var rect := Rect2(location, Vector2(width, height))
+			for attempt in placed.size():
+				var previous := rect.position.y
+				for other in placed:
+					if rect.intersects(other.grow(1.5 * unit)):
+						rect.position.y = other.position.y - height - 2 * unit
+				if previous == rect.position.y:
+					break
+			if rect.position.y < 0:
+				rect.position.y = 0
+				for attempt in placed.size():
+					for other in placed:
+						if rect.intersects(other.grow(1.5 * unit)):
+							rect.position.y = other.end.y + 2 * unit
+			placed.append(rect)
+			bar.position = rect.position
+			bar.size = rect.size
+			bar.value = fraction
+			bar.accessibility_name = "Amélioration · %s · %d %%" % [data.get("name", ""), roundi(100 * fraction)]
+			bar.show()
 
 
 func _position_services() -> void:

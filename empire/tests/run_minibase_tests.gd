@@ -154,10 +154,8 @@ func _run() -> void:
 	await process_frame
 	var chat: ChatDock = game._chat
 	var tab := chat._tab
-	var zoom: GridContainer = game._hud._zoom_col
-	for button in zoom.get_children():
-		if button is Button:
-			check(not tab.get_global_rect().intersects(button.get_global_rect()), "cibles zoom et tchat distinctes")
+	for old_name in ["ZoomIn", "ZoomOut", "WorldHome", "MapLegend"]:
+		check(game._hud.find_child(old_name, true, false) == null, "commande de carte retirée · " + old_name)
 	_tap(tab, tab.size * 0.5)
 	await create_timer(0.25).timeout
 	check(chat._open, "languette ouvre le tchat")
@@ -165,7 +163,7 @@ func _run() -> void:
 	await create_timer(0.25).timeout
 	check(not chat._open, "fermeture du tchat")
 	var scale := root.get_final_transform().get_scale()
-	print("CIBLES ", root.size, " · tchat ", (tab.size * scale).round(), " · zoom ", (zoom.get_child(0).size * scale).round())
+	print("CIBLES ", root.size, " · tchat ", (tab.size * scale).round())
 	_economy(economy)
 	print("MINIBASE ", root.size, " · rendements ‰ ", normal_rate, " / ", favored_rate, " · ", failures.size(), " échec(s)")
 	quit(0 if failures.is_empty() else 1)

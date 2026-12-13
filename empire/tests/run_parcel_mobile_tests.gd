@@ -214,11 +214,8 @@ func _run() -> void:
 	game._refresh_all()
 	await settle()
 	await check_resource_destinations()
-	var grid: GridContainer = game._hud._zoom_col
-	check(grid.columns == 2 and grid.mouse_filter == Control.MOUSE_FILTER_IGNORE, "grille tactile transparente entre les boutons")
-	for b: Button in grid.get_children():
-		check(b.size.x >= UiTheme.tap() and b.size.y >= UiTheme.tap(), "cible de carte · " + str(b.name))
-		check(not b.get_global_rect().intersects(game._chat._tab.get_global_rect()), "tchat dégagé")
+	for old_name in ["ZoomIn", "ZoomOut", "WorldHome", "MapLegend"]:
+		check(game._hud.find_child(old_name, true, false) == null, "commande de carte retirée · " + old_name)
 	for pass_index in 2:
 		if pass_index == 1:
 			await click(game._chat._tab)
@@ -226,15 +223,17 @@ func _run() -> void:
 			game._chat.close_top()
 			await create_timer(0.3).timeout
 		var initial_zoom: float = game._map._zoom
-		await click(grid.get_node("ZoomIn"))
-		await create_timer(0.3).timeout
-		check(game._map._zoom > initial_zoom, "zoom avant")
-		await click(grid.get_node("ZoomOut"))
-		await click(grid.get_node("WorldHome"))
-		await click(grid.get_node("MapLegend"))
-		check(is_instance_valid(game._hud._legend), "légende ouverte")
-		await click(grid.get_node("MapLegend"))
-		check(not is_instance_valid(game._hud._legend), "légende fermée")
+		var wheel := InputEventMouseButton.new()
+		wheel.position = game._map.size / 2.0
+		wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+		wheel.pressed = true
+		game._map._gui_input(wheel)
+		check(game._map._zoom > initial_zoom, "zoom avant à la molette")
+		wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
+		game._map._gui_input(wheel)
+		check(is_equal_approx(game._map._zoom, initial_zoom), "zoom arrière à la molette")
+		game._map.go_home()
+		await settle()
 	var locked_id := 1645
 	await check_preview(locked_id, "locked")
 	game._hud.hide_card()
@@ -336,6 +335,8 @@ func _run() -> void:
 	check(scene._origin() == origin and scene._scale_factor() == scale_factor, "cadrage constant sous le volet")
 	check(absf(v._actions.size.x / v.size.x - 0.42) < 0.03 and v._actions.get_global_rect().end.x >= v.size.x - UiTheme.sp(2), "volet superposé à droite")
 	await capture("entreprise")
+	v._scroll.ensure_control_visible(button_named(v._right, "Société"))
+	await settle()
 	await click(button_named(v._right, "Société"))
 	check(v._expanded_stats.get("Société", false), "rubrique Société dépliée")
 	await click(v._close_sheet)
@@ -387,27 +388,38 @@ func _run() -> void:
 	await tap(scene, site(scene, 2))
 	check(game._hud._toast_label.text == authority.state.site_requirement(authority._rs,free_id,2), "deuxième cadenas et bâtiment requis au niveau 7")
 	await close_sheet(v)
-	await click(v._mobile._primary)
+	# Parcelle possédée : la fiche du bâtiment donne accès au stock.
+	await tap(scene, site(scene, 0))
+	await click(v._footer.get_child(0))
+	await click(sheet_tab(v, "Stock et vente"))
+	for product: Button in v._right.find_children("*", "Button", true, false):
+		if product.text.begins_with("Blé ·"):
+			await click(product)
+			break
 	check(v._sheet_open and v._view == "sale" and v._prod == "wheat", "stock du produit du champ")
 	game._go_back()
 	await settle()
 	check(v._prod.is_empty(), "retour à la liste des produits")
 	game._go_back()
 	await settle()
+	check(v._sheet_open and v.section == "building_card", "retour à la fiche depuis le stock")
+	await close_sheet(v)
 	check(not v._sheet_open and v._scene == scene and scene._inspected_slot == 0 and scene._outline.visible, "retour du stock sur le bâtiment sélectionné")
 	await click(game._hud._nav_buttons["p:parcels"])
-	var listing: Dictionary = game._parcel_view_info(authority.state, free_id, 0)
-	listing.parcels[0].title = "Équateur · Forêt au nord (3.88°N, 21.38°E) · n° 1774"
-	listing.parcels[0].current = false
-	v.refresh(listing)
+	var listing: Dictionary = game._companies_info(authority.state, false)
+	listing.enterprises[0].plots[0].name = "Équateur et plaines des hauts plateaux · Forêt au nord (3.88°N, 21.38°E) · n° 1774"
+	var panel: CompaniesPanel = game._panel
+	panel.refresh(listing)
 	await settle()
-	var open_plot := button_named(v._right, "Ouvrir")
 	var safe := UiTheme.safe_rect(v.size)
-	check(open_plot != null and safe.encloses(open_plot.get_global_rect()), "nom long : bouton Ouvrir dans la zone sûre")
-	check(safe.encloses(v._close_sheet.get_global_rect()), "nom long : fermeture du volet accessible")
-	check(v._actions.size.x <= clampf(safe.size.x * 0.42, UiTheme.sp(300), UiTheme.sp(510)) + 2, "le nom ne repousse pas le bord du volet")
+	var open_plot := panel._box.find_child("Terrain", true, false) as Button
+	check(open_plot != null and safe.encloses(open_plot.get_global_rect()), "nom long : terrain dans la zone sûre")
+	check_width(panel._box, panel._company_scroll.get_global_rect())
+	var close_list := button_named(panel, "×")
+	check(close_list != null and safe.encloses(close_list.get_global_rect()), "fermeture de Parcelles accessible")
+	await click(close_list)
 	await check_resource_destinations()
-	check(game._parcel_view == v and v.section == "parcels", "retour à la parcelle précédente")
+	check(game._parcel_view == v and not v._sheet_open and scene._inspected_slot == 0, "retour à la parcelle précédente")
 	var second := EmployeeRules.starter(authority._rs, "services_tech", 1000001, "Camille Marchand")
 	authority.state.employees.append(second)
 	field.level = 2
@@ -435,6 +447,8 @@ func _run() -> void:
 		authority.save_path = options[fixture + 1]
 		authority._save()
 		authority.save_path = ""
+	await click(game._hud._nav_buttons["p:stats"])
+	check(not is_instance_valid(game._panel) and v.section == "stats", "Entreprise affiche les statistiques locales")
 	game._close_parcel_view(false)
 	await check_preview(free_id, "open")
 	game._hud.hide_card()

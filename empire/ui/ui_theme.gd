@@ -336,6 +336,92 @@ static func sp(px: float) -> int:
 static func tap() -> float:
 	return min_target(1.0 / design_k() if compact_mode() else 1.0)
 
+## Pastille d’état dans le coin du bouton. Ne modifie ni sa taille ni sa cible.
+static func idle_dot(button: Button, detail: String, units_per_pixel: float = 0.0) -> void:
+	var dot := button.get_node_or_null("IdleDot") as Panel
+	if detail.is_empty():
+		if dot != null:
+			dot.hide()
+		return
+	var unit := units_per_pixel if units_per_pixel > 0.0 else design_k()
+	if dot == null:
+		dot = Panel.new()
+		dot.name = "IdleDot"
+		dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		dot.focus_mode = Control.FOCUS_NONE
+		var face := StyleBoxFlat.new()
+		face.bg_color = Color("#f24343")
+		face.border_color = Color("#172333")
+		face.set_border_width_all(maxi(1, roundi(unit)))
+		face.set_corner_radius_all(64)
+		dot.add_theme_stylebox_override("panel", face)
+		button.add_child(dot)
+		dot.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	var diameter := roundi((11 if narrow_layout() else 14) * unit)
+	var inset := roundi(2 * unit)
+	dot.offset_left = -diameter - inset
+	dot.offset_right = -inset
+	dot.offset_top = inset
+	dot.offset_bottom = inset + diameter
+	dot.show()
+	button.accessibility_name += " · " + detail
+	button.tooltip_text += ("\n" if not button.tooltip_text.is_empty() else "") + detail
+
+
+## Jauge de travaux non interactive commune au terrain et à ses bâtiments.
+static func work_bar() -> ProgressBar:
+	var bar := ProgressBar.new()
+	bar.show_percentage = false
+	bar.min_value = 0.0
+	bar.max_value = 1.0
+	bar.step = 0.0
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.focus_mode = Control.FOCUS_NONE
+	var track := StyleBoxFlat.new()
+	track.bg_color = Color("#142132")
+	track.border_color = Color("#455367")
+	track.set_border_width_all(1)
+	track.set_corner_radius_all(sp(4))
+	var gold := StyleBoxFlat.new()
+	gold.bg_color = Color("#dbbf83")
+	gold.set_corner_radius_all(sp(3))
+	gold.expand_margin_top = -1
+	gold.expand_margin_bottom = -1
+	bar.add_theme_stylebox_override("background", track)
+	bar.add_theme_stylebox_override("fill", gold)
+	bar.hide()
+	return bar
+
+
+## Le temps de jeu vient toujours de l'autorité, y compris après accélération.
+static func work_fraction(remaining: int, total: int) -> float:
+	if total <= 0 or remaining < 0:
+		return 0.0
+	return clampf(1.0 - float(remaining) / total, 0.0, 1.0)
+
+
+## Coordonnées physiques locales à la fenêtre. Un poinçon peut être détaché du bord.
+## Exclure sa projection sur le bord le plus proche, sans additionner les marges.
+static func cutout_safe_area(pixels: Vector2, system: Rect2, holes: Array, gap: float) -> Rect2:
+	var bounds := Rect2(Vector2.ZERO, pixels)
+	var usable := bounds.intersection(system) if system.has_area() else bounds
+	if not usable.has_area():
+		usable = bounds
+	var lo := usable.position
+	var hi := usable.end
+	for raw: Rect2 in holes:
+		var hole := bounds.intersection(raw)
+		if not hole.has_area():
+			continue
+		var distances := [hole.position.x, hole.position.y, pixels.x - hole.end.x, pixels.y - hole.end.y]
+		match distances.find(distances.min()):
+			0: lo.x = maxf(lo.x, hole.end.x + gap)
+			1: lo.y = maxf(lo.y, hole.end.y + gap)
+			2: hi.x = minf(hi.x, hole.position.x - gap)
+			3: hi.y = minf(hi.y, hole.position.y - gap)
+	return Rect2(lo, hi - lo) if hi.x > lo.x and hi.y > lo.y else usable
+
+
 ## Espace utilisable entre les encoches, dans les coordonnées du contrôle.
 static func safe_rect(size: Vector2) -> Rect2:
 	var rect := Rect2(Vector2.ZERO, size)
@@ -345,8 +431,14 @@ static func safe_rect(size: Vector2) -> Rect2:
 	var scale := size / pixels
 	if OS.has_feature("mobile") and not OS.has_feature("web"):
 		var safe := Rect2(DisplayServer.get_display_safe_area())
-		if safe.has_area():
-			rect = rect.intersection(Rect2(safe.position * scale, safe.size * scale))
+		var holes: Array = []
+		if OS.has_feature("android"):
+			var origin := Vector2(DisplayServer.window_get_position() - DisplayServer.screen_get_position())
+			safe.position -= origin
+			for hole: Rect2 in DisplayServer.get_display_cutouts():
+				holes.append(Rect2(hole.position - origin, hole.size))
+		var available := cutout_safe_area(pixels, safe, holes, ceilf(4.0 * pixel_ratio()))
+		rect = Rect2(available.position * scale, available.size * scale)
 	if OS.has_feature("web"):
 		var values: Variant = JavaScriptBridge.eval("""(() => {
 			const s = getComputedStyle(document.documentElement);

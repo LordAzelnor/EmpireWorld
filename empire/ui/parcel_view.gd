@@ -15,7 +15,6 @@ signal unassign_pressed(employee_id: int)
 signal boost_requested(target: Dictionary)
 signal queue_pressed(line: int, recipe: int, count: int)
 signal remove_order_pressed(line: int, index: int)
-signal parcel_picked(parcel_id: int)
 signal inventory_requested(product: String)
 signal market_pressed()
 signal action_pressed(kind: String)
@@ -77,7 +76,7 @@ var _estimate_units := 100
 var _from_building_card := false
 var _sheet_open := false
 var _show_other_activities := false
-var _expanded_stats := {"Ce bâtiment": true}
+var _expanded_stats := {"Cette parcelle": true}
 var _shade_press := Vector2.INF
 var _screen: ScreenModal = null         # fiche de production en fenêtre quasi plein écran (téléphone en paysage)
 var _order_dialog: OrderDialog
@@ -299,10 +298,11 @@ func _layout_regular() -> void:
 	_actions.size_flags_stretch_ratio = 0.83 if portrait else 1.0
 	if not portrait:
 		var unit := size.x / maxf(UiTheme.window_size().x, 1)
-		_margin.add_theme_constant_override("margin_top", roundi(77 * unit))
-		_margin.add_theme_constant_override("margin_bottom", roundi(77 * unit))
-		_margin.add_theme_constant_override("margin_left", roundi(13 * unit))
-		_margin.add_theme_constant_override("margin_right", roundi(13 * unit))
+		var safe := UiTheme.safe_rect(size)
+		_margin.add_theme_constant_override("margin_top", roundi(safe.position.y + 77 * unit))
+		_margin.add_theme_constant_override("margin_bottom", roundi(size.y - safe.end.y + 77 * unit))
+		_margin.add_theme_constant_override("margin_left", roundi(safe.position.x + 13 * unit))
+		_margin.add_theme_constant_override("margin_right", roundi(size.x - safe.end.x + 13 * unit))
 		_actions.custom_minimum_size.x = size.x * 0.312
 		_section_title.add_theme_font_size_override("font_size", roundi(21 * unit))
 		_scene.custom_minimum_size = Vector2.ZERO
@@ -430,8 +430,7 @@ func open_activity() -> void:
 	set_section("production" if _info.built else "build")
 
 
-## Sections : production, team, upgrade, stats, parcels (bâtiment construit) ; build, stats, parcels (terrain nu
-## possédé) ; zone, parcels (parcelle libre).
+## Sections de la parcelle. La liste globale est ouverte par le menu principal.
 func set_section(id: String) -> void:
 	_service_filter = ""
 	_from_building_card = false
@@ -555,13 +554,13 @@ func _render() -> void:
 	var owned: bool = bool(i.get("owned", true))
 	var allowed: Array
 	if not owned:
-		allowed = ["zone", "parcels"]
+		allowed = ["zone"]
 	elif not built:
-		allowed = ["build", "stats", "parcels", "upgrade"]
+		allowed = ["build", "stats", "upgrade"]
 		if i.has("hq_pads"):
 			allowed.append_array(["hq", "hqbuild"])
 	else:
-		allowed = ["production", "building_card", "building_upgrade", "team", "upgrade", "stats", "parcels", "hq", "hqbuild"]
+		allowed = ["production", "building_card", "building_upgrade", "team", "upgrade", "stats", "hq", "hqbuild"]
 	if _mobile != null and _mobile.visible:
 		allowed.append("details")
 	if owned and section == "production" and not built:
@@ -682,15 +681,12 @@ func _render_section(i: Dictionary, keep_scroll: int) -> void:
 			_section_title.text = "Bâtiment d'entreprise"
 			_sec_hq()
 		"stats":
-			_section_title.text = "Entreprise" if mobile_landscape() else "L'entreprise"
+			_section_title.text = "Entreprise"
 			_sec_stats()
-		"parcels":
-			_section_title.text = "Mes parcelles"
-			_sec_parcels()
 		_:
 			_section_title.text = {"sale": _sale_title(), "flow": "Vue des flux"}.get(_view, "Rayons" if i.has("sales_lines") else "Production")
 			_sec_production(i["building"])
-	if not mobile_landscape() and section not in ["building_card","upgrade","building_upgrade"] and str(_section_title.text) != "":
+	if not mobile_landscape() and section not in ["building_card","upgrade","building_upgrade","stats"] and str(_section_title.text) != "":
 		_section_title.text = "%s  /  %s" % [str(_section_title.text).to_upper(), str(i["title"]).to_upper()]
 	if keep_scroll > 0 and _scroll != null:
 		_scroll.set_deferred("scroll_vertical", keep_scroll)
@@ -1689,72 +1685,26 @@ func _sec_upgrade(b: Dictionary) -> void:
 # --- Entreprise (stats) ------------------------------------------------------------------------
 
 func _sec_stats() -> void:
-	if mobile_landscape():
-		var banner := _acard(MobileOverview.GOLD)
-		var content := _vbox(banner)
-		content.add_child(_lbl(str(_info.owner_text), 24, 13, UiTheme.A_TEXT, true))
-		content.add_child(_lbl("%s · %s" % [str(_info.place_name).get_slice(" · ", 0), _info.get("enterprise_family", _info.family)], 20, 11))
-		_right.add_child(banner)
-		for group: Dictionary in _info.stats:
-			var title := str(group.title)
-			var expanded := bool(_expanded_stats.get(title, false))
-			var toggle := _abtn(title, "secondary", func() -> void:
-				_expanded_stats[title] = not expanded
-				_render())
-			toggle.alignment = HORIZONTAL_ALIGNMENT_LEFT
-			toggle.icon = UiIcon.atlas_texture(UiIcon.Kind.MINUS if expanded else UiIcon.Kind.PLUS)
-			toggle.icon_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-			toggle.add_theme_constant_override("icon_max_width", UiTheme.sp(12))
-			_right.add_child(toggle)
-			if expanded:
-				for row: Array in group.rows:
-					_kv2(_right, str(row[0]), str(row[1]))
-		_right.add_child(_abtn("Devis de travaux", "secondary", func() -> void: action_pressed.emit("quote")))
-		return
+	var banner := _acard(MobileOverview.GOLD)
+	var content := _vbox(banner)
+	content.add_child(_lbl(str(_info.owner_text), 24, 13, UiTheme.A_TEXT, true))
+	content.add_child(_lbl("%s · n° %d · %s" % [str(_info.place_name).get_slice(" · ", 0), _info.id, _info.family], 20, 11))
+	_right.add_child(banner)
+	for group: Dictionary in _info.stats:
+		var title := str(group.title)
+		var expanded := bool(_expanded_stats.get(title, false))
+		var toggle := _abtn(title, "secondary", func() -> void:
+			_expanded_stats[title] = not expanded
+			_render())
+		toggle.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		toggle.icon = UiIcon.atlas_texture(UiIcon.Kind.MINUS if expanded else UiIcon.Kind.PLUS)
+		toggle.icon_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		toggle.add_theme_constant_override("icon_max_width", UiTheme.sp(12))
+		_right.add_child(toggle)
+		if expanded:
+			for row: Array in group.rows:
+				_kv2(_right, str(row[0]), str(row[1]))
 	_right.add_child(_abtn("Devis de travaux", "secondary", func() -> void: action_pressed.emit("quote")))
-	for sec in _info.get("stats", []):
-		var d: Dictionary = sec
-		var card: PanelContainer = _card()
-		var v := VBoxContainer.new()
-		card.add_child(v)
-		v.add_child(UiTheme.label(str(d["title"]), 24, UiTheme.GOLD, 5))
-		for r in d["rows"]:
-			var row := HBoxContainer.new()
-			v.add_child(row)
-			var k: Label = UiTheme.label(str((r as Array)[0]), 20, UiTheme.TEXT_SOFT, 3)
-			k.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			row.add_child(k)
-			row.add_child(UiTheme.label(str((r as Array)[1]), 20, UiTheme.TEXT, 4))
-		_right.add_child(card)
-
-
-# --- Parcelles ---------------------------------------------------------------------------------
-
-func _sec_parcels() -> void:
-	for e in _info.get("parcels", []):
-		var d: Dictionary = e
-		var card: PanelContainer = _card(UiTheme.NAVY_LIGHT.darkened(0.3) if bool(d["current"]) else UiTheme.NAVY_DARK)
-		var h := HBoxContainer.new()
-		h.add_theme_constant_override("separation", 12)
-		card.add_child(h)
-		h.add_child(UiIcon.badge(str(d["rarity"]), d["rarity_color"], 54))
-		var v := VBoxContainer.new()
-		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		h.add_child(v)
-		var title := UiTheme.label(str(d["title"]), 24, UiTheme.TEXT, 5)
-		if mobile_landscape():
-			title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		v.add_child(title)
-		_line(v, "%s · %s" % [str(d["region"]), str(d["summary"])], 17)
-		var pid: int = int(d["id"])
-		var ob := _btn("Ici" if d.current else "Ouvrir", UiTheme.BLUE, 150, 52, func() -> void: parcel_picked.emit(pid), 19)
-		if mobile_landscape():
-			ob.custom_minimum_size = Vector2(UiTheme.sp(64), UiTheme.tap())
-		ob.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		h.add_child(ob)
-		_right.add_child(card)
-	if (_info.get("parcels", []) as Array).is_empty():
-		_right.add_child(UiTheme.label("Tu ne possèdes aucune parcelle.", 20, UiTheme.TEXT_SOFT, 3))
 
 
 # --- Terrain nu / libre ------------------------------------------------------------------------

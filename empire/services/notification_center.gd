@@ -11,6 +11,7 @@ signal changed()
 const MAX_ITEMS: int = 60
 ## kind → libellé, menu du bas qui porte le badge ("" = cloche seulement), couleur de l'étiquette.
 const KINDS: Dictionary = {
+	"idle": {"label": "Inactivité", "menu": "", "color": Color("#ef4848")},
 	"message": {"label": "Message", "menu": "ranking", "color": Color("#3fa0ff")},
 	"production": {"label": "Production", "menu": "companies", "color": Color("#ff9f1c")},
 	"works": {"label": "Travaux", "menu": "companies", "color": Color("#e2553f")},
@@ -23,6 +24,50 @@ const KINDS: Dictionary = {
 
 var items: Array = []   # plus récentes d'abord
 var _next_id: int = 1
+
+
+## Alertes d'état par bâtiment, distinctes de l'historique limité à MAX_ITEMS.
+## Un rafraîchissement ne réarme pas les alertes déjà lues.
+var _idle: Dictionary = {}
+
+
+func has_idle() -> bool:
+	return not _idle.is_empty()
+
+
+func idle_detail(building_id: int) -> String:
+	return str(_idle[building_id].detail) if _idle.has(building_id) else ""
+
+
+func sync_idle(snapshot: Dictionary) -> void:
+	var dirty := false
+	for bid in _idle.keys():
+		if not snapshot.has(bid):
+			_idle.erase(bid)
+			dirty = true
+	for bid in snapshot:
+		var data: Dictionary = snapshot[bid]
+		var old: Dictionary = _idle.get(bid, {})
+		if not old.is_empty() and old.target == data:
+			continue
+		var notify := old.is_empty()
+		var details := PackedStringArray()
+		var label := "Rayon" if data.sales else "Ligne"
+		for li in data.lines:
+			if not notify and not old.target.lines.has(li):
+				notify = true
+			details.append("%s %d · %s" % [label, int(li) + 1, data.lines[li]])
+		var title := ("Rayon inactif" if data.sales else "Ligne inactive") if details.size() == 1 else ("%d rayons inactifs" if data.sales else "%d lignes inactives") % details.size()
+		var detail := "   •   ".join(details)
+		_idle[bid] = {"id": _next_id if notify else old.id, "kind": "idle", "key": "idle:%d" % bid,
+			"time": Time.get_unix_time_from_system() if notify else old.time, "read": false if notify else old.read,
+			"title": "%s · %s" % [title, data.name], "body": "%s · n° %d\n%s" % [data.place, data.parcel, detail],
+			"target": data, "detail": detail}
+		if notify:
+			_next_id += 1
+		dirty = true
+	if dirty:
+		changed.emit()
 
 
 ## Ajoute une notification (non lue). Avec `key`, une entrée existante de même clé est remplacée et remonte en tête.
@@ -86,7 +131,10 @@ static func is_alert(it: Dictionary) -> bool:
 
 ## Alertes les plus récentes d'abord ; `only_unread` ne garde que les non lues.
 func alerts(only_unread: bool = false) -> Array:
-	return items.filter(func(it: Dictionary) -> bool: return is_alert(it) and (not only_unread or not bool(it["read"])))
+	var result := (items + _idle.values()).filter(func(it: Dictionary) -> bool: return is_alert(it) and (not only_unread or not bool(it["read"])))
+	if has_idle():
+		result.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.id) > int(b.id))
+	return result
 
 
 ## Compteur de la cloche et du filtre « Non lues » (hors messages).
@@ -96,7 +144,7 @@ func alert_unread_total() -> int:
 
 func unread_total() -> int:
 	var n := 0
-	for it: Dictionary in items:
+	for it: Dictionary in items + _idle.values():
 		if not bool(it["read"]):
 			n += 1
 	return n
@@ -112,7 +160,7 @@ func unread_for_menu(menu: String) -> int:
 
 
 func mark_read(id: int) -> void:
-	for it: Dictionary in items:
+	for it: Dictionary in items + _idle.values():
 		if int(it["id"]) == id and not bool(it["read"]):
 			it["read"] = true
 			changed.emit()
@@ -132,7 +180,7 @@ func mark_menu_read(menu: String) -> void:
 
 func mark_all_read() -> void:
 	var dirty := false
-	for it: Dictionary in items:
+	for it: Dictionary in items + _idle.values():
 		if not bool(it["read"]) and str(it["kind"]) != "message":
 			it["read"] = true
 			dirty = true
@@ -141,6 +189,7 @@ func mark_all_read() -> void:
 
 
 func clear_all() -> void:
+	_idle.clear()
 	items = items.filter(func(it: Dictionary) -> bool: return str(it["kind"]) == "message")
 	changed.emit()
 

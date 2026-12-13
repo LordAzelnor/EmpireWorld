@@ -16,6 +16,7 @@ var _place := Label.new()
 var _locality := Label.new()
 var _biome := Label.new()
 var _land_level := Button.new()
+var _land_work := UiTheme.work_bar()
 var _bonus := Label.new()
 var _number := Label.new()
 var _primary := Button.new()
@@ -96,6 +97,12 @@ func _init() -> void:
 	bio.add_child(UiIcon.make(UiIcon.Kind.LEAF, _px(12)))
 	_label(bio, _biome, 12, Color("#c1d9d3"))
 	head.add_child(_land_level)
+	_land_level.add_child(_land_work)
+	_land_work.set_anchors_preset(PRESET_BOTTOM_WIDE)
+	_land_work.offset_left = _px(6)
+	_land_work.offset_right = -_px(6)
+	_land_work.offset_top = -_px(8)
+	_land_work.offset_bottom = -_px(3)
 	UiTheme.atlas_button(_land_level, "secondary", UiTheme.tap(), _px(12))
 	_land_level.size_flags_horizontal = SIZE_SHRINK_BEGIN
 	_land_level.pressed.connect(func() -> void: action_requested.emit("upgrade"))
@@ -271,6 +278,7 @@ func _refresh_shortcuts(info: Dictionary) -> void:
 		button.text = "%s\n%s" % [heading, status]
 		button.tooltip_text = "Activité %d · %s · %s" % [slot + 1, heading, status]
 		button.accessibility_name = button.tooltip_text
+		UiTheme.idle_dot(button, str(site.get("idle", "")))
 		for state in ["normal", "hover", "pressed"]:
 			var face := button.get_theme_stylebox(state) as StyleBoxFlat
 			face.bg_color = ScreenModal.RAISED if selected else ScreenModal.CARD
@@ -292,7 +300,11 @@ func refresh(info: Dictionary, line: Dictionary, state_text: String) -> void:
 	_land_level.text = "Niv. %d  ·  %s" % [int(info.get("plot_level", 1)), info.get("plot_bonus", "")]
 	_bonus.text = str(info.sites[info.activity_slot].get("bonus_text", "")) if info.built else "\n".join(info.bonuses)
 	_bonus.visible = not info.owned and not _bonus.text.is_empty()
-	_land_level.tooltip_text = _bonus.text
+	var work: Dictionary = info.get("plot_work", {})
+	_land_work.visible = info.owned and bool(work.get("busy", false))
+	_land_work.value = float(work.get("ratio", 0.0))
+	_land_level.tooltip_text = str(work.get("note", "")) if _land_work.visible else _bonus.text
+	_land_level.accessibility_name = _land_level.text + (" · Amélioration %d %%" % roundi(_land_work.value * 100) if _land_work.visible else "")
 	_number.text = "N° %d" % info.id
 	_progress.hide()
 	product_id = ""

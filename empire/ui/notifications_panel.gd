@@ -16,6 +16,7 @@ const D := S.D
 const ICONS := "res://empire/atlas/pictogrammes/%s.svg"
 ## kind → [pictogramme, couleur d'accent de la maquette].
 const LOOK: Dictionary = {
+	"idle": ["building", Color("#ef5252")],
 	"production": ["leaf", Color("#e1bf80")],
 	"sale": ["market", Color("#8fd3ac")],
 	"contract": ["contract", Color("#8ad3cc")],

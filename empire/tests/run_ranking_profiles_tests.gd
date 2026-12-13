@@ -5,7 +5,6 @@ var authority: Node
 
 
 func _initialize() -> void:
-	UiTheme.preview_phone = root.size.y <= 500
 	run.call_deferred()
 
 
@@ -28,7 +27,8 @@ func _key(code: Key) -> void:
 func run() -> void:
 	if DisplayServer.get_name() == "headless":
 		root.size = Vector2i(844, 390)
-		await settle()
+	await settle()
+	UiTheme.preview_phone = root.size.y <= 500
 	var args := OS.get_cmdline_user_args()
 	if args.has("--capture-dir"):
 		output = args[args.find("--capture-dir") + 1]
@@ -61,6 +61,7 @@ func run() -> void:
 	for entry: Array in RankingRules.METRICS:
 		var id := str(entry[0])
 		await press(view.tabs[id])
+		_check_cards(view)
 		check(view.tabs[id].button_pressed, "critère actif même au second appui")
 		var ordered := RankingRules.ranked(game._all_rank_entries(game._state()), id)
 		check(view.rows.size() == ordered.size() and view.rows.size() == 8, "huit joueurs, " + id)
@@ -157,6 +158,13 @@ func _edge_cases(view: Control) -> void:
 		await settle()
 		check(view.locate.disabled and view.foot.get_child(0).text.contains("indisponible"), "rang personnel indisponible")
 		check(view.players.size() == mini(35, count), "taille de liste %d" % count)
+	# La mention « Vous » doit tenir sur chacune des trois marches, même avec un nom long.
+	for place in 3:
+		var top := all.slice(0, 4).duplicate(true)
+		top[place].is_player = true
+		view.show_ranking(RankingRules.METRICS, "wealth", top)
+		await settle()
+		_check_cards(view)
 	var solo: Array = all.slice(0, 1).duplicate(true)
 	solo[0].is_player = true
 	view.show_ranking(RankingRules.METRICS, "wealth", solo)
@@ -177,3 +185,20 @@ func _edge_cases(view: Control) -> void:
 	check(view.page == 2, "page précédente")
 	await press(_button(view, "Joueurs suivants"))
 	check(view.page == 3 and view.players.has(124), "dernière ligne accessible")
+
+
+func _check_cards(view: Control) -> void:
+	var bounds: Rect2 = view.podium.get_global_rect()
+	check(bounds.end.y <= view._heading.get_global_rect().position.y, "tableau sous le podium")
+	for row: Dictionary in view.rows.slice(0, 3):
+		var button: Button = view.players[row.id]
+		var rect := button.get_global_rect().grow(0.5)
+		check(bounds.grow(0.5).encloses(button.get_global_rect()), "bouton dans le podium %d" % row.rank)
+		var has_personal_label := false
+		for child: Control in button.find_children("*", "Control", true, false):
+			if child.is_visible_in_tree():
+				check(rect.encloses(child.get_global_rect()), "rang %d · %s hors cadre" % [row.rank, child.name])
+				if child.get_parent() == button and child is Label and child.text == "Vous":
+					has_personal_label = true
+					check(child.get_global_rect().position.x > rect.get_center().x, "mention personnelle à droite")
+		check(has_personal_label == bool(row.is_player), "mention personnelle sur la bonne carte")

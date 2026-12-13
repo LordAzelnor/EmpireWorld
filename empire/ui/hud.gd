@@ -1,14 +1,12 @@
 class_name Hud
 extends Control
 ## Interface de jeu façon jeu mobile : la carte occupe tout l'écran, avec par-dessus
-## une barre du haut (profil, ressources, actions), une barre de navigation en bas, des boutons
-## de zoom, et une fiche flottante (région / parcelle). Aucun état de jeu ici : le HUD
+## une barre du haut (profil, ressources, actions), une barre de navigation en bas
+## et une fiche flottante (région / parcelle). Aucun état de jeu ici : le HUD
 ## affiche ce qu'on lui donne et émet des signaux.
 
 signal nav_pressed(id: String)
 signal back_pressed()
-signal zoom_pressed(factor: float)
-signal home_pressed()
 signal action_pressed(kind: String, parcel_id: int)
 signal purchase_requested(parcel_id: int, price_cents: int, rank: int)
 signal modal_choice(id: String)
@@ -19,13 +17,13 @@ signal parcel_filter_changed(hidden: Dictionary)   # états de parcelles masqué
 
 const NAV: Array = [
 	["map", "Monde", UiIcon.Kind.MAP, "#3d9bff"],
-	["companies", "Entreprise", UiIcon.Kind.FACTORY, "#ff9f1c"],
+	["companies", "Parcelles", UiIcon.Kind.PIN, "#3d9bff"],
 	["market", "Marché", UiIcon.Kind.COINS, "#4cd137"],
 	["finance", "Finance", UiIcon.Kind.CHART, "#a55eea"],
 	["ranking", "Social", UiIcon.Kind.TROPHY, "#ffd32a"],
 ]
 
-const NAV_ART := {"map":"world", "companies":"firms", "market":"market", "employees":"staff", "finance":"finance", "ranking":"social"}
+const NAV_ART := {"map":"world", "market":"market", "employees":"staff", "finance":"finance", "ranking":"social"}
 static var _nav_textures := {}
 
 static func nav_texture(id: String) -> Texture2D:
@@ -62,7 +60,7 @@ var _nav_items: Array = []
 var _nav_shape := Vector2.ZERO
 var _base_nav := "map"
 var _nav_badges: Dictionary = {}
-var _zoom_col: GridContainer
+var _company_idle := false
 var _help_slot: VBoxContainer = null
 var _card_pid := -1
 var _terrain_details_open := false
@@ -78,7 +76,6 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_build_top_bar()
 	_build_nav()
-	_build_zoom()
 	_build_back()
 	_build_parcel_filter()
 	_build_card()
@@ -870,14 +867,29 @@ func set_unread(count: int) -> void:
 func set_nav_badge(id: String, count: int) -> void:
 	_nav_badges[id] = count
 	_apply_nav_badge(id)
+	if id == "companies":
+		_apply_nav_badge("p:parcels")
+
+
+func set_company_idle(active: bool) -> void:
+	if active == _company_idle:
+		return
+	_company_idle = active
+	_apply_nav_badge("companies")
+	_apply_nav_badge("p:parcels")
 
 
 func _apply_nav_badge(id: String) -> void:
 	var b: Button = _nav_buttons.get(id) as Button
 	if b == null or not is_instance_valid(b):
 		return
+	var company := id in ["companies", "p:parcels"]
+	if company:
+		b.accessibility_name = "Parcelles"
+		b.tooltip_text = ""
+		UiTheme.idle_dot(b, "Activité à l’arrêt" if _company_idle else "")
 	var badge: Label = b.get_node_or_null("NavBadge") as Label
-	var count: int = int(_nav_badges.get(id, 0))
+	var count: int = int(_nav_badges.get("companies" if company else id, 0))
 	if count <= 0:
 		if badge != null:
 			badge.hide()
@@ -893,6 +905,10 @@ func _apply_nav_badge(id: String) -> void:
 		badge.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 		badge.offset_top = -6.0
 		badge.offset_right = 6.0
+	# Conserver le compteur de l’historique à côté du témoin d’état.
+	if company:
+		badge.offset_right = -UiTheme.sp(17) if _company_idle else 6.0
+		badge.offset_left = badge.offset_right
 	badge.text = str(count) if count < 100 else "99+"
 	badge.show()
 
@@ -1044,7 +1060,6 @@ func set_parcel_mode(on: bool) -> void:
 	queue_redraw()
 	_fit_parcel_safe_area()
 	_update_filter()
-	_zoom_col.visible = not on
 	_update_shop_tab()
 	if on and _legend != null and is_instance_valid(_legend):
 		toggle_legend()
@@ -1055,7 +1070,7 @@ func set_parcel_mode(on: bool) -> void:
 
 func _fit_parcel_safe_area() -> void:
 	var full := get_viewport_rect().size
-	var safe := UiTheme.safe_rect(full) if UiTheme.compact_mode() else Rect2(Vector2.ZERO, full)
+	var safe := UiTheme.safe_rect(full)
 	offset_left = safe.position.x
 	offset_top = safe.position.y
 	offset_right = safe.end.x - full.x
@@ -1092,68 +1107,10 @@ func _draw() -> void:
 	draw_line(Vector2(0, bottom), Vector2(size.x, bottom), ScreenModal.LINE, UiTheme.sp(1))
 
 
-func _build_zoom() -> void:
-	var col := GridContainer.new()
-	_zoom_col = col
-	UiTheme.ignore_mouse(col)
-	col.add_theme_constant_override("separation", 12)
-	add_child(col)
-	var zp: float = float(UiTheme.fs(58, 32))   # téléphone : boutons de zoom plus gros
-	var plus: Button = _icon_button(UiIcon.Kind.PLUS, UiTheme.BLUE, zp)
-	plus.name = "ZoomIn"
-	plus.pressed.connect(func() -> void: zoom_pressed.emit(1.5))
-	var minus: Button = _icon_button(UiIcon.Kind.MINUS, UiTheme.BLUE, zp)
-	minus.name = "ZoomOut"
-	minus.pressed.connect(func() -> void: zoom_pressed.emit(1.0 / 1.5))
-	var home: Button = _icon_button(UiIcon.Kind.HOME, UiTheme.GREEN, zp)
-	home.name = "WorldHome"
-	home.pressed.connect(func() -> void: home_pressed.emit())
-	var legend_btn := Button.new()
-	legend_btn.custom_minimum_size = Vector2(zp, zp)
-	UiTheme.style_button(legend_btn, UiTheme.PURPLE, 20)
-	legend_btn.name = "MapLegend"
-	legend_btn.text = "?"
-	legend_btn.add_theme_font_size_override("font_size", UiTheme.fs(40, 16))
-	legend_btn.pressed.connect(toggle_legend)
-	col.add_child(plus)
-	col.add_child(minus)
-	col.add_child(home)
-	col.add_child(legend_btn)
-	col.anchor_left = 0.0
-	col.anchor_right = 0.0
-	col.anchor_top = 1.0
-	col.anchor_bottom = 1.0
-	col.grow_horizontal = Control.GROW_DIRECTION_END
-	col.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	col.offset_left = 24.0
-	col.offset_right = 24.0
-	col.offset_top = -24.0
-	col.offset_bottom = -24.0
-	var arrange := func() -> void:
-		var landscape := UiTheme.compact_mode() and UiTheme.window_size().aspect() > 1
-		col.columns = 2
-		var sep := UiTheme.sp(4) if landscape else 12
-		col.add_theme_constant_override("h_separation", sep)
-		col.add_theme_constant_override("v_separation", sep)
-		var side := ceilf(UiTheme.tap()) if landscape else float(UiTheme.fs(58, 32))
-		for button in [plus, minus, home, legend_btn]:
-			button.custom_minimum_size = Vector2(side, side)
-		var left := UiTheme.sp(6) if landscape else 24
-		var bottom := _nav_row.size.y + UiTheme.sp(6)
-		col.offset_left = left
-		col.offset_right = left
-		col.offset_bottom = -bottom
-		col.offset_top = -bottom
-		col.reset_size()
-	resized.connect(arrange)
-	_nav_row.resized.connect(arrange, CONNECT_DEFERRED)
-	arrange.call()
-
-
 var _legend: PanelContainer = null
 
 
-## Légende de la carte (couleurs des parcelles et des repères), ouverte par le bouton « ? ».
+## Légende de la carte (couleurs des parcelles et des repères), pour les raccourcis existants.
 func toggle_legend() -> void:
 	if _legend != null and is_instance_valid(_legend):
 		_legend.queue_free()

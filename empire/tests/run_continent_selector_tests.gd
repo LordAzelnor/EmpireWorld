@@ -34,18 +34,28 @@ func select_destination_parcel() -> void:
 	check(false, "présence d’une parcelle visible sur le continent d’arrivée")
 
 
+func wheel(direction: MouseButton) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = direction
+	event.pressed = true
+	event.position = map.size / 2.0
+	map._gui_input(event)
+
+
 func return_to_world() -> void:
-	await press(game._hud._zoom_col.get_node("WorldHome"))
+	map.go_home()
 	await rest()
 	check(not panel._continent_row.visible and not map.parcels_visible(), "retour Monde")
 
 
 func run() -> void:
+	if DisplayServer.get_name() == "headless":
+		root.size = Vector2i(844, 390)
 	await start_game()
 	panel = game._hud.parcel_filter()
 	var strip := panel._continent_row
-	var plus: Button = game._hud._zoom_col.get_node("ZoomIn")
-	var minus: Button = game._hud._zoom_col.get_node("ZoomOut")
+	for old_name in ["ZoomIn", "ZoomOut", "WorldHome", "MapLegend"]:
+		check(game._hud.find_child(old_name, true, false) == null, "commande de carte retirée · " + old_name)
 	var next: Button = strip.get_node("Next")
 	var prev: Button = strip.get_node("Previous")
 	var africa: Array[int] = []
@@ -64,11 +74,12 @@ func run() -> void:
 		check(a.submit(GameCommand.make("AcquireParcel", {"parcel_id":pid, "rank":a.state.owned_count() + 1, "price_cents":quote.price})).accepted, "acquisition du terrain témoin")
 	game._refresh_all()
 	check(not strip.visible, "monde initial dégagé")
-	for i in 12:
-		await press(plus)
+	for i in 36:
+		wheel(MOUSE_BUTTON_WHEEL_UP)
 		if map.parcels_visible():
 			break
-	check(map._open_region >= 0, "le bouton + atteint les parcelles")
+	await settle()
+	check(map._open_region >= 0, "la molette atteint les parcelles")
 	check_header("Afrique", "3 parcelles · 1 entreprise")
 	await return_to_world()
 
@@ -120,8 +131,8 @@ func run() -> void:
 		check(a.submit(GameCommand.make("CedeParcel", {"parcel_id":pid, "price_cents":a._rs.parcel_price_cents("H")})).accepted, "cession du terrain témoin")
 	game._refresh_all()
 	check_header("Afrique", "1 parcelle · 1 entreprise")
-	for i in 20:
-		await press(minus)
+	for i in 60:
+		wheel(MOUSE_BUTTON_WHEEL_DOWN)
 		if map.continent.is_empty():
 			break
 	check(not strip.visible and not map.parcels_visible() and panel.hidden() == saved, "dézoom vers Monde avec filtres conservés")
@@ -130,6 +141,8 @@ func run() -> void:
 
 	# Deux doigts sur la terre ouvrent les parcelles sans commande ni recherche directe.
 	var mid := screen_for(Vector2(region.cx, region.cy))
+	# Android doit livrer les déplacements même si le milieu des deux doigts reste fixe.
+	check(bool(ProjectSettings.get_setting("input_devices/pointing/android/disable_scroll_deadzone")), "pincement symétrique Android")
 	var spread := Vector2(26, 0)
 	await _finger(0, mid - spread, true)
 	await _finger(1, mid + spread, true)

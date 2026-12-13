@@ -211,5 +211,67 @@ func run() -> void:
 		check(view.section == "hq" and view.hq_slot == pad, "fiche du service %s · emplacement %d, obtenu %d (%s)" % [kind, pad, view.hq_slot, view.section])
 		check(view._info.activity_slot == 1 and view._scene._inspected_slot == 1, "le service conserve le verger")
 		await snap("04-" + kind)
+	await check_upgrades(view)
 	print("EW-045 ", root.size, " · ", errors, " échec(s)")
 	quit(0 if errors == 0 else 1)
+
+
+func check_upgrades(view: ParcelView) -> void:
+	var px := Vector2(2400, 1080)
+	var full := Rect2(Vector2.ZERO, px)
+	var left := Rect2(24, 500, 60, 60)
+	var right := Rect2(2316, 500, 60, 60)
+	check(UiTheme.cutout_safe_area(px, full, [], 12) == full, "sans découpe · pas de marge artificielle")
+	check(UiTheme.cutout_safe_area(px, full, [left], 12).position.x == 96, "poinçon détaché à gauche")
+	check(UiTheme.cutout_safe_area(px, full, [right], 12).end.x == 2304, "poinçon détaché à droite")
+	var safe := Rect2(128, 16, 2272, 1024)
+	check(UiTheme.cutout_safe_area(px, safe, [left], 12) == safe, "aucun cumul avec les marges système")
+	check(UiTheme.cutout_safe_area(px, safe, [right], 12) == Rect2(128, 16, 2176, 1024), "encoche et caméra opposées")
+	check(UiTheme.cutout_safe_area(px, full, [Rect2(1100, 20, 90, 60)], 12).position.y == 92, "poinçon haut")
+	check(UiTheme.work_fraction(10, 0) == 0.0 and UiTheme.work_fraction(12, 10) == 0.0, "durée invalide bornée")
+	if view.mobile_landscape() and view._sheet_open:
+		await press(view._close_sheet)
+	var plot := a.state.plot_state(plot_a)
+	var field := a.state.building_on(plot_a, 0)
+	var hq := a.state.service(plot_a, "warehouse")
+	var pad_key := "hq:%d" % int(hq.slot)
+	# Instantané de test en milieu de chantier, indépendant de la sélection du verger.
+	plot.upgrade_to = 8
+	plot.upgrade_left = GameState.Land.hours(8) / 2
+	field.upgrade_to = 2
+	field.upgrade_left = rs.upgrade_hours(2)
+	hq.upgrade_to = 4
+	hq.upgrade_left = rs.hq_hours(4) / 2
+	game._refresh_all()
+	await settle()
+	var bars := view._scene._work_bars
+	check(bars.has("site:0") and bars.has(pad_key), "jauges du champ et de l’entrepôt")
+	if not bars.has("site:0") or not bars.has(pad_key):
+		return
+	check(bars["site:0"].visible and bars["site:0"].value == 0.0, "début de travaux sur un bâtiment non sélectionné")
+	check(view._mobile._land_work.visible and is_equal_approx(view._mobile._land_work.value, 0.5), "terrain à mi-parcours")
+	check(bars[pad_key].visible and bars[pad_key].value > 0.0, "service en cours")
+	check(bars["site:0"].mouse_filter == Control.MOUSE_FILTER_IGNORE and view._mobile._land_work.mouse_filter == Control.MOUSE_FILTER_IGNORE, "aucune interception des gestes")
+	var site_bar: ProgressBar = bars["site:0"]
+	var rect := site_bar.get_rect()
+	var sc := view._scene
+	var anchor := sc._origin() + sc.site_center(0) * sc._scale_factor()
+	check(rect.has_area() and rect.end.y < anchor.y and absf(rect.get_center().x - anchor.x) < 1, "jauge au-dessus du champ")
+	check(not rect.intersects(bars[pad_key].get_rect()), "jauges distinctes")
+	check(view._mobile._land_work.is_visible_in_tree() and view._mobile._land_level.get_global_rect().encloses(view._mobile._land_work.get_global_rect()), "barre du terrain dans son cartouche")
+	sc._zoom_at(sc.size * 0.5, sc.size * 0.5, 1.15)
+	anchor = sc._origin() + sc.site_center(0) * sc._scale_factor()
+	check(site_bar.visible and absf(site_bar.get_rect().get_center().x - anchor.x) < 1, "suivi du zoom")
+	sc._zoom_at(sc.size * 0.5, sc.size * 0.5, 1.0 / 1.15)
+	field.upgrade_left = rs.upgrade_hours(2) / 2
+	game._refresh_panels(a.state)
+	await settle()
+	check(bars["site:0"].value > 0.0, "jauge actualisée")
+	check(not bars.has("site:1"), "aucune jauge sur le verger sans travaux")
+	await snap("05-ameliorations")
+	for entry in [plot, field, hq]:
+		entry.upgrade_to = 0
+		entry.upgrade_left = 0
+	game._refresh_all()
+	await settle()
+	check(not view._mobile._land_work.visible and not bars["site:0"].visible and not bars[pad_key].visible, "fin des trois chantiers")

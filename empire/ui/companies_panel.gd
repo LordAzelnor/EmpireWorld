@@ -144,11 +144,11 @@ func _build_management() -> void:
 	var identity := S.row(7)
 	S.expand(identity)
 	top.add_child(identity)
-	identity.add_child(UiIcon.make(UiIcon.Kind.FACTORY, 18 * S.D))
+	identity.add_child(UiIcon.make(UiIcon.Kind.PIN, 18 * S.D))
 	var serif := FontVariation.new()
 	serif.base_font = ScreenModal.PLAYFAIR
 	serif.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): 650}
-	identity.add_child(S.label("Entreprise", 20, ScreenModal.TEXT, serif))
+	identity.add_child(S.label("Parcelles", 20, ScreenModal.TEXT, serif))
 	var tabs := S.panel(ScreenModal.CARD, ScreenModal.LINE, 6, 3, 3)
 	tabs.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	top.add_child(tabs)
@@ -156,7 +156,7 @@ func _build_management() -> void:
 	tabs.add_child(switches)
 	var group := ButtonGroup.new()
 	for key: String in ["companies", "employees"]:
-		var b := S.button("Entreprise" if key == "companies" else "Employés", tab_requested.emit.bind(key), "tab")
+		var b := S.button("Parcelles" if key == "companies" else "Employés", tab_requested.emit.bind(key), "tab")
 		b.toggle_mode = true
 		b.button_group = group
 		_tabs[key] = b
@@ -352,6 +352,7 @@ func _plot_row(plot: Dictionary) -> Control:
 			unit.add_theme_constant_override("icon_max_width", 26 * S.D)
 		_plot_button(unit, "Niv. %d · %s" % [bd.level, bd.status], str(bd.name))
 		activities.add_child(unit)
+		UiTheme.idle_dot(unit, str(bd.get("idle", "")), S.D)
 	var slot := int(plot.warehouse_slot)
 	var stock := S.button("Entrepôt", warehouse_requested.emit.bind(pid, slot))
 	stock.name = "Warehouse"

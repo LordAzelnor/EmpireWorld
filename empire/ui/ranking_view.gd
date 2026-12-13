@@ -83,7 +83,6 @@ func _init() -> void:
 	var ranking := S.col(6)
 	S.expand(ranking)
 	scroll.add_child(ranking)
-	podium.custom_minimum_size.y = (136 if _tall else 100) * S.D
 	ranking.add_child(podium)
 	var right := S.col(2)
 	ranking.add_child(right)
@@ -117,7 +116,6 @@ func _resize_cards() -> void:
 		return
 	_small = small
 	_tall = tall
-	podium.custom_minimum_size.y = (136 if tall else 100) * S.D
 	var header := frame.find_child("RankingHeader", true, false) as Control
 	header.custom_minimum_size.y = (60 if tall else (44 if small else 50)) * S.D
 	if metric.is_empty():
@@ -222,15 +220,16 @@ func _build_players() -> void:
 		podium.add_child(S.label("Aucun joueur classé.", 14, M.SOFT))
 		return
 	for i: int in [1, 0, 2]:
-		var slot := Control.new()
+		var slot := MarginContainer.new()
+		# La marche fait partie de la hauteur minimale, sans rogner la carte.
+		var step := 6 if _tall else 3
+		slot.add_theme_constant_override("margin_top", i * step * S.D)
 		S.expand(slot, 1.12 if i == 0 else 1.0)
 		podium.add_child(slot)
 		if i >= rows.size():
 			continue
 		var b := _player_button(rows[i], true)
 		slot.add_child(b)
-		b.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		b.anchor_top = [0.0, 0.09, 0.15][i]
 	if page > 0:
 		list.add_child(S.button("Joueurs précédents", _change_page.bind(page - 1)))
 	for i in range(3 + page * PAGE_SIZE, mini(rows.size(), 3 + (page + 1) * PAGE_SIZE)):
@@ -332,13 +331,29 @@ func _player_button(row: Dictionary, champion: bool) -> Button:
 			face.draw_center = false
 			face.set_border_width_all(2 * S.D)
 		b.add_theme_stylebox_override(state, face)
-	var inner: BoxContainer = S.col(6 if _tall else (0 if _small else 1)) if champion else S.row(6)
+	var inner: BoxContainer = S.col(2 if _tall else (0 if _small else 1)) if champion else S.row(6)
 	b.add_child(inner)
 	inner.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	inner.offset_left = 5 * S.D
 	inner.offset_right = -5 * S.D
 	inner.alignment = BoxContainer.ALIGNMENT_CENTER
-	inner.add_child(_rank_mark(place, tier))
+	var mark := _rank_mark(place, tier)
+	if champion:
+		var pad := (7 if _tall else 4) * S.D
+		inner.offset_top = pad
+		inner.offset_bottom = -pad
+		b.add_child(mark)
+		mark.position = Vector2(pad, pad)
+		if row.is_player:
+			var me := S.label("Vous", 10, M.GOLD, M.POPPINS_SEMI)
+			b.add_child(me)
+			me.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+			me.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+			me.offset_right = -pad
+			me.offset_left = -pad
+			me.offset_top = pad
+	else:
+		inner.add_child(mark)
 	var side := (36 if _tall else 29) if not champion else (34 if _small else (46 if _tall else 37))
 	if champion and place == 1:
 		side += 5
@@ -366,8 +381,6 @@ func _player_button(row: Dictionary, champion: bool) -> Button:
 		identity.add_child(name_l)
 	if not champion:
 		identity.add_child(tier_label)
-	if champion and row.is_player:
-		identity.add_child(_label("Vous", 8, M.GOLD, M.POPPINS, align))
 	if champion:
 		var rule := ColorRect.new()
 		rule.color = Color(accent, 0.32)
@@ -375,15 +388,25 @@ func _player_button(row: Dictionary, champion: bool) -> Button:
 		inner.add_child(rule)
 	var value := _value_box(row, champion, false)
 	inner.add_child(value)
-	if not champion:
+	if champion:
+		# Un Button ne reprend pas automatiquement la hauteur de ses enfants.
+		b.ready.connect(_fit_card.bind(b, inner), CONNECT_ONE_SHOT)
+		inner.minimum_size_changed.connect(_fit_card.bind(b, inner))
+	else:
 		inner.add_child(S.label("›", 14, M.SOFT))
 	for control: Control in b.find_children("*", "Control", true, false):
 		control.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return b
 
 
-func _value_box(row: Dictionary, champion: bool, personal: bool) -> VBoxContainer:
-	var box := S.col(0)
+func _fit_card(button: Button, content: BoxContainer) -> void:
+	button.custom_minimum_size.y = content.get_combined_minimum_size().y + content.offset_top - content.offset_bottom
+
+
+func _value_box(row: Dictionary, champion: bool, personal: bool) -> BoxContainer:
+	var box: BoxContainer = S.row(5) if champion else S.col(0)
+	if champion:
+		box.alignment = BoxContainer.ALIGNMENT_CENTER
 	box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var align := HORIZONTAL_ALIGNMENT_CENTER if champion else HORIZONTAL_ALIGNMENT_RIGHT
 	var amount: String = str(row.get("amount" if personal else "compact", row.value_text))
@@ -393,6 +416,9 @@ func _value_box(row: Dictionary, champion: bool, personal: bool) -> VBoxContaine
 	var unit := S.label("niveau" if metric == "level" else "ducats", 9, M.SOFT)
 	unit.horizontal_alignment = align
 	box.add_child(unit)
+	if champion and metric == "level":
+		unit.text = "Niveau"
+		box.move_child(unit, 0)
 	box.tooltip_text = str(row.value_text)
 	return box
 
