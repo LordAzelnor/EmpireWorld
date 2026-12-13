@@ -250,14 +250,14 @@ func _layout() -> void:
 	_actions.size_flags_horizontal = SIZE_EXPAND_FILL if mobile else SIZE_FILL
 	if mobile:
 		var safe := UiTheme.available_rect(size)
-		var top := safe.position.y + UiTheme.sp(46)
-		var bottom := size.y - safe.end.y + UiTheme.sp(53)
+		var top := safe.position.y + UiTheme.sp(50)
+		var bottom := size.y - safe.end.y + UiTheme.sp(54)
 		_mobile.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		_mobile.offset_top = top
 		_mobile.offset_bottom = -bottom
 		_mobile.offset_left = safe.position.x
 		_mobile.offset_right = safe.end.x - size.x
-		var width := minf(safe.size.x, clampf(safe.size.x * 0.42, UiTheme.sp(300), UiTheme.sp(510)))
+		var width := minf(safe.size.x, clampf(safe.size.x * 0.43, UiTheme.sp(300), UiTheme.sp(510)))
 		_margin.add_theme_constant_override("margin_top", roundi(top))
 		_margin.add_theme_constant_override("margin_bottom", roundi(bottom))
 		_margin.add_theme_constant_override("margin_left", roundi(safe.end.x - width))

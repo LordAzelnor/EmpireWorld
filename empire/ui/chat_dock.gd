@@ -404,9 +404,9 @@ func _layout(rect: Rect2) -> void:
 		area = rect.size / unit
 	var low := area.y < 566
 	var portrait := area.x < 566
-	var inset := 8.0 if low or portrait else 19.0
+	var inset := 5.0 if low or portrait else 19.0
 	var top := 49.0 if low else (64.0 if portrait else 82.0)
-	var bottom := 5.0 if low else 16.0
+	var bottom := 4.0 if low else 16.0
 	var width := clampf(area.x * 0.32, 366.0, 520.0)
 	if portrait:
 		width = minf(430.0, area.x - 2 * inset)
