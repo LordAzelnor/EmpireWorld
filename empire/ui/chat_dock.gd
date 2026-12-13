@@ -410,12 +410,9 @@ func _layout(rect: Rect2) -> void:
 	var width := clampf(area.x * 0.32, 366.0, 520.0)
 	if portrait:
 		width = minf(430.0, area.x - 2 * inset)
-	elif low:
-		width = minf(385.0, area.x * 0.53)
-		if UiTheme.compact_mode():
-			width = area.x / 3.0   # téléphone : le tchat ne prend jamais plus d'un tiers de la largeur de l'écran
-	if low and UiTheme.compact_mode():
-		top = 2.0   # téléphone : le tchat prend toute la hauteur (il recouvre la barre du haut tant qu'il est ouvert)
+	elif UiTheme.narrow_layout():
+		width = area.x / 3.0
+		top = 2.0
 	# Quand le clavier réduit la zone, la priorité revient au canal et à sa saisie.
 	if area.y < 275:
 		top = 2.0
@@ -429,7 +426,7 @@ func _layout(rect: Rect2) -> void:
 	_drawer.position = rect.position + Vector2(lerpf(-width - 10, inset, _slide), top) * unit
 	_tab.custom_minimum_size = Vector2.ONE * UiTheme.tap() if _parcel_mode else tab_target()
 	_tab.reset_size()
-	_tab.position = rect.position + Vector2(0, (rect.size.y - _tab.size.y) / 2)
+	_tab.position = rect.position + Vector2(UiTheme.sp(8) if _parcel_mode else 0, rect.size.y - UiTheme.sp(106) - _tab.size.y if _parcel_mode else (rect.size.y - _tab.size.y) / 2)
 
 
 func set_parcel_mode(on: bool) -> void:

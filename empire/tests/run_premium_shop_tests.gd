@@ -57,7 +57,8 @@ func _check_shop(game: Node, auth: LocalAuthority, shop: PremiumShop) -> void:
 	check(shop._buttons.keys() == ["jetons_80", "bourse_imperiale", "jetons_550", "jetons_1200"], "quatre offres de jetons")
 	if DisplayServer.get_name() != "headless":
 		await _swipe_cards(shop)
-		check(shop._scroll.scroll_horizontal > 0 and shop._overlay == null, "navigation tactile vers la quatrième carte")
+		var fourth: Control = shop._cards.get_child(3)
+		check(shop._scroll.get_global_rect().grow(2).encloses(fourth.get_global_rect()) and shop._overlay == null, "quatrième offre accessible sans achat après glissement")
 	await press(shop._tabs.get_child(1))
 	for qty in range(1, 4):
 		await press(shop._selector.get_child(qty - 1))
@@ -138,7 +139,7 @@ func _check_works(game: Node, auth: LocalAuthority) -> void:
 		building.upgrade_to = 2
 		building.upgrade_left = 23
 		game._open_parcel_view(p.id, 0)
-		game._parcel_view.set_section("upgrade")
+		game._parcel_view.set_section("building_upgrade")
 		await settle()
 		await press(find_button(game._parcel_view, "Accélérer"))
 		if not game._info_panel is InfoPanel:

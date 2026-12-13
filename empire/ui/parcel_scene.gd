@@ -31,6 +31,7 @@ var _foreground: Texture2D
 var _model: Texture2D
 var _frame := Rect2()
 var _pads: Array = []
+var _service_labels: Array[Button] = []
 var _layers: Array = []
 var _smoke := Vector2.INF
 var _workers := 0
@@ -40,6 +41,7 @@ var _elapsed := 0.0
 var _pid := -1
 var _built := false
 var _hover := ""
+var blueprint_background := false
 var mobile_landscape := false
 
 func _init() -> void:
@@ -144,7 +146,7 @@ func configure(info: Dictionary, selected: int, preview: String = "") -> void:
 			_moving = _moving or (art.active and (art.workers > 0 or art.smoke.is_finite()))
 	_pads.clear()
 	for pad: Dictionary in info.get("hq_pads", []):
-		_pads.append({"tex": _texture("buildings/" + str(pad.kind)), "frame": level_frame(int(pad.level))} if pad.has("kind") else {})
+		_pads.append({"name": pad.get("name", pad.get("kind", "")), "level": pad.get("level", 0), "tex": _texture("buildings/" + str(pad.kind)), "frame": level_frame(int(pad.level))} if pad.has("kind") else {})
 	_layers = ParcelDecor.pieces(info, biome)
 	if _sites.is_empty() and _model:
 		_layers.append({"model": true, "y": MODEL_ANCHOR.y})
@@ -173,12 +175,12 @@ func _activity_art(kind: String, level: int, active: bool, workers: int, crop: S
 
 func _scale_factor() -> float:
 	if mobile_landscape:
-		return maxf(0.001, minf(size.x * 0.72 / BOARD.size.x, size.y / 414.0)) * _zoom
+		return maxf(0.001, minf(size.x * 0.72 / BOARD.size.x, size.y / 451.0)) * _zoom
 	return maxf(0.001, minf(size.x / BOARD.size.x, size.y / BOARD.size.y)) * _zoom
 
 
 func _origin() -> Vector2:
-	var center := Vector2(0.537, 0.47) if mobile_landscape else Vector2(0.5, 0.5)
+	var center := Vector2(0.510, 0.495) if mobile_landscape else Vector2(0.5, 0.5)
 	return size * center - BOARD.size * _scale_factor() * 0.5 + _pan
 
 
@@ -252,7 +254,31 @@ func _view_changed() -> void:
 		_outline.region_rect = site.frame
 		_outline.scale = BUILDING.size / FRAME * scale_art
 		_outline.position = _origin() + site_center(_inspected_slot) * _scale_factor() + (BUILDING.get_center() - MODEL_ANCHOR) * scale_art
+	_position_services()
 	queue_redraw()
+
+
+func _position_services() -> void:
+	for slot in _pads.size():
+		if slot >= _service_labels.size():
+			var button := Button.new()
+			button.pressed.connect(spot_pressed.emit.bind("hq:%d" % slot))
+			button.add_theme_font_override("font", ScreenModal.POPPINS_MEDIUM)
+			button.add_theme_font_size_override("font_size", UiTheme.fs(18, 12))
+			button.add_theme_stylebox_override("normal", UiTheme.a_box(ScreenModal.CARD, ScreenModal.GOLD_EDGE, 0, 5, 5))
+			add_child(button)
+			_service_labels.append(button)
+		var label := _service_labels[slot]
+		var pad: Dictionary = _pads[slot]
+		label.visible = blueprint_background and not mobile_landscape and not pad.is_empty()
+		if label.visible:
+			label.text = str(pad.name)
+			label.tooltip_text = "%s · niveau %d" % [pad.name, pad.level]
+			label.reset_size()
+			var center: Vector2 = _origin() + PAD_CENTERS[slot] * _scale_factor()
+			label.position = center - Vector2(label.size.x + 14, label.size.y)
+	for slot in range(_pads.size(), _service_labels.size()):
+		_service_labels[slot].hide()
 
 
 func _tap_at(point: Vector2) -> void:
@@ -330,8 +356,9 @@ func _gui_input(event: InputEvent) -> void:
 
 func _draw() -> void:
 	var bounds := Rect2(Vector2.ZERO, size)
-	if not mobile_landscape:
-		draw_rect(bounds, Color("#e8e2ce"))
+	if not blueprint_background and not mobile_landscape:
+		draw_rect(bounds, ScreenModal.BODY)
+		draw_texture_rect(preload("res://empire/atlas/blueprint/courbes_parcelle.svg"), bounds, false, Color(1, 1, 1, 0.12))
 	draw_set_transform(_origin(), 0, Vector2.ONE * _scale_factor())
 	if _ground:
 		draw_texture_rect(_ground, BOARD, false)

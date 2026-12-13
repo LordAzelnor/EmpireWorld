@@ -7,7 +7,7 @@ const RUN := Color("#9ed6c4")
 const SEAM := Color("#536173")
 
 
-static func layout(host: Control, panel: Control, limit: Vector2) -> void:
+static func layout(host: Control, panel: Control, _limit: Vector2) -> void:
 	if not is_instance_valid(host) or not is_instance_valid(panel):
 		return
 	var area := UiTheme.modal_rect(host.size)
@@ -17,8 +17,6 @@ static func layout(host: Control, panel: Control, limit: Vector2) -> void:
 	# Sur les très petits écrans, conserver la place des deux colonnes.
 	unit = minf(unit, area.size.x / 550.0)
 	var bounds := area.size / unit
-	if UiTheme.phone_layout():
-		bounds = (bounds - Vector2.ONE * 24).min(limit)
 	panel.scale = Vector2.ONE * unit / D
 	panel.size = bounds * D
 	panel.position = area.get_center() - panel.size * panel.scale * 0.5
@@ -129,6 +127,10 @@ static func skin(b: Button, role: String) -> void:
 			fill = M.CARD
 			edge = M.LINE if role == "filter" else Color.TRANSPARENT
 			ink = M.SOFT
+		"selected_tab":
+			fill = M.RAISED
+			edge = M.GOLD_EDGE
+			ink = M.GOLD
 		"selected_filter":
 			fill = Color("#3a3b36")
 			edge = M.GOLD_EDGE

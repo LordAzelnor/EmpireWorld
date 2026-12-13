@@ -161,7 +161,7 @@ func terrain_test() -> void:
 	check(visual_decor(game._parcel_view._scene) == previous, "mêmes pièces et ancrages après sauvegarde et relecture")
 	for slot in BUILDINGS.size():
 		var scene: ParcelScene = game._parcel_view._scene
-		await tap_scene(scene, scene._origin() + Vector2(scene.ACTIVITY_CENTERS[slot]) * scene._scale_factor())
+		await tap_scene(scene, scene._origin() + scene.site_center(slot) * scene._scale_factor())
 		check(game._parcel_view.section == "building_card" and scene._inspected_slot == slot, "sélection du site %d" % slot)
 		await press(game._parcel_view._footer.get_child(0))
 		check(game._activity_slot == slot and game._parcel_view.section == "production", "Gérer le site %d" % slot)
@@ -181,7 +181,10 @@ func terrain_test() -> void:
 	var dialog := root.get_node_or_null("OrderLayer/OrderDialog") as OrderDialog
 	check(dialog != null, "modale de recette")
 	if dialog != null:
-		var recipe_icons := portraits(dialog._detail)
+		var recipe_icons := portraits(dialog)
+		var result_art := dialog.find_child("RecipePortrait", true, false) as TextureRect
+		if result_art != null:
+			recipe_icons["components"] = result_art.texture
 		for id in ["aluminium","copper","plastic","components"]:
 			check(recipe_icons.get(id) == ParcelArtCatalog.texture(id), "portrait de recette " + id)
 		dialog.close_dialog()

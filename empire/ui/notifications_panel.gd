@@ -173,8 +173,6 @@ func _layout() -> void:
 	var area := UiTheme.modal_rect(size)
 	if not area.has_area():
 		return
-	if UiTheme.phone_layout():
-		area = Rect2(area.get_center() - area.size * Vector2(0.48, 0.47), area.size * Vector2(0.96, 0.94))
 	var unit := size.x / maxf(UiTheme.window_size().x, 1.0)
 	var tier := tier_for(UiTheme.window_size())
 	if tier != _tier:

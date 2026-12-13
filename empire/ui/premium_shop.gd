@@ -6,7 +6,7 @@ signal purchase_requested(quote: Dictionary)
 const TABS := ["Packs", "Employés", "Ducats", "Skins", "Jetons"]
 const SILVER := preload("res://empire/atlas/monnaies/ducat.png")
 const TOKEN := preload("res://empire/atlas/monnaies/jeton_empire.png")
-const SERIF := preload("res://empire/fonts/tchat_serif.ttf")
+const SERIF := ScreenModal.PLAYFAIR
 const WINDOW_FRAME := preload("res://empire/atlas/boutique/cadre_boutique.png")
 const OFFER_FRAME := preload("res://empire/atlas/boutique/cadre_offre.png")
 const PRICE_FRAME := preload("res://empire/atlas/boutique/cadre_prix.png")
@@ -14,8 +14,6 @@ const INK := Color("#071a2c")
 const GOLD := Color("#e8bf79")
 const IVORY := Color("#f9ead1")
 
-var _ornament := TextureRect.new()
-var _heading_space := Control.new()
 var token_balance: Label
 var _cash_balance: Label
 var _rules: Ruleset
@@ -53,7 +51,7 @@ func _init(rules: Ruleset) -> void:
 	dim.dismissed.connect(_dismiss)
 	add_child(_frame)
 	_dim = dim
-	_phone = UiTheme.compact_mode() and UiTheme.window_size().aspect() > 1
+	_phone = UiTheme.narrow_layout() and UiTheme.window_size().aspect() > 1
 	if _phone:
 		dim.color = Color(0.118, 0.165, 0.22, 0.86)
 		_build_phone()
@@ -65,46 +63,46 @@ func _init(rules: Ruleset) -> void:
 
 
 func _build_desktop() -> void:
-	_frame.add_theme_stylebox_override("panel", _trim(WINDOW_FRAME, 34, UiTheme.fs(28, 4)))
+	_frame.add_theme_stylebox_override("panel", _trim(WINDOW_FRAME, 34, _desktop_px(16)))
 	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", UiTheme.sp(2))
+	column.add_theme_constant_override("separation", _desktop_px(4))
 	_frame.add_child(column)
 	var header := HBoxContainer.new()
-	header.add_theme_constant_override("separation", UiTheme.sp(12))
-	header.custom_minimum_size.y = UiTheme.fs(76, 35)
+	header.add_theme_constant_override("separation", _desktop_px(8))
+	header.custom_minimum_size.y = _desktop_px(46)
 	column.add_child(header)
-	_title = _label("Boutique", 61, 23)
-	var banner := HBoxContainer.new()
-	banner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	banner.alignment = BoxContainer.ALIGNMENT_CENTER if UiTheme.compact_mode() else BoxContainer.ALIGNMENT_END
-	header.add_child(banner)
-	_ornament.texture = preload("res://empire/atlas/boutique/ornement.png")
-	_ornament.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_ornament.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	_ornament.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_ornament.visible = not UiTheme.compact_mode()
-	banner.add_child(_ornament)
-	banner.add_child(_title)
-	banner.add_child(_heading_space)
+	var icon := TextureRect.new()
+	icon.texture = UiIcon.atlas_texture(UiIcon.Kind.SHOP)
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.custom_minimum_size.x = _desktop_px(20)
+	icon.modulate = GOLD
+	header.add_child(icon)
+	_title = _label("Boutique", 42, 23)
+	_title.add_theme_font_override("font", SERIF)
+	_title.add_theme_font_size_override("font_size", _desktop_px(28))
+	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_title.size_flags_horizontal = SIZE_EXPAND_FILL
+	header.add_child(_title)
 	_cash_balance = _balance(header, SILVER, "Ducats")
 	token_balance = _balance(header, TOKEN, "Jetons d’Empire")
 	var close := _button("", 26, 18)
 	close.name = "CloseShop"
 	close.accessibility_name = "Fermer la boutique"
 	close.set_meta("tut", "panel_close")
-	close.custom_minimum_size = Vector2.ONE * maxf(UiTheme.tap(), UiTheme.fs(80, 34))
+	close.custom_minimum_size = Vector2.ONE * _desktop_px(40)
 	close.icon = UiIcon.atlas_texture(UiIcon.Kind.CLOSE)
 	close.expand_icon = true
 	close.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	close.add_theme_constant_override("icon_max_width", UiTheme.fs(52, 23))
+	close.add_theme_constant_override("icon_max_width", _desktop_px(18))
 	header.add_child(close)
 	close.pressed.connect(closed.emit)
 	column.add_child(_line())
 	column.add_child(_tabs)
-	_tabs.custom_minimum_size.y = UiTheme.fs(78, 35)
+	_tabs.custom_minimum_size.y = _desktop_px(37)
 	_tabs.add_theme_constant_override("separation", 0)
 	for caption: String in TABS:
-		var tab := _button(caption, 36, 13)
+		var tab := _button(caption, 21, 13)
 		tab.name = "Tab" + str(_tabs.get_child_count())
 		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tab.pressed.connect(_show_tab.bind(caption))
@@ -207,7 +205,7 @@ func _build_phone() -> void:
 	var tabs_frame := PanelContainer.new()
 	tabs_frame.add_theme_stylebox_override("panel", _pbox(ScreenModal.CARD, ScreenModal.LINE, 6.0, 4.0, 4.0))
 	tabs_frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	header.add_child(tabs_frame)
+	column.add_child(tabs_frame)
 	tabs_frame.add_child(_tabs)
 	_tabs.add_theme_constant_override("separation", _r(4))
 	for caption: String in TABS:
@@ -371,30 +369,13 @@ func _deck_visual() -> Control:
 	var middle := CenterContainer.new()
 	middle.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	front.add_child(middle)
-	var icon := UiIcon.make(UiIcon.Kind.PERSON, _r(24))
-	icon.modulate = ScreenModal.GOLD
-	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	middle.add_child(icon)
-	return holder
-
-
-func _coin_visual(texture: Texture2D, ring: bool) -> Control:
-	var side := _r(64)
-	var holder := PanelContainer.new()
-	holder.custom_minimum_size = Vector2.ONE * side
-	holder.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	holder.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	holder.add_theme_stylebox_override("panel", _pbox(ScreenModal.BODY if ring else Color(0, 0, 0, 0), ScreenModal.LINE if ring else Color(0, 0, 0, 0), 32.0))
 	var icon := TextureRect.new()
-	icon.texture = texture
+	icon.texture = TOKEN
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.custom_minimum_size = Vector2.ONE * _r(30)
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	icon.custom_minimum_size = Vector2.ONE * (side * (0.7 if ring else 1.0))
-	icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	holder.add_child(icon)
+	middle.add_child(icon)
 	return holder
 
 
@@ -418,30 +399,6 @@ func _offer_art(offer: Dictionary) -> Control:
 	return art
 
 
-static func _plain(content: String) -> String:
-	return content.replace("\u00a0", " ").replace("\u202f", " ").strip_edges().to_lower()
-
-
-func _bullet(content: String) -> Control:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", _r(4))
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var dot := Panel.new()
-	dot.custom_minimum_size = Vector2.ONE * _r(6)
-	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var look := StyleBoxFlat.new()
-	look.bg_color = ScreenModal.GOLD
-	look.set_corner_radius_all(_r(3))
-	dot.add_theme_stylebox_override("panel", look)
-	row.add_child(dot)
-	var label := _ptext(content, 11, ScreenModal.SOFT, "medium")
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(label)
-	return row
-
-
 func _price_button_phone(offer: Dictionary) -> Button:
 	var tokens: bool = offer.currency == "tokens"
 	var buy := Button.new()
@@ -451,12 +408,12 @@ func _price_button_phone(offer: Dictionary) -> Button:
 	buy.add_theme_font_override("font", ScreenModal.POPPINS_MEDIUM)
 	buy.add_theme_font_size_override("font_size", _fs(12))
 	if tokens:
-		var face := _pbox(ScreenModal.GOLD, ScreenModal.GOLD_EDGE, 6.0, 12.0)
-		var lit := _pbox(ScreenModal.GOLD.lightened(0.06), ScreenModal.GOLD_EDGE, 6.0, 12.0)
+		var face := _pbox(ScreenModal.BAR, ScreenModal.GOLD_EDGE, 6.0, 12.0)
+		var lit := _pbox(ScreenModal.RAISED, ScreenModal.GOLD_EDGE, 6.0, 12.0)
 		buy.add_theme_stylebox_override("normal", face)
 		buy.add_theme_stylebox_override("hover", lit)
 		buy.add_theme_stylebox_override("focus", lit)
-		buy.add_theme_stylebox_override("pressed", _pbox(ScreenModal.GOLD.darkened(0.08), ScreenModal.GOLD_EDGE, 6.0, 12.0))
+		buy.add_theme_stylebox_override("pressed", _pbox(ScreenModal.BODY, ScreenModal.GOLD_EDGE, 6.0, 12.0))
 		buy.add_theme_stylebox_override("disabled", _pbox(ScreenModal.GOLD.darkened(0.45), ScreenModal.GOLD_EDGE, 6.0, 12.0))
 		for color_name: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_disabled_color"]:
 			buy.add_theme_color_override(color_name, ScreenModal.INK)
@@ -475,7 +432,7 @@ func _price_button_phone(offer: Dictionary) -> Button:
 		icon.custom_minimum_size = Vector2.ONE * _r(16)
 		icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		group.add_child(icon)
-		var label := _ptext(_price(offer), 12, ScreenModal.INK, "medium")
+		var label := _ptext(_price(offer), 12, ScreenModal.GOLD, "medium")
 		label.tooltip_text = "Prix en jetons"
 		label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		group.add_child(label)
@@ -499,77 +456,66 @@ func _add_offer_phone(offer: Dictionary) -> void:
 	var content := VBoxContainer.new()
 	content.add_theme_constant_override("separation", _r(4))
 	card.add_child(content)
-	var lines := _reward_text(offer).split("\n")
-	if _tab == "Packs":
-		var frame := PanelContainer.new()
-		frame.clip_contents = true
-		frame.custom_minimum_size.y = _r(112)
-		frame.add_theme_stylebox_override("panel", _pbox(ScreenModal.INK, ScreenModal.LINE, 4.0))
-		content.add_child(frame)
-		frame.add_child(_offer_art(offer))
-		var info := VBoxContainer.new()
-		info.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		info.alignment = BoxContainer.ALIGNMENT_BEGIN
-		info.add_theme_constant_override("separation", _r(4))
-		content.add_child(info)
-		var heading := _ptext(str(offer.name), 16, ScreenModal.TEXT, "serif")
-		heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		info.add_child(heading)
-		for line: String in lines:
-			info.add_child(_bullet(line))
+	var heading := _ptext(str(offer.name), 16, ScreenModal.TEXT, "serif")
+	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	content.add_child(heading)
+	var frame := PanelContainer.new()
+	frame.clip_contents = true
+	frame.size_flags_vertical = SIZE_EXPAND_FILL
+	frame.custom_minimum_size.y = _r(48)
+	frame.add_theme_stylebox_override("panel", _pbox(ScreenModal.CARD, Color.TRANSPARENT, 4))
+	content.add_child(frame)
+	if _tab == "Ducats":
+		var coin := TextureRect.new()
+		coin.texture = load(offer.illustration)
+		coin.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		coin.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		coin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		frame.add_child(coin)
 	else:
-		var top := Control.new()
-		top.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		top.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		content.add_child(top)
-		if offer.has("portrait"):
-			content.add_child(_deck_visual())
-		elif _tab == "Ducats":
-			content.add_child(_coin_visual(load(offer.illustration), false))
-		elif offer.get("featured", false) and offer.has("illustration"):
-			var frame := PanelContainer.new()
-			frame.clip_contents = true
-			frame.custom_minimum_size = Vector2(_r(80), _r(64))
-			frame.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-			frame.add_theme_stylebox_override("panel", _pbox(ScreenModal.INK, ScreenModal.GOLD_EDGE, 4.0))
-			content.add_child(frame)
-			frame.add_child(_offer_art(offer))
-		else:
-			content.add_child(_coin_visual(TOKEN, true))
-		var heading := _ptext(str(offer.name), 14, ScreenModal.TEXT, "serif")
-		heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		content.add_child(heading)
-		var detail := "\n".join(lines)
-		if _plain(detail) != _plain(str(offer.name)):   # pas de répétition du nom (espaces insécables des milliers comprises)
-			var sub := _ptext(detail, 11, ScreenModal.SOFT, "medium")
-			sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			content.add_child(sub)
-		var bottom := Control.new()
-		bottom.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		content.add_child(bottom)
+		frame.add_child(_offer_art(offer))
+	var detail := _reward_text(offer)
+	var details := _ptext(detail, 12, ScreenModal.TEXT, "medium")
+	details.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	details.custom_minimum_size.y = _r(42 if _tab == "Packs" else 22)
+	content.add_child(details)
 	content.add_child(_price_button_phone(offer))
 
 
 func _layout() -> void:
-	var safe := UiTheme.safe_rect(size)
+	var narrow := UiTheme.narrow_layout() and UiTheme.window_size().aspect() > 1
+	if narrow != _phone:
+		var focused := get_viewport().gui_get_focus_owner()
+		var focus_tab := focused != null and _tabs.is_ancestor_of(focused)
+		var scroll := _scroll.scroll_horizontal
+		_phone = narrow
+		_dim.color = Color(0.118, 0.165, 0.22, 0.86) if narrow else Color(0.01, 0.04, 0.07, 0.46)
+		for child in _frame.get_children():
+			_frame.remove_child(child)
+			child.queue_free()
+		_tabs = HBoxContainer.new()
+		_selector = HBoxContainer.new()
+		_cards = HBoxContainer.new()
+		_buttons.clear()
+		_frame.clip_contents = narrow
+		if narrow:
+			_build_phone()
+		else:
+			_build_desktop()
+		_scroll.resized.connect(_fit_cards)
+		_show_tab(_tab)
+		update_wallet(_cash, _tokens, _free_posts, _pending)
+		_scroll.set_deferred("scroll_horizontal", scroll)
+		if focus_tab:
+			_tabs.get_child(TABS.find(_tab)).grab_focus.call_deferred()
+	var area := UiTheme.modal_rect(size)
+	_frame.position = area.position
+	_frame.size = area.size
 	if _phone:
-		var margin := Vector2.ONE * _r(12)
-		_frame.position = safe.position + margin
-		_frame.size = safe.size - margin * 2.0
 		_fit_cards()
 		return
-	var compact := UiTheme.compact_mode()
-	var inset := Vector2(safe.size.x * (0.024 if compact else 0.095), safe.size.y * 0.014)
-	_frame.position = safe.position + inset
-	_frame.size = safe.size - inset * 2
-	if not compact:
-		_ornament.custom_minimum_size.x = _frame.size.x * 0.125
-		_heading_space.custom_minimum_size.x = _frame.size.x * 0.075
-		_cash_balance.get_parent().custom_minimum_size.x = _frame.size.x * 0.16
-		token_balance.get_parent().custom_minimum_size.x = _frame.size.x * 0.12
 	_fit_cards()
 
 
@@ -583,18 +529,22 @@ func _fit_cards() -> void:
 		for card: Control in _cards.get_children():
 			card.custom_minimum_size.x = column_width
 		return
-	var width := floorf((_scroll.size.x - gap * 2) / 3.0)
+	var desktop_columns := 4 if _tab == "Jetons" else 3
+	var width := floorf((_scroll.size.x - gap * (desktop_columns - 1)) / desktop_columns)
 	var reward_height := _scroll.size.y * 0.18
 	for card: Control in _cards.get_children():
 		var area := card.find_child("Rewards", true, false)
 		var caption := area.get_child(0) as Label
-		reward_height = maxf(reward_height, caption.get_minimum_size().y)
+		var font := caption.get_theme_font("font")
+		var text_width := maxf(1, width - 2 * _desktop_px(10))
+		var font_size := caption.get_theme_font_size("font_size")
+		reward_height = maxf(reward_height, font.get_multiline_string_size(caption.text, HORIZONTAL_ALIGNMENT_CENTER, text_width, font_size).y)
 	for card: Control in _cards.get_children():
 		card.custom_minimum_size.x = width
 		var reward_area := card.find_child("Rewards", true, false) as Control
 		reward_area.custom_minimum_size.y = reward_height
 		var price_button: Button = card.find_child("Price", true, false)
-		price_button.custom_minimum_size.x = width * (0.87 if UiTheme.compact_mode() else 0.78)
+		price_button.custom_minimum_size.x = width - 2 * _desktop_px(12)
 
 
 func _trim(texture: Texture2D, margin: int, pad: int) -> StyleBoxTexture:
@@ -619,9 +569,15 @@ func _face(fill: Color, edge: Color, pad: int) -> StyleBoxFlat:
 	return style
 
 
+func _desktop_px(value: float) -> int:
+	var window := (Engine.get_main_loop() as SceneTree).root
+	var scale := window.get_visible_rect().size.x / maxf(UiTheme.window_size().x, 1)
+	return maxi(1, roundi(value * scale))
+
+
 func _label(caption: String, desktop: int, mobile: int) -> Label:
 	var label := UiTheme.a_label(caption, UiTheme.fs(desktop, mobile), ScreenModal.TEXT if _phone else IVORY)
-	label.add_theme_font_override("font", ScreenModal.POPPINS_MEDIUM if _phone else SERIF)
+	label.add_theme_font_override("font", ScreenModal.POPPINS_MEDIUM)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	return label
@@ -635,7 +591,7 @@ func _button(caption: String, desktop: int, mobile: int) -> Button:
 		button.add_theme_font_size_override("font_size", UiTheme.fs(desktop, mobile))
 		_style_button_phone(button)
 		return button
-	button.add_theme_font_override("font", SERIF)
+	button.add_theme_font_override("font", ScreenModal.POPPINS_MEDIUM)
 	button.add_theme_font_size_override("font_size", UiTheme.fs(desktop, mobile))
 	button.add_theme_color_override("font_color", IVORY)
 	button.add_theme_color_override("font_disabled_color", GOLD)
@@ -664,9 +620,10 @@ func _balance(parent: Control, texture: Texture2D, caption: String) -> Label:
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	icon.custom_minimum_size = Vector2.ONE * UiTheme.fs(58, 21)
+	icon.custom_minimum_size = Vector2.ONE * _desktop_px(19)
 	group.add_child(icon)
-	var label := _label("0", 37, 14)
+	var label := _label("0", 18, 14)
+	label.add_theme_font_size_override("font_size", _desktop_px(12))
 	label.tooltip_text = caption
 	group.add_child(label)
 	return label
@@ -707,13 +664,16 @@ func _add_offer(offer: Dictionary) -> void:
 		return
 	var card := PanelContainer.new()
 	card.name = str(offer.id)
-	card.add_theme_stylebox_override("panel", _trim(OFFER_FRAME, 26, UiTheme.fs(20, 6)))
+	card.add_theme_stylebox_override("panel", _trim(OFFER_FRAME, 26, _desktop_px(10)))
 	_cards.add_child(card)
 	var content := VBoxContainer.new()
 	content.add_theme_constant_override("separation", UiTheme.sp(3))
 	card.add_child(content)
-	var heading := _label(offer.name, 48, 16)
-	heading.custom_minimum_size.y = UiTheme.fs(65, 20)
+	var heading := _label(offer.name, 27, 16)
+	heading.add_theme_font_override("font", SERIF)
+	heading.add_theme_font_size_override("font_size", _desktop_px(17))
+	heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	heading.custom_minimum_size.y = _desktop_px(30)
 	content.add_child(heading)
 	var art := TextureRect.new()
 	var source: Texture2D
@@ -736,16 +696,20 @@ func _add_offer(offer: Dictionary) -> void:
 	art.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	content.add_child(art)
-	var rewards := _label(_reward_text(offer), 34, 12)
+	art.custom_minimum_size.y = _desktop_px(28)
+	var rewards := _label(_reward_text(offer), 18, 12)
+	rewards.add_theme_font_size_override("font_size", _desktop_px(12))
+	rewards.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var reward_area := Control.new()
 	reward_area.name = "Rewards"
 	reward_area.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	content.add_child(reward_area)
 	reward_area.add_child(rewards)
 	rewards.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var buy := _button("", 34, 13)
+	var buy := _button("", 18, 13)
+	buy.add_theme_font_size_override("font_size", _desktop_px(12))
 	buy.name = "Price"
-	buy.custom_minimum_size.y = maxf(UiTheme.tap(), UiTheme.fs(85, 32))
+	buy.custom_minimum_size.y = _desktop_px(38)
 	buy.accessibility_name = str(offer.name) + " · " + _price(offer)
 	buy.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	for state in ["normal", "disabled"]:
@@ -815,8 +779,8 @@ func _refresh_actions() -> void:
 		btn.text = _price(offer)
 		btn.disabled = true
 		if offer.currency != "tokens":
-			if OS.is_debug_build():
-				btn.text += "\nBientôt disponible"
+			btn.tooltip_text = "%s · %s" % [offer.name, _price(offer)]
+			btn.text = "Bientôt disponible"
 		elif _pending == offer.id:
 			btn.text = "Achat en cours…"
 		else:

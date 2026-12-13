@@ -205,11 +205,19 @@ func open_order(view: ParcelView) -> void:
 
 func compose(dlg: OrderDialog, miner: Dictionary, ids: Array) -> void:
 	check(dlg._go.disabled, "un employé requis")
+	dlg._set_qty(2)
+	await hit(dlg._crew_open)
+	var first := dlg._crew_box.find_child("Select%d" % int(ids[0]), true, false) as Button
+	await hit(first)
+	dlg._crew_modal.closed.emit()
+	await settle()
+	check(dlg._crew.is_empty() and dlg._go.disabled, "fermeture de l’affectation sans modifier le brouillon")
+	await hit(dlg._crew_open)
 	for id in ids:
 		var action := dlg._crew_box.find_child("Select%d" % int(id), true, false) as Button
 		await hit(action)
 	check(dlg._crew == ids and not dlg._go.disabled, "sélection par ligne")
-	dlg._set_qty(2)
+	await snap("equipe")
 	var portrait: EmployeePortrait = dlg._crew_box.find_child("Portrait%d" % int(miner.id), true, false)
 	if portrait:
 		await hit(portrait.get_child(0))
@@ -218,7 +226,8 @@ func compose(dlg: OrderDialog, miner: Dictionary, ids: Array) -> void:
 	if profile:
 		await snap("fiche")
 		await hit(profile.close)
-	check(dlg._crew == ids and dlg.parsed_qty() == 2, "retour au brouillon intact")
+	await hit(dlg._crew_accept)
+	check(dlg._crew == ids and dlg.parsed_qty() == 2 and dlg._screen_modal.is_visible_in_tree(), "retour au brouillon intact")
 
 
 func finish() -> void:

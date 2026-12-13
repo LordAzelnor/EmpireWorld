@@ -12,7 +12,7 @@ func _initialize() -> void:
 func top_blocks() -> Array[Rect2]:
 	var profile: Control = hud.find_child("PlayerPill", true, false)
 	var strip: Control = hud.find_child("ResourceStrip", true, false)
-	return [profile.get_global_rect(), game._search._glass.get_global_rect(), strip.get_global_rect()]
+	return [profile.get_global_rect(), hud.search_slot().get_global_rect(), strip.get_global_rect()]
 
 
 func check_top_layout() -> void:
@@ -26,12 +26,13 @@ func check_top_layout() -> void:
 		check(absf(rect.position.y - profile.position.y) <= 1, "trois blocs alignés en haut")
 	check(profile.end.x < search.position.x and search.end.x < strip.position.x, "carte visible entre les trois blocs")
 	check(search.size.x >= UiTheme.tap() - 1 and search.size.y >= UiTheme.tap() - 1, "cible tactile de la loupe")
-	check(hud.search_slot().get_global_rect().is_equal_approx(search), "bouton de recherche à son emplacement réservé")
+	var search_control: Control = game._search._glass if UiTheme.compact_mode() else game._search._bar
+	check(search_control.get_global_rect().get_center().distance_to(search.get_center()) < 2, "recherche centrée à son emplacement réservé")
 	var portrait: Rect2 = hud._avatar_slot.get_global_rect()
 	var name_rect: Rect2 = hud._name_label.get_global_rect()
 	var level: Rect2 = hud._level_label.get_global_rect()
 	var xp: Rect2 = hud._xp_bar.get_global_rect()
-	check(portrait.size.is_equal_approx(Vector2.ONE * UiTheme.fs(56, 36)) and name_rect.size.x >= UiTheme.fs(190, 57), "dimensions du profil d’origine")
+	check(portrait.size.is_equal_approx(Vector2.ONE * UiTheme.fs(56, 36)) and name_rect.size.x >= UiTheme.fs(150, 57), "dimensions du profil d’origine")
 	check(portrait.end.x <= name_rect.position.x and name_rect.end.y <= level.position.y, "avatar à gauche, pseudo en première ligne")
 	check(level.end.x <= xp.position.x and absf(level.get_center().y - xp.get_center().y) < 2, "niveau et XP en deuxième ligne")
 	var last_x := strip.position.x
@@ -99,7 +100,7 @@ func _run() -> void:
 	await press(filter._button)
 	check(filter.is_open(), "filtre au toucher")
 	filter.close()
-	await press(game._search._glass)
+	await press(game._search._glass if UiTheme.compact_mode() else game._search.field())
 	check(game._search.field().is_visible_in_tree() and game._search.field().has_focus(), "loupe ouvre la recherche")
 	check(initial == top_blocks(), "trois blocs immobiles à l’ouverture de la recherche")
 	game._search.set_text("agri")
@@ -112,13 +113,16 @@ func _run() -> void:
 	check(game._search.is_modal_open() and initial == top_blocks(), "liste complète ouverte sans déplacement")
 	game._go_back()
 	await settle()
-	if game._search.field().is_visible_in_tree():
+	if UiTheme.compact_mode() and game._search.field().is_visible_in_tree():
 		game._go_back()
 		await settle()
-	check(not game._search.is_modal_open() and not game._search.field().is_visible_in_tree() and initial == top_blocks(), "retour à la carte avec la loupe en place")
-	for entry in [["PlayerPill", "Profil"], ["EmpireTokens", "Boutique"], ["Settings", "Paramètres"]]:
+	check(not game._search.is_modal_open() and game._search.field().is_visible_in_tree() == (not UiTheme.compact_mode()) and initial == top_blocks(), "retour à la carte avec la loupe en place")
+	for entry in [["PlayerPill", "Mon profil"], ["DucatBalance", "Finance"], ["EmpireTokens", "Boutique"], ["Settings", "Paramètres"]]:
 		await press(hud.find_child(entry[0], true, false))
-		check(is_instance_valid(game._info_panel) and game._info_panel.title_text() == entry[1], "action du bandeau · " + str(entry[1]))
+		if entry[0] == "DucatBalance":
+			check(is_instance_valid(game._panel) and game._panel.finance, "ducats vers Finance")
+		else:
+			check(is_instance_valid(game._info_panel) and game._info_panel.title_text() == entry[1], "action du bandeau · " + str(entry[1]))
 		game._go_back()
 		await settle()
 	await press(hud._shop_tab)

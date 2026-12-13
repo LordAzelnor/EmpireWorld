@@ -107,11 +107,11 @@ func _run() -> void:
 			stages[int(view._frame.position.x / 384)] = true
 		engine.advance(1)
 	check(stages.size() == 4 and engine.state.stock("wheat") >= 200, "quatre stades de la commande livrée en stock")
-	var before := view._level_frame(1)
+	var before := ParcelScene.level_frame(1)
 	# Préconditions de progression d'une société établie, puis vraie commande et durée de chantier.
 	engine.state.society.level = 10
 	engine.state.society.cash = 900000000
-	check(engine.submit(GameCommand.make("UpgradeBuilding", {"parcel_id":570})).accepted, "amélioration")
+	check(engine.submit(GameCommand.make("UpgradeBuilding", {"parcel_id":570, "building_id":building.id, "target":2})).accepted, "amélioration")
 	engine.advance(rs.upgrade_hours(2))
 	view.configure(game._parcel_view_info(engine.state, 570), 0)
 	check(int(building.level) == 2 and view._frame != before, "nouvelle silhouette après travaux")
@@ -133,8 +133,8 @@ func _run() -> void:
 		info.building.level = level
 		info.hq_pads = [{"kind":"management","level":level},{"kind":"warehouse","level":level},{"kind":"logistics","level":level}]
 		view.configure(info, 0)
-		check(view._model != null and view._frame == view._level_frame(level), "silhouette industrielle %d" % level)
+		check(view._model != null and view._frame == ParcelScene.level_frame(level), "silhouette industrielle %d" % level)
 		for pad: Dictionary in view._pads:
-			check(pad.tex != null and pad.frame == view._level_frame(level), "bâtiment d'entreprise niveau %d" % level)
+			check(pad.tex != null and pad.frame == ParcelScene.level_frame(level), "bâtiment d'entreprise niveau %d" % level)
 	print("ATLAS 4200 · 32 régions · 570 · stades ", stages.keys(), " · ", failures.size(), " échec(s)")
 	quit(0 if failures.is_empty() else 1)

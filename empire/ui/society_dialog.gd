@@ -43,17 +43,14 @@ func update_view(model: Dictionary) -> void:
 func _draw_page() -> void:
 	var offset := 0
 	if is_instance_valid(list):
-		offset = list.scroll_horizontal if page != "Contrats" else list.scroll_vertical
+		offset = list.scroll_vertical
 	shell.clear_body()
 	shell.clear_footer()
 	if page == "Contrats":
 		_contracts()
 	else:
 		_rewards()
-	if page == "Contrats":
-		list.set_deferred("scroll_vertical", offset)
-	else:
-		list.set_deferred("scroll_horizontal", offset)
+	list.set_deferred("scroll_vertical", offset)
 
 
 func _row(parent: Control) -> HBoxContainer:
@@ -82,14 +79,14 @@ func _button(parent: Control, value: String, cb: Callable, primary := false) -> 
 	return btn
 
 
-func _make_list(horizontal: bool) -> BoxContainer:
+func _make_list() -> VBoxContainer:
 	list = ScrollContainer.new()
 	UiTheme.touch_scroll(list)
 	list.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	list.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO if horizontal else ScrollContainer.SCROLL_MODE_DISABLED
-	list.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED if horizontal else ScrollContainer.SCROLL_MODE_AUTO
+	list.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	list.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	shell.body.add_child(list)
-	var box: BoxContainer = HBoxContainer.new() if horizontal else VBoxContainer.new()
+	var box := VBoxContainer.new()
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.add_theme_constant_override("separation", M.r(10))
 	list.add_child(box)
@@ -118,7 +115,7 @@ func _contracts() -> void:
 	_button(bar, "Comment ça marche", func() -> void:
 		help_open = not help_open
 		_draw_page(), help_open)
-	var cards := _make_list(false)
+	var cards := _make_list()
 	if help_open:
 		for pair: Array in sections[0].rows:
 			_label(cards, "%s · %s" % pair, 17, M.SOFT, "regular", true)
@@ -207,9 +204,8 @@ func _deal(parent: Control, data: Dictionary) -> void:
 
 func _rewards() -> void:
 	var top := _row(shell.body)
-	_label(top, "Chaque jour, votre empire grandit.", 17, M.SOFT, "medium", true)
-	_label(top, "Série · %d" % _model.streak, 18, M.GOLD, "semi")
-	var days := _make_list(true)
+	_label(top, "Série de %d jours" % _model.streak, 17, M.GOLD, "semi", true)
+	var days := _make_list()
 	if selected < 0 or selected >= _model.days.size():
 		selected = _model.current
 	for i in _model.days.size():
@@ -217,47 +213,26 @@ func _rewards() -> void:
 		var accent: Color = [Color("#8bc5ac"), M.GOLD, M.SOFT][int(d.state)]
 		var card := Button.new()
 		card.accessibility_name = "Jour %d · %s · %s" % [i + 1, d.cash, d.label]
-		card.custom_minimum_size.x = maxi(UiTheme.sp(133), M.r(178))
-		card.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		card.add_theme_stylebox_override("normal", M.box(M.RAISED if selected == i else M.BAR, accent if selected == i or d.state == 1 else M.LINE, 10, 8, 6))
-		for state: String in ["pressed", "hover", "focus"]:
-			card.add_theme_stylebox_override(state, M.box(M.RAISED, M.GOLD_EDGE, 10, 8, 6))
+		card.custom_minimum_size.y = maxf(UiTheme.tap(), M.r(44))
+		card.add_theme_stylebox_override("normal", M.box(M.RAISED if selected == i else M.BODY, accent if i == selected else M.LINE, 5, 6, 2))
 		card.pressed.connect(func() -> void:
 			selected = i
 			_draw_page())
-		days.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		days.add_child(card)
-		# Container minimum propagates to the button; its margins leave the full card tappable.
-		var v := VBoxContainer.new()
-		v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		v.offset_left = M.r(10)
-		v.offset_right = -M.r(10)
-		v.offset_top = M.r(12)
-		v.offset_bottom = -M.r(8)
-		v.alignment = BoxContainer.ALIGNMENT_CENTER
-		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		card.add_child(v)
-		var day_label := _label(v, "Jour %d" % (i + 1), 19, accent, "semi")
-		day_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		var values := HBoxContainer.new()
+		card.add_child(values)
+		values.mouse_filter = MOUSE_FILTER_IGNORE
+		values.set_anchors_and_offsets_preset(PRESET_FULL_RECT, PRESET_MODE_MINSIZE, M.r(6))
+		_label(values, "Jour %d" % (i + 1), 17, accent, "semi", true)
+		_label(values, str(d.label), 15, M.SOFT)
 		var icon := TextureRect.new()
 		icon.texture = M.DUCAT
 		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		icon.custom_minimum_size.y = M.r(64)
-		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		v.add_child(icon)
-		for value: String in [str(d.cash), "+%d XP" % d.xp, "Énergie pleine" if d.energy else ""]:
-			if value != "":
-				var l := _label(v, value, 21 if value == d.cash else 16, M.TEXT, "semi" if value == d.cash else "regular")
-				l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		var spacer := Control.new()
-		spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		v.add_child(spacer)
-		v.add_child(M.rule())
-		var state := _label(v, str(d.label), 17, accent)
-		state.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		card.custom_minimum_size.y = v.get_combined_minimum_size().y + M.r(20)
+		icon.mouse_filter = MOUSE_FILTER_IGNORE
+		icon.custom_minimum_size.x = M.r(21)
+		values.add_child(icon)
+		_label(values, "%s · +%d XP%s" % [d.cash, d.xp, " · Énergie pleine" if d.energy else ""], 16, M.TEXT)
 
 	var day: Dictionary = _model.days[selected]
 	shell.set_footer_visible(true)

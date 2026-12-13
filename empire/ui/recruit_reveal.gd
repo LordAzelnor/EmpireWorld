@@ -246,16 +246,27 @@ func _card(e: Dictionary) -> PanelContainer:
 	var color: Color = WorldMapView.RARITY_COLORS.get(str(e.rarity), M.GOLD)
 	var card := S.panel(M.BAR, color, 7, 8, 7)
 	var space := UiTheme.window_size().x * (1.0 if UiTheme.phone_layout() else 0.7)
-	card.custom_minimum_size.x = clampf((space - 28) / employees.size() - 8, 100, 190) * D
+	card.custom_minimum_size.x = clampf((space - 28) / employees.size() - 8, 100, 213) * D
 	var v := S.col(2)
 	card.add_child(v)
-	_center_label(v, "Rang " + str(e.rarity), 12, color)
-	var portrait := EmployeePortrait.make({"portrait": EmployeeRules.portrait_index(_rules, e), "rarity_color": color, "rarity": e.rarity, "person": e}, (54 if UiTheme.phone_layout() else 68) * D)
+	var short_layout := UiTheme.window_size().y <= 370
+	var identity: BoxContainer = S.row(4) if short_layout else S.col(2)
+	v.add_child(identity)
+	var details := S.col(1)
+	S.expand(details)
+	var portrait_size := 44 if short_layout else (54 if UiTheme.narrow_layout() else 68)
+	var person := {"portrait": EmployeeRules.portrait_index(_rules, e), "rarity_color": color, "rarity": e.rarity, "person": e}
+	var portrait := EmployeePortrait.make(person, portrait_size * D)
 	portrait.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	v.add_child(portrait)
-	_center_label(v, str(e.name), 15, M.TEXT)
-	EmployeePortrait.link(v.get_child(-1), {"person": e, "rarity": e.rarity, "portrait": EmployeeRules.portrait_index(_rules, e), "rarity_color": color})
-	_center_label(v, _rules.family_name(e.spec), 12, M.TEXT)
+	if short_layout:
+		identity.add_child(portrait)
+	identity.add_child(details)
+	_center_label(details, "Rang " + str(e.rarity), 12, color)
+	if not short_layout:
+		details.add_child(portrait)
+	_center_label(details, str(e.name), 12 if short_layout else 15, M.TEXT)
+	EmployeePortrait.link(details.get_child(-1), person)
+	_center_label(details, _rules.family_name(e.spec), 11 if short_layout else 12, M.TEXT)
 	v.add_child(M.rule())
 	for family: String in EmployeeRules.FAMILIES:
 		var line := S.row(3)

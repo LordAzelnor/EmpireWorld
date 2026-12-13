@@ -19,7 +19,7 @@ signal parcel_filter_changed(hidden: Dictionary)   # états de parcelles masqué
 
 const NAV: Array = [
 	["map", "Monde", UiIcon.Kind.MAP, "#3d9bff"],
-	["companies", "Entreprises", UiIcon.Kind.FACTORY, "#ff9f1c"],
+	["companies", "Entreprise", UiIcon.Kind.FACTORY, "#ff9f1c"],
 	["market", "Marché", UiIcon.Kind.COINS, "#4cd137"],
 	["finance", "Finance", UiIcon.Kind.CHART, "#a55eea"],
 	["ranking", "Social", UiIcon.Kind.TROPHY, "#ffd32a"],
@@ -58,6 +58,8 @@ var _shop_tab: Button = null         # onglet « Boutique », coin inférieur dr
 var _card_tween: Tween
 var _nav_row: HBoxContainer
 var _nav_buttons: Dictionary = {}
+var _nav_items: Array = []
+var _nav_shape := Vector2.ZERO
 var _base_nav := "map"
 var _nav_badges: Dictionary = {}
 var _zoom_col: GridContainer
@@ -760,12 +762,13 @@ func _build_top_bar() -> void:
 	strip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	strip.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	strip.custom_minimum_size.y = UiTheme.tap() if UiTheme.compact_mode() else 76.0
-	var panel := UiTheme.a_box(Color("#0e2037"), UiTheme.OUTLINE, 0, 8, 0)
+	var panel := UiTheme.a_box(Color.TRANSPARENT, Color.TRANSPARENT, 0, 0, 0)
 	panel.content_margin_top = 0
 	panel.content_margin_bottom = 0
 	strip.add_theme_stylebox_override("panel", panel)
 	_top_bar.add_child(strip)
 	_top_resources = HBoxContainer.new()
+	_top_resources.alignment = BoxContainer.ALIGNMENT_END
 	_top_resources.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	strip.add_child(_top_resources)
 	_energy_label = UiTheme.label("—", UiTheme.fs(24, 11 if narrow else 12))
@@ -787,7 +790,7 @@ func _build_top_bar() -> void:
 	money.name = "Ducats"
 	money.tooltip_text = "Ducats"
 	money.accessibility_name = "Ducats"
-	_top_resources.add_child(money)
+	_top_resources.add_child(_resource_button("DucatBalance", "Ducats · Finance", "hud_cash", money, nav_pressed.emit.bind("finance")))
 	var premium := _counter(_coin(preload("res://empire/atlas/monnaies/jeton_empire.png")), _tokens_label)
 	_top_resources.add_child(_resource_button("EmpireTokens", "Jetons d’Empire · Boutique", "hud_tokens", premium, nav_pressed.emit.bind("shop")))
 	for counter: Control in _top_resources.get_children():
@@ -844,6 +847,7 @@ func _fit_status_bar() -> void:
 	_top_bar.offset_right = -margin
 	_top_bar.offset_top = UiTheme.sp(2) if compact else 0
 	_top_bar.offset_bottom = _top_bar.offset_top + _top_bar.get_combined_minimum_size().y
+	queue_redraw()
 
 
 ## Total de notifications non lues, sur la cloche.
@@ -955,22 +959,26 @@ func _build_nav() -> void:
 	UiTheme.ignore_mouse(_nav_row)
 	_nav_row.add_theme_constant_override("separation", 14)
 	add_child(_nav_row)
-	_anchor_bottom_center(_nav_row, 18.0)
+	_nav_row.item_rect_changed.connect(queue_redraw)
+	_anchor_bottom_center(_nav_row, 0)
 	set_nav(NAV)
 
 
 ## Remplace les boutons du menu du bas : items = [[id, texte, UiIcon.Kind, "#couleur"], …].
 func set_nav(items: Array, active: String = "") -> void:
+	_nav_items = items
+	_nav_shape = UiTheme.window_size()
 	var landscape := _landscape_parcel()
-	_anchor_bottom_center(_nav_row, 0 if landscape else 18)
-	_nav_row.add_theme_constant_override("separation", 0 if landscape else 14)
+	_anchor_bottom_center(_nav_row, 0)
+	_nav_row.add_theme_constant_override("separation", UiTheme.sp(3))
 	_base_nav = active if active != "" else "map"
 	for c in _nav_row.get_children():
 		_nav_row.remove_child(c)
 		c.queue_free()
 	_nav_buttons.clear()
 	# Téléphone : tous les boutons s'élargissent juste assez pour que le plus long libellé tienne dans sa boîte.
-	var nav_w: float = float(UiTheme.fs(158, 48))
+	var px := size.x / maxf(UiTheme.window_size().x, 1)
+	var nav_w := minf(143 if not UiTheme.narrow_layout() else 112, UiTheme.window_size().x / (items.size() + 1)) * px
 	if UiTheme.compact_mode():
 		for spec in items:
 			var tw: float = UiTheme.bold_font().get_string_size(str((spec as Array)[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, UiTheme.fs(18, 9)).x
@@ -978,11 +986,11 @@ func set_nav(items: Array, active: String = "") -> void:
 	for spec in items:
 		var id: String = str((spec as Array)[0])
 		var b := Button.new()
-		b.custom_minimum_size = Vector2(UiTheme.sp(minf(100, UiTheme.window_size().x / items.size())), UiTheme.sp(53)) if landscape else Vector2(nav_w, UiTheme.fs(68,47))
+		b.custom_minimum_size = Vector2(nav_w, (53 if UiTheme.narrow_layout() else clampf(UiTheme.window_size().y * 0.082, 64, 84)) * px)
 		UiTheme.style_button(b, UiTheme.NAVY_LIGHT)
 		_nav_face(b, id == _base_nav)
 		var col := BoxContainer.new()
-		col.vertical = UiTheme.compact_mode()
+		col.vertical = UiTheme.narrow_layout()
 		col.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 8)
 		col.offset_bottom -= 6.0
 		col.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -1052,6 +1060,8 @@ func _fit_parcel_safe_area() -> void:
 	offset_top = safe.position.y
 	offset_right = safe.end.x - full.x
 	offset_bottom = safe.end.y - full.y
+	if not _nav_items.is_empty() and _nav_shape != UiTheme.window_size():
+		set_nav(_nav_items, _base_nav)
 	_fit_status_bar()
 
 
@@ -1060,10 +1070,7 @@ func _landscape_parcel() -> bool:
 
 
 func _nav_face(button: Button, active: bool) -> void:
-	if not _landscape_parcel():
-		UiTheme.tab_face(button, active)
-		return
-	var face := UiTheme.a_box(Color("#283e49") if active else Color("#142e40"), Color("#354c59"), 0, 0, 0)
+	var face := UiTheme.a_box(ScreenModal.RAISED if active else ScreenModal.BAR, ScreenModal.LINE, 0, 3, 0)
 	face.set_border_width_all(0)
 	face.border_width_left = 1
 	if active:
@@ -1074,10 +1081,15 @@ func _nav_face(button: Button, active: bool) -> void:
 
 
 func _draw() -> void:
-	if _landscape_parcel():
-		var bottom := size.y - UiTheme.sp(53)
-		draw_rect(Rect2(0, bottom, size.x, size.y - bottom), Color("#142e40"))
-		draw_line(Vector2(0, bottom), Vector2(size.x, bottom), Color("#647d86"), UiTheme.sp(1))
+	if not is_instance_valid(_top_bar) or not is_instance_valid(_nav_row):
+		return
+	var px := size.x / maxf(UiTheme.window_size().x, 1)
+	var top := maxf(_top_bar.get_rect().end.y, (50 if UiTheme.narrow_layout() else clampf(UiTheme.window_size().y * 0.08, 64, 82)) * px)
+	var bottom := _nav_row.position.y
+	draw_rect(Rect2(0, 0, size.x, top), ScreenModal.BAR)
+	draw_rect(Rect2(0, bottom, size.x, size.y - bottom), ScreenModal.BAR)
+	draw_line(Vector2(0, top), Vector2(size.x, top), ScreenModal.LINE, UiTheme.sp(1))
+	draw_line(Vector2(0, bottom), Vector2(size.x, bottom), ScreenModal.LINE, UiTheme.sp(1))
 
 
 func _build_zoom() -> void:
@@ -1119,7 +1131,7 @@ func _build_zoom() -> void:
 	col.offset_bottom = -24.0
 	var arrange := func() -> void:
 		var landscape := UiTheme.compact_mode() and UiTheme.window_size().aspect() > 1
-		col.columns = 2 if landscape else (1 if UiTheme.compact_mode() else 4)
+		col.columns = 2
 		var sep := UiTheme.sp(4) if landscape else 12
 		col.add_theme_constant_override("h_separation", sep)
 		col.add_theme_constant_override("v_separation", sep)
@@ -1127,13 +1139,14 @@ func _build_zoom() -> void:
 		for button in [plus, minus, home, legend_btn]:
 			button.custom_minimum_size = Vector2(side, side)
 		var left := UiTheme.sp(6) if landscape else 24
-		var bottom := UiTheme.sp(7) if landscape else 24
+		var bottom := _nav_row.size.y + UiTheme.sp(6)
 		col.offset_left = left
 		col.offset_right = left
 		col.offset_bottom = -bottom
 		col.offset_top = -bottom
 		col.reset_size()
 	resized.connect(arrange)
+	_nav_row.resized.connect(arrange, CONNECT_DEFERRED)
 	arrange.call()
 
 
@@ -1369,10 +1382,10 @@ func _build_shop_tab() -> void:
 	_shop_tab.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_shop_tab.offset_right = -24.0
 	_shop_tab.offset_left = -24.0 - w
-	_shop_tab.offset_bottom = -36.0
-	_shop_tab.offset_top = -36.0 - h
+	_shop_tab.offset_bottom = -(_nav_row.size.y + UiTheme.sp(10))
+	_shop_tab.offset_top = _shop_tab.offset_bottom - h
 	var col := BoxContainer.new()
-	col.vertical = UiTheme.compact_mode()
+	col.vertical = false
 	col.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 8)
 	col.offset_bottom -= 6.0
 	col.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -1390,6 +1403,11 @@ func _build_shop_tab() -> void:
 	_shop_tab.set_meta("tut", "shop_tab")
 	_shop_tab.pressed.connect(func() -> void: nav_pressed.emit("shop"))
 	add_child(_shop_tab)
+	_nav_row.item_rect_changed.connect(func() -> void:
+		var px := size.x / maxf(UiTheme.window_size().x, 1)
+		_shop_tab.offset_bottom = -_nav_row.size.y - 12 * px
+		_shop_tab.offset_top = _shop_tab.offset_bottom - 44 * px
+		_shop_tab.offset_left = _shop_tab.offset_right - 104 * px)
 	card_changed.connect(_update_shop_tab)
 
 

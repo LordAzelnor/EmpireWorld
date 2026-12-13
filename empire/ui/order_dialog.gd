@@ -96,6 +96,10 @@ var _expected_team: Array = []
 var _only_free := true
 var _family := ""
 var _crew_box: VBoxContainer
+var _crew_modal: ScreenModal
+var _crew_before: Array = []
+var _crew_open: Button
+var _crew_accept: Button
 var _draft_error := ""
 var _reply_error := ""
 var _request_key := ""
@@ -231,6 +235,9 @@ func _build_frame() -> void:
 
 
 func close_dialog() -> void:
+	if is_instance_valid(_crew_modal):
+		_close_crew(false)
+		return
 	closed.emit()
 	queue_free()
 
@@ -540,6 +547,7 @@ func _render_screen() -> void:
 	art_frame.add_theme_stylebox_override("panel", ScreenModal.box(ScreenModal.BODY, ScreenModal.LINE, 8.0))
 	lv.add_child(art_frame)
 	var art := TextureRect.new()
+	art.name = "RecipePortrait"
 	art.texture = ParcelArtCatalog.texture(pid)
 	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
@@ -646,11 +654,10 @@ func _render_screen() -> void:
 	space2.custom_minimum_size.y = ScreenModal.r(8)
 	rv.add_child(space2)
 	if _ctx.has("roster"):
-		var panel := PanelContainer.new()
-		panel.add_theme_stylebox_override("panel", ScreenModal.box(ScreenModal.BAR, ScreenModal.GOLD_EDGE, 8, 12, 8))
-		rv.add_child(panel)
-		_crew_box = VBoxContainer.new()
-		panel.add_child(_crew_box)
+		_crew_open = _quick_button("", _open_crew)
+		_crew_open.name = "ChooseLineTeam"
+		_crew_open.custom_minimum_size.y = maxf(UiTheme.tap(), _crew_open.custom_minimum_size.y)
+		rv.add_child(_crew_open)
 		_build_crew()
 	if bool(sc.get("favored", false)) and str(sc.get("bonus", "")) != "":
 		var info := PanelContainer.new()
@@ -670,8 +677,47 @@ func _render_screen() -> void:
 	_update()
 
 
-## Mise à jour des cartes Énergie / Valeur / Durée de l'écran de configuration.
+func _open_crew() -> void:
+	if is_instance_valid(_crew_modal) or _submitted:
+		return
+	_crew_before = _crew.duplicate()
+	_crew_modal = ScreenModal.new()
+	add_child(_crew_modal)
+	var sc: Dictionary = _ctx.screen
+	_crew_modal.setup("Affectation", "", "%s · Ligne %d" % [sc.title, int(_ctx.line) + 1], UiIcon.atlas_texture(UiIcon.Kind.PERSON))
+	_crew_modal.set_tabs([], "")
+	_crew_modal.closed.connect(_close_crew.bind(false))
+	_crew_modal.set_wallet(str(sc.cash), str(sc.tokens))
+	_crew_accept = _crew_modal.add_footer_button("Valider l’équipe", "primary", _close_crew.bind(true))
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	UiTheme.touch_scroll(scroll)
+	_crew_modal.body.add_child(scroll)
+	_crew_box = VBoxContainer.new()
+	_crew_box.size_flags_horizontal = SIZE_EXPAND_FILL
+	scroll.add_child(_crew_box)
+	_screen_modal.hide()
+	_build_crew()
+
+
+func _close_crew(accept: bool) -> void:
+	if not accept:
+		_crew = _crew_before.duplicate()
+	_crew_modal.queue_free()
+	_crew_modal = null
+	_crew_box = null
+	_screen_modal.show()
+	_build_crew()
+	_update()
+	_crew_open.grab_focus.call_deferred()
+
+
 func _build_crew() -> void:
+	if is_instance_valid(_crew_open):
+		_crew_open.text = "Affecter des employés · %d / %d  ›" % [_crew.size(), int(_ctx.slots)]
+	if not is_instance_valid(_crew_box):
+		return
 	for child in _crew_box.get_children():
 		_crew_box.remove_child(child)
 		child.queue_free()
@@ -681,6 +727,7 @@ func _build_crew() -> void:
 		if int(e.assigned) == int(_ctx.bid) and not _on_line(e):
 			occupied += 1
 	var free := int(_ctx.slots) - occupied - _crew.size()
+	_crew_modal.set_status("Capacité du bâtiment · %d poste%s" % [int(_ctx.slots), "s" if int(_ctx.slots) > 1 else ""])
 	_crew_box.add_child(ScreenModal.text("Équipe de la ligne %d · %d employé%s" % [int(_ctx.line) + 1, _crew.size(), "s" if _crew.size() > 1 else ""], 18, ScreenModal.GOLD, "semi"))
 	_crew_box.add_child(ScreenModal.text("%d / %d postes utilisés · %d disponibles" % [occupied + _crew.size(), int(_ctx.slots), free], 14, ScreenModal.SOFT))
 	var filters := HFlowContainer.new()

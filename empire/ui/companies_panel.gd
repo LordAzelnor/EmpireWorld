@@ -8,6 +8,7 @@ const S := preload("res://empire/ui/management_style.gd")
 
 signal closed()
 signal sell_pressed(product_id: String)
+signal warehouse_requested(parcel_id: int, slot: int)
 signal locate_pressed(parcel_id: int)
 signal sell_from_pressed(enterprise_id: int, product_id: String)
 signal tab_requested(tab: String)
@@ -42,7 +43,7 @@ func _init(is_finance: bool = false) -> void:
 
 func _build_finance() -> void:
 	var dim := ModalBackdrop.new()
-	dim.color = ScreenModal.INK
+	dim.color = Color("#07121dd9")
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.dismissed.connect(closed.emit)
 	add_child(dim)
@@ -128,11 +129,11 @@ func update_wallet(cash: int, tokens: int) -> void:
 
 func _build_management() -> void:
 	var dim := ModalBackdrop.new()
-	dim.color = Color(ScreenModal.INK, 0.96)
+	dim.color = Color("#07121dd9")
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.dismissed.connect(closed.emit)
 	add_child(dim)
-	var frame := S.panel(ScreenModal.INK, ScreenModal.LINE, 8, 1, 1)
+	var frame := S.panel(ScreenModal.BODY, ScreenModal.GOLD_EDGE, 8, 1, 1)
 	frame.clip_contents = true
 	dim.panel = frame
 	add_child(frame)
@@ -142,11 +143,14 @@ func _build_management() -> void:
 	stack.add_child(bar)
 	var top := S.row(10)
 	bar.add_child(top)
-	top.add_child(UiIcon.make(UiIcon.Kind.FACTORY, 26 * S.D))
+	var identity := S.row(7)
+	S.expand(identity)
+	top.add_child(identity)
+	identity.add_child(UiIcon.make(UiIcon.Kind.FACTORY, 18 * S.D))
 	var serif := FontVariation.new()
 	serif.base_font = ScreenModal.PLAYFAIR
 	serif.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): 650}
-	top.add_child(S.label("Entreprise", 25, ScreenModal.TEXT, serif))
+	identity.add_child(S.label("Entreprise", 20, ScreenModal.TEXT, serif))
 	var tabs := S.panel(ScreenModal.CARD, ScreenModal.LINE, 6, 3, 3)
 	tabs.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	top.add_child(tabs)
@@ -167,6 +171,9 @@ func _build_management() -> void:
 	_wallet.add_child(S.picture(ScreenModal.DUCAT, 20))
 	_cash_label = S.label("", 14, ScreenModal.GOLD, ScreenModal.POPPINS_SEMI)
 	_wallet.add_child(_cash_label)
+	_wallet.add_child(S.picture(ScreenModal.TOKEN, 16))
+	_token_label = S.label("", 12, ScreenModal.GOLD, ScreenModal.POPPINS_SEMI)
+	_wallet.add_child(_token_label)
 	var close := S.button("×", closed.emit)
 	close.add_theme_font_size_override("font_size", 20 * S.D)
 	close.accessibility_name = "Fermer"
@@ -203,10 +210,10 @@ func select_tab(id: String) -> void:
 	if not finance:
 		tab = id
 		for key: String in _tabs:
-			S.skin(_tabs[key], "gold" if key == id else "tab")
+			S.skin(_tabs[key], "selected_tab" if key == id else "tab")
 			S.header_target(_tabs[key])
 			(_tabs[key] as Button).set_pressed_no_signal(key == id)
-		_wallet.visible = id == "companies"
+		_wallet.visible = id == "companies" and not UiTheme.narrow_layout()
 		_company_scroll.visible = id == "companies"
 		if _staff_scroll != null:
 			_staff_scroll.visible = id == "employees"
@@ -233,21 +240,34 @@ func select_tab(id: String) -> void:
 func refresh(info: Dictionary) -> void:
 	if not finance:
 		_cash_label.text = str(info.get("cash_amount", info.get("cash_text", "")))
-	if _info == info:
+		_token_label.text = Money.grouped(int(info.get("tokens", 0)))
+	var model := info if finance else {"enterprises": info.get("enterprises", [])}
+	if _info == model:
 		return
-	_info = info.duplicate(true)
+	_info = model.duplicate(true)
+	var keep_scroll := _company_scroll.scroll_vertical if not finance else 0
+	var focus_path := NodePath()
+	var focus := get_viewport().gui_get_focus_owner() if is_inside_tree() else null
+	if focus != null and _box.is_ancestor_of(focus):
+		focus_path = _box.get_path_to(focus)
 	for c in _box.get_children():
 		_box.remove_child(c)
 		c.queue_free()
 	_focus_nodes.clear()
 	if not finance:
-		_box.add_child(S.label("Mon entreprise", 15, ScreenModal.TEXT, ScreenModal.POPPINS_SEMI))
 		if info.get("enterprises", []).is_empty():
 			_box.add_child(S.label("Aucune entreprise.", 12, ScreenModal.SOFT))
-	for e in info.get("enterprises", []):
+	for e in model.get("enterprises", []):
 		_box.add_child(_enterprise_stock(e) if finance else _enterprise_card(e))
 	if finance:
 		_box.add_child(_stock_card(info.get("stock", [])))
+
+	else:
+		_company_scroll.set_deferred("scroll_vertical", keep_scroll)
+		if not focus_path.is_empty():
+			var target := _box.get_node_or_null(focus_path) as Control
+			if target != null:
+				target.grab_focus.call_deferred()
 
 
 ## Ouvre l'entrepôt d'une entreprise : défile jusqu'à lui et met le produit en évidence (recherche « Ouvrir l'entrepôt »).
@@ -279,11 +299,11 @@ func _card(color: Color) -> PanelContainer:
 
 
 func _enterprise_card(e: Dictionary) -> Control:
-	var card := S.panel(ScreenModal.BODY, ScreenModal.LINE, 6, 1, 1)
+	var card := S.panel(ScreenModal.BODY, Color.TRANSPARENT, 6, 0, 0)
 	card.name = "Company%d" % int(e.id)
-	var v := S.col(0)
+	var v := S.col(5)
 	card.add_child(v)
-	var header := S.panel(ScreenModal.BAR, Color.TRANSPARENT, 4, 10, 5)
+	var header := S.panel(ScreenModal.BODY, Color.TRANSPARENT, 4, 10, 5)
 	header.name = "CompanyHeading"
 	v.add_child(header)
 	var head := S.row(7)
@@ -294,40 +314,71 @@ func _enterprise_card(e: Dictionary) -> Control:
 	titles.add_child(S.name_label(e.name, 335))
 	titles.add_child(S.badge(str(e.get("family_name", e.family_id))))
 	head.add_child(S.label("%d parcelle%s" % [e.parcel_count, "s" if e.parcel_count > 1 else ""], 12, ScreenModal.SOFT))
-	var content := S.col(5)
-	var actions := S.col(0)
-	actions.alignment = BoxContainer.ALIGNMENT_CENTER
-	S.cells(v, content, actions)
-	if e.buildings.is_empty():
-		content.add_child(S.label("Aucun bâtiment. Choisis une de tes parcelles sur la carte pour construire.", 12, ScreenModal.SOFT, ScreenModal.POPPINS, true))
-	for bd: Dictionary in e.buildings:
-		var row := S.row(8)
-		content.add_child(row)
-		var tile := S.panel(ScreenModal.BAR, Color.TRANSPARENT, 4)
-		row.add_child(tile)
-		tile.add_child(S.picture(_building_portrait(bd), 46))
-		var identity := S.col(0)
-		S.expand(identity)
-		identity.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		row.add_child(identity)
-		identity.add_child(S.label(bd.name, 14, ScreenModal.TEXT, ScreenModal.POPPINS_SEMI, true))
-		identity.add_child(S.label("Niveau %d · Parcelle n° %d" % [bd.level, bd.parcel_id], 12, ScreenModal.SOFT, ScreenModal.POPPINS, true))
-		row.add_child(S.button("Voir", _locate.bind(int(bd.parcel_id), int(bd.get("slot", 0)))))
-		for ln: Dictionary in bd.lines:
-			content.add_child(_line_row(ln))
-	for bare: Dictionary in e.get("bare", []):
-		var rule := ColorRect.new()
-		rule.color = ScreenModal.LINE
-		rule.custom_minimum_size.y = S.D
-		content.add_child(rule)
-		var row := S.row(8)
-		content.add_child(row)
-		row.add_child(S.label("%s · terrain nu" % bare.name, 12, ScreenModal.TEXT, ScreenModal.POPPINS, true))
-		row.add_child(S.button("Voir", _locate.bind(int(bare.parcel_id), -1)))
-	var stock := S.button("Ouvrir l’entrepôt", inventory_requested.emit.bind(int(e.id), ""))
-	stock.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	actions.add_child(stock)
+	for plot: Dictionary in e.get("plots", []):
+		v.add_child(_plot_row(plot))
+	if e.get("plots", []).is_empty():
+		v.add_child(S.label("Aucune parcelle.", 12, ScreenModal.SOFT))
 	return card
+
+
+func _plot_row(plot: Dictionary) -> Control:
+	var pid := int(plot.id)
+	var frame := S.panel(ScreenModal.CARD, ScreenModal.LINE, 5, 6, 4)
+	frame.name = "Plot%d" % pid
+	var row := S.row(5)
+	frame.add_child(row)
+	var title := S.button(str(plot.name).get_slice(" · ", 0), _locate.bind(pid, -1))
+	title.name = "Terrain"
+	_plot_button(title, "N° %d · Niv. %d" % [pid, plot.level], "%s · %s" % [plot.name, plot.region])
+	row.add_child(title)
+	var activities := S.row(4)
+	S.expand(activities)
+	activities.size_flags_stretch_ratio = 3.2
+	row.add_child(activities)
+	if plot.units.is_empty():
+		activities.add_child(S.label("Aucun bâtiment d’activité", 11, ScreenModal.SOFT, ScreenModal.POPPINS, true))
+	for slot in GameState.ACTIVITY_SLOTS:
+		if not plot.units.has(slot):
+			if not plot.units.is_empty():
+				var space := Control.new()
+				space.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				S.expand(space)
+				activities.add_child(space)
+			continue
+		var bd: Dictionary = plot.units[slot]
+		var unit := S.button(str(bd.name), _locate.bind(pid, slot))
+		unit.name = "Activity%d" % slot
+		if UiTheme.window_size().x > 740:
+			unit.icon = _building_portrait(bd)
+			unit.expand_icon = true
+			unit.add_theme_constant_override("icon_max_width", 26 * S.D)
+		_plot_button(unit, "Niv. %d · %s" % [bd.level, bd.status], str(bd.name))
+		activities.add_child(unit)
+	var slot := int(plot.warehouse_slot)
+	var stock := S.button("Entrepôt", warehouse_requested.emit.bind(pid, slot))
+	stock.name = "Warehouse"
+	stock.icon = UiIcon.atlas_texture(UiIcon.Kind.FACTORY)
+	stock.expand_icon = true
+	stock.add_theme_constant_override("icon_max_width", 16 * S.D)
+	stock.disabled = slot < 0
+	_plot_button(stock, "Absent" if slot < 0 else "Niv. %d" % plot.warehouse_level, "Entrepôt local")
+	stock.size_flags_horizontal = SIZE_SHRINK_END
+	stock.text = "" if UiTheme.window_size().x <= 740 else "Entrepôt"
+	stock.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER if stock.text.is_empty() else HORIZONTAL_ALIGNMENT_LEFT
+	stock.custom_minimum_size.x = (44 if stock.text.is_empty() else 92) * S.D
+	row.add_child(stock)
+	return frame
+
+
+func _plot_button(button: Button, detail: String, description: String) -> void:
+	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	button.tooltip_text = "%s · %s" % [description, detail]
+	button.accessibility_name = button.tooltip_text
+	button.text += "\n" + detail
+	button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	button.add_theme_font_size_override("font_size", 12 * S.D)
+	button.custom_minimum_size = Vector2(0, 44 * S.D)
+	S.expand(button)
 
 
 func _locate(pid: int, slot: int) -> void:
@@ -386,26 +437,6 @@ func _enterprise_stock(e: Dictionary) -> Control:
 		row.add_child(sell)
 	return box
 
-
-## Une ligne de production du bâtiment : produit en cours, avancement, ou cadenas avec la condition de déblocage.
-func _line_row(ln: Dictionary) -> Control:
-	var n := int(ln.index) + 1
-	if ln.locked:
-		return S.label("Ligne %d · Verrouillée jusqu’au niveau %d du bâtiment" % [n, ln.unlock_level], 12, ScreenModal.SOFT, ScreenModal.POPPINS, true)
-	var row := S.row(8)
-	row.add_child(S.label("Ligne %d" % n, 12, ScreenModal.SOFT))
-	row.add_child(S.bounded_label(ln.product, 12, ScreenModal.POPPINS_MEDIUM, 145))
-	var bar := ProgressBar.new()
-	bar.custom_minimum_size = Vector2(86, 5) * S.D
-	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	bar.show_percentage = false
-	bar.max_value = 1.0
-	bar.value = ln.ratio
-	bar.add_theme_stylebox_override("background", S.box(ScreenModal.LINE, Color.TRANSPARENT, 3))
-	bar.add_theme_stylebox_override("fill", S.box(S.RUN if ln.running else ScreenModal.GOLD, Color.TRANSPARENT, 3))
-	row.add_child(bar)
-	row.add_child(S.label(ln.status, 12, S.RUN if ln.running else ScreenModal.SOFT, ScreenModal.POPPINS, true))
-	return row
 
 func _stock_card(stock: Array) -> Control:
 	var card: PanelContainer = _card(UiTheme.NAVY_DARK)

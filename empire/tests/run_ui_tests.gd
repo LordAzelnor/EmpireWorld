@@ -335,7 +335,7 @@ func _mobile_panels(tag: String) -> void:
 		var card: Control = _modal_card(panel)
 		if panel == companies:
 			var start := (root.get_final_transform() * card.get_global_rect().position)
-			check(start.distance_to(Vector2(12, 12)) <= 2 and root.get_visible_rect().grow(1).encloses(card.get_global_rect()), tag + "cadre Entreprises dans la zone sûre avec sa marge")
+			check(start.distance_to(Vector2(8, 8)) <= 2 and root.get_visible_rect().grow(1).encloses(card.get_global_rect()), tag + "cadre Entreprises dans la zone sûre avec sa marge")
 		else:
 			check(card != null and card.get_global_rect().position.y >= UiTheme.modal_top() - 1 and card.get_global_rect().end.y <= UiTheme.view_size().y + 1.0, tag + "mobile : fenêtre sous la barre du haut et dans l'écran")
 		panel.queue_free()
@@ -347,9 +347,10 @@ func _shop_tab(scene: Node, hud: Control, chat: Node, tag: String) -> void:
 	check(shop != null and shop.is_visible_in_tree() and shop.text == "" and "Boutique" in _texts(shop), tag + "onglet Boutique présent")
 	var view: Rect2 = scene.get_viewport().get_visible_rect()
 	var r: Rect2 = shop.get_global_rect()
-	check(view.end.x - r.end.x < 60.0 and view.end.y - r.end.y < 120.0 and view.encloses(r), tag + "onglet Boutique dans le coin inférieur droit")
 	var nav: Button = (hud.get("_nav_buttons") as Dictionary).values()[0]
-	check(r.size.x * r.size.y > nav.size.x * nav.size.y, tag + "onglet Boutique plus gros que les onglets du bas")
+	var logical := UiTheme.window_size() / view.size
+	check((view.end.x - r.end.x) * logical.x < 60 and r.end.y <= nav.global_position.y and view.encloses(r), tag + "boutique au-dessus de la navigation")
+	check((r.size * logical).y >= 43, tag + "cible boutique au format tactile")
 	shop.pressed.emit()
 	check(is_instance_valid(scene._info_panel) and scene._info_panel.title_text() == "Boutique", tag + "accès à la Boutique")
 	scene.call("_go_back")

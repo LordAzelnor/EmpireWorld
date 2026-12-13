@@ -66,6 +66,7 @@ func _setup_state() -> void:
 	var mine := _acquire("extraction")
 	_command("BuildBuilding", {"parcel_id":field_plot, "building_id":"field_wheat"})
 	_command("BuildBuilding", {"parcel_id":mine, "building_id":"quarry"})
+	a.state.plot_state(field_plot).services["warehouse"] = {"slot":2, "level":1, "upgrade_to":0, "upgrade_left":0}
 	field = int(a.state.building_on(field_plot).id)
 	_command("AssignEmployee", {"employee_id":LocalAuthority.STARTER_ID,"building_id":field})
 	_command("StartProduction", {"parcel_id":field_plot,"line":0,"recipe":0,"count":40})
@@ -99,9 +100,12 @@ func _run() -> void:
 	check(is_instance_valid(panel) and panel.tab == "companies", "entrée Entreprises depuis le HUD")
 	var id := int(a.state.owners[field_plot])
 	var company := panel._box.get_node("Company%d" % id)
-	check(_has_label(company, "Multi-activités") and _has_label(company, "En production") and _has_label(company, "Verrouillée") and _has_label(company, "terrain nu"), "famille, état, lignes et terrain nu")
-	var icon := company.find_children("*","TextureRect",true,false)[0] as TextureRect
-	check(icon.texture is AtlasTexture and (icon.texture as AtlasTexture).atlas.resource_path.ends_with("/field_wheat.webp"), "visuel du bâtiment")
+	var plots := company.find_children("Plot*", "PanelContainer", true, false)
+	check(plots.size() == a.state.owned_count() and _has_label(company, "Multi-activités"), "une rangée par parcelle")
+	var wheat := company.find_child("Plot%d" % field_plot, true, false).find_child("Activity0", true, false) as Button
+	check(wheat.text.contains("Champ") and wheat.text.contains("Niv."), "fiche compacte du bâtiment")
+	if UiTheme.window_size().x > 740:
+		check(wheat.icon is AtlasTexture and wheat.icon.atlas.resource_path.ends_with("/field_wheat.webp"), "visuel du bâtiment")
 	check(panel._cash_label.text == Money.amount(a.state.cash()), "solde de la partie")
 	await snap("entreprises")
 	await press(panel._tabs.employees)
@@ -160,8 +164,15 @@ func _destinations(eid: int) -> void:
 	await press(game._hud._nav_buttons.companies)
 	var panel: CompaniesPanel = game._panel
 	var card := panel._box.get_node("Company%d" % eid)
-	await press(_button(card, "Ouvrir l’entrepôt"))
-	check(game._panel.finance and game._panel.tab == "stocks" and game._panel._focus.eid == eid, "entrepôt de l’entreprise")
+	var field_row := card.find_child("Plot%d" % field_plot, true, false)
+	var bare_row := card.find_child("Plot%d" % bare_plot, true, false)
+	check(bare_row.find_child("Warehouse", true, false).disabled, "entrepôt indisponible sur le terrain nu")
+	await press(field_row.find_child("Warehouse", true, false))
+	check(game._parcel_view_id == field_plot and game._parcel_view.hq_slot == 2 and game._parcel_view.section == "hq", "entrepôt du bon terrain")
+	game._close_parcel_view()
+	game._open_inventory(eid)
+	await settle()
+	check(game._panel.finance and game._panel.tab == "stocks" and game._panel._focus.eid == eid, "stocks consolidés accessibles")
 	await press(game._panel._tabs.evolution)
 	check(game._panel.tab == "evolution" and game._panel.report.is_visible_in_tree(), "Finance · Évolution")
 	game._go_back()
@@ -178,10 +189,8 @@ func _destinations(eid: int) -> void:
 		var pid := bare_plot if index == 2 else field_plot
 		await press(game._hud._nav_buttons.companies)
 		card = game._panel._box.get_node("Company%d" % eid)
-		var choices := card.find_children("*","Button",true,false).filter(func(b: Button) -> bool: return b.text == "Voir")
-		var plots: Array = game._companies_info(a.state).enterprises[0].buildings
-		var wanted := plots.size() if index == 2 else plots.find_custom(func(b: Dictionary) -> bool: return int(b.parcel_id) == pid and int(b.slot) == index)
-		await press(choices[wanted])
+		var plot_row := card.find_child("Plot%d" % pid, true, false)
+		await press(plot_row.find_child("Terrain" if index == 2 else "Activity%d" % index, true, false))
 		check(is_instance_valid(game._parcel_view) and game._parcel_view_id == pid, "Voir ouvre la parcelle %d" % pid)
 		if index == 1:
 			check(game._activity_slot == 1, "Voir conserve le second bâtiment de la parcelle")
@@ -204,7 +213,7 @@ func _long_lists() -> void:
 	game._refresh_management(a.state)
 	await panel.focus_company(int(tail.id))
 	await settle()
-	check(_has_label(panel._box, tail.name) and _has_label(panel._box, "terrain nu"), "ciblage de l’entreprise et terrains nus")
+	check(_has_label(panel._box, tail.name) and _has_label(panel._box, "Aucun bâtiment d’activité"), "ciblage de l’entreprise et terrains nus")
 	var saved := panel._scroll.scroll_vertical
 	await press(panel._tabs.employees)
 	var staff: EmployeesPanel = game._emp_panel

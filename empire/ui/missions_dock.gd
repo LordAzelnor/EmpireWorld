@@ -84,10 +84,14 @@ func _layout_shortcuts() -> void:
 	if unit <= 0.0:
 		return
 	var safe := UiTheme.safe_rect(size)
-	var compact := UiTheme.phone_layout()
+	for button: Button in [_tab, _gift, _other]:
+		button.text = ""
+		button.tooltip_text = button.accessibility_name
+		button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		button.custom_minimum_size = Vector2.ONE * 44 * D
 	shortcuts.scale = Vector2.ONE * unit / D
-	shortcuts.size.x = (157 if compact else 175) * D
-	shortcuts.position = Vector2(safe.end.x - (12 * unit + shortcuts.size.x * shortcuts.scale.x), safe.position.y + (61 if compact else 75) * unit)
+	shortcuts.size.x = 44 * D
+	shortcuts.position = Vector2(safe.end.x - 56 * unit, safe.position.y + (61 if UiTheme.narrow_layout() else 76) * unit)
 
 
 func _shortcut(caption: String, icon: Texture2D, id: String) -> Button:

@@ -173,7 +173,7 @@ func run() -> void:
 	check(view._right.find_children("*", "Button", true, false).all(func(b: Button) -> bool: return b.text not in ["Parcelle", "Bâtiment"]), "amélioration du bâtiment sans onglets")
 	await snap("02-ameliorer-batiment")
 	var balance := a.state.cash()
-	var upgrade_button := view._right.find_children("*","Button",true,false).filter(func(button: Button) -> bool: return button.get_meta("tut", "") == "upgrade")
+	var upgrade_button := view._footer.find_children("*","Button",true,false).filter(func(button: Button) -> bool: return button.get_meta("tut", "") == "upgrade")
 	check(upgrade_button.size() == 1, "une action pour le bâtiment sélectionné")
 	if upgrade_button.size() == 1:
 		await press(upgrade_button[0])
@@ -182,7 +182,7 @@ func run() -> void:
 		check(a.state.cash() == balance and int(orchard.upgrade_to) == 0, "annulation sans dépense")
 	await press(game._hud._nav_buttons["p:upgrade"])
 	check(view.section == "upgrade" and view._info.id == plot_a, "menu Améliorer réservé à la parcelle active")
-	var plot_buttons := view._right.find_children("*", "Button", true, false)
+	var plot_buttons := view._footer.find_children("*", "Button", true, false)
 	check(plot_buttons.size() == 1, "une seule action dans le volet de la parcelle, sans onglets")
 	await snap("02-ameliorer-parcelle")
 	if plot_buttons.size() == 1:

@@ -5,19 +5,19 @@ extends RefCounted
 
 # Bleu d’atelier : panneaux bleu de Prusse, traits clairs et action ambre,
 # boutons rectangulaires (rayon 4, bord 1, relief bas 2). Les noms de constantes sont conservés pour ne rien casser.
-const NAVY_DARK: Color = Color("#203c54")
-const NAVY: Color = Color("#1a3e62")
-const NAVY_LIGHT: Color = Color("#314c64")
-const OUTLINE: Color = Color("#7095ac")
-const TEXT: Color = Color("#e6eff1")
-const TEXT_SOFT: Color = Color("#bdcfdb")
+const NAVY_DARK: Color = Color("#1e2a38")
+const NAVY: Color = Color("#202d3c")
+const NAVY_LIGHT: Color = Color("#2c3b52")
+const OUTLINE: Color = Color("#3c4857")
+const TEXT: Color = Color("#e9f1ff")
+const TEXT_SOFT: Color = Color("#a0acbe")
 
 const GREEN: Color = Color("#dcc18c")
 const BLUE: Color = Color("#6fb7d6")
 const ORANGE: Color = Color("#e8a04a")
 const RED: Color = Color("#d9554a")
 const PURPLE: Color = Color("#9c8ad6")
-const GOLD: Color = Color("#eaca8a")
+const GOLD: Color = Color("#dbbf83")
 const TEAL: Color = Color("#5fc9b0")
 const PINK: Color = Color("#d98aa8")
 const GREY: Color = Color("#5e7478")
@@ -46,8 +46,8 @@ static func bold_font() -> Font:
 	install_symbol_font()
 	if _bold == null:
 		_bold = FontVariation.new()
-		_bold.base_font = ThemeDB.fallback_font
-		_bold.variation_embolden = 0.3
+		_bold.base_font = preload("res://empire/fonts/Poppins-SemiBold.ttf")
+		_bold.fallbacks = [ThemeDB.fallback_font]
 	return _bold
 
 
@@ -147,7 +147,7 @@ const A_PANEL: Color = NAVY
 const A_BORDER: Color = OUTLINE
 const A_TEXT: Color = TEXT
 const A_SOFT: Color = TEXT_SOFT
-const A_ACTION: Color = Color("#e8bd79")
+const A_ACTION: Color = Color("#dbbf83")
 const A_FOCUS: Color = Color("#ffd687")
 const A_LOCKED: Color = Color("#384d60")
 const A_WARN: Color = Color("#F2B866")
@@ -369,14 +369,22 @@ static func phone_layout() -> bool:
 	return preview_phone or OS.has_feature("mobile") or (OS.has_feature("web") and DisplayServer.is_touchscreen_available() and compact_mode())
 
 
+static func narrow_layout() -> bool:
+	var pixels := window_size()
+	if pixels.x <= 0 or pixels.y <= 0:
+		return false
+	var usable := available_rect(physical_window_size()).size / pixel_ratio()
+	return usable.x <= 1020 or usable.y <= 600
+
+
 static func modal_rect(view: Vector2) -> Rect2:
-	if phone_layout():
-		return available_rect(view)
+	if view.x <= 0 or view.y <= 0:
+		return Rect2()
 	var available := available_rect(view)
-	var pixels := window_size().max(Vector2.ONE)
-	var scale := view / pixels
-	var space := (available.size - Vector2.ONE * 16 * scale).max(Vector2.ONE)
-	var target := (available.size * 0.7).max(Vector2(620, 340) * scale).min(space)
+	if narrow_layout() or phone_layout():
+		var inset := Vector2.ONE * 8 * view / window_size().max(Vector2.ONE)
+		return Rect2(available.position + inset, (available.size - 2 * inset).max(Vector2.ONE))
+	var target := available.size * 0.7
 	return Rect2(available.get_center() - target * 0.5, target)
 
 

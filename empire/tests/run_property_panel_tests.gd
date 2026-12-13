@@ -94,7 +94,7 @@ func _run() -> void:
 	a.state.parcel_development["570"].level = 4
 	command("BuildBuilding", {"parcel_id":570,"slot":0,"building_id":"orchard"})
 	command("BuildBuilding", {"parcel_id":570,"slot":1,"building_id":"supermarket"})
-	var firm := a._new_enterprise("commerce")
+	var firm := a.state.enterprise(a.state.company_id())
 	a.state.owners[46] = firm.id
 	game._hud.parcel_filter().show_all()
 	game._refresh_all()
@@ -110,16 +110,19 @@ func _run() -> void:
 	await settle()
 	await press(pill)
 	panel = game._info_panel
-	var continent := "Amérique du Sud"
-	var family := continent + "/Agriculture"
+	var parcel: Dictionary = game._parcels_by_id[570]
+	var continent := str(parcel.continent)
+	var family := continent + "/" + a._rs.family_name(parcel.family)
 	var cont_button := meta_button(panel, "group", continent)
 	if UiTheme.compact_mode():
 		check(cont_button.get_global_rect().position.x >= game._chat._tab.get_global_rect().end.x, "languette hors des rangées")
-	await press(cont_button)
-	await press(meta_button(panel, "group", family))
+	if not panel._expanded.get(continent, false):
+		await press(cont_button)
+	if not panel._expanded.get(family, false):
+		await press(meta_button(panel, "group", family))
 	var row := meta_button(panel, "parcel_id", 570)
 	if row == null:
-		check(false, "ligne 570")
+		check(false, "ligne 570 · groupes %s · travaux %s" % [panel._groups.keys(), panel.works.keys()])
 		quit(1)
 		return
 	check(row.text.strip_edges() == "Fonte Boa · Forêt du nord-ouest, n° 570", "nom et numéro")
@@ -150,7 +153,7 @@ func _run() -> void:
 			check(cmp < 0 or (cmp == 0 and previous_id < id), "tri des lignes par nom et numéro")
 			last = plot_name
 			previous_id = id
-	check(occurrences == 1 and panel.owners.size() > 40, "une ligne pour la parcelle mixte, plusieurs entreprises")
+	check(occurrences == 1 and panel.owners.size() > 40, "une ligne pour la parcelle mixte, plusieurs parcelles")
 	panel._scroll.ensure_control_visible(row)
 	await settle()
 	var saved_y := panel._scroll.scroll_vertical

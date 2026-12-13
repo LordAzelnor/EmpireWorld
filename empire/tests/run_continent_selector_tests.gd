@@ -7,7 +7,7 @@ var panel: ParcelFilter
 func check_header(title: String, counts: String) -> void:
 	var strip := panel._continent_row
 	check(strip.is_visible_in_tree() and panel._continent_title.text == title, "continent visible : " + title)
-	check(panel._possessions.text == counts, "possessions : " + counts)
+	check(panel._possessions.text == counts, "possessions attendues %s · affichées %s" % [counts, panel._possessions.text])
 	var row := strip.get_global_rect()
 	var filter := panel._button.get_global_rect()
 	check(absf(row.get_center().x - map.size.x * 0.5) <= 1, "cartouche centré")
@@ -51,11 +51,17 @@ func run() -> void:
 	var africa: Array[int] = []
 	var europe: Array[int] = []
 	for plot: Dictionary in map._index.parcels:
+		if plot.rarity != "H":
+			continue
 		if plot.continent == "Afrique" and africa.size() < 3:
 			africa.append(int(plot.id))
 		if plot.continent == "Europe" and europe.size() < 2:
 			europe.append(int(plot.id))
-	a.state.owners = {africa[0]: 10, africa[1]: 10, africa[2]: 11, europe[0]: 10, europe[1]: 10}
+	a.state.society.level = 30
+	a.state.society.cash = 300000000
+	for pid in africa + europe:
+		var quote := AcquisitionRules.check(a._rs, a.state, a._parcels[pid])
+		check(a.submit(GameCommand.make("AcquireParcel", {"parcel_id":pid, "rank":a.state.owned_count() + 1, "price_cents":quote.price})).accepted, "acquisition du terrain témoin")
 	game._refresh_all()
 	check(not strip.visible, "monde initial dégagé")
 	for i in 12:
@@ -63,7 +69,7 @@ func run() -> void:
 		if map.parcels_visible():
 			break
 	check(map._open_region >= 0, "le bouton + atteint les parcelles")
-	check_header("Afrique", "3 parcelles · 2 entreprises")
+	check_header("Afrique", "3 parcelles · 1 entreprise")
 	await return_to_world()
 
 	# Le toucher d’une pastille en Afrique de l’Est ouvre la même échelle que la référence.
@@ -74,7 +80,7 @@ func run() -> void:
 	var marker := screen_for(Vector2(region.cx, region.cy))
 	await tap(marker)
 	check(map._open_region == int(region.index), "pastille régionale depuis Monde")
-	check_header("Afrique", "3 parcelles · 2 entreprises")
+	check_header("Afrique", "3 parcelles · 1 entreprise")
 	await rest()
 	await snap("01-region")
 	var zoom_before := map._zoom
@@ -90,7 +96,7 @@ func run() -> void:
 	await press(panel._button)
 	var saved := panel.hidden()
 	check(panel.hidden_count() == 2, "filtres État et Rareté")
-	check_header("Afrique", "3 parcelles · 2 entreprises")
+	check_header("Afrique", "3 parcelles · 1 entreprise")
 
 	await press(next)
 	await rest()
@@ -105,13 +111,13 @@ func run() -> void:
 		if map.continent == "Europe":
 			check_header("Europe", "2 parcelles · 1 entreprise")
 			await snap("03-europe")
-	check_header("Afrique", "3 parcelles · 2 entreprises")
+	check_header("Afrique", "3 parcelles · 1 entreprise")
 	await press(prev)
 	await press(next)
 	await rest()
-	check_header("Afrique", "3 parcelles · 2 entreprises")
-	a.state.owners.erase(africa[1])
-	a.state.owners.erase(africa[2])
+	check_header("Afrique", "3 parcelles · 1 entreprise")
+	for pid in africa.slice(1):
+		check(a.submit(GameCommand.make("CedeParcel", {"parcel_id":pid, "price_cents":a._rs.parcel_price_cents("H")})).accepted, "cession du terrain témoin")
 	game._refresh_all()
 	check_header("Afrique", "1 parcelle · 1 entreprise")
 	for i in 20:

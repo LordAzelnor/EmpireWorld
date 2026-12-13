@@ -158,7 +158,7 @@ func run() -> void:
 	bounds(dialog.shell)
 	await snap("recompenses")
 	check(dialog._model.days.size() == a._rs.daily_days() and dialog._model.days[0].state == 0 and dialog._model.days[2].state == 1 and dialog._model.days[3].state == 2, "Cycle et états")
-	var days := dialog.list.get_child(0) as HBoxContainer
+	var days := dialog.list.get_child(0) as VBoxContainer
 	await hit(days.get_child(days.get_child_count() - 1))
 	check(dialog.selected == a._rs.daily_days() - 1 and button(dialog, "À venir").disabled, "Dernier jour accessible et verrouillé")
 	days = dialog.list.get_child(0)

@@ -394,13 +394,15 @@ func _process(_dt: float) -> void:
 		and not (_panel != null and is_instance_valid(_panel)) and not (_info_panel != null and is_instance_valid(_info_panel)) \
 		and not (_market_panel != null and is_instance_valid(_market_panel)) and not (_emp_panel != null and is_instance_valid(_emp_panel))
 	_missions_dock.set_shown(world_view and not _hud.is_card_open() and not is_instance_valid(_reward_view))
-	_chat.set_map_context(_map_only_view())
+	_chat.set_map_context(_map_only_view(true))
 
 
 ## Vrai quand seule la carte est à l'écran (monde ou région, quel que soit le zoom) : aucun onglet, fiche, fenêtre ni popup ouvert.
 ## La languette du tchat n'apparaît que dans ce cas.
-func _map_only_view() -> bool:
-	for node: Variant in [_reward_view, _parcel_view, _panel, _info_panel, _market_panel, _emp_panel, _sale_overlay, _price_dialog, _notif_panel]:
+func _map_only_view(include_terrain := false) -> bool:
+	if is_instance_valid(_parcel_view) and (not include_terrain or _parcel_view.screen_visible() or (_parcel_view.mobile_landscape() and _parcel_view._sheet_open)):
+		return false
+	for node: Variant in [_reward_view, _panel, _info_panel, _market_panel, _emp_panel, _sale_overlay, _price_dialog, _notif_panel]:
 		if is_instance_valid(node):   # variante : une fenêtre déjà libérée ne doit pas être typée en Node
 			return false
 	if _relogin_open or _verification_open or is_instance_valid(_founding) and _founding.visible:
@@ -1447,6 +1449,8 @@ func _on_nav_pressed(id: String) -> void:
 		var sec: String = id.substr(2)
 		if sec == "back":
 			_close_parcel_view(true)
+		elif sec == "stats":
+			_open_panel("companies")
 		elif sec == "market":
 			_open_market()
 		elif sec == "team" and _parcel_view != null and _parcel_mode(_state(), _parcel_view_id) == 1:
@@ -2718,47 +2722,6 @@ func _hq_info(rs: Ruleset, st: GameState, pid: int) -> Array:
 
 
 ## Lignes d'un bâtiment pour l'écran Entreprises : produit en cours et avancement, ou ligne verrouillée (niveau requis).
-func _company_lines(rs: Ruleset, b: Dictionary) -> Array:
-	var def: Dictionary = rs.building(str(b["type"]))
-	var out: Array = []
-	var max_lines: int = rs.lines_for(def, rs.building_max_level())
-	var have: Array = b["lines"]
-	for li in max_lines:
-		if li >= have.size():
-			var need: int = 1
-			while need < rs.building_max_level() and rs.lines_for(def, need) <= li:
-				need += 1
-			out.append({"index": li, "locked": true, "unlock_level": need})
-			continue
-		var ld: Dictionary = have[li]
-		if rs.is_sales(def):
-			var sale: Dictionary = ld.get("sale", {})
-			if sale.is_empty():
-				out.append({"index": li, "locked": false, "product": "Aucune vente", "status": "Libre", "ratio": 0.0, "running": false})
-			else:
-				out.append({"index": li, "locked": false, "product": rs.product_name(str(sale["product"])), "status": "En vente · %d/%d vendus" % [int(sale["qty"]) - int(sale["left"]), int(sale["qty"])],
-					"ratio": float(int(sale["qty"]) - int(sale["left"])) / float(maxi(int(sale["qty"]), 1)), "running": true})
-			continue
-		var q: Array = ld["queue"]
-		var product: String = "Aucune commande"
-		var status: String = "Inactive"
-		var ratio: float = 0.0
-		if not q.is_empty():
-			var rc: Dictionary = rs.recipe_at(def, int((q[0] as Dictionary)["recipe"]))
-			var names: PackedStringArray = PackedStringArray()
-			for o in rc["outputs"]:
-				names.append(rs.product_name(str((o as Dictionary)["product"])))
-			product = ", ".join(names)
-			if bool(ld["running"]):
-				ratio = float(ProductionRules.unit_progress_permille(rs, b, li)) / 1000.0
-				status = "En production · %d %%" % (ProductionRules.unit_progress_permille(rs, b, li) / 10)
-			else:
-				status = "En pause"
-		out.append({"index": li, "locked": false, "product": product, "status": status, "ratio": ratio, "running": bool(ld["running"])})
-	return out
-
-
-## Détail du stock d'un produit par entrepôt, en texte (« Ferme A 70 · Moulin B 50 ») ; vide s'il n'y a qu'un détenteur.
 func _holders_text(st: GameState, pid: String) -> String:
 	var parts: PackedStringArray = PackedStringArray()
 	var hs: Array = StockRules.holders(st, pid)
@@ -2781,38 +2744,41 @@ func _enterprise_stock_rows(rs: Ruleset, st: GameState, eid: int) -> Array:
 	return rows
 
 
-func _companies_info(st: GameState) -> Dictionary:
+func _companies_info(st: GameState, stocks: bool) -> Dictionary:
 	var rs: Ruleset = DataRegistry.ruleset
 	var ents: Array = []
 	for e in st.enterprises:
 		var ed: Dictionary = e
-		var blds: Array = []
-		for b in st.buildings:
-			var bd: Dictionary = b
-			if int(bd["enterprise_id"]) != int(ed["id"]):
-				continue
-			var info: Dictionary = _building_info(rs, st, bd)
-			info["type"] = str(bd["type"])
-			info["slot"] = int(bd.get("slot", 0))
-			info["parcel_id"] = int(bd["parcel_id"])
-			info["level"] = int(bd["level"])
-			info["lines"] = _company_lines(rs, bd)
-			blds.append(info)
-		var bare: Array = []
-		for pid in st.parcels_of(int(ed["id"])):
-			if st.building_on(int(pid)).is_empty() and _parcels_by_id.has(pid):
-				var pc: Dictionary = _parcels_by_id[pid]
-				bare.append({"parcel_id": int(pid), "name": "%s · %s" % [ParcelAtlas.title(pc), str((_world["regions"][int(pc["region"])] as Dictionary)["name"])]})
+		if stocks:
+			ents.append({"id": ed.id, "name": ed.name, "stock": _enterprise_stock_rows(rs, st, int(ed.id)), "capacity": StockRules.capacity(rs, st, int(ed.id))})
+			continue
+		var plots: Array = []
 		var families := {}
-		for parcel_id in st.parcels_of(int(ed.id)):
-			if _parcels_by_id.has(parcel_id):
-				families[_parcels_by_id[parcel_id].family] = true
+		var units := {}
 		for building: Dictionary in st.buildings:
-			if int(building.enterprise_id) == int(ed.id):
-				families[rs.building(str(building.type)).family] = true
+			if int(building.enterprise_id) != int(ed.id):
+				continue
+			var pid := int(building.parcel_id)
+			var def := rs.building(str(building.type))
+			families[def.family] = true
+			if not units.has(pid):
+				units[pid] = {}
+			units[pid][int(building.get("slot", 0))] = {"name": def.name, "type": building.type,
+				"level": building.level, "status": _building_info(rs, st, building).status}
+		for parcel_id in st.parcels_of(int(ed.id)):
+			if not _parcels_by_id.has(parcel_id):
+				continue
+			var parcel: Dictionary = _parcels_by_id[parcel_id]
+			families[parcel.family] = true
+			var warehouse := st.service(parcel_id, "warehouse")
+			plots.append({"id": parcel_id, "name": parcel.name, "region": _world.regions[int(parcel.region)].name,
+				"level": st.plot_level(parcel_id), "open_sites": st.available_sites(parcel_id),
+				"units": units.get(parcel_id, {}), "warehouse_slot": int(warehouse.get("slot", -1)),
+				"warehouse_level": int(warehouse.get("level", 0))})
 		ents.append({"id": int(ed["id"]), "name": str(ed["name"]), "family_id": str(ed["family"]), "family_name": "Multi-activités" if families.size() > 1 else rs.family_name(str(families.keys()[0] if not families.is_empty() else ed.family)), "color": _family_color(str(ed["family"])),
-			"parcel_count": st.parcels_of(int(ed["id"])).size(), "buildings": blds, "bare": bare,
-			"stock": _enterprise_stock_rows(rs, st, int(ed["id"])), "capacity": StockRules.capacity(rs, st, int(ed["id"]))})
+			"parcel_count": plots.size(), "plots": plots})
+	if not stocks:
+		return {"cash_amount": Money.amount(st.cash()), "tokens": st.empire_tokens, "enterprises": ents}
 	var stock: Array = []
 	for p in rs.products:
 		var pd: Dictionary = p
@@ -2848,9 +2814,16 @@ func _open_panel(tab: String = "companies") -> void:
 		_panel.locate_pressed.connect(func(pid: int) -> void:
 			var slot := _panel.location_slot
 			_close_panel()
+			_open_parcel_view(pid, slot)
+			if slot >= 0 and is_instance_valid(_parcel_view):
+				if slot >= _state().available_sites(pid):
+					_parcel_view.set_section("upgrade")
+				else:
+					_parcel_view.set_section("build" if _state().building_on(pid, slot).is_empty() else "building_card"))
+		_panel.warehouse_requested.connect(func(pid: int, slot: int) -> void:
+			_close_panel()
 			_open_parcel_view(pid)
-			if slot > 0 and is_instance_valid(_parcel_view):
-				_parcel_view.activity_selected.emit(slot))
+			_parcel_view.open_service_pad(slot))
 	if tab == "employees":
 		_notifications.mark_menu_read("employees")
 		if _emp_panel == null:
@@ -2882,7 +2855,7 @@ func _refresh_management(st: GameState) -> void:
 		"evolution":
 			_panel.report.refresh(Authority.current as RemoteAuthority, st.cash())
 		"stocks", "companies":
-			_panel.refresh(_companies_info(st))
+			_panel.refresh(_companies_info(st, _panel.finance))
 		"employees":
 			_emp_panel.refresh(_employees_info(st))
 
@@ -3116,12 +3089,16 @@ func _activity_sites(rs: Ruleset, st: GameState, pid: int) -> Array:
 			site.merge({"id": b.id, "type": b.type, "family": rs.building(str(b.type)).family, "name": rs.building(str(b.type)).name, "level": b.level,
 				"bonus_text": rs.site_bonus_text(_parcels_by_id[pid], str(rs.building(str(b.type)).family)), "favored": b.get("favored", false), "active": false, "workers": 0})
 			var def := rs.building(str(b.type))
+			site.status = "Travaux" if int(b.upgrade_to) > 0 else "Disponible"
 			for li in b.lines.size():
 				var line: Dictionary = b.lines[li]
 				var sale: Dictionary = line.get("sale", {})
 				var selling := not sale.is_empty() and int(Authority.current.call("sale_rate_milli", b, sale, li)) > 0
+				if int(b.upgrade_to) == 0 and (not line.queue.is_empty() or not sale.is_empty()):
+					site.status = "En pause"
 				if int(b.upgrade_to) == 0 and (selling or (line.running and ProductionRules.line_mult_permille(rs, st, b, li) > 0)):
 					site.active = true
+					site.status = "En vente" if selling else "En production"
 					site.workers = st.team_of_line(int(b.id), li).size()
 					if not line.queue.is_empty():
 						var order: Dictionary = line.queue[0]
@@ -3187,7 +3164,17 @@ func _parcel_view_info(st: GameState, pid: int, slot: int = 0) -> Dictionary:
 					note += " · " + str(HQ_SHORT[kind])
 			if st.cash() < cost:
 				note += " · Fonds insuffisants"
-		info["plot_work"] = {"max": GameState.Land.rules.max_level, "busy": busy, "target": target, "can": not maxed and not busy and st.cash() >= cost, "cost_text": Money.format(cost), "note": note}
+		var unlocks: Array[String] = []
+		for activity in GameState.Land.rules.activity_levels.size():
+			var required := int(GameState.Land.rules.activity_levels[activity])
+			if required > land_level:
+				unlocks.append("Activité %d · niv. %d" % [activity + 1, required])
+		for kind in HQ_SHORT:
+			var required := int(GameState.Land.rules.service_levels[kind])
+			if required > land_level:
+				unlocks.append("%s · niv. %d" % [HQ_SHORT[kind], required])
+		info["plot_work"] = {"next_bonus": "" if maxed else "+" + _bps_text(GameState.Land.factor(target) - 10000), "unlocks": unlocks,
+			"max": GameState.Land.rules.max_level, "busy": busy, "target": target, "can": not maxed and not busy and st.cash() >= cost, "cost_text": Money.format(cost), "note": note}
 		var pads: Array = [{}, {}, {}]
 		for hd: Dictionary in hq_list:
 			if hd.placed:
@@ -3373,7 +3360,7 @@ func _parcel_view_info(st: GameState, pid: int, slot: int = 0) -> Dictionary:
 		var lok: bool = st.level() >= rs.upgrade_min_player_level(lv)
 		var lcost: int = _upgrade_cost(rs, st, built, lv)
 		var is_next: bool = lv == level + 1 and not upgrading
-		levels.append({"level": lv, "mult_text": "%.2f" % (float(rs.building_output_permille(lv)) / 1000.0), "min_level": rs.upgrade_min_player_level(lv),
+		levels.append({"level": lv, "slots": rs.staff_slots(lv), "lines": rs.lines_for(def, lv), "mult_text": "%.2f" % (float(rs.building_output_permille(lv)) / 1000.0), "min_level": rs.upgrade_min_player_level(lv),
 			"hours_text": _hours_text(rs.upgrade_hours(lv)), "look": looks[mini(lv - 1, looks.size() - 1)],
 			"current": lv == level, "reached": lv < level, "next": is_next, "building": upgrading and lv == up_to,
 			"cost_text": Money.format_short(lcost) if lv > 1 else "—", "ok": is_next and lok and st.cash() >= lcost})
@@ -3895,8 +3882,6 @@ func _parcel_nav(mode: int) -> Array:
 	var parcels: Array = ["p:parcels", "Parcelles", UiIcon.Kind.PIN, "#3d9bff"]
 	if mode == 0:
 		return [world, parcels, ["p:zone", "Terrain", UiIcon.Kind.HAMMER, "#4cd137"]]
-	if mode == 1 and not (UiTheme.compact_mode() and UiTheme.window_size().aspect() > 1):
-		return [world, parcels, ["p:build", "Construire", UiIcon.Kind.HAMMER, "#4cd137"], ["p:stats", "Entreprise", UiIcon.Kind.CHART, "#a55eea"]]
 	return [world, parcels, ["p:production", "Production", UiIcon.Kind.FACTORY, "#ff9f1c"], ["p:team", "Employés", UiIcon.Kind.PERSON, "#1dd1a1"],
 		["p:upgrade", "Améliorer", UiIcon.Kind.STAR, "#ffd32a"], ["p:stats", "Entreprise", UiIcon.Kind.CHART, "#a55eea"]]
 

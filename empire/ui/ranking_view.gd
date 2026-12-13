@@ -39,7 +39,7 @@ func _init() -> void:
 	_small = viewport_size.y < 350
 	_tall = viewport_size.y >= 520
 	var backdrop := ModalBackdrop.new()
-	backdrop.color = Color("#192734")
+	backdrop.color = Color("#07121dd9")
 	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	backdrop.dismissed.connect(closed.emit)
 	add_child(backdrop)
@@ -80,14 +80,14 @@ func _init() -> void:
 	S.expand(_count)
 	_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	criteria.add_child(_count)
-	var columns := S.row(10 if _small else 17)
-	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	content.add_child(columns)
-	S.expand(podium, 1.04)
-	columns.add_child(podium)
+	content.add_child(scroll)
+	var ranking := S.col(6)
+	S.expand(ranking)
+	scroll.add_child(ranking)
+	podium.custom_minimum_size.y = (136 if _tall else 100) * S.D
+	ranking.add_child(podium)
 	var right := S.col(2)
-	S.expand(right)
-	columns.add_child(right)
+	ranking.add_child(right)
 	var headings := S.row(6)
 	right.add_child(headings)
 	var rank := S.label("Rang", 10, M.SOFT)
@@ -97,9 +97,8 @@ func _init() -> void:
 	S.expand(who)
 	headings.add_child(who)
 	headings.add_child(_heading)
-	right.add_child(scroll)
 	S.expand(list)
-	scroll.add_child(list)
+	right.add_child(list)
 	var footer := S.panel(Color("#243240"), M.LINE, 3, 12, 1)
 	stack.add_child(footer)
 	footer.add_child(foot)
@@ -119,6 +118,7 @@ func _resize_cards() -> void:
 		return
 	_small = small
 	_tall = tall
+	podium.custom_minimum_size.y = (136 if tall else 100) * S.D
 	var header := frame.find_child("RankingHeader", true, false) as Control
 	header.custom_minimum_size.y = (60 if tall else (44 if small else 50)) * S.D
 	if metric.is_empty():
@@ -340,9 +340,9 @@ func _player_button(row: Dictionary, champion: bool) -> Button:
 	inner.offset_right = -5 * S.D
 	inner.alignment = BoxContainer.ALIGNMENT_CENTER
 	inner.add_child(_rank_mark(place, tier))
-	var side := (36 if _tall else 29) if not champion else (32 if _small else (78 if _tall else 39))
+	var side := (36 if _tall else 29) if not champion else (34 if _small else (46 if _tall else 37))
 	if champion and place == 1:
-		side += 18 if _tall else (6 if _small else 8)
+		side += 5
 	inner.add_child(_avatar(row, side, accent))
 	var identity := inner if champion else S.col(0)
 	if not champion:

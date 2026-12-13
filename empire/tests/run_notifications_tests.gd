@@ -216,7 +216,7 @@ func _scenarios(game: Node, view: Vector2i) -> void:
 	check(avail.encloses(rect.grow(-0.5)) or rect.size.x <= avail.size.x + 1.0, tag + "fenêtre dans la zone modale")
 	if UiTheme.phone_layout():
 		var safe := UiTheme.safe_rect(panel.size)
-		check(safe.grow(1.0).encloses(rect) and absf(rect.size.x - safe.size.x * 0.96) < 2.0 and absf(rect.size.y - safe.size.y * 0.94) < 2.0, tag + "téléphone : 96 % × 94 % dans la zone sûre")
+		check(safe.grow(1.0).encloses(rect) and rect.position.distance_to(avail.position) < 2.0 and rect.size.distance_to(avail.size) < 2.0, tag + "téléphone · marges de la fenêtre dans la zone sûre")
 	elif view.x >= 1280:
 		check(absf(rect.size.x - panel.size.x * 0.7) < 2.0 and absf(rect.size.y - panel.size.y * 0.7) < 2.0, tag + "PC : 70 % de la largeur et de la hauteur")
 		check(absf(rect.get_center().x - panel.size.x * 0.5) < 2.0 and absf(rect.get_center().y - panel.size.y * 0.5) < 2.0, tag + "PC : centrée")

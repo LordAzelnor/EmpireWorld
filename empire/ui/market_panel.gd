@@ -68,7 +68,7 @@ func _init() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_mono.font_names = PackedStringArray(["Spline Sans Mono", "Consolas", "Roboto Mono", "monospace"])
 	var dim := ModalBackdrop.new()
-	dim.color = Color(ScreenModal.INK, 0.96)
+	dim.color = Color("#07121dd9")
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.dismissed.connect(closed.emit)
 	add_child(dim)
@@ -118,13 +118,13 @@ func _init() -> void:
 # Les contrôles utilisent les cotes locales du HTML. Une seule transformation
 # conserve les proportions du cadre et des polices dans le canevas Godot.
 func _layout() -> void:
-	var safe := UiTheme.safe_rect(size)
-	if not safe.has_area():
+	var area := UiTheme.modal_rect(size)
+	if not area.has_area():
 		return
-	var k := minf(safe.size.x / 844.0, safe.size.y / 390.0)
-	_frame.scale = Vector2.ONE * k / DENSITY
-	_frame.position = safe.position + Vector2.ONE * (12.0 * k)
-	_frame.size = (safe.size / k - Vector2.ONE * 24.0) * DENSITY
+	var unit := minf(area.size.x / 740.0, size.x / maxf(UiTheme.window_size().x, 1))
+	_frame.scale = Vector2.ONE * unit / DENSITY
+	_frame.position = area.position
+	_frame.size = area.size / _frame.scale
 
 
 func _header() -> Control:

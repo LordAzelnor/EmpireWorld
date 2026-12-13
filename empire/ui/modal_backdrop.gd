@@ -5,7 +5,7 @@ signal dismissed
 
 const BlueprintPaper := preload("res://empire/ui/blueprint_paper.gd")
 
-var blueprint_border := true
+var blueprint_border := false
 var panel: Control:
 	set(value):
 		panel = value
