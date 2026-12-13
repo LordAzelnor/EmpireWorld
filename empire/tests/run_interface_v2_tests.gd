@@ -190,6 +190,15 @@ func verify_chat() -> void:
 	general._edit.text = "Livraison @Atelier"
 	general._edit.text_changed.emit(general._edit.text)
 	await capture("general", chat._drawer)
+	if UiTheme.narrow_layout():
+		var full := UiTheme.available_rect(chat.size)
+		var reduced := full
+		reduced.size.y = minf(full.size.y, 210 * chat._canvas_units_per_pixel())
+		chat._layout(reduced)
+		await settle()
+		check(reduced.grow(1).encloses(general._edit.get_global_rect()) and reduced.grow(1).encloses(general._send.get_global_rect()), "saisie et envoi visibles dans la zone réduite du clavier")
+		check(general._edit.text == "Livraison @Atelier", "brouillon conservé avec le clavier")
+		chat._layout(full)
 	chat.open_thread(7, "Atelier")
 	var dm := chat._thread
 	dm._edit.text = "Stock réservé"
