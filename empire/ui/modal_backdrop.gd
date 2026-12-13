@@ -3,6 +3,7 @@ extends ColorRect
 ## Un appui sur le fond appartient à la fenêtre du dessus, même au niveau des icônes du HUD.
 signal dismissed
 
+const SCRIM_COLOR := Color("#07101bd9")
 const BlueprintPaper := preload("res://empire/ui/blueprint_paper.gd")
 
 var blueprint_border := false
@@ -15,6 +16,10 @@ var _tracking := false
 var _dragged := false
 var _start := Vector2.ZERO
 var _outside_fingers: Dictionary = {}
+
+
+func _init() -> void:
+	color = SCRIM_COLOR
 
 
 func _ready() -> void:

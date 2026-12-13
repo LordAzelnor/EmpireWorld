@@ -68,7 +68,6 @@ func _init() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_mono.font_names = PackedStringArray(["Spline Sans Mono", "Consolas", "Roboto Mono", "monospace"])
 	var dim := ModalBackdrop.new()
-	dim.color = Color("#07121dd9")
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.dismissed.connect(closed.emit)
 	add_child(dim)

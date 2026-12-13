@@ -188,7 +188,6 @@ func _build_frame() -> void:
 		c.queue_free()
 	var dim := ModalBackdrop.new()
 	dim.dismissed.connect(close_dialog)
-	dim.color = Color(0.03, 0.06, 0.08, 0.8)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(dim)
 	var comp: bool = UiTheme.compact_mode()

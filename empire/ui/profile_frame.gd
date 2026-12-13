@@ -18,7 +18,6 @@ func _init(caption: String, wallet := false) -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var dim := ModalBackdrop.new()
 	dim.blueprint_border = false
-	dim.color = Color(0.03, 0.06, 0.09, 0.76)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.dismissed.connect(dismissed.emit)
 	add_child(dim)

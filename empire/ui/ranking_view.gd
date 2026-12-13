@@ -39,7 +39,6 @@ func _init() -> void:
 	_small = viewport_size.y < 350
 	_tall = viewport_size.y >= 520
 	var backdrop := ModalBackdrop.new()
-	backdrop.color = Color("#07121dd9")
 	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	backdrop.dismissed.connect(closed.emit)
 	add_child(backdrop)

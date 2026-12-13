@@ -339,7 +339,10 @@ func _gui_input(event: InputEvent) -> void:
 	elif event is InputEventScreenDrag:
 		_move_contact(event.index, event.position)
 	elif event is InputEventMouseMotion:
-		_move_contact(-1, event.position)
+		if event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+			_move_contact(-1, event.position)
+		elif _contacts.has(-1):
+			_contact(-1, event.position, false, true)
 		_highlight(_spot(event.position))
 	elif event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_LEFT:

@@ -25,7 +25,6 @@ var _quote: Dictionary
 var _summary: Label
 var _catalog: Array
 var _frame := PanelContainer.new()
-var _dim: ModalBackdrop
 var _tabs := HBoxContainer.new()
 var _cards := HBoxContainer.new()
 var _buttons := {}
@@ -45,15 +44,12 @@ func _init(rules: Ruleset) -> void:
 	_catalog = rules.premium_offers
 	var dim := ModalBackdrop.new()
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	dim.color = Color(0.01, 0.04, 0.07, 0.46)
 	add_child(dim)
 	dim.panel = _frame
 	dim.dismissed.connect(_dismiss)
 	add_child(_frame)
-	_dim = dim
 	_phone = UiTheme.narrow_layout() and UiTheme.window_size().aspect() > 1
 	if _phone:
-		dim.color = Color(0.118, 0.165, 0.22, 0.86)
 		_build_phone()
 	else:
 		_build_desktop()
@@ -491,7 +487,6 @@ func _layout() -> void:
 		var focus_tab := focused != null and _tabs.is_ancestor_of(focused)
 		var scroll := _scroll.scroll_horizontal
 		_phone = narrow
-		_dim.color = Color(0.118, 0.165, 0.22, 0.86) if narrow else Color(0.01, 0.04, 0.07, 0.46)
 		for child in _frame.get_children():
 			_frame.remove_child(child)
 			child.queue_free()

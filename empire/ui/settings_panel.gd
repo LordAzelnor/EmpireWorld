@@ -125,7 +125,6 @@ func _setup() -> void:
 	_layer.add_child(shell)
 	_dim = ModalBackdrop.new()
 	_dim.blueprint_border = false
-	_dim.color = Color(0.027, 0.067, 0.11, 0.85)
 	_dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_dim.dismissed.connect(_dismiss)
 	shell.add_child(_dim)

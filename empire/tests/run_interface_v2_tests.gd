@@ -80,6 +80,10 @@ func _run() -> void:
 	else:
 		view._scene.select_site(1)
 	check(game._activity_slot == 1 and view.section == "building_card", "fiche du verger et sélection")
+	if view.mobile_landscape():
+		view._layout()
+		view._layout()
+		check(view._shade.visible and view._shade.get_index() > view._mobile.get_index(), "le voile garde les interactions du terrain bloquées derrière le volet")
 	await capture("fiche", view._actions)
 	view.set_section("upgrade")
 	await capture("parcelle", view._actions)

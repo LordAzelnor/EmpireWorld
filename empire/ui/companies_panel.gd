@@ -43,7 +43,6 @@ func _init(is_finance: bool = false) -> void:
 
 func _build_finance() -> void:
 	var dim := ModalBackdrop.new()
-	dim.color = Color("#07121dd9")
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.dismissed.connect(closed.emit)
 	add_child(dim)
@@ -129,7 +128,6 @@ func update_wallet(cash: int, tokens: int) -> void:
 
 func _build_management() -> void:
 	var dim := ModalBackdrop.new()
-	dim.color = Color("#07121dd9")
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.dismissed.connect(closed.emit)
 	add_child(dim)

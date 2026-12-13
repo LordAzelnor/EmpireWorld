@@ -208,7 +208,7 @@ func run() -> void:
 			await press(view._close_sheet)
 		var pad := int(a.state.service(plot_a,kind).slot)
 		await tap_model(view._scene, ParcelScene.PAD_CENTERS[pad])
-		check(view.section == "hq" and view.hq_slot == pad, "fiche du service touché")
+		check(view.section == "hq" and view.hq_slot == pad, "fiche du service %s · emplacement %d, obtenu %d (%s)" % [kind, pad, view.hq_slot, view.section])
 		check(view._info.activity_slot == 1 and view._scene._inspected_slot == 1, "le service conserve le verger")
 		await snap("04-" + kind)
 	print("EW-045 ", root.size, " · ", errors, " échec(s)")

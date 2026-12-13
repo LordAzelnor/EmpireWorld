@@ -34,7 +34,6 @@ func setup(cfg: Dictionary) -> void:
 	_qty = _max_qty
 	var dim := ModalBackdrop.new()
 	dim.dismissed.connect(cancelled.emit)
-	dim.color = Color(0.03, 0.06, 0.12, 0.78)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(dim)
 	var center := CenterContainer.new()

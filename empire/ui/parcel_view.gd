@@ -104,7 +104,7 @@ func _init() -> void:
 	bg.color = Color("#152e3f") if mobile_landscape() else UiTheme.NAVY_DARK
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
-	_shade.color = Color(0.025, 0.075, 0.12, 0.43)
+	_shade.color = Color("#07101b80")
 	_shade.gui_input.connect(_on_shade_input)
 	_shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(_shade)
@@ -227,7 +227,7 @@ func _layout() -> void:
 			var host: Control = self if mobile else _left
 			if _mobile.get_parent() != host:
 				_mobile.reparent(host, false)
-			if mobile:
+			if mobile and _mobile.get_index() > _shade.get_index():
 				move_child(_mobile, _shade.get_index())
 			_mobile.size_flags_vertical = SIZE_EXPAND_FILL
 			if _scene.get_parent() != _mobile.terrain:

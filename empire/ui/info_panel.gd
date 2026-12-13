@@ -28,7 +28,6 @@ func _init(title: String = "", standard_layout: bool = true) -> void:
 		return
 	var dim := ModalBackdrop.new()
 	dim.dismissed.connect(closed.emit)
-	dim.color = Color(0.03, 0.06, 0.12, 0.72)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(dim)
 	var center := CenterContainer.new()
