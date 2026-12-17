@@ -51,8 +51,8 @@ test('EW-052 · classement public dans le client connecté', async t => {
   const output = process.env.RANKING_CAPTURE_DIR;
   for (const size of output ? ['844x390','1440x810'] : ['844x390']) {
     const args = ['--path', PROJECT, '--resolution', size, ...(output ? ['--rendering-method','gl_compatibility'] : ['--headless']),
-      '--script','res://empire/tests/run_ranking_profiles_tests.gd','--','--server',svc.base,'--partner',String(partner.holdingId),'--user',names[2],'--password','motdepasse-test'];
-    if (!output || size === '1440x810') args.push('--verify-proposal');
+      '--script','res://empire/tests/run_ranking_profiles_tests.gd','--','--server',svc.base,'--verify-friends','--partner',String(partner.holdingId),'--user',names[2],'--password','motdepasse-test'];
+    if (!output || size === '1440x810') args.push('--verify-proposal', '--verify-owner', names[1]);
     if (output) {
       const dir = path.join(output, size);
       await mkdir(dir, {recursive:true});
@@ -61,6 +61,10 @@ test('EW-052 · classement public dans le client connecté', async t => {
     const { stdout, stderr } = await promisify(execFile)(GODOT_BIN, args, { timeout:60000, env });
     assert.doesNotMatch(stdout + stderr, /SCRIPT ERROR|ÉCHEC/);
     assert.match(stdout, /EW-052 .*0 échec/);
+    if (args.includes('--verify-owner')) {
+      assert.match(stdout, /EW-053 · cloche, reconnexion, visite et cession/);
+      t.diagnostic(stdout.split('\n').find(line => line.startsWith('EW-053')).trim());
+    }
     t.diagnostic(stdout.split('\n').find(line => line.startsWith('EW-052')).trim());
   }
 });

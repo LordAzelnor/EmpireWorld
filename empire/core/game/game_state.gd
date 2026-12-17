@@ -206,6 +206,24 @@ func hq_at(parcel_id: int, slot: int) -> String:
 	return ""
 
 
+## Données strictement visuelles. Aucun identifiant de bâtiment, cycle, stock ou salarié.
+func public_plots() -> Dictionary:
+	var out := {}
+	for pid in owners:
+		var plot := plot_state(pid)
+		var pads := []
+		for kind: String in plot.services:
+			var service_data: Dictionary = plot.services[kind]
+			if int(service_data.level) > 0:
+				pads.append([kind, int(service_data.slot), int(service_data.level)])
+		out[int(pid)] = {"level":int(plot.level), "sites":[], "pads":pads}
+	for b: Dictionary in buildings:
+		var pid := int(b.parcel_id)
+		if out.has(pid) and int(b.level) > 0:
+			out[pid].sites.append([str(b.type), int(b.get("slot",0)), int(b.level)])
+	return out
+
+
 func to_dict() -> Dictionary:
 	var o: Dictionary = {}
 	for pid in owners:
@@ -383,6 +401,8 @@ static func from_dict(d: Dictionary, legacy_owner := "") -> GameState:
 	var wo: Dictionary = d.get("world_owners", {})
 	for k in wo:
 		s.world_owners[int(k)] = {"holding": int((wo[k] as Dictionary)["holding"]), "name": str((wo[k] as Dictionary).get("name", ""))}
+		if wo[k].get("display") is Dictionary:
+			s.world_owners[int(k)]["display"] = wo[k].display.duplicate(true)
 	for wp in d.get("world_players", []):
 		var pd: Dictionary = wp
 		s.world_players.append({"id": int(pd["id"]), "name": str(pd.get("name", "")), "is_player": false, "simulated": false, "level": int(pd.get("level", 1)),

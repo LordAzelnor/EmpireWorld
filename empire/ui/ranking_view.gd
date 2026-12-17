@@ -23,11 +23,227 @@ var _profile_data := {}
 var _metrics := []
 var _compact := false
 
+var _social := "players"
+var _bucket := "friends"
+var _relations := {}
+var _remote: RemoteAuthority
+var _busy := false
+var _loading := false
+var _reload := false
+var _loaded := false
+var _problem := ""
+var _confirm := -1
+var _saved_player := -1
+var _parcel_id := -1
+var _visit := false
+var _profile_scroll := 0
+var _plots_scroll := 0
+
+func _open_land(pid: int, large := false) -> void:
+	if _parcel_id < 0:
+		_profile_scroll = scroll.scroll_vertical
+		_plots_scroll = 0
+	elif not _visit:
+		_plots_scroll = scroll.scroll_vertical
+	_parcel_id = pid
+	_visit = large
+	_draw()
+	var position_y := _profile_scroll if pid < 0 else _plots_scroll
+	scroll.set_deferred("scroll_vertical", 0 if large else position_y)
+
+func leave_land() -> bool:
+	if _parcel_id < 0:
+		return false
+	_open_land(_parcel_id if _visit else -1)
+	return true
+
+func _ready() -> void:
+	var service := get_node_or_null("/root/Authority")
+	if service != null and service.is_remote:
+		_remote = service.current as RemoteAuthority
+		if _remote != null:
+			_remote.friends_changed.connect(_refresh_friends)
+			_remote.chat_connected.connect(_refresh_friends)
+			_refresh_friends()
+
+func _refresh_friends() -> void:
+	if not is_inside_tree() or not is_instance_valid(_remote):
+		return
+	if _loading or _busy:
+		_reload = true
+		return
+	_loading = true
+	var result := await _remote.friend_request()
+	if not is_inside_tree():
+		return
+	_loading = false
+	_receive(result)
+
+func _receive(result: Dictionary) -> void:
+	_problem = str(result.get("error",""))
+	if _problem.is_empty():
+		_loaded = true
+		_relations.clear()
+		for item: Dictionary in result.get("relations", []):
+			_relations[int(item.peer)] = item
+	_confirm = -1
+	if _social == "friends":
+		_ensure_selection()
+	_draw()
+	if _reload:
+		_reload = false
+		_refresh_friends.call_deferred()
+
+func _respond(id: int, op: String) -> void:
+	if _busy or _loading or not _loaded or not is_instance_valid(_remote):
+		return
+	if op == "confirm":
+		_confirm = id
+		_draw()
+		return
+	if op == "keep":
+		_confirm = -1
+		_draw()
+		return
+	_busy = true
+	var data := {"action":op,"peer":id,"id":int(_relations.get(id,{}).get("id",0))}
+	_draw()
+	var result := await _remote.friend_request(data)
+	if not is_inside_tree():
+		return
+	_busy = false
+	# Un changement distant peut précéder la réponse HTTP, même en cas de conflit.
+	if result.get("stale", false):
+		_reload = true
+	if not result.has("error") and op == "accept" and _social == "friends" and _origin == id:
+		_bucket = "friends"
+	_receive(result)
+
+func _button_for(parent: Control, id: int, op: String, caption: String, gold := false) -> Button:
+	var b := S.button(caption,_respond.bind(id,op),"gold" if gold else "action")
+	b.custom_minimum_size.y = (35 if _compact else 38) * S.D
+	b.disabled = _busy or _loading
+	b.name = "Friend_" + op
+	parent.add_child(b)
+	return b
+
+func _relation_header(header: Control, data: Dictionary) -> void:
+	if not data.get("can_friend",false):
+		return
+	var id := int(data.id)
+	if not _loaded:
+		header.add_child(V.text("Chargement…" if _loading else "Indisponible",11,12,M.SOFT))
+		return
+	var state := str(_relations.get(id,{}).get("state",""))
+	if _confirm == id and state == "friends":
+		_button_for(header,id,"keep","Garder")
+		_button_for(header,id,"remove","Retirer")
+	elif state == "friends":
+		var b := _button_for(header,id,"confirm","Amis")
+		b.tooltip_text = "Retirer des amis"
+		b.add_theme_color_override("font_color",S.RUN)
+	elif state == "received":
+		_button_for(header,id,"decline","Refuser")
+		_button_for(header,id,"accept","Accepter",true)
+	elif state == "sent":
+		var b := _button_for(header,id,"cancel","Annuler la demande")
+		b.tooltip_text = "Demande envoyée"
+	else:
+		var b := _button_for(header,id,"request","Ajouter en ami")
+		b.add_theme_color_override("font_color",M.GOLD)
+		b.icon = preload("res://empire/atlas/pictogrammes/people.svg")
+		b.add_theme_constant_override("icon_max_width",16*S.D)
+
+func _peers(bucket: String) -> Array:
+	return rows.filter(func(row: Dictionary) -> bool:
+		return not row.is_player and _relations.get(int(row.id),{}).get("state","") == bucket)
+
+func _ensure_selection() -> void:
+	var filtered := _peers(_bucket)
+	if _bucket == "received" and _invited_by >= 0 and _loaded:
+		var peer := _invited_by
+		_invited_by = -1
+		if filtered.any(func(row: Dictionary) -> bool: return int(row.id) == peer):
+			action_pressed.emit("player:%d" % peer)
+			return
+	if filtered.any(func(row: Dictionary) -> bool: return int(row.id) == _origin):
+		return
+	_profile_data = {}
+	_origin = -1
+	if not filtered.is_empty():
+		action_pressed.emit("player:%d" % int(filtered[0].id))
+
+var _invited_by := -1
+
+func open_received(peer: int) -> void:
+	_invited_by = peer
+	_select_social("friends")
+	_select_bucket("received")
+
+func _select_social(key: String) -> void:
+	if _parcel_id >= 0:
+		_open_land(-1)
+	if key == _social:
+		return
+	_confirm = -1
+	if _social == "players":
+		_saved_player = _origin
+	_social = key
+	if key == "friends":
+		if _peers("friends").is_empty():
+			_bucket = "received" if not _peers("received").is_empty() else ("sent" if not _peers("sent").is_empty() else "friends")
+		_ensure_selection()
+	else:
+		var id := _saved_player
+		if not rows.any(func(row: Dictionary) -> bool: return int(row.id) == id) and not rows.is_empty():
+			id = int(rows[0].id)
+		if id >= 0:
+			action_pressed.emit("player:%d" % id)
+	_draw()
+
+func _select_bucket(key: String) -> void:
+	_bucket = key
+	_confirm = -1
+	_ensure_selection()
+	_draw()
+	scroll.scroll_vertical = 0
+
+func _draw_friends() -> void:
+	var bar := S.row(5)
+	shell.body.add_child(bar)
+	var labels := {"friends":"Mes amis","received":"Reçues","sent":"Envoyées"}
+	for key: String in labels:
+		var choice := V.choice(labels[key],key == _bucket,_select_bucket.bind(key))
+		bar.add_child(choice)
+		if key == "received" and not _peers(key).is_empty():
+			UiTheme.idle_dot(choice, "Demande d’ami en attente", S.D)
+	V.rule(shell.body)
+	var gap := Control.new()
+	gap.custom_minimum_size.y = (7 if _compact else 11)*S.D
+	shell.body.add_child(gap)
+	var split := V.split(shell.body)
+	scroll = split.scroll
+	list = split.list
+	right = split.right
+	var data := _peers(_bucket)
+	for row: Dictionary in data:
+		_draw_row(row)
+	if data.is_empty():
+		var message := str({"friends":"Aucun ami pour le moment.","received":"Aucune demande reçue.","sent":"Aucune demande envoyée."}[_bucket])
+		if not _loaded:
+			message = "Chargement…" if _loading else "Les amis sont disponibles en ligne."
+		list.add_child(V.text(message,12,14,M.SOFT))
+		right.add_child(S.button("Voir le classement",_select_social.bind("players")))
+	elif not _profile_data.is_empty() and _relations.get(_origin,{}).get("state","") == _bucket:
+		_draw_profile()
+
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(shell)
-	shell.setup("Classement","trophy",{})
+	shell.setup("Social","people",{"friends":"Amis","players":"Classement"})
+	shell.select_tab("players")
+	shell.tab_requested.connect(_select_social)
 	shell.closed.connect(closed.emit)
 	_compact = V.compact()
 	shell.metrics_changed.connect(_spacing)
@@ -70,6 +286,33 @@ func _draw() -> void:
 	S.clear(shell.body)
 	tabs.clear()
 	players.clear()
+	var friends_tab: Button = shell.tabs.friends
+	friends_tab.accessibility_name = "Amis"
+	friends_tab.tooltip_text = ""
+	UiTheme.idle_dot(friends_tab, "" if _peers("received").is_empty() else "Demande d’ami en attente", S.D)
+	shell.select_tab(_social)
+	if _parcel_id >= 0:
+		var land: Array = _profile_data.get("land",[])
+		var idx := land.find_custom(func(p: Dictionary) -> bool: return int(p.id) == _parcel_id)
+		if idx >= 0:
+			var page_view := preload("res://empire/ui/social_parcels.gd")
+			scroll = page_view.draw(shell.body,_profile_data,idx,_visit,_open_land)
+			# Les instantanés du monde peuvent arriver pendant la lecture de la liste ou de la visite.
+			scroll.set_deferred("scroll_vertical",offset)
+			return
+		_parcel_id = -1
+		_visit = false
+	if not _problem.is_empty():
+		var error_bar := S.row(5)
+		shell.body.add_child(error_bar)
+		var message := V.clipped(V.text(_problem,11,13,M.SOFT))
+		S.expand(message)
+		error_bar.add_child(message)
+		error_bar.add_child(S.button("Actualiser",_refresh_friends))
+	if _social == "friends":
+		_draw_friends()
+		scroll.set_deferred("scroll_vertical",offset)
+		return
 	var bar := S.row(5)
 	shell.body.add_child(bar)
 	var group := ButtonGroup.new()
@@ -123,7 +366,8 @@ func _draw_row(row: Dictionary) -> void:
 	if tier >= 0:
 		b.tooltip_text += " · " + str(Ranks.TITRES[tier]).capitalize()
 	b.accessibility_name = b.tooltip_text
-	line.add_child(V.text(str(row.rank),12,14,M.GOLD))
+	if _social == "players":
+		line.add_child(V.text(str(row.rank),12,14,M.GOLD))
 	_avatar(line,row)
 	var identity := S.col(0)
 	S.expand(identity)
@@ -131,7 +375,10 @@ func _draw_row(row: Dictionary) -> void:
 	line.add_child(identity)
 	identity.add_child(V.clipped(V.text(str(row.name) + (" · Toi" if row.is_player else ""),13,15,M.TEXT,M.POPPINS_SEMI)))
 	identity.add_child(V.clipped(V.text(str(row.get("company_name",row.name)),11,13,M.SOFT)))
-	line.add_child(V.text(("Niv. " if metric == "level" else "") + str(row.get("compact",row.value_text)),12,14,M.TEXT,M.POPPINS_SEMI))
+	if _social == "friends":
+		line.add_child(V.text("Niv. %d" % int(row.level),12,14,M.SOFT))
+	else:
+		line.add_child(V.text(("Niv. " if metric == "level" else "") + str(row.get("compact",row.value_text)),12,14,M.TEXT,M.POPPINS_SEMI))
 	line.add_child(V.text("›",11,14,M.SOFT))
 	for child: Control in line.find_children("*","Control",true,false):
 		child.mouse_filter = MOUSE_FILTER_IGNORE
@@ -159,8 +406,15 @@ func _open_player(id: int) -> void:
 		players[id].grab_focus()
 
 func show_profile(data: Dictionary) -> void:
+	if _social == "friends" and _relations.get(int(data.id),{}).get("state","") != _bucket:
+		_ensure_selection()
+		return
 	if data == _profile_data:
 		return
+	if _origin != int(data.id):
+		_parcel_id = -1
+		_visit = false
+		_confirm = -1
 	_origin = int(data.id)
 	_profile_data = data
 	_draw()
@@ -174,6 +428,7 @@ func _draw_profile() -> void:
 	header.add_child(identity)
 	identity.add_child(V.clipped(V.text(str(_profile_data.title),16,22,M.TEXT,M.PLAYFAIR)))
 	identity.add_child(V.clipped(V.text(str(_profile_data.company_name),11,13,M.SOFT)))
+	_relation_header(header,_profile_data)
 	V.rule(right)
 	var sc := S.scroll()
 	right.add_child(sc)
@@ -181,6 +436,13 @@ func _draw_profile() -> void:
 	V.stats(sc,[stats[1],stats[3],stats[2],stats[4],stats[5],stats[6]])
 	var actions := S.row(8)
 	right.add_child(actions)
+	var land: Array = _profile_data.get("land",[])
+	if not land.is_empty():
+		var plots := V.action(actions,"Parcelles",_open_land.bind(int(land[0].id)))
+		plots.tooltip_text = "Voir les parcelles de " + str(_profile_data.title)
+		if not _compact:
+			plots.icon = preload("res://empire/atlas/pictogrammes/map.svg")
+			plots.add_theme_constant_override("icon_max_width",17*S.D)
 	for spec: Array in _profile_data.buttons:
 		V.action(actions,str(spec[1]),action_pressed.emit.bind(str(spec[0])),str(spec[1]) == "Contrat")
 

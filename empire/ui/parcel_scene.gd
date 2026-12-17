@@ -42,6 +42,7 @@ var _elapsed := 0.0
 var _pid := -1
 var _built := false
 var _hover := ""
+var visit_only := false
 var blueprint_background := false
 var mobile_landscape := false
 
@@ -135,7 +136,7 @@ func configure(info: Dictionary, selected: int, preview: String = "") -> void:
 	var displayed_slot := int(info.get("activity_slot", 0))
 	_sites.clear()
 	_moving = _active and (_workers > 0 or _smoke.is_finite())
-	if info.get("owned", false):
+	if visit_only or info.get("owned", false):
 		for site: Dictionary in info.get("sites", []):
 			var art := selected_art if _sites.size() == displayed_slot else _activity_art(
 				str(site.get("type", "")), int(site.get("level", 1)), bool(site.get("active", false)),
@@ -325,7 +326,7 @@ func _position_services() -> void:
 			_service_labels.append(button)
 		var label := _service_labels[slot]
 		var pad: Dictionary = _pads[slot]
-		label.visible = blueprint_background and not mobile_landscape and not pad.is_empty()
+		label.visible = not visit_only and blueprint_background and not mobile_landscape and not pad.is_empty()
 		if label.visible:
 			label.text = str(pad.name)
 			label.tooltip_text = "%s · niveau %d" % [pad.name, pad.level]
@@ -437,6 +438,8 @@ func _draw() -> void:
 func _draw_pad(i: int) -> void:
 	var c: Vector2 = PAD_CENTERS[i]
 	var pad: Dictionary = _pads[i]
+	if pad.is_empty() and visit_only:
+		return
 	if pad.is_empty():
 		var points := PackedVector2Array([c + Vector2(-32,0), c + Vector2(0,-14), c + Vector2(32,0), c + Vector2(0,14), c + Vector2(-32,0)])
 		draw_colored_polygon(points.slice(0,4), Color("#d3c7a6bb"))
@@ -448,6 +451,8 @@ func _draw_pad(i: int) -> void:
 
 func _draw_site(slot: int) -> void:
 	var site: Dictionary = _sites[slot]
+	if visit_only and site.tex == null:
+		return
 	var c := site_center(slot)
 	var k := _scale_factor()
 	draw_set_transform(_origin(), 0, Vector2.ONE * k)

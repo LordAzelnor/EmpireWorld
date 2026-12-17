@@ -52,6 +52,8 @@ func ws_url() -> String:
 func open_ws() -> void:
 	close_ws()
 	_ws = WebSocketPeer.new()
+	# Les 4 200 parcelles équipées occupent déjà environ 830 ko, avant les données du joueur.
+	_ws.inbound_buffer_size = 4 * 1024 * 1024
 	_ws_state = WebSocketPeer.STATE_CLOSED
 	if _ws.connect_to_url(ws_url()) != OK:
 		_ws = null

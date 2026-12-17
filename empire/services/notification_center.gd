@@ -11,6 +11,7 @@ signal changed()
 const MAX_ITEMS: int = 60
 ## kind → libellé, menu du bas qui porte le badge ("" = cloche seulement), couleur de l'étiquette.
 const KINDS: Dictionary = {
+	"friend": {"label": "Amis", "menu": "ranking", "color": Color("#e2c481")},
 	"idle": {"label": "Inactivité", "menu": "", "color": Color("#ef4848")},
 	"message": {"label": "Message", "menu": "ranking", "color": Color("#3fa0ff")},
 	"production": {"label": "Production", "menu": "companies", "color": Color("#ff9f1c")},
@@ -29,6 +30,31 @@ var _next_id: int = 1
 ## Alertes d'état par bâtiment, distinctes de l'historique limité à MAX_ITEMS.
 ## Un rafraîchissement ne réarme pas les alertes déjà lues.
 var _idle: Dictionary = {}
+var _invites: Dictionary = {}
+
+
+## Une entrée par invitation en attente. Un rafraîchissement conserve son état de lecture.
+func sync_invites(relations: Array, profiles: Dictionary) -> void:
+	var pending := {}
+	for rel: Dictionary in relations:
+		if rel.get("state") != "received":
+			continue
+		var rid := int(rel.id)
+		var peer := int(rel.peer)
+		var user := str(profiles.get(peer, {}).get("username", "Un joueur"))
+		var body := "%s souhaite devenir ton ami." % user
+		var old: Dictionary = _invites.get(rid, {})
+		if not old.is_empty():
+			pending[rid] = old.merged({"body":body}, true) if profiles.has(peer) else old
+			continue
+		pending[rid] = {"id":_next_id, "kind":"friend", "key":"friend:%d"%rid,
+			"time":Time.get_unix_time_from_system(), "read":false, "title":"Demande d’ami",
+			"body":body, "target":{"type":"friend", "peer":peer, "request_id":rid}}
+		_next_id += 1
+	if _invites != pending:
+		_invites = pending
+		changed.emit()
+
 
 
 func has_idle() -> bool:
@@ -131,8 +157,8 @@ static func is_alert(it: Dictionary) -> bool:
 
 ## Alertes les plus récentes d'abord ; `only_unread` ne garde que les non lues.
 func alerts(only_unread: bool = false) -> Array:
-	var result := (items + _idle.values()).filter(func(it: Dictionary) -> bool: return is_alert(it) and (not only_unread or not bool(it["read"])))
-	if has_idle():
+	var result := (items + _idle.values() + _invites.values()).filter(func(it: Dictionary) -> bool: return is_alert(it) and (not only_unread or not bool(it["read"])))
+	if has_idle() or not _invites.is_empty():
 		result.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.id) > int(b.id))
 	return result
 
@@ -144,7 +170,7 @@ func alert_unread_total() -> int:
 
 func unread_total() -> int:
 	var n := 0
-	for it: Dictionary in items + _idle.values():
+	for it: Dictionary in items + _idle.values() + _invites.values():
 		if not bool(it["read"]):
 			n += 1
 	return n
@@ -153,14 +179,14 @@ func unread_total() -> int:
 ## Non lus portés par un menu du bas (« companies », « market », « employees », « finance », « ranking »).
 func unread_for_menu(menu: String) -> int:
 	var n := 0
-	for it: Dictionary in items:
+	for it: Dictionary in items + _invites.values():
 		if not bool(it["read"]) and str(KINDS[it["kind"]]["menu"]) == menu:
 			n += 1
 	return n
 
 
 func mark_read(id: int) -> void:
-	for it: Dictionary in items + _idle.values():
+	for it: Dictionary in items + _idle.values() + _invites.values():
 		if int(it["id"]) == id and not bool(it["read"]):
 			it["read"] = true
 			changed.emit()
@@ -170,7 +196,7 @@ func mark_read(id: int) -> void:
 ## Ouvrir un menu en lit les notifications, sauf les messages (lus en ouvrant la conversation).
 func mark_menu_read(menu: String) -> void:
 	var dirty := false
-	for it: Dictionary in items:
+	for it: Dictionary in items + _invites.values():
 		if not bool(it["read"]) and str(it["kind"]) != "message" and str(KINDS[it["kind"]]["menu"]) == menu:
 			it["read"] = true
 			dirty = true
@@ -180,7 +206,7 @@ func mark_menu_read(menu: String) -> void:
 
 func mark_all_read() -> void:
 	var dirty := false
-	for it: Dictionary in items + _idle.values():
+	for it: Dictionary in items + _idle.values() + _invites.values():
 		if not bool(it["read"]) and str(it["kind"]) != "message":
 			it["read"] = true
 			dirty = true
@@ -189,6 +215,7 @@ func mark_all_read() -> void:
 
 
 func clear_all() -> void:
+	_invites.clear()
 	_idle.clear()
 	items = items.filter(func(it: Dictionary) -> bool: return str(it["kind"]) == "message")
 	changed.emit()

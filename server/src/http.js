@@ -3,6 +3,7 @@ import { atlasVersion } from './atlas.js';
 import express from 'express';
 import { attachAccountRoutes } from './account_routes.js';
 import { cashHistory, transactions } from './finance.js';
+import { attachFriends } from './friends.js';
 import { attachChat } from './chat.js';
 import { VERSION } from './version.js';
 import { HttpError, CrashSimulated } from './world.js';
@@ -52,6 +53,7 @@ export function createApp({ world, auth, config, log }) {
   const needGame = [needAuth, gameAccess];
   attachAccountRoutes(app,{auth,world,config,needAuth,gameAccess,limitAuth});
   attachChat(app, world, needGame);
+  attachFriends(app, world, needGame);
 
   app.get('/healthz', (_req, res) => res.json({ ok: true, tick: world.tick, godot: world.link.up, ...VERSION }));
 

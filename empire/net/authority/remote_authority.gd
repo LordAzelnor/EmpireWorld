@@ -12,6 +12,10 @@ signal status_changed(status: String)     # "offline" | "online" | "reconnecting
 signal pending_changed(count: int)        # commandes envoyées ou en file, sans réponse définitive
 signal chat_event(event: Dictionary)
 signal chat_connected()
+signal friends_changed()
+signal friend_snapshot(relations: Array)
+var _friend_seq := 0
+var _friend_applied := 0
 signal form_closed()
 signal verification_required()
 signal account_changed()
@@ -492,6 +496,8 @@ func _on_ws_text(text: String) -> void:
 				_set_status("online")
 				refresh_profiles()
 				chat_connected.emit()
+		"friends_changed":
+			friends_changed.emit()
 		"profiles_changed":
 			if int(msg.get("holding_id", -1)) == holding_id:
 				await refresh_account()
@@ -547,6 +553,24 @@ func chat_request(path: String, data: Variant = null) -> Dictionary:
 		session_lost.emit()
 	if int(r.status) != 200:
 		return {"error": str(r.json.get("message", "Service indisponible"))}
+	return r.json
+
+## Les relations sont privées et ne font pas partie des instantanés économiques.
+func friend_request(data: Variant = null) -> Dictionary:
+	_friend_seq += 1
+	var seq := _friend_seq
+	var session_token := token
+	var method := HTTPClient.METHOD_GET if data == null else HTTPClient.METHOD_POST
+	var r := await net.request(method, "/v1/friends", data, session_token)
+	if session_token != token or r.net_error:
+		return {"error":"Connexion interrompue"}
+	if int(r.status) == 401:
+		session_lost.emit()
+	if int(r.status) != 200:
+		return {"error":str(r.json.get("message","Service indisponible")), "stale":int(r.status) == 409}
+	if seq > _friend_applied and r.json.get("relations") is Array:
+		_friend_applied = seq
+		friend_snapshot.emit(r.json.relations)
 	return r.json
 
 func server_time_seconds() -> float:

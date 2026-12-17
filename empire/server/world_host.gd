@@ -464,8 +464,17 @@ func view(hid: int) -> Dictionary:
 	var d: Dictionary = a.state.to_dict()
 	d.erase("cash_entries")
 	var wo: Dictionary = {}
+	# Ne pas enrichir owners_all lui-même, partagé entre les sociétés.
 	for pid in owners_all:
-		wo[str(pid)] = owners_all[pid]
+		wo[str(pid)] = owners_all[pid].duplicate()
+	for other in holding_ids():
+		if int(other) == hid:
+			continue
+		var foreign: GameState = (engines[other] as LocalAuthority).state
+		var display := foreign.public_plots()
+		for pid in display:
+			if wo.has(str(pid)) and int(wo[str(pid)].holding) == int(other):
+				wo[str(pid)]["display"] = display[pid]
 	d["world_bids"] = public_bids()
 	d["world_owners"] = wo
 	if a.state.has_society():

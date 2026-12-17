@@ -70,6 +70,9 @@ func run() -> void:
 				check(row.name == profile.username and row.avatar_texture == AvatarAtlas.texture(AvatarAtlas.index_in(profile)),"pseudo et portrait publics")
 	await press(_button(view,"Ma position"))
 	check(_button(view,"Contrat") == null and _button(view,"Message") == null,"profil personnel sans actions")
+	check(_button(view, "Ajouter en ami") == null, "pas d’invitation à soi-même")
+	if connected and args.has("--verify-friends"):
+		await _visit_field(view)
 	await _key(KEY_HOME)
 	await press(view.tabs.level)
 	var peer: Dictionary = view.rows[1 if not view.rows[1].is_player else 0]
@@ -80,6 +83,21 @@ func run() -> void:
 	check(view.right.get_global_rect().position.x >= view.scroll.get_global_rect().end.x,"fiche et liste côte à côte")
 	check(_button(view,"Mes contrats") == null,"aucun raccourci de classement obsolète")
 	await snap("01_Profil")
+	if connected and args.has("--verify-friends"):
+		await _wait_friends(view)
+		await _visit_field(view)
+		await press(_button(view,"Ajouter en ami"))
+		await _wait_friends(view)
+		check(view._relations.get(int(peer.id),{}).get("state","") == "sent","demande enregistrée sur le serveur")
+		await press(view.shell.tabs.friends)
+		await press(_button(view,"Envoyées"))
+		check(view.players.has(int(peer.id)),"bon profil dans les demandes envoyées")
+		await snap("Demande_envoyee")
+		await press(_button(view,"Annuler la demande"))
+		await _wait_friends(view)
+		check(not view._relations.has(int(peer.id)),"annulation persistée")
+		await press(view.shell.tabs.players)
+		await press(view.players[peer.id])
 	if connected:
 		await press(_button(view,"Message"))
 		check(game._chat._open and game._chat._thread.channel == str(peer.id),"conversation privée du bon joueur")
@@ -158,7 +176,12 @@ func run() -> void:
 		game._back_info()
 		await settle()
 		view = game._info_panel.ranking
+	if args.has("--verify-owner"):
+		await press(view.shell._close)
+		await _received_visit(args[args.find("--verify-owner")+1], args[args.find("--password")+1])
+		view = game._info_panel.ranking
 	if not connected:
+		check(_button(view, "Ajouter en ami") == null, "pas d’invitation à un rival simulé")
 		await _edge_cases(view)
 	await press(view.shell._close)
 	check(game._info_panel == null,"fermeture du classement")
@@ -184,3 +207,103 @@ func _edge_cases(view: Control) -> void:
 	view._change_page(3)
 	check(view.players.has(124),"dernière ligne accessible")
 	check(view.players[124].tooltip_text.contains(all[124].name) and view.players[124].tooltip_text.contains(all[124].value_text),"nom et montant complets")
+
+func _wait_friends(view: Control) -> void:
+	var deadline := Time.get_ticks_msec()+8000
+	await settle()
+	while (view._loading or view._busy or view._reload) and Time.get_ticks_msec()<deadline:
+		await process_frame
+	await settle()
+	check(view._loaded and view._problem.is_empty(),"connexion au service d’amis")
+
+func _visit_field(view: Control) -> void:
+	var plots: Array = view._profile_data.land
+	check(plots.size() == 1, "terrain attribué à la fiche")
+	if plots.is_empty():
+		return
+	var plot: Dictionary = plots[0]
+	check(plot.level == 1 and plot.sites[0].get("type") == "field_wheat", "champ et niveau reçus du monde")
+	var cash: int = game._state().cash()
+	await press(_button(view, "Parcelles"))
+	await press(_button(view, "Visiter la parcelle"))
+	check(view._visit and view._parcel_id == int(plot.id), "visite du terrain sélectionné")
+	await snap("Visite_personnelle" if view._origin == 0 else "Visite_autre_joueur")
+	check(_button(view, "Améliorer") == null and _button(view, "Production") == null, "visite sans gestion")
+	game._go_back()
+	await settle()
+	game._go_back()
+	await settle()
+	check(view._parcel_id == -1 and game._state().cash() == cash, "retour au profil sans dépense")
+
+
+func _received_visit(username: String, password: String) -> void:
+	var visitor: RemoteAuthority = authority.current
+	var owner := RemoteAuthority.new(root, visitor.base_url)
+	var session := await owner.login(username, password)
+	check(session.ok, "connexion du propriétaire de recette")
+	var sent := await owner.friend_request({"peer":visitor.holding_id,"action":"request"})
+	check(sent.has("relations"), "envoi par le second compte")
+	var center: NotificationCenter = game._notifications
+	var limit := Time.get_ticks_msec() + 8000
+	while center._invites.is_empty() and Time.get_ticks_msec() < limit:
+		await process_frame
+	check(center._invites.size() == 1, "une seule alerte d’invitation en direct")
+	if center._invites.is_empty():
+		owner.dispose()
+		game._open_ranking("level")
+		return
+	var notice: Dictionary = center._invites.values()[0]
+	check(int(notice.target.peer) == owner.holding_id, "auteur de la demande")
+	await press(game._hud.find_child("NotificationsButton", true, false))
+	await snap("Cloche_ami")
+	await press(game._notif_panel._feed.get_node("Row%d/Open" % notice.id))
+	var view: Control = game._info_panel.ranking
+	await _wait_friends(view)
+	check(view._bucket == "received" and view._origin == owner.holding_id, "cloche vers la fiche de l’émetteur")
+	check(center._invites.values()[0].read and view.shell.tabs.friends.get_node("IdleDot").visible, "lue et toujours en attente")
+	await snap("Invitation_recue")
+	visitor.resume_live()
+	await visitor.chat_connected
+	await _wait_friends(view)
+	check(center._invites.size() == 1 and center._invites.values()[0].read, "lecture conservée à la reconnexion")
+	await press(_button(view, "Accepter"))
+	await _wait_friends(view)
+	check(view._bucket == "friends" and center._invites.is_empty(), "amitié et disparition de l’alerte")
+	await press(_button(view, "Parcelles"))
+	await press(_button(view, "Visiter la parcelle"))
+	var pid: int = view._parcel_id
+	var land: Dictionary = game._parcels_by_id[pid]
+	var price := (root.get_node("DataRegistry").ruleset as Ruleset).parcel_price_cents(land.rarity)
+	var result := await owner._deliver(GameCommand.make("CedeParcel", {"parcel_id":pid,"price_cents":price}))
+	check(result.accepted, "cession du terrain nu par son propriétaire")
+	limit = Time.get_ticks_msec() + 8000
+	while view._visit and Time.get_ticks_msec() < limit:
+		await process_frame
+	check(not view._visit and view._origin == owner.holding_id and _button(view, "Parcelles") == null, "après cession, retour à la fiche sans terrain")
+	await snap("Apres_cession")
+	await press(view.shell._close)
+	game._on_search_go("players", {"id":owner.holding_id})
+	view = game._info_panel.ranking
+	await _wait_friends(view)
+	check(view._social == "players" and view._origin == owner.holding_id and view._relations[owner.holding_id].state == "friends",
+		"réouverture depuis la recherche et amitié confirmée")
+	var old_id := int(view._relations[owner.holding_id].id)
+	await owner.friend_request({"peer":visitor.holding_id, "action":"remove", "id":old_id})
+	await _wait_for_relation(view, owner.holding_id, "")
+	var renewed := await owner.friend_request({"peer":visitor.holding_id, "action":"request"})
+	await _wait_for_relation(view, owner.holding_id, "received")
+	var new_id := int(renewed.relations[0].id)
+	check(new_id != old_id and center._invites.has(new_id), "nouvelle demande et nouvelle alerte")
+	await owner.friend_request({"peer":visitor.holding_id, "action":"cancel", "id":new_id})
+	await _wait_for_relation(view, owner.holding_id, "")
+	check(center._invites.is_empty() and _button(view, "Ajouter en ami") != null, "annulation à distance du nouvel envoi")
+	await owner.logout()
+	owner.dispose()
+	print("EW-053 · cloche, reconnexion, visite et cession en direct vérifiées")
+
+func _wait_for_relation(view: Control, peer: int, state: String) -> void:
+	var deadline := Time.get_ticks_msec() + 8000
+	while view._relations.get(peer, {}).get("state", "") != state and Time.get_ticks_msec() < deadline:
+		await process_frame
+	await _wait_friends(view)
+	check(view._relations.get(peer, {}).get("state", "") == state, "mise à jour de la relation en direct")

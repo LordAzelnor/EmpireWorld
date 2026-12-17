@@ -326,3 +326,16 @@ model CashEntry {
   @@index([worldId, holdingId, atMs(sort: Desc), seq(sort: Desc)], map: "cash_entries_period")
   @@map("cash_entries")
 }
+
+model Friendship {
+  id       BigInt  @id @default(autoincrement())
+  worldId  Int     @map("world_id")
+  lo       BigInt
+  hi       BigInt
+  sender   BigInt
+  accepted Boolean @default(false)
+
+  @@unique([worldId, lo, hi])
+  @@index([worldId, hi], map: "friendships_by_hi")
+  @@map("friendships")
+}

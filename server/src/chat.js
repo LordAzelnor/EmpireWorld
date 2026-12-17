@@ -36,7 +36,7 @@ async function saveMentions(c, worldId, author, messageId, body) {
   return ids;
 }
 
-async function emit(world, participants, event, mentions = []) {
+export async function emit(world, participants, event, mentions = []) {
   const recipients = [...world.clients].filter(client => !participants || participants.includes(client.holdingId));
   if (!recipients.length) return;
   // Une autre passerelle du même cluster peut avoir révoqué la session depuis l'abonnement WSS.

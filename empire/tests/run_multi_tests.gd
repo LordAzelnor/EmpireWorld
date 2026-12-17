@@ -101,6 +101,11 @@ func test_shared_world() -> void:
 	check(denied["rows"].is_empty(), "un refus ne produit aucune ligne à écrire")
 	check(_ok(_do(2, "AcquireParcel", {"parcel_id": pb})), "B acquiert une autre parcelle")
 	var vb: Dictionary = _host.view(2)
+	var scene := GameState.from_dict(JSON.parse_string(JSON.stringify(vb)))
+	var display: Dictionary = scene.world_owners[pa].display
+	check(display.size()==3 and display.has("level") and display.has("sites") and display.has("pads"),"visite publique après le trajet réseau")
+	check(not _host.owners_all[pa].has("display"),"les propriétaires partagés restent inchangés")
+	check(display.sites.is_empty() and display.pads.is_empty(), "pas de bâtiment inventé sur un terrain nu")
 	check(not (vb["world_owners"] as Dictionary).is_empty(), "la vue de B connaît les propriétaires de parcelles")
 	check_eq(int(((vb["world_owners"] as Dictionary)[str(pa)] as Dictionary)["holding"]), 1, "…dont A pour la parcelle de A")
 	var wps: Array = vb["world_players"]
@@ -121,6 +126,14 @@ func test_shared_world() -> void:
 	var bid: int = int((_host.engines[1] as LocalAuthority).state.building_on(pa)["id"])
 	check(_ok(_do(1, "AssignEmployee", {"employee_id": 1000000, "building_id": bid})), "A affecte son employé")
 	check(_ok(_do(1, "StartProduction", {"parcel_id": pa, "line": 0, "recipe": 0, "count": 100})), "A lance 100 blés à la main")
+	var active_view := GameState.from_dict(JSON.parse_string(JSON.stringify(_host.view(2))))
+	var public_field: Dictionary = active_view.world_owners[pa].display
+	check_eq(public_field.sites.size(), 1, "le visiteur voit un seul champ")
+	if public_field.sites.size() == 1:
+		var field: Array = public_field.sites[0]
+		check(field.size() == 3 and field[0] == "field_wheat" and int(field[1]) == 0 and int(field[2]) == 1,
+			"le visiteur voit seulement le type, l’emplacement et le niveau du champ en production")
+	check(not active_view.to_dict().has("world_owners"), "la sauvegarde privée exclut les données de visite")
 	var dl: Array = _host.deadlines_of(1)
 	check(dl.is_empty() or str((dl[0] as Dictionary)["kind"]) != "", "échéances calculables")
 	var adv: Dictionary = _host.advance_to(_host.tick + 1)

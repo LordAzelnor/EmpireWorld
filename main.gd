@@ -294,6 +294,7 @@ func _on_session_lost() -> void:
 	if not Authority.is_remote or _relogin_open or _verification_open:
 		return
 	_relogin_open = true
+	_notifications.sync_invites([], {})
 	if is_instance_valid(_reward_view):
 		_reward_view.hide()
 		_reward_view.queue_free()
@@ -561,6 +562,12 @@ func _start() -> void:
 	chat_layer.add_child(_chat)
 	_chat.threads_changed.connect(_notifications.set_messages)
 	_notifications.changed.connect(_on_notifications_changed)
+	if Authority.is_remote:
+		var friends_api := Authority.current as RemoteAuthority
+		friends_api.friend_snapshot.connect(_sync_invites)
+		friends_api.chat_connected.connect(_refresh_invites)
+		friends_api.friends_changed.connect(_refresh_invites)
+		_refresh_invites()
 	_chat.setup(Authority.current as RemoteAuthority)
 	_setup_guide()
 	_missions_dock = MissionsDock.new()
@@ -780,6 +787,20 @@ func _refresh_idle(st: GameState) -> void:
 	_notifications.sync_idle(snapshot)
 
 
+func _sync_invites(relations: Array) -> void:
+	if Authority.is_remote and not _relogin_open:
+		_notifications.sync_invites(relations, (Authority.current as RemoteAuthority).profiles)
+
+
+func _refresh_invites() -> void:
+	# La fenêtre ouverte interroge déjà cette route et publie le même instantané.
+	if not Authority.is_remote or _relogin_open:
+		return
+	if is_instance_valid(_info_panel) and _info_panel.ranking != null:
+		return
+	(Authority.current as RemoteAuthority).friend_request()
+
+
 func _on_notifications_changed() -> void:
 	_hud.set_unread(_notifications.alert_unread_total())   # la cloche ne compte pas les messages privés (badge Social)
 	_hud.set_company_idle(_notifications.has_idle())
@@ -809,6 +830,11 @@ func _open_notifications() -> void:
 func _on_notification_activated(item: Dictionary) -> void:
 	var t: Dictionary = item.get("target", {})
 	match str(t.get("type", "")):
+		"friend":
+			_close_all_screens()
+			_open_ranking("level")
+			if is_instance_valid(_info_panel) and _info_panel.ranking != null:
+				_info_panel.ranking.open_received(int(t.peer))
 		"chat":
 			_chat.open_thread(int(t["peer"]), str(t.get("name", "")))
 		"idle":
@@ -1582,6 +1608,8 @@ func _on_nav_pressed(id: String) -> void:
 func _back_info() -> void:
 	if _info_panel is MarketContracts and _info_panel.close_top():
 		return
+	if _info_panel.ranking != null and _info_panel.ranking.leave_land():
+		return
 	if _info_panel.ranking != null and _ranking_player >= 0:
 		_close_info()
 	elif _info_panel.has_meta("rank_return"):
@@ -1773,6 +1801,27 @@ func _show_ranking(metric: String, preferred_id: int = -1) -> void:
 		_show_player_sheet(int(rows[maxi(0,index)].id),metric)
 
 
+func _profile_land(row: Dictionary) -> Array:
+	var result := []
+	if row.get("simulated", false):
+		return result
+	var st := _state()
+	var mine := bool(row.is_player)
+	var source := st.public_plots() if mine else st.world_owners
+	var ids := source.keys()
+	ids.sort()
+	for id in ids:
+		if not mine and int(source[id].holding) != int(row.id):
+			continue
+		if not _parcels_by_id.has(id):
+			continue
+		var p: Dictionary = _parcels_by_id[id]
+		var region := str(_world.regions[int(p.region)].name)
+		var data: Dictionary = source[id] if mine else source[id].get("display", {})
+		result.append(preload("res://empire/ui/social_parcels.gd").describe(DataRegistry.ruleset, p, region, _coords_text(p), data))
+	return result
+
+
 ## Fiche publique d'une société : uniquement des informations déjà visibles de tous.
 func _show_player_sheet(pid: int, back_metric: String) -> void:
 	_ranking_player = pid
@@ -1786,6 +1835,8 @@ func _show_player_sheet(pid: int, back_metric: String) -> void:
 					actions.append(["message:" + str(pid), "Message", UiTheme.GREEN])
 				actions.append(["contract:" + str(pid), "Contrat", UiTheme.GOLD])
 			_info_panel.show_sections([{"id":pid, "title": str(ed["name"]),
+				"land":_profile_land(ed),
+				"can_friend":Authority.is_remote and not bool(ed.simulated) and not bool(ed.is_player),
 				"logo":ed.get("avatar_texture"), "company_name":ed.get("company_name",ed.name),
 				"rows": [["Compagnie", str(ed.get("company_name",ed.name))], ["Niveau", str(ed["level"])], ["Entreprises", str(ed["enterprises"])], ["Parcelles", str(ed["parcels"])],
 					["Valeur des entreprises", Money.format_short(int(ed["enterprise_value"]))], ["Chiffre d'affaires", Money.format_short(int(ed["sales_total"]))],
@@ -1976,6 +2027,7 @@ func _switch_account() -> void:
 	if _relogin_open:
 		return
 	_relogin_open = true
+	_notifications.sync_invites([], {})
 	_clear_session()
 	_close_info()
 	_hud.toast("Déconnexion…")
