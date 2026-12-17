@@ -105,9 +105,12 @@ func _build_desktop() -> void:
 		_tabs.add_child(tab)
 	column.add_child(_line())
 	_selector.alignment = BoxContainer.ALIGNMENT_CENTER
+	_selector.add_theme_constant_override("separation", _desktop_px(8))
 	column.add_child(_selector)
 	for count in range(1, 4):
 		var btn := _button("%d employé%s" % [count, "" if count == 1 else "s"], 26, 12)
+		btn.add_theme_font_size_override("font_size", _desktop_px(14))
+		btn.custom_minimum_size = Vector2(_desktop_px(131),_desktop_px(36))
 		btn.toggle_mode = true
 		btn.pressed.connect(func() -> void:
 			_quantity = count
@@ -202,7 +205,17 @@ func _build_phone() -> void:
 	tabs_frame.add_theme_stylebox_override("panel", _pbox(ScreenModal.CARD, ScreenModal.LINE, 6.0, 4.0, 4.0))
 	tabs_frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	column.add_child(tabs_frame)
-	tabs_frame.add_child(_tabs)
+	var strip := HBoxContainer.new()
+	tabs_frame.add_child(strip)
+	strip.add_child(_tabs)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = SIZE_EXPAND_FILL
+	strip.add_child(spacer)
+	var quantity_label := _ptext("Quantité", 11, ScreenModal.SOFT, "medium")
+	quantity_label.name = "QuantityLabel"
+	quantity_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	strip.add_child(quantity_label)
+	strip.add_child(_selector)
 	_tabs.add_theme_constant_override("separation", _r(4))
 	for caption: String in TABS:
 		var tab := Button.new()
@@ -250,9 +263,11 @@ func _build_phone() -> void:
 	body.add_child(stack)
 	_selector.alignment = BoxContainer.ALIGNMENT_CENTER
 	_selector.add_theme_constant_override("separation", _r(6))
-	stack.add_child(_selector)
 	for count in range(1, 4):
-		var btn := _button("%d employé%s" % [count, "" if count == 1 else "s"], 26, 12)
+		var btn := _button(str(count), 21, 12)
+		btn.accessibility_name = "%d employé%s" % [count, "" if count == 1 else "s"]
+		btn.custom_minimum_size = Vector2(_rc(40), _rc(34))
+		btn.add_theme_font_size_override("font_size",_fs(12))
 		btn.toggle_mode = true
 		btn.pressed.connect(func() -> void:
 			_quantity = count
@@ -339,49 +354,72 @@ func _style_button_phone(button: Button, primary: bool = false) -> void:
 	button.add_theme_color_override("font_disabled_color", Color(ink.r, ink.g, ink.b, 0.6))
 
 
-## Visuel d'un pack d'employé : paquet de cartes (l'employé est tiré au sort à l'achat, aucun portrait n'est montré).
-func _deck_visual() -> Control:
-	var width := _r(56)
-	var height := _r(80)
-	var shift := _r(4)
+## Le sachet représente la gamme. Le tirage des employés reste indépendant de cette illustration.
+const PACKS := preload("res://empire/atlas/boutique/pack_employes.png")
+const PACK_COLUMNS := {"releve":0, "specialistes":1, "elite":2}
+const PACK_TINTS := [Color("#26bfaa"), Color("#459dfc"), Color("#b952e5")]
+
+func _deck_visual(offer: Dictionary) -> Control:
+	var key := str(offer.id).rsplit("_",true,1)[0]
+	var column := int(PACK_COLUMNS.get(key,0))
+	var amount := clampi(int(offer.get("quantity",1)),1,3)
 	var holder := Control.new()
-	holder.custom_minimum_size = Vector2(width + shift, height + shift)
 	holder.name = "PackVisual"
-	holder.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	holder.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var back := Panel.new()
-	back.add_theme_stylebox_override("panel", _pbox(ScreenModal.BODY, ScreenModal.LINE, 4.0))
-	back.position = Vector2(shift, 0)
-	back.size = Vector2(width, height)
-	back.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	holder.add_child(back)
-	var front := PanelContainer.new()
-	front.add_theme_stylebox_override("panel", _pbox(ScreenModal.RAISED, ScreenModal.LINE, 4.0))
-	front.position = Vector2(0, shift)
-	front.size = Vector2(width, height)
-	front.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	holder.add_child(front)
-	var middle := CenterContainer.new()
-	middle.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	front.add_child(middle)
-	var icon := TextureRect.new()
-	icon.texture = TOKEN
-	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	icon.custom_minimum_size = Vector2.ONE * _r(30)
-	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	middle.add_child(icon)
+	holder.accessibility_description = str(offer.name) + " · " + _reward_text(offer)
+	var region := AtlasTexture.new()
+	region.atlas = PACKS
+	var cell := Vector2(PACKS.get_width()/3.0, PACKS.get_height())
+	region.region = Rect2(Vector2(cell.x*column,0),cell)
+	region.filter_clip = true
+	var light := GradientTexture2D.new()
+	light.fill = GradientTexture2D.FILL_RADIAL
+	light.fill_from = Vector2(0.5,0.5)
+	light.fill_to = Vector2(0.99,0.5)
+	light.gradient = Gradient.new()
+	light.gradient.colors = PackedColorArray([Color(PACK_TINTS[column],0.34),Color(PACK_TINTS[column],0.0)])
+	var halo := TextureRect.new()
+	halo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	halo.texture = light
+	halo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.add_child(halo)
+	halo.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for i in amount:
+		var wrapper := TextureRect.new()
+		wrapper.texture = region
+		wrapper.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		wrapper.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		wrapper.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		wrapper.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		holder.add_child(wrapper)
+	holder.resized.connect(_arrange_packs.bind(holder,amount))
 	return holder
+
+
+func _arrange_packs(holder: Control, amount: int) -> void:
+	var center := holder.size * 0.5
+	var height := minf(holder.size.y * (0.99 if amount == 1 else 0.91),holder.size.x / [0.55,0.94,1.22][amount-1])
+	for i in amount:
+		var wrapper := holder.get_child(i+1) as TextureRect
+		var side := 0.0
+		if amount == 2:
+			side = -0.5 if i == 0 else 0.5
+		elif amount == 3 and i < 2:
+			side = -1.0 if i == 0 else 1.0
+		var back := i < amount-1
+		var h := height * (0.90 if back else 1.0)
+		wrapper.size = Vector2(h*0.5,h)
+		wrapper.pivot_offset = wrapper.size * 0.5
+		wrapper.position = center - wrapper.pivot_offset + Vector2(side*height*0.30,0)
+		wrapper.rotation_degrees = side * (17.0 if amount == 2 else 12.0)
+		wrapper.modulate = Color(0.83,0.83,0.88) if back else Color.WHITE
 
 
 ## Illustration recadrée d'une offre (cadre de largeur variable) ; le paquet de cartes remplace le portrait des offres d'employé.
 func _offer_art(offer: Dictionary) -> Control:
 	if offer.has("portrait"):
-		var center := CenterContainer.new()
-		center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		center.add_child(_deck_visual())
-		return center
+		return _deck_visual(offer)
 	var source: Texture2D = load(offer.illustration)
 	var crop := AtlasTexture.new()
 	crop.atlas = source
@@ -641,6 +679,8 @@ func _show_tab(caption: String) -> void:
 		_cards.remove_child(child)
 		child.queue_free()
 	_selector.visible = caption == "Employés"
+	if _phone:
+		_selector.get_parent().get_node("QuantityLabel").visible = _selector.visible
 	for i in _selector.get_child_count():
 		(_selector.get_child(i) as Button).set_pressed_no_signal(_quantity == i + 1)
 	_empty.visible = caption == "Skins"
@@ -670,26 +710,17 @@ func _add_offer(offer: Dictionary) -> void:
 	heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	heading.custom_minimum_size.y = _desktop_px(30)
 	content.add_child(heading)
-	var art := TextureRect.new()
-	var source: Texture2D
-	if offer.has("portrait"):
-		var portrait := AtlasTexture.new()
-		portrait.atlas = EmployeePortrait.atlas_texture()
-		portrait.region = EmployeePortrait.region(int(offer.portrait))
-		source = portrait
+	var art: Control
+	if offer.tab == "Ducats":
+		var coin := TextureRect.new()
+		coin.texture = load(offer.illustration)
+		coin.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		coin.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		coin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		art = coin
 	else:
-		source = load(offer.illustration)
-	var crop := AtlasTexture.new()
-	crop.atlas = source
-	art.texture = crop
-	if offer.has("portrait") or offer.tab == "Ducats":
-		art.texture = source
-	else:
-		art.resized.connect(_crop_art.bind(art, crop))
-	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED if art.texture == source else TextureRect.STRETCH_SCALE
+		art = _offer_art(offer)
 	art.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	content.add_child(art)
 	art.custom_minimum_size.y = _desktop_px(28)
 	var rewards := _label(_reward_text(offer), 18, 12)

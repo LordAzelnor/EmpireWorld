@@ -63,14 +63,17 @@ func _check_shop(game: Node, auth: LocalAuthority, shop: PremiumShop) -> void:
 	for qty in range(1, 4):
 		await press(shop._selector.get_child(qty - 1))
 		check(shop._buttons.keys() == ["releve_%d" % qty, "specialistes_%d" % qty, "elite_%d" % qty], "trois garanties pour %d recrue(s)" % qty)
+		await snap("employes-%d-" % qty + size_tag)
 		for card: Control in shop._cards.get_children():
-			if shop._phone:   # téléphone en paysage : paquet de cartes, l'employé est tiré au sort (aucun portrait)
-				var deck: Control = card.find_child("PackVisual", true, false)
-				check(deck != null and deck.size.y >= UiTheme.sp(24) and card.get_global_rect().encloses(deck.get_global_rect()), "paquet de cartes visible")
+			var deck: Control = card.find_child("PackVisual",true,false)
+			check(deck != null and deck.size.y >= UiTheme.sp(24) and card.get_global_rect().grow(1).encloses(deck.get_global_rect()),"visuel visible dans la carte")
+			if deck == null:
 				continue
-			var art: TextureRect = card.find_children("*", "TextureRect", true, false)[0]
-			check(art.texture != null and art.size.y >= UiTheme.sp(24), "portrait visible")
-			check(card.get_global_rect().encloses(shop._buttons[str(card.name)].get_global_rect()), "bouton dans la carte")
+			check(deck.get_child_count()==qty+1,"nombre de sachets et fond")
+			var pack := deck.get_child(-1) as TextureRect
+			var atlas := pack.texture as AtlasTexture
+			check(atlas != null and atlas.region.position.x==card.get_index()*atlas.region.size.x,"illustration de la gamme")
+			check(card.get_global_rect().grow(1).encloses(shop._buttons[str(card.name)].get_global_rect()),"bouton dans la carte")
 	check(shop._scroll.get_global_rect().end.x + 2 >= shop._cards.get_child(2).get_global_rect().end.x, "trois cartes visibles ensemble")
 	await snap("recrutement-" + size_tag)
 	await press(shop._buttons.elite_3)
