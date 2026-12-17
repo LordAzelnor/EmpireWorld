@@ -48,6 +48,7 @@ export function attachLive({ server, world, auth, log }) {
           client.sessionId = account.sessionId; client.expiresAt = account.expiresAt;
           clearTimeout(authTimer);
           client.holdingId = account.holdingId; client.accountId = account.accountId;
+          client.connectedAt = Date.now();
           world.clients.add(client);
           const snap = await world.sync(account, Number.isFinite(msg.after) ? msg.after : 0);
           client.send({ type: 'update', hello: true, ...snap });

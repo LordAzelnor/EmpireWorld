@@ -25,42 +25,41 @@ var _cash := 0
 var _day := ""
 var _loading := false
 var _latest_cash := 0
+var _state: GameState
+var _sequence := -1
 var _remote: RemoteAuthority
 var _selected_day := ""
 
 func _init() -> void:
 	add_theme_constant_override("separation", 8 * S.D)
-	var summary := S.row(10)
-	add_child(summary)
-	S.expand(_cards)
-	summary.add_child(_cards)
-	_balance = _metric("Solde actuel")
-	_variation = _metric("Variation (5 j)", ScreenModal.GOLD)
-	_period_label = _metrics[1].get_child(0)
-	_peak = _metric("Point haut")
-	var selector := S.panel(ScreenModal.CARD, ScreenModal.LINE, 5, 3, 0)
-	selector.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	summary.add_child(selector)
-	selector.add_child(_periods)
-	for n: int in PERIOD_DAYS:
-		var button := S.button("%d j" % n, _choose_period.bind(n), "tab")
-		button.accessibility_name = "%d jours" % n
-		button.toggle_mode = true
-		_periods.add_child(button)
-	_style_periods()
-	var panel := S.panel(ScreenModal.CARD, ScreenModal.LINE, 7, 9, 7)
-	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	add_child(panel)
-	var stack := S.col(4)
-	panel.add_child(stack)
-	var heading := S.row(4)
-	stack.add_child(heading)
-	heading.add_child(S.label("●", 10, ScreenModal.GOLD))
-	var title := S.label("Évolution de la trésorerie", 13, ScreenModal.TEXT, ScreenModal.POPPINS_SEMI)
+	var heading := S.row(5)
+	add_child(heading)
+	var title := S.label("Évolution de la trésorerie", 14, ScreenModal.TEXT, ScreenModal.POPPINS_SEMI)
 	S.expand(title)
 	heading.add_child(title)
+	heading.add_child(_periods)
+	_periods.add_theme_constant_override("separation", 4 * S.D)
+	for n: int in PERIOD_DAYS:
+		var b := S.button("%d j" % n, _choose_period.bind(n), "tab")
+		b.toggle_mode = true
+		b.accessibility_name = "%d jours" % n
+		_periods.add_child(b)
+	_style_periods()
+	var panel_cards := S.panel(Color("#263548"), ScreenModal.LINE, 7, 5, 5)
+	add_child(panel_cards)
+	panel_cards.add_child(_cards)
+	_balance = _metric("Solde actuel")
+	_variation = _metric("Variation", ScreenModal.GOLD)
+	_period_label = _metrics[1].get_child(0)
+	_peak = _metric("Point haut")
+	var panel := S.panel(Color("#1b2837"), ScreenModal.LINE, 7, 8, 7)
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	add_child(panel)
+	var stack := S.col(1)
+	panel.add_child(stack)
 	var badge := S.panel(ScreenModal.INK, ScreenModal.GOLD_EDGE, 5, 7, 3)
-	heading.add_child(badge)
+	badge.size_flags_horizontal = SIZE_SHRINK_END
+	stack.add_child(badge)
 	badge.add_child(_detail)
 	badge.hide()
 	chart.selected.connect(_select_point)
@@ -78,47 +77,33 @@ func _init() -> void:
 	midnight.autostart = true
 	midnight.timeout.connect(func() -> void:
 		if is_visible_in_tree() and not _day.is_empty():
-			refresh(_remote, _latest_cash))
+			refresh(_remote, _latest_cash, _state))
 	add_child(midnight)
 
 
 func _metric(caption: String, color: Color = ScreenModal.TEXT) -> Label:
-	var card := S.panel(ScreenModal.CARD, ScreenModal.LINE, 5, 7, 3)
-	card.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	card.custom_minimum_size.y = 28 * S.D
+	var card := CenterContainer.new()
+	card.custom_minimum_size.y = (54 if UiTheme.narrow_layout() else 70) * S.D
 	S.expand(card)
 	_cards.add_child(card)
-	var cells := BoxContainer.new()
-	cells.add_theme_constant_override("separation", 3 * S.D)
+	var cells := S.col(2)
 	card.add_child(cells)
 	_metrics.append(cells)
-	var label := S.label(caption, 11, ScreenModal.SOFT)
-	S.expand(label)
-	cells.add_child(label)
-	var value := S.label("—", 13, color, ScreenModal.POPPINS_SEMI)
-	cells.add_child(value)
+	cells.add_child(S.label(caption, 11, ScreenModal.SOFT))
+	var pair := S.row(6)
+	cells.add_child(pair)
+	pair.add_child(S.picture(ScreenModal.DUCAT, 18))
+	var value := S.label("—", 16, ScreenModal.GOLD if color == ScreenModal.TEXT else color, ScreenModal.POPPINS_SEMI)
+	pair.add_child(value)
 	return value
 
 
 func _fit_metrics() -> void:
-	if _metrics.size() != 3:
-		return
-	var available := (size.x - _periods.get_combined_minimum_size().x - 30 * S.D) / 3.0
-	var stacked := false
 	for cells in _metrics:
-		var value: Label = cells.get_child(1)
+		var value: Label = cells.get_child(1).get_child(1)
 		var font := value.get_theme_font("font")
-		var fs := 13 * S.D
-		if available > 24 * S.D:
-			var width := font.get_string_size(value.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-			fs = clampi(floori(fs * (available - 16 * S.D) / maxf(width, 1)), 9 * S.D, fs)
-		value.add_theme_font_size_override("font_size", fs)
-		var required: float = cells.get_child(0).get_minimum_size().x + value.get_minimum_size().x
-		if required + 19 * S.D > available:
-			stacked = true
-	for cells in _metrics:
-		cells.vertical = stacked
-		cells.add_theme_constant_override("separation", 0 if stacked else 3 * S.D)
+		var w := font.get_string_size(value.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 16*S.D).x
+		value.add_theme_font_size_override("font_size", clampi(floori(16*S.D*(size.x/3-38*S.D)/maxf(1,w)),9*S.D,16*S.D))
 
 
 func _choose_period(n: int) -> void:
@@ -131,29 +116,58 @@ func _choose_period(n: int) -> void:
 func _style_periods() -> void:
 	for button: Button in _periods.get_children():
 		var active: bool = PERIOD_DAYS[button.get_index()] == period
-		S.skin(button, "gold" if active else "tab")
-		S.header_target(button)
+		S.skin(button, "selected_tab" if active else "action")
+		button.custom_minimum_size.y = 34 * S.D
 		button.set_pressed_no_signal(active)
 
 
 func _retry_history() -> void:
 	_day = ""
-	refresh(_remote, _latest_cash)
+	refresh(_remote, _latest_cash, _state)
 
 
-func refresh(remote: RemoteAuthority, cash: int) -> void:
+func refresh(remote: RemoteAuthority, cash: int, state: GameState = null) -> void:
 	_remote = remote
+	_state = state
 	_latest_cash = cash
 	var now := remote.server_time_seconds() if remote else Time.get_unix_time_from_system()
 	var day := Time.get_date_string_from_unix_time(int(now))
-	if _loading or (day == _day and cash == _cash):
+	var sequence := int(state.society.get("cash_sequence", 0)) if state else 0
+	if _loading or (day == _day and cash == _cash and sequence == _sequence):
 		return
+	_sequence = sequence
 	_day = day
 	_cash = cash
 	_retry.hide()
 	if not remote:
-		# Le jeu local connaît le solde courant, sans journal d'ouverture quotidien.
-		set_history({"since": day, "points": [{"day": day, "cents": cash}]})
+		var points := []
+		var since := day
+		if state and not state.cash_entries.is_empty():
+			var daily := {}
+			for tx: Dictionary in state.cash_entries:
+				var entry_day := Time.get_date_string_from_unix_time(int(tx.at_ms)/1000)
+				if not daily.has(entry_day):
+					daily[entry_day] = {"day":entry_day, "opening_cents":int(tx.before_cents)}
+				daily[entry_day].cents = int(tx.after_cents)
+			var ordered := daily.keys()
+			ordered.sort()
+			since = ordered.front()
+			var first := Time.get_unix_time_from_datetime_string(since+"T00:00:00")
+			var today := Time.get_unix_time_from_datetime_string(day+"T00:00:00")
+			var start := maxi(first, today - 89*86400)
+			var closing := int(daily[since].opening_cents)
+			for key: String in ordered:
+				if key >= Time.get_date_string_from_unix_time(start):
+					break
+				closing = int(daily[key].cents)
+			for at in range(start, today+1, 86400):
+				var key := Time.get_date_string_from_unix_time(at)
+				var point: Dictionary = daily.get(key, {"day":key, "opening_cents":closing, "cents":closing})
+				closing = int(point.cents)
+				points.append(point)
+		if points.is_empty():
+			points.append({"day":day,"cents":cash})
+		set_history({"since": since, "points": points})
 		return
 	_loading = true
 	if _history.is_empty():
@@ -168,7 +182,7 @@ func refresh(remote: RemoteAuthority, cash: int) -> void:
 		return
 	set_history(result)
 	if _latest_cash != cash:
-		refresh(_remote, _latest_cash)
+		refresh(_remote, _latest_cash, _state)
 
 
 func set_history(data: Dictionary) -> void:
@@ -179,10 +193,11 @@ func set_history(data: Dictionary) -> void:
 
 func _render() -> void:
 	_points = _history.slice(maxi(0, _history.size() - period))
-	_period_label.text = "Variation (%d j)" % period
+	_period_label.text = "Variation"
+	_period_label.tooltip_text = "Variation (%d j)" % period
 	var available := not _points.is_empty() and not _retry.visible
 	chart.visible = available
-	_detail.get_parent().visible = available
+	_detail.get_parent().visible = available and _selected_day != ""
 	if not available:
 		_balance.text = "—"
 		_variation.text = "—"
@@ -209,6 +224,7 @@ func _render() -> void:
 
 func _select_point(index: int) -> void:
 	_selected_day = str(_points[index].day)
+	_detail.get_parent().show()
 	chart.chosen = index
 	chart.queue_redraw()
 	_show_detail(index)

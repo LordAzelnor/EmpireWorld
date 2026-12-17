@@ -1,13 +1,15 @@
+import { readFile } from 'node:fs/promises';
 // Scénario « Concurrence » : deux acheteurs visent en même temps le dernier lot d'un troisième compte.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { purchaseQuote, freePort, startDb, startGodot, startNode, pickParcels, parcelOffers, Player, waitFor, rawQuery, setupProducer, assertOk } from './helpers/stack.js';
 
-let db, godot, svc, parcels;
+let db, godot, svc, parcels, secondParcel;
 before(async () => {
   db = await startDb();
   godot = await startGodot(await freePort());
-  parcels = await pickParcels(godot.port, 'agriculture', 6);
+  parcels = await pickParcels(godot.port, 'agriculture', 8);
+  secondParcel = await parcelOffers(godot.port, 'agriculture', 1, parcels, 1);
   svc = await startNode(db.url, godot.port);
 });
 after(async () => { await svc?.stop(); await godot?.stop(); await db?.stop(); });
@@ -78,7 +80,7 @@ test('garde SQL : si l\'annonce a changé en base entre la décision et la valid
 
 test('parcelle : la clé primaire de la base est la barrière ultime contre deux acquisitions', async () => {
   const B = await makeBuyer('barnabe', parcels[5]);
-  const { ids: [target], prices: [price] } = await parcelOffers(godot.port, 'agriculture', 1, parcels, 1);
+  const { ids: [target], prices: [price] } = secondParcel;
   const holding = (await rawQuery(db.url, "SELECT id FROM holdings WHERE name = 'Soc-barnabe'"))[0].id;
   // Une autre société « prend » la parcelle en base juste avant la validation (écrivain concurrent)
   const other = (await rawQuery(db.url, "SELECT id FROM holdings WHERE name = 'Vendeuse2'"))[0].id;
@@ -92,4 +94,33 @@ test('parcelle : la clé primaire de la base est la barrière ultime contre deux
   assert.equal(n[0].n, 1, 'un seul propriétaire en base');
   const mine = await rawQuery(db.url, 'SELECT count(*)::int AS n FROM parcel_owners WHERE holding_id = $1', [holding]);
   assert.equal(mine[0].n, 1, 'B n\'a que sa première parcelle');
+});
+
+test('deux achats concurrents partagent la dernière place, même sur des produits différents', async () => {
+  const B = await makeBuyer('derniereplace', parcels[6]);
+  const seller = new Player(svc.base, 'placevendeur');
+  await seller.register();
+  await setupProducer(seller, 'Verger du stock', parcels[7]);
+  await waitFor(async () => { await seller.sync(); return seller.stock('wheat') >= 2; });
+  assertOk(await seller.cmd('ListProduct', { product: 'wheat', qty: 2, unit_cents: 100 }), 'deux unités disponibles');
+  await B.sync();
+  const offer = B.state.foreign_listings.find(l => l.seller_name === 'Verger du stock');
+  assert.ok(offer, 'annonce de blé disponible');
+  const config = JSON.parse(await readFile(new URL('../../empire/data/hq.json', import.meta.url), 'utf8'));
+  const capacity = config.warehouse_base_capacity;
+  // Seul le jeu de recette est préparé en SQL, sous le même verrou que les commandes.
+  await svc.world.mutex.run(async () => {
+    await rawQuery(db.url, 'INSERT INTO stocks(world_id,holding_id,enterprise_id,product,qty) VALUES($1,$2,$3,$4,$5)',
+      [svc.world.worldId, B.holdingId, B.state.enterprises[0].id, 'fruit', capacity - 1]);
+    await svc.world.reloadAll();
+  });
+  const price = 100;
+  const fees = JSON.parse(await readFile(new URL('../../empire/data/sales.json', import.meta.url), 'utf8')).buyer_fee_bps;
+  const before = B.cash;
+  const commands = await Promise.all([1, 2].map(() => B.cmd('BuyListing', { listing_id: offer.id, qty: 1 })));
+  assert.equal(commands.filter(cmd => cmd.accepted).length, 1);
+  assert.equal(commands.find(cmd => !cmd.accepted).reason, 'warehouse_full');
+  await B.sync(0);
+  assert.equal(B.stock('fruit') + B.stock('wheat'), capacity);
+  assert.equal(B.cash, before - price - Math.round(price * fees / 10000), 'un seul débit');
 });

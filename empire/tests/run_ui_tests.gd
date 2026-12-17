@@ -259,13 +259,14 @@ func _ranking_banners() -> void:
 	rows[9]["points_text"] = "1 280"
 	rows[9]["avatar_texture"] = preload("res://icon.svg")
 	panel.show_ranking(RankingRules.METRICS, "wealth", rows)
+	await _frames(4)
 	var opened := []
 	panel.action_pressed.connect(func(id: String) -> void: opened.append(id))
 	for place in [1, 2, 3, 4, 9, 10, 20]:
 		var banner: Button = panel.ranking.players[100 - place]
 		var tier: String = {1:"TITAN", 2:"ÉMERAUDE", 3:"DIAMANT", 4:"ARGENT", 9:"ARGENT", 10:"BRONZE", 20:"BRONZE"}[place]
 		var labels := _texts(banner)
-		check((labels.has(tier) or labels.has(tier.capitalize())) and labels.has(str(place)), "insigne du rang %d" % place)
+		check(banner.tooltip_text.contains(tier.capitalize()) and labels.has(str(place)), "rang visible et titre accessible %d" % place)
 		var photos := banner.find_children("*", "TextureRect", true, false)
 		check(photos.any(func(p): return p.texture == rows[9]["avatar_texture"]) == (place == 10), "portrait ou initiales au rang %d" % place)
 		check(banner.accessibility_description.contains("Fortune · 440 $"), "critère de tri accessible")
@@ -453,7 +454,7 @@ func _run(size: Vector2i) -> void:
 	var parcels: Dictionary = scene.get("_parcels_by_id")
 	var tag: String = "[%dx%d] " % [size.x, size.y]
 	var shortcuts: Dictionary = hud.get("_nav_buttons")
-	check(shortcuts.keys() == ["map","companies","market","finance","ranking"], tag+"les cinq commandes principales")
+	check(shortcuts.keys() == ["map","companies","stocks","market","finance","ranking"], tag+"les six commandes principales")
 	await _press(hud.find_child("ParcelPill",true,false))
 	var empty_list: PropertyPanel = scene._info_panel
 	check(empty_list != null and "Tu ne possèdes pas encore de parcelle" in _texts(empty_list), tag+"message sans titre de propriété")
@@ -477,9 +478,12 @@ func _run(size: Vector2i) -> void:
 	filter.show_all()
 	await _press(shortcuts.finance)
 	check(scene._panel.tab == "evolution", tag+"finance ouvre Évolution")
-	await _press(scene._panel._tabs.stocks)
-	check(" ".join(_texts(scene.get("_panel"))).contains(str(player.society.name)),tag+"stock attribué à sa société")
+	check(not scene._panel._tabs.has("stocks") and scene._panel._tabs.has("transactions"), tag+"destinations Finance")
 	scene.call("_close_panel")
+	await _frames(3)
+	await _press(shortcuts.stocks)
+	check(is_instance_valid(scene._stocks) and scene._stocks.tab == "inventory" and int(scene._stocks._data.used) == StockRules.used(player), tag+"stock attribué à sa société")
+	scene.call("_close_stocks")
 	var mail: Button = hud.find_child("NotificationsButton", true, false)
 	var chat: ChatDock = scene.get("_chat")
 	check(chat._tab.size.x >= ChatDock.TAB_WIDTH * maxf(70, UiTheme.sp(50)) - 0.01 and chat._tab.size.y >= ChatDock.TAB_HEIGHT * UiTheme.tap() - 0.01, tag + "languette sur toute sa cible tactile")
@@ -488,7 +492,7 @@ func _run(size: Vector2i) -> void:
 	await process_frame
 	await process_frame
 	check(chat._tab.is_visible_in_tree(), tag + "languette visible sur la carte")
-	for opener: String in ["_open_employees", "_open_market", "_open_settings", "_open_panel"]:
+	for opener: String in ["_open_inventory", "_open_employees", "_open_market", "_open_settings", "_open_panel"]:
 		scene.call(opener)
 		await process_frame
 		await process_frame
@@ -897,6 +901,16 @@ func _boot(size: Vector2i) -> Node:
 	return scene
 
 
+func _select_market_category(panel: MarketPanel, category: String) -> void:
+	for i in panel._category.item_count:
+		if panel._category.get_item_metadata(i) == category:
+			panel._category.select(i)
+			panel._category.item_selected.emit(i)
+			await _frames(2)
+			return
+	check(false,"Catégorie introuvable · " + category)
+
+
 func _run_recruitment(size: Vector2i) -> void:
 	var scene := await _boot(size)
 	var auth := root.get_node("Authority")
@@ -909,17 +923,19 @@ func _run_recruitment(size: Vector2i) -> void:
 	check(is_instance_valid(panel), tag + "ouverture du marché")
 	if is_instance_valid(panel):
 		await _press(panel._tab_employees)
-		await _press(_btn(panel._bar_holder, "Managers"))
+		await _select_market_category(panel,"manager")
 		check(panel.filter == "manager", tag + "filtre Managers")
 		var managers := 0
-		for card in panel._left.get_children():
-			var content := " ".join(_texts(card))
-			if content.contains("Bureau de recrutement"):
-				check(content.contains("Manager niv.") and content.contains("Formation niv. 1"), tag + "manager identifié sur sa fiche")
-				check(content.contains("Société niv. %d" % root.get_node("DataRegistry").ruleset.manager_min_level()), tag + "niveau de société requis affiché")
+		for item: Dictionary in panel._sorted(panel._source()):
+			if item.seller == "Bureau de recrutement":
+				check(int(item.manager_level) > 0 and item.train_level == 1, tag + "manager identifié et débutant")
 				managers += 1
 		check(managers == 2, tag + "deux managers du Bureau")
-		await _press(_btn(panel._bar_holder, "Extraction"))
+		await _press(_btn(panel._left,"Détails ›"))
+		check(is_instance_valid(panel._dialog) and panel._dialog._go.disabled and panel._dialog._go.text.contains("niv. %d" % root.get_node("DataRegistry").ruleset.manager_min_level()), tag + "niveau de société requis sur la fiche")
+		scene._go_back()
+		await _frames(2)
+		await _select_market_category(panel,"extraction")
 		check(panel.filter == "extraction", tag + "filtre par métier")
 		var st: GameState = scene._state()
 		var worker: Dictionary = {}
@@ -931,12 +947,14 @@ func _run_recruitment(size: Vector2i) -> void:
 		for card in panel._left.get_children():
 			var content := _texts(card)
 			if not worker.is_empty() and worker.employee.name in content:
-				check("Extraction" in content and ("Rang %s" % worker.employee.rarity) in content and "Formation niv. 1" in content, tag + "métier, rang et formation de la recrue")
+				check("Extraction" in content and ("Rang %s · Niv. 1" % worker.employee.rarity) in content, tag + "métier, rang et formation de la recrue")
 				buy = _btn(card, "Recruter")
 				break
 		var balance := st.cash()
 		var count := st.employees.size()
 		await _press(buy)
+		if is_instance_valid(panel._dialog):
+			await _press(panel._dialog._go)
 		st = scene._state()
 		check(not worker.is_empty() and st.listing(worker.id).is_empty() and st.employees.size() == count + 1 and st.cash() == balance - int(worker.unit_cents), tag + "embauche depuis la fiche")
 	scene.queue_free()
@@ -953,6 +971,17 @@ func _frames(n: int) -> void:
 
 
 ## Tutoriel pas à pas : bienvenue, carte d'instruction, halo + verrou sur la cible, avance sur l'action réelle, quitter.
+func _tutorial_target(guide: TutorialGuide, key: String, tag: String) -> void:
+	for i in 45:
+		if guide.target_name() == key:
+			break
+		await process_frame
+	check(guide.target_name() == key, tag+"cible attendue "+key+", obtenue "+guide.target_name())
+	if guide.target_name() == key:
+		_click(root.get_final_transform() * (guide._target.rect as Rect2).get_center())
+	await _frames(15)
+
+
 func _run_tutorial(size: Vector2i) -> void:
 	var tag: String = "[%dx%d tuto] " % [size.x, size.y]
 	var scene: Node = await _boot(size)
@@ -1007,6 +1036,42 @@ func _run_tutorial(size: Vector2i) -> void:
 	await _frames(14)
 	check(int(scene.call("_state").owned_count()) == 1 and int(scene.call("_state").cash()) < cash0, tag + "vrai clic sur Acquérir : parcelle achetée")
 	check(int(_gs().get_value("tutorial_step")) >= 4, tag + "avance à « Construis »")
+	# Reprendre aux étapes économiques avec le stock déjà livré par une activité.
+	scene._close_all_screens()
+	var st: GameState = auth.current.state
+	var first_plot: int = st.owners.keys()[0]
+	check(auth.submit(GameCommand.make("BuildBuilding", {"parcel_id":first_plot,"building_id":"field_wheat"})).accepted,tag+"construction éligible au cadeau")
+	StockRules.deposit(st, st.company_id(), "wheat", 7)
+	_gs().set_value("tutorial_step", 5)
+	scene._refresh_tutorial(st)
+	await _frames(16)
+	await _tutorial_target(guide,"nav_market",tag)
+	check(is_instance_valid(scene._market_panel) and scene._market_panel.mode == "buy" and int(_gs().get_value("tutorial_step")) == 6,tag+"le Marché ouvre l’étape de l’employé offert")
+	await _tutorial_target(guide,"panel_close",tag)
+	for fallback: String in ["parcel_preview_close","nav_map"]:
+		if guide.target_name() == fallback:
+			await _tutorial_target(guide,fallback,tag)
+	await _tutorial_target(guide,"gift_shortcut",tag)
+	await _tutorial_target(guide,"claim_mission",tag)
+	check(st.employees.size() == 2 and int(_gs().get_value("tutorial_step")) == 7,tag+"employé offert recruté depuis le tutoriel")
+	if is_instance_valid(scene._reward_view):
+		scene._reward_view.queue_free()
+		scene._reward_view = null
+	scene._close_all_screens()
+	_gs().set_value("tutorial_step", 10)
+	scene._refresh_tutorial(st)
+	await _frames(16)
+	await _tutorial_target(guide,"nav_stocks",tag)
+	check(is_instance_valid(scene._stocks) and int(_gs().get_value("tutorial_step")) == 11,tag+"Stocks ouvre l’étape de vente")
+	scene._close_all_screens()
+	await _frames(16)
+	await _tutorial_target(guide,"nav_market",tag)
+	await _tutorial_target(guide,"market_sell",tag)
+	await _tutorial_target(guide,"sell_product",tag)
+	await _tutorial_target(guide,"price_ok",tag)
+	check(st.player_listing_count() == 1 and int(_gs().get_value("tutorial_step")) >= 12,tag+"annonce publiée à travers les cibles guidées")
+	scene._close_all_screens()
+	await _frames(4)
 	# « Quitter le tutoriel »
 	await _press(_btn(guide, "Quitter le tutoriel"))
 	await _frames(4)

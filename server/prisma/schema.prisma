@@ -73,6 +73,8 @@ model Holding {
   updatedTick BigInt   @default(0) @map("updated_tick")
   updatedAt   DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
 
+  journalSince DateTime @default(now()) @map("journal_since") @db.Timestamptz(6)
+
   registrationName String @default("") @map("registration_name")
   logoPng Bytes? @map("logo_png")
   avatar  Int?   @db.SmallInt
@@ -305,4 +307,22 @@ model DailyCash {
 
   @@id([worldId, holdingId, day])
   @@map("daily_cash")
+}
+
+model CashEntry {
+  worldId Int @map("world_id")
+  holdingId BigInt @map("holding_id")
+  seq BigInt
+  atMs BigInt @map("at_ms")
+  mode String
+  reason String
+  source String
+  net BigInt
+  beforeCents BigInt @map("before_cents")
+  afterCents BigInt @map("after_cents")
+  details Json
+
+  @@id([worldId, holdingId, seq])
+  @@index([worldId, holdingId, atMs(sort: Desc), seq(sort: Desc)], map: "cash_entries_period")
+  @@map("cash_entries")
 }

@@ -53,152 +53,134 @@ func run() -> void:
 	await settle()
 	await press(game._hud._nav_buttons.ranking)
 	var panel: InfoPanel = game._info_panel
-	check(panel != null and panel.ranking != null, "classement depuis le HUD")
-	if panel == null or panel.ranking == null:
-		quit(1)
-		return
+	check(panel != null and panel.ranking != null,"classement depuis le HUD")
 	var view := panel.ranking
 	for entry: Array in RankingRules.METRICS:
 		var id := str(entry[0])
 		await press(view.tabs[id])
-		_check_cards(view)
-		check(view.tabs[id].button_pressed, "critère actif même au second appui")
-		var ordered := RankingRules.ranked(game._all_rank_entries(game._state()), id)
-		check(view.rows.size() == ordered.size() and view.rows.size() == 8, "huit joueurs, " + id)
+		check(view.tabs[id].button_pressed, "critère actif " + id)
+		var ordered := RankingRules.ranked(game._all_rank_entries(game._state()),id)
+		check(view.rows.size() == ordered.size() and view.rows.size() == 8,"huit joueurs, " + id)
 		for index in ordered.size():
 			var row: Dictionary = view.rows[index]
-			check(row.id == ordered[index].id and row.rank == index + 1, "tri et départage " + id)
-			var full := "niv. " + str(ordered[index][id]) if id == "level" else Money.format_short(ordered[index][id])
-			check(row.value_text == full and view.players[row.id].tooltip_text.contains(full), "valeur publique exacte " + id)
+			check(row.id == ordered[index].id and row.rank == index+1,"tri et départage " + id)
+			check(view.players[row.id].tooltip_text.contains(row.value_text),"valeur publique exacte")
 			if connected:
-				var profile: Dictionary = (authority.current as RemoteAuthority).profiles[(authority.current as RemoteAuthority).holding_id if row.is_player else row.id]
-				check(row.name == profile.username and row.avatar_texture == AvatarAtlas.texture(AvatarAtlas.index_in(profile)), "pseudo et portrait publics")
-		var mine: Dictionary = view.rows[view._mine]
-		check(view.foot.tooltip_text.contains(mine.value_text), "barre personnelle " + id)
-		if id == "level":
-			await snap("classement")
-		await press(view.locate)
-		check(root.gui_get_focus_owner() == view.players[mine.id], "Ma position " + id)
-		if id == "enterprise_value":
-			await snap("entreprises")
-	# Retour des fiches du podium et de la liste à leur bouton et à leur défilement.
-	for index in [1, 6]:
-		var row: Dictionary = view.rows[index]
-		if row.is_player:
-			row = view.rows[index + 1]
-		var target: Button = view.players[row.id]
-		if index >= 3:
-			view.scroll.ensure_control_visible(target)
-			await settle()
-		var before := view.scroll.scroll_vertical
-		await press(target)
-		check(game._ranking_player == row.id and view._profile != null, "fiche publique " + str(row.name))
-		var action := _button(view._profile, "Message" if connected else "Proposer un contrat")
-		check(action != null, "action de la fiche publique")
-		if index == 1:
-			await snap("fiche")
-			await _key(KEY_ESCAPE)
-		else:
-			await press(_button(view._profile, "×"))
-		await settle()
-		check(view.metric == "sales_total" and view.scroll.scroll_vertical == before and root.gui_get_focus_owner() == target, "retour à la fiche sélectionnée")
-	var scroll_before := view.scroll.scroll_vertical
-	await press(view.contracts)
-	check(game._info_panel.title_text() == "Contrats", "Mes contrats ouvre l’écran existant")
-	game._go_back()
-	await settle()
-	view = game._info_panel.ranking
-	check(view.metric == "sales_total" and view.scroll.scroll_vertical == scroll_before, "retour des contrats au même défilement")
-	view.tabs.sales_total.grab_focus()
-	await _key(KEY_RIGHT)
-	check(view.metric == "level" and view.tabs.level.has_focus(), "flèche droite depuis le dernier critère")
-	await _key(KEY_END)
-	check(view.metric == "sales_total", "Fin au clavier")
+				var profile: Dictionary = authority.current.profiles[authority.current.holding_id if row.is_player else row.id]
+				check(row.name == profile.username and row.avatar_texture == AvatarAtlas.texture(AvatarAtlas.index_in(profile)),"pseudo et portrait publics")
+	await press(_button(view,"Ma position"))
+	check(_button(view,"Contrat") == null and _button(view,"Message") == null,"profil personnel sans actions")
 	await _key(KEY_HOME)
-	check(view.metric == "level", "Début au clavier")
+	await press(view.tabs.level)
 	var peer: Dictionary = view.rows[1 if not view.rows[1].is_player else 0]
+	if args.has("--partner"):
+		var pid := int(args[args.find("--partner")+1])
+		peer = view.rows[view.rows.find_custom(func(row: Dictionary) -> bool: return int(row.id) == pid)]
 	await press(view.players[peer.id])
+	check(view.right.get_global_rect().position.x >= view.scroll.get_global_rect().end.x,"fiche et liste côte à côte")
+	check(_button(view,"Mes contrats") == null,"aucun raccourci de classement obsolète")
+	await snap("01_Profil")
 	if connected:
-		await press(_button(view._profile, "Message"))
-		check(game._chat._open and game._chat._thread != null and game._chat._thread.channel == str(peer.id), "conversation privée du bon joueur")
+		await press(_button(view,"Message"))
+		check(game._chat._open and game._chat._thread.channel == str(peer.id),"conversation privée du bon joueur")
 		game._go_back()
 		game._go_back()
+		while game._chat._drawer.visible:
+			await process_frame
 		await settle()
-		check(view._profile != null, "fiche retrouvée après le message")
-		game._go_back()
+		check(view._profile_data.id == peer.id, "retour du tchat")
 	else:
-		await press(_button(view._profile, "Proposer un contrat"))
-		check(game._info_panel.title_text() == "Contrat avec %s" % peer.name, "proposition au partenaire choisi")
-		game._go_back()
+		var authority_local: LocalAuthority = authority.current
+		var stock := authority_local.state
+		stock.society.deals = []
+		var rec := authority_local._new_deal("buyer",peer.name,"wheat",7,70,"proposed","sim")
+		rec.simulated_id = peer.id
+		var active := authority_local._new_deal("seller",peer.name,"wheat",10,70,"active","player")
+		active.merge({"simulated_id":peer.id,"next":stock.tick+24})
+		var ended := authority_local._new_deal("seller",peer.name,"wheat",1,70,"ended","player")
+		ended.merge({"simulated_id":peer.id,"end_reason":"done"})
+	var before := JSON.stringify(game._state().society.get("deals",[]))
+	var cash: int = game._state().cash()
+	await press(_button(view,"Contrat"))
+	var contracts: Control = game._info_panel
+	check(contracts.title_text() == "Contrats" and int(contracts.target.id) == int(peer.id),"partenaire stable transmis")
+	if contracts.title_text() != "Contrats":
+		quit(1)
+		return
+	check(contracts.overlay == null and game._market_panel == null,"une seule fenêtre, formulaire fermé")
+	check(JSON.stringify(game._state().society.get("deals",[])) == before and game._state().cash() == cash,"navigation sans mutation")
+	await snap("02_Contrats_profil")
+	await press(_button(contracts,"Proposer à %s" % peer.name))
+	check(is_instance_valid(contracts.overlay),"formulaire explicite")
+	await snap("03_Proposition")
+	await press(_button(contracts.overlay,"Annuler"))
+	check(contracts.overlay == null and game._state().cash() == cash,"annulation sans mutation")
+	var clear_target: Button
+	for item: Button in contracts.shell.body.find_children("*","Button",true,false):
+		if item.text == "×":
+			clear_target = item
+	await press(clear_target)
+	check(contracts.target.is_empty(),"sélecteur de partenaire effaçable")
+	await snap("04_Contrats")
+	for spec: Array in [["Actifs","active","05_Actifs"],["Historique","ended","06_Historique"]]:
+		var filter: Button
+		for candidate: Button in contracts.shell.body.find_children("*","Button",true,false):
+			if candidate.text.begins_with(spec[0]):
+				filter = candidate
+		await press(filter)
+		check(contracts.tab == spec[1],"filtre " + str(spec[0]))
+		await snap(spec[2])
+	await press(_button(contracts,"Proposer un contrat"))
+	view = game._info_panel.ranking
+	check(view != null, "choix de partenaire dans Social")
+	for id: String in ["sales_total","wealth"]:
+		await press(view.tabs[id])
+		view.tabs[id].grab_focus()
+		await _key(KEY_HOME)
+		check(view.metric == "level","Début au clavier")
+		await _key(KEY_END)
+		check(view.metric == "sales_total","Fin au clavier")
+	if args.has("--verify-proposal"):
+		await press(view.players[peer.id])
+		await press(_button(view,"Contrat"))
+		contracts = game._info_panel
+		await press(_button(contracts,"Proposer à %s" % peer.name))
+		await press(_button(contracts.overlay,"Envoyer la proposition"))
+		var deadline := Time.get_ticks_msec()+8000
+		while Time.get_ticks_msec() < deadline and contracts.overlay != null:
+			await process_frame
+		check(contracts.overlay == null and game._deal_error.is_empty(),"envoi depuis le formulaire")
+		var sent := false
+		for d: Dictionary in game._state().society.deals:
+			if int(d.get("peer_id",0)) == int(peer.id) and d.proposer == "player" and d.status == "proposed":
+				sent = true
+		check(sent and game._state().cash() == cash,"envoi explicite en attente sans débit")
+		game._back_info()
 		await settle()
 		view = game._info_panel.ranking
-		check(view.players[peer.id].has_focus(), "retour de la proposition au partenaire")
+	if not connected:
 		await _edge_cases(view)
-	await press(view.close)
-	check(game._info_panel == null, "fermeture du classement")
-	print("EW-035 ", root.size, " · ", errors, " échec(s)")
+	await press(view.shell._close)
+	check(game._info_panel == null,"fermeture du classement")
+	print("EW-052 ", root.size, " · ", errors, " échec(s)")
 	quit(0 if errors == 0 else 1)
 
-
 func _edge_cases(view: Control) -> void:
-	var model: Dictionary = view.rows[0].duplicate()
 	var all: Array = []
 	for n in 125:
-		var row := model.duplicate()
+		var row: Dictionary = view.rows[0].duplicate()
 		row.id = n
-		row.rank = n + 1
+		row.rank = n+1
 		row.is_player = false
-		row.name = "Comptoir international des marchandises de longue distance %d" % n
+		row.name = "Comptoir international des marchandises longues %d" % n
 		row.compact = game._ranking_amount(9876543210123)
 		row.value_text = Money.format_short(9876543210123)
-		row.amount = Money.amount(9876543210123, true)
 		all.append(row)
-	for count in [0, 1, 2, 125]:
-		view.show_ranking(RankingRules.METRICS, "wealth", all.slice(0, count))
+	for count in [0,1,2,125]:
+		view.show_ranking(RankingRules.METRICS,"wealth",all.slice(0,count))
 		await settle()
-		check(view.locate.disabled and view.foot.get_child(0).text.contains("indisponible"), "rang personnel indisponible")
-		check(view.players.size() == mini(35, count), "taille de liste %d" % count)
-	# La mention « Vous » doit tenir sur chacune des trois marches, même avec un nom long.
-	for place in 3:
-		var top := all.slice(0, 4).duplicate(true)
-		top[place].is_player = true
-		view.show_ranking(RankingRules.METRICS, "wealth", top)
-		await settle()
-		_check_cards(view)
-	var solo: Array = all.slice(0, 1).duplicate(true)
-	solo[0].is_player = true
-	view.show_ranking(RankingRules.METRICS, "wealth", solo)
-	await settle()
-	await press(view.locate)
-	check(view.players[0].has_focus() and view.foot.tooltip_text.contains(solo[0].value_text), "joueur seul et montant intégral")
-	check(game._ranking_amount(9876543210123) == "98,76 Md", "montant abrégé à partir des centimes")
-	all = all.duplicate(true)
-	all[114].is_player = true
-	view.show_ranking(RankingRules.METRICS, "wealth", all.duplicate(true))
-	await settle()
-	await press(view.locate)
-	var mine: Button = view.players.get(114)
-	check(view.page == 3 and is_instance_valid(mine) and mine.has_focus(), "Ma position charge la page du rang 115")
-	if mine:
-		check(view.scroll.get_global_rect().encloses(mine.get_global_rect()) and mine.tooltip_text.contains(all[114].value_text) and mine.tooltip_text.contains(all[114].name), "ligne visible avec nom et montant intégraux")
-	await press(_button(view, "Joueurs précédents"))
-	check(view.page == 2, "page précédente")
-	await press(_button(view, "Joueurs suivants"))
-	check(view.page == 3 and view.players.has(124), "dernière ligne accessible")
-
-
-func _check_cards(view: Control) -> void:
-	var bounds: Rect2 = view.podium.get_global_rect()
-	check(bounds.end.y <= view._heading.get_global_rect().position.y, "tableau sous le podium")
-	for row: Dictionary in view.rows.slice(0, 3):
-		var button: Button = view.players[row.id]
-		var rect := button.get_global_rect().grow(0.5)
-		check(bounds.grow(0.5).encloses(button.get_global_rect()), "bouton dans le podium %d" % row.rank)
-		var has_personal_label := false
-		for child: Control in button.find_children("*", "Control", true, false):
-			if child.is_visible_in_tree():
-				check(rect.encloses(child.get_global_rect()), "rang %d · %s hors cadre" % [row.rank, child.name])
-				if child.get_parent() == button and child is Label and child.text == "Vous":
-					has_personal_label = true
-					check(child.get_global_rect().position.x > rect.get_center().x, "mention personnelle à droite")
-		check(has_personal_label == bool(row.is_player), "mention personnelle sur la bonne carte")
+		check(view.players.size() == mini(view.PAGE_SIZE,count),"pagination de %d joueurs" % count)
+	check(game._ranking_amount(9876543210123) == "98,76 Md","abréviation en centimes")
+	view._change_page(3)
+	check(view.players.has(124),"dernière ligne accessible")
+	check(view.players[124].tooltip_text.contains(all[124].name) and view.players[124].tooltip_text.contains(all[124].value_text),"nom et montant complets")

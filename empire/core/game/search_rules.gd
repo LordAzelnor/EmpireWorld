@@ -11,7 +11,7 @@ const GROUPS: Array = [
 	["parcels", "Types de parcelles", "Voir sur la carte"],
 	["players", "Joueurs", "Voir la fiche"],
 	["lines", "Produits en cours de production", "Voir la ligne"],
-	["stock", "Produits en entrepôt", "Ouvrir l'entrepôt"],
+	["stock", "Produits en stock", "Ouvrir l’inventaire"],
 ]
 const _FOLD: Dictionary = {
 	"à": "a", "á": "a", "â": "a", "ä": "a", "ã": "a", "å": "a", "ç": "c", "é": "e", "è": "e", "ê": "e", "ë": "e",
@@ -80,13 +80,13 @@ static func active_lines(rs: Ruleset, state: GameState) -> Array:
 
 ## Produits dont la quantité disponible est positive : une entrée par couple produit–entreprise.
 static func warehouse_items(rs: Ruleset, state: GameState) -> Array:
-	var out: Array = []
-	for p in rs.products:
-		var pid: String = str((p as Dictionary)["id"])
-		for h in StockRules.holders(state, pid):
-			var eid: int = int((h as Dictionary)["eid"])
-			out.append({"product_id": pid, "product": rs.product_name(pid), "enterprise_id": eid, "enterprise": str(state.enterprise(eid).get("name", "Sans entreprise")),
-				"qty": int((h as Dictionary)["qty"]), "hay": norm(rs.product_name(pid))})
+	var out := []
+	var totals := StockRules.totals(state)
+	for product: Dictionary in rs.products:
+		var qty := int(totals.get(product.id, 0))
+		if qty > 0:
+			out.append({"product_id":product.id, "product":product.name, "enterprise_id":state.company_id(),
+				"enterprise":state.society.get("name", ""), "qty":qty, "hay":norm(product.name)})
 	return out
 
 
@@ -129,7 +129,7 @@ static func run(rs: Ruleset, state: GameState, parcel_index: Array, rank_entries
 		if matches(str((w as Dictionary)["hay"]), q):
 			var wi: Dictionary = (w as Dictionary).duplicate()
 			wi["title"] = "%s × %d" % [str(wi["product"]), int(wi["qty"])]
-			wi["sub"] = "Disponible chez %s" % str(wi["enterprise"])
+			wi["sub"] = "Stock commun · %s" % str(wi["enterprise"])
 			items.append(wi)
 	(groups["stock"] as Dictionary)["items"] = items
 	for k in groups:

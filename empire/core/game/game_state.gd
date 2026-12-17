@@ -13,6 +13,8 @@ var empire_tokens: int = 0:
 	set(value):
 		empire_tokens = maxi(0, value)
 
+## En solo, historique persistant. En ligne, écritures en attente de confirmation SQL.
+var cash_entries: Array = []
 var society: Dictionary = {}       # name, cash (centimes), level, xp
 var enterprises: Array = []        # { id, name, family }
 var owners: Dictionary = {}        # id de parcelle (int) -> id d'entreprise (int)
@@ -210,6 +212,7 @@ func to_dict() -> Dictionary:
 		o[str(pid)] = int(owners[pid])
 	return {
 		"society": society.duplicate(true),
+		"cash_entries": cash_entries.duplicate(true),
 		"empire_tokens": empire_tokens,
 		"owned_skins": owned_skins.duplicate(),
 		"shop_receipts": shop_receipts.duplicate(),
@@ -235,6 +238,19 @@ func to_dict() -> Dictionary:
 
 static func from_dict(d: Dictionary, legacy_owner := "") -> GameState:
 	var s := GameState.new()
+	s.cash_entries = d.get("cash_entries", []).duplicate(true)
+	for tx: Dictionary in s.cash_entries:
+		for key in ["seq", "at_ms", "net", "before_cents", "after_cents"]:
+			tx[key] = int(tx[key])
+		var details: Dictionary = tx.details
+		for key in ["qty", "unit_cents", "gross", "fees", "bonus", "level", "parcel_id", "listing_id", "contract_id"]:
+			if details.has(key):
+				details[key] = int(details[key])
+		for person: Dictionary in details.get("employees", []):
+			person.wage = int(person.wage)
+			person.id = int(person.id)
+			if person.has("gross"):
+				person.gross = int(person.gross)
 	if int(d.get("parcel_schema", 0)) > 1:
 		s.migration_error = "Version des parcelles incompatible"
 		return s
@@ -270,6 +286,9 @@ static func from_dict(d: Dictionary, legacy_owner := "") -> GameState:
 	for k in soc:
 		s.society[k] = soc[k]
 	if s.has_society():
+		for k in ["cash_sequence", "cash_since_ms"]:
+			if s.society.has(k):
+				s.society[k] = int(s.society[k])
 		s.society["cash"] = int(s.society.get("cash", 0))
 		s.society["level"] = int(s.society.get("level", 1))
 		if s.society.has("plot_epoch"):

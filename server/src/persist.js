@@ -55,6 +55,12 @@ async function replaceHolding(c, worldId, hid, rows, tick, expectedVersion) {
   await c.query('DELETE FROM parcel_owners WHERE world_id=$1 AND holding_id=$2', [worldId, hid]);
   await c.query('DELETE FROM enterprises WHERE world_id=$1 AND holding_id=$2', [worldId, hid]);
   const J = (a) => JSON.stringify(a || []);
+  if (rows.cash_entries?.length) {
+    await c.query(`INSERT INTO cash_entries(world_id, holding_id, seq, at_ms, mode, reason, source, net, before_cents, after_cents, details)
+      SELECT $1, $2, x.* FROM jsonb_to_recordset($3::jsonb) AS
+      x(seq bigint, at_ms bigint, mode text, reason text, source text, net bigint, before_cents bigint, after_cents bigint, details jsonb)`,
+      [worldId, hid, J(rows.cash_entries)]);
+  }
   if (rows.enterprises?.length) {
     await c.query(`INSERT INTO enterprises (world_id, holding_id, id, name, family, hq)
       SELECT $1, $2, x.id, x.name, x.family, COALESCE(x.hq, '{}'::jsonb) FROM jsonb_to_recordset($3::jsonb) AS x(id int, name text, family text, hq jsonb)`, [worldId, hid, J(rows.enterprises)]);

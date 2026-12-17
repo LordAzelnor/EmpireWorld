@@ -74,9 +74,19 @@ func snap(label: String) -> void:
 		check(get_viewport().get_texture().get_image().save_png(output.path_join(label + ".png")) == OK, label)
 
 
-func bounds(m: ScreenModal) -> void:
+func bounds(m: Control) -> void:
 	var expected := UiTheme.modal_rect(m.size)
-	var actual := m._panel.get_rect()
+	var actual: Rect2
+	if m is ScreenModal:
+		actual = m._panel.get_rect()
+	else:
+		actual = Rect2(m.frame.position,m.frame.size * m.frame.scale)
+		if UiTheme.narrow_layout() or UiTheme.phone_layout():
+			var unit := m.size / UiTheme.window_size()
+			var safe := UiTheme.available_rect(m.size)
+			var low := safe.position.max(Vector2(8,7)*unit)
+			var high := safe.end.min(m.size-Vector2(8,7)*unit)
+			expected = Rect2(low,high-low)
 	print("EW037 RECT ", get_tree().root.size, " ", actual, " attendu ", expected)
 	check(actual.position.distance_to(expected.position) < 3 and actual.size.distance_to(expected.size) < 3, "Dimensions de la modale")
 
@@ -135,9 +145,11 @@ func run() -> void:
 	var dialog: InfoPanel = game._info_panel
 	await snap("contrats")
 	bounds(dialog.shell)
-	await hit(button(dialog,"Comment ça marche"))
-	check(dialog.help_open, "Aide par toucher")
-	await hit(button(dialog,"Comment ça marche"))
+	check(is_instance_valid(button(dialog,"Proposer un contrat")), "Choisir un partenaire")
+	await hit(button(dialog,"Refuser"))
+	check(is_instance_valid(dialog.overlay), "Confirmation avant le refus")
+	await hit(button(dialog.overlay,"Annuler"))
+	check(a._deal(seller.id).status == "proposed","Annuler le refus conserve la proposition")
 	game._on_contract_action("ans:999999:1")
 	await settle()
 	check(game._deal_error != "", "Erreur de l’autorité affichée")
@@ -146,8 +158,9 @@ func run() -> void:
 	await settle()
 	await hit(button(dialog, "Actifs"))
 	check(dialog.tab == "active" and a._deal(buyer.id).status == "active" and a._deal(seller.id).is_empty(), "Acceptation, refus et onglet actifs")
-	await hit(button(dialog,"Voir le contrat"))
-	check(is_instance_valid(button(dialog,"Résilier")), "Gestion du contrat actif")
+	await hit(button(dialog,"Résilier le contrat"))
+	check(is_instance_valid(button(dialog.overlay,"Résilier")), "Confirmation de résiliation")
+	await hit(button(dialog.overlay,"Annuler"))
 	game._on_contract_action("cancel:%d" % buyer.id)
 	await settle()
 	check(is_instance_valid(button(dialog,"Historique")), "Historique")

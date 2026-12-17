@@ -63,11 +63,11 @@ func _run() -> void:
 		quit(1)
 		return
 	check(root.get_visible_rect().grow(1).encloses(market._frame.get_global_rect()), "cadre contenu dans la fenêtre")
-	for tab_button in [market._tab_products, market._tab_employees, market._sort_btn]:
-		check(market._frame.get_global_rect().encloses(tab_button.get_global_rect()), "commande accessible")
-	await snap("produits")
+	await snap("10_Acheter")
+	market.buy_pressed.connect(func(id: int, qty: int) -> void: receipts.append([id, qty]))
+	await _purchase_product()
 	await press(market._tab_employees)
-	await snap("employes")
+	await snap("12_Recruter")
 	check(market._left.get_child_count() >= 50, "liste longue du Bureau")
 	var last := market._left.get_child(-1)
 	var sc := market._left.get_parent() as ScrollContainer
@@ -75,108 +75,135 @@ func _run() -> void:
 	await settle()
 	check(sc.scroll_vertical > 0 and sc.get_global_rect().intersects(last.get_global_rect()), "dernière offre accessible")
 	await _search("zzzz introuvable")
-	check(market._left_title.text.ends_with("(0)") and market._left.get_child(0) is Label, "aucun résultat")
+	check(market._left_title.text.begins_with("0 ") and market._left.get_child(0) is Label, "aucun résultat")
 	await _search("")
-	await press(market._tab_products)
-	market.buy_pressed.connect(func(id: int, qty: int) -> void: receipts.append([id, qty]))
-	await _purchase_product()
-	await _product_sale()
 	await _employee_trade()
+	await _product_sale()
 	_check_sale_status()
 	await _long_listing()
+	if args.has("--resize-test"):
+		await _resize_form()
 	a.state.listings.clear()
 	a.state.foreign_listings.clear()
 	market.refresh(game._market_info(a.state))
-	check(market._left_title.text.ends_with("(0)"), "marché sans employé")
-	await press(market._tab_products)
-	check(market._left_title.text.ends_with("(0)"), "marché sans produit")
+	check(market._left_title.text.begins_with("0 "), "marché vide")
 	await press(_button(market, "×"))
-	check(not is_instance_valid(game._market_panel) and game._search_layer.visible, "fermeture et retour à la carte")
-	print("EW-031 ", root.size, " · ", errors, " échec(s)")
+	check(not is_instance_valid(game._market_panel) and game._search_layer.visible, "retour carte")
+	print("EW-052 Marché ", root.size, " · ", errors, " échec(s)")
 	quit(0 if errors == 0 else 1)
 
-
 func _purchase_product() -> void:
-	var offer: Dictionary = market._sorted(market._info.offers_products, "price_cents")[0]
+	var offer: Dictionary = market._sorted(market._info.offers_products)[0]
 	var id := int(offer.listing_id)
 	var pid := str(offer.product)
-	# Lot assez petit pour entrer dans l'entrepôt de départ lors des deux achats.
 	a.state.listing(id).qty = 27
 	market.refresh(game._market_info(a.state))
 	await settle()
 	var cash := a.state.cash()
 	var stock := a.state.stock(pid)
-	await press(_button(market._left.get_child(0), "Acheter 10"))
-	check(receipts.has([id, 10]) and int(a.state.listing(id).qty) == 17, "achat partiel, identifiant et quantité")
-	await press(_button(market._left.get_child(0), "Tout ·"))
-	check(receipts.has([id, 17]) and a.state.listing(id).is_empty(), "achat du reliquat et suppression")
-	var partial := TradeRules.settlement(a._rs, 10 * int(offer.price_cents))
-	var rest := TradeRules.settlement(a._rs, 17 * int(offer.price_cents))
-	check(a.state.cash() == cash - int(partial.debit) - int(rest.debit) and a.state.stock(pid) == stock + 27, "stock et montants frais compris")
+	await press(_button(market._left.get_child(0),"Acheter"))
+	await snap("11_Achat_lot")
+	check(a.state.cash() == cash and a.state.stock(pid) == stock,"confirmation avant mutation")
+	await press(market._dialog._go)
+	check(receipts.has([id,10]) and int(a.state.listing(id).qty)==17,"achat partiel")
+	await press(_button(market._left.get_child(0),"Acheter"))
+	await press(market._dialog._choice[1])
+	await press(market._dialog._go)
+	check(receipts.has([id,17]) and a.state.listing(id).is_empty(),"achat du reliquat")
+	var partial := TradeRules.settlement(a._rs,10*int(offer.price_cents))
+	var rest := TradeRules.settlement(a._rs,17*int(offer.price_cents))
+	check(a.state.cash()==cash-int(partial.debit)-int(rest.debit) and a.state.stock(pid)==stock+27,"frais réels et stock")
 
+func _filter(key: String) -> void:
+	for i in market._category.item_count:
+		if market._category.get_item_metadata(i) == key:
+			market._category.select(i)
+			market._category.item_selected.emit(i)
+			await settle()
+			return
+	check(false,"catégorie "+key)
 
 func _product_sale() -> void:
+	await press(market._header_buttons.sell)
+	await snap("14_Vendre")
 	await _search(a._rs.product_name("wheat"))
-	await press(_button(market._right, "Vendre"))
-	var sale: SaleOverlay = game._sale_overlay
-	check(is_instance_valid(sale) and sale.pid() == "wheat", "accès au bon produit depuis le stock")
+	await press(_button(market._left,"Vendre"))
+	var sale: PriceDialog = game._price_dialog
+	check(is_instance_valid(sale) and sale._cfg.product=="wheat","formulaire commun de vente")
 	if not is_instance_valid(sale):
 		return
-	var sheet := sale._sheet
-	sheet._qty_edit.text = "3"
-	sheet._qty_edit.text_changed.emit("3")
-	await press(sheet._go)
-	await press(_button(sale, "Fermer"))
+	await press(_button(sale,"×"))
+	game._open_inventory()
+	await settle()
+	await press(_button(game._stocks,"Vendre"))
+	sale = game._price_dialog
+	await snap("09_Vente")
+	sale._qty_edit.text = "3"
+	sale._qty_edit.text_changed.emit("3")
+	var cash := a.state.cash()
+	await press(sale._go)
 	var listing := _own("product")
-	check(not listing.is_empty() and listing.product == "wheat" and listing.qty == 3, "publication depuis la fiche de stock")
+	check(not listing.is_empty() and listing.product=="wheat" and listing.qty==3 and a.state.cash()==cash,"réservation sans mouvement")
 	if listing.is_empty():
 		return
+	game._close_stocks()
+	game._open_market("sell")
+	market = game._market_panel
+	market.buy_pressed.connect(func(id: int, qty: int) -> void: receipts.append([id, qty]))
+	await settle()
+	await press(market._tabs.listings)
+	await snap("16_Mes_annonces")
 	var id := int(listing.id)
 	var price := int(listing.unit_cents)
-	await press(_button(market._right, "Prix"))
-	await press(_button(game._price_dialog, "+10 %"))
-	await press(_button(game._price_dialog, "Mettre en vente"))
-	check(a.state.listing(id).unit_cents > price, "remise en vente du même lot au nouveau prix")
+	await press(_button(market._left,"Prix"))
+	game._price_dialog._unit_edit.text = Money.amount(price+1)
+	game._price_dialog._unit_edit.text_changed.emit(Money.amount(price+1))
+	await press(game._price_dialog._go)
+	check(a.state.listing(id).unit_cents==price+1,"prix modifié")
 	var stock := a.state.stock("wheat")
 	a.state.listing(id).expires = a.state.tick
 	a._expire_listings()
+	a._expire_listings()
 	market.refresh(game._market_info(a.state))
-	await settle()
-	check(a.state.listing(id).is_empty() and a.state.stock("wheat") == stock + 3 and _button(market._right, "Retirer") == null, "annonce expirée et stock restitué")
+	check(a.state.listing(id).is_empty() and a.state.stock("wheat")==stock+3 and _button(market._left,"Retirer")==null,"expiration unique et restitution")
 	await _search("")
 
-
 func _employee_trade() -> void:
-	await press(market._tab_employees)
-	await press(_button(market._bar_holder, "Managers"))
-	check(market._left.get_child_count() >= 2 and _button(market._left, "Société niv.").disabled, "restriction des managers")
-	await press(_button(market._bar_holder, "Extraction"))
+	await _filter("manager")
+	await press(_button(market._left,"Détails"))
+	check(market._dialog._go.disabled and market._dialog._go.text.contains("niv."),"niveau des managers")
+	await press(_button(market._dialog,"×"))
+	await _filter("extraction")
 	var worker: Dictionary = {}
-	for e: Dictionary in market._sorted(market._info.offers_employees, "price_cents"):
-		if e.affordable and int(e.listing_id) < -1:
-			worker = e
+	for e: Dictionary in market._sorted(market._info.offers_employees):
+		if e.affordable and int(e.listing_id)<-1:
+			worker=e
 			break
-	check(not worker.is_empty(), "recrue disponible")
+	check(not worker.is_empty(),"recrue disponible")
 	if worker.is_empty():
 		return
 	await _search(worker.name)
-	await press(_button(market._left, "Détails"))
-	var expanded := market._left.find_children("*", "Label", true, false).any(func(l: Label) -> bool: return l.is_visible_in_tree() and l.text.contains(worker.wage_text))
-	check(expanded, "salaire et compétences de la fiche dépliée")
+	await press(_button(market._left,"Détails"))
+	await snap("13_Fiche_employe")
+	var wage := market._dialog.find_children("*","Label",true,false).any(func(l:Label) -> bool: return l.is_visible_in_tree() and l.text==worker.wage_text)
+	check(wage,"salaire réel de la fiche")
 	var cash := a.state.cash()
 	var count := a.state.employees.size()
-	await press(_button(market._left, "Recruter"))
-	check(receipts.has([int(worker.listing_id), 1]) and a.state.employees.size() == count + 1 and a.state.cash() == cash - int(worker.price_cents), "recrutement de la carte au prix affiché")
-	await press(_button(market._right, "Vendre"))
-	await press(_button(game._price_dialog, "Mettre en vente"))
+	await press(market._dialog._go)
+	check(receipts.has([int(worker.listing_id),1]) and a.state.employees.size()==count+1 and a.state.cash()==cash-int(worker.price_cents),"recrutement au prix affiché")
+	await press(market._header_buttons.sell)
+	await press(market._tab_employees)
+	await snap("15_Vendre_employes")
+	await _search(worker.name)
+	await press(_button(market._left,"Vendre"))
+	await press(game._price_dialog._go)
 	var listed := _own("employee")
-	check(not listed.is_empty() and listed.employee.name == worker.name, "employé proposé par le joueur")
+	check(not listed.is_empty() and listed.employee.name==worker.name,"annonce d’employé")
 	if not listed.is_empty():
 		var emp_id := int(listed.employee.id)
-		await press(_button(market._right, "Retirer"))
-		check(a.state.listing(listed.id).is_empty() and not a.state.employee(emp_id).is_empty(), "annulation et retour de la même carte")
-	await _search("")
-
+		await press(market._tabs.listings)
+		await press(_button(market._left,"Retirer"))
+		check(a.state.listing(listed.id).is_empty() and not a.state.employee(emp_id).is_empty(),"annulation, même carte")
 
 func _check_sale_status() -> void:
 	var st := GameState.new()
@@ -196,32 +223,47 @@ func _check_sale_status() -> void:
 
 
 func _long_listing() -> void:
-	# La projection multijoueur conserve le grand identifiant et accepte les raisons
-	# sociales longues. Le montant doit rester lisible même pour un achat refusé.
-	var source: Dictionary = a.state.listings.filter(func(l: Dictionary) -> bool: return l.kind == "product")[0].duplicate(true)
-	source.id = 121
-	source.qty = 73152
-	source.unit_cents = 9876543
-	var offer := TradeRules.public_listing(27, "Compagnie internationale des négociants de Saint-Laurent", source)
+	await press(market._header_buttons.buy)
+	var source: Dictionary = a.state.listings.filter(func(l:Dictionary)->bool: return l.kind=="product")[0].duplicate(true)
+	source.id=121
+	source.qty=73152
+	source.unit_cents=9876543
+	var offer:=TradeRules.public_listing(27,"Compagnie internationale des négociants de Saint-Laurent",source)
 	a.state.foreign_listings.append(offer)
 	market.refresh(game._market_info(a.state))
-	await press(market._tab_products)
-	await press(_button(market._bar_holder, "Toutes"))
 	await _search("Saint-Laurent")
-	var buttons := market._left.find_children("*", "Button", true, false)
-	check(buttons.size() == 2, "offre multijoueur trouvée par sa raison sociale")
-	for b: Button in buttons:
-		check(b.disabled and market._frame.get_global_rect().encloses(b.get_global_rect()), "grand montant lisible et achat indisponible")
-	var matches := market._sorted(market._info.offers_products, "price_cents")
-	check(matches.size() == 1 and int(matches[0].listing_id) == TradeRules.view_id(27, 121), "identifiant multijoueur conservé")
-	# L’autorité locale refuse une annonce étrangère. La carte transmet néanmoins
-	# son identifiant public entier et la quantité demandée au gestionnaire normal.
-	offer.unit_cents = 102
-	offer.qty = 12
+	var matches:=market._sorted(market._info.offers_products)
+	check(matches.size()==1 and int(matches[0].listing_id)==TradeRules.view_id(27,121),"identifiant multijoueur")
+	await press(_button(market._left,"Acheter"))
+	check(market._dialog._go.disabled and market._frame.get_global_rect().encloses(market._dialog._go.get_global_rect()),"grand montant et refus sans débit")
+	await press(_button(market._dialog,"×"))
+	offer.unit_cents=102
+	offer.qty=12
 	market.refresh(game._market_info(a.state))
 	await settle()
-	var balance := a.state.cash()
-	await press(_button(market._left, "Acheter 10"))
-	check(receipts.has([TradeRules.view_id(27, 121), 10]) and a.state.cash() == balance, "identifiant public 64 bits, quantité et refus sans débit")
+	var balance:=a.state.cash()
+	await press(_button(market._left,"Acheter"))
+	await press(market._dialog._go)
+	check(receipts.has([TradeRules.view_id(27,121),10]) and a.state.cash()==balance,"ID 64 bits, refus sans débit")
 	await _search("")
-	await press(market._tab_employees)
+
+func _resize_form() -> void:
+	var start := root.size
+	var id := "wheat"
+	var original := UiTheme.preview_phone
+	game._ask_price_product(id)
+	await settle()
+	var form: PriceDialog = game._price_dialog
+	form._qty_edit.text = "2"
+	form._unit_edit.text = "0,58"
+	form._unit_edit.text_changed.emit("0,58")
+	for resolution: Vector2i in [Vector2i(640,320),Vector2i(1366,768),start]:
+		UiTheme.preview_phone = resolution.y <= 500
+		root.size = resolution
+		await settle()
+		await settle()
+		check(form._mobile == (resolution.y <= 500) and form._qty_edit.text=="2" and form._unit_edit.text=="0,58","brouillon pendant le redimensionnement")
+		check(form._card.get_global_rect().grow(1).encloses(form._go.get_global_rect()),"confirmation visible après rotation")
+	UiTheme.preview_phone = original
+	game._go_back()
+	await settle()

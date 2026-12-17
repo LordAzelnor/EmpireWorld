@@ -47,7 +47,12 @@ func market_test() -> void:
 		check(names.size() == 1, "portrait auprès du nom dans l’offre")
 		check(portrait._texture == ParcelArtCatalog.texture(portrait.product_id), "texture partagée")
 	check(portraits(market._left).has_all(PRODUCTS), "trois offres de référence")
-	check(market._right.find_children("*","ProductPortrait",true,false).size() == 2, "portrait en stock et dans l’annonce")
+	market.set_mode("sell")
+	check(portraits(market._left).has("aluminium"), "portrait dans le stock du vendeur")
+	market.set_tab("listings")
+	check(portraits(market._left).has("aluminium"), "portrait dans son annonce")
+	market.set_mode("buy")
+	await settle()
 	await snap("01-marche")
 	# Faire défiler jusqu’à la dernière offre puis contrôler la position du bouton d’achat.
 	var scroller := market._left.get_parent() as ScrollContainer
@@ -59,17 +64,18 @@ func market_test() -> void:
 	check(scroller.get_global_rect().grow(1.0).encloses(last_buy.get_global_rect()), "actions visibles jusqu’à la dernière ligne")
 	scroller.scroll_vertical = 0
 	var family := rs.product_family("aluminium", true)
-	var family_button: Button
-	for button: Button in market._bar_holder.find_children("*", "Button", true, false):
-		if button.accessibility_name == rs.family_name(family):
-			family_button = button
-	await press(family_button)
+	for i in market._category.item_count:
+		if market._category.get_item_metadata(i) == family:
+			market._category.select(i)
+			market._category.item_selected.emit(i)
 	check(market.filter == family and portraits(market._left).has("aluminium"), "filtre de famille")
 	for id: String in portraits(market._left):
 		check(rs.product_family(id, true) == family, "filtre appliqué à la bonne vignette")
-	await press(market._bar_holder.get_child(0).get_child(0))
-	await press(market._sort_btn)
-	check(market.sort_mode == "price_asc" and portraits(market._left).has_all(PRODUCTS), "tri des trois produits")
+	market._category.select(0)
+	market._category.item_selected.emit(0)
+	await settle()
+	await press(market._heads.find_children("*","Button",true,false)[2])
+	check(market.sort_mode == "price_cents" and portraits(market._left).has_all(PRODUCTS), "tri des trois produits")
 	market._search_edit.text = "Aluminium"
 	market._search_edit.text_changed.emit("Aluminium")
 	await settle()
@@ -79,11 +85,12 @@ func market_test() -> void:
 	var charge := TradeRules.settlement(rs, int(a.state.listing(8000).unit_cents) * 10)
 	var buy: Button = market._left.get_child(0).find_children("*","Button",true,false)[0]
 	await press(buy)
+	await press(market._dialog._go)
 	check(a.state.stock("aluminium") == stock_before + 10 and a.state.cash() == cash_before - charge.debit, "bouton d’achat, stock et débit")
 	game._close_market()
 	game._on_search_go("stock", {"enterprise_id":a.state.enterprises[0].id,"product_id":"aluminium"})
 	await settle()
-	check(portraits(game._panel).get("aluminium") == ParcelArtCatalog.texture("aluminium"), "même portrait dans Finance")
+	check(portraits(game._stocks).get("aluminium") == ParcelArtCatalog.texture("aluminium"), "même portrait dans Stocks")
 	game._close_all_screens()
 
 

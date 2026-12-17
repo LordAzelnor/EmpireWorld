@@ -125,10 +125,13 @@ func _handle(line: String) -> void:
 			_host.ensure_holding(int(req["holding_id"]))
 			_reply(rid, {"ok": true})
 		"command":
+			_host.online_since = req.get("online_since", {})
 			var out: Dictionary = _host.process_command(int(req["holding_id"]), req.get("command", {}), int(req.get("elapsed_ms", -1)))
 			out["ok"] = not out.has("error")
 			_reply(rid, out)
 		"advance":
+			_host.online_since = req.get("online_since", {})
+			_host.epoch_ms = int(req.get("epoch_ms", 0))
 			var out2: Dictionary = _host.advance_to(int(req["target"]), int(req.get("max", WorldHost.MAX_CATCHUP_TICKS)))
 			out2["ok"] = not out2.has("error")
 			_reply(rid, out2)

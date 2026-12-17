@@ -17,7 +17,7 @@ func check_list() -> void:
 	if not is_instance_valid(panel):
 		return
 	check(panel._tabs.companies.text == "Parcelles" and panel._tabs.employees.text == "Employés", "libellés des onglets")
-	check(panel._info.enterprises == game._companies_info(a.state, false).enterprises, "modèle identique")
+	check(panel._info.enterprises == game._companies_info(a.state).enterprises, "modèle identique")
 	for pid in [plot_a, plot_b]:
 		check(panel.find_child("Plot%d" % pid, true, false) != null, "parcelle %d présente" % pid)
 	var frame: Control = panel.get_child(1)

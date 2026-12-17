@@ -57,12 +57,24 @@ static func oldest_enterprise(state: GameState) -> int:
 	return best
 
 
-static func capacity(rs: Ruleset, state: GameState, eid: int) -> int:
-	var parcels := state.parcels_of(eid)
-	var cap := 0
-	for plot in parcels:
-		cap += plot_capacity(rs, state, int(plot))
-	return cap if not parcels.is_empty() else rs.warehouse_capacity(0)
+## Le stock logique appartient au joueur. Les ventilations par parcelle décrivent sa provenance.
+static func used(state: GameState) -> int:
+	var occupied := 0
+	for inventory: Dictionary in state.stocks.values():
+		for quantity: int in inventory.values():
+			occupied += quantity
+	return occupied
+
+
+static func contribution(rs: Ruleset, state: GameState, plot: int) -> int:
+	return plot_capacity(rs, state, plot) - rs.warehouse_capacity(0)
+
+
+static func capacity(rs: Ruleset, state: GameState, _eid := -1) -> int:
+	var result := rs.warehouse_capacity(0)
+	for plot in state.owners:
+		result += contribution(rs, state, int(plot))
+	return result
 
 
 static func plot_capacity(rs: Ruleset, state: GameState, plot: int) -> int:
@@ -73,11 +85,8 @@ static func in_plot(state: GameState, plot: int, product: String) -> int:
 	return int(state.plot_stocks.get(str(plot), {}).get(product, 0))
 
 
-static func room(rs: Ruleset, state: GameState, eid: int, pid: String, plot := 0) -> int:
-	var company_room := maxi(capacity(rs, state, eid) - in_enterprise(state, eid, pid), 0)
-	if plot > 0:
-		return mini(company_room, maxi(plot_capacity(rs, state, plot) - in_plot(state, plot, pid), 0))
-	return company_room
+static func room(rs: Ruleset, state: GameState, _eid := -1, _pid := "", _plot := 0) -> int:
+	return maxi(0, capacity(rs, state) - used(state))
 
 
 ## Crédit brut (sans contrôle de capacité) ; ne fait rien pour une quantité nulle ou négative.
@@ -93,19 +102,15 @@ static func deposit(state: GameState, eid: int, pid: String, qty: int, plot := 0
 		state.plot_stocks[str(plot)] = local
 
 
-## Crédit à la destination par défaut du produit.
-static func give(rs: Ruleset, state: GameState, pid: String, qty: int) -> void:
+## Entrée ordinaire : tous les produits consomment les mêmes places. Le refus ne livre rien.
+static func give(rs: Ruleset, state: GameState, pid: String, qty: int) -> bool:
+	if qty <= 0 or qty > room(rs, state):
+		return false
 	var eid := default_enterprise(rs, state, pid)
-	var remaining := qty
 	var parcels := state.parcels_of(eid)
 	parcels.sort()
-	for plot in parcels:
-		var n := mini(remaining, room(rs, state, eid, pid, int(plot)))
-		deposit(state, eid, pid, n, int(plot))
-		remaining -= n
-		if remaining <= 0:
-			return
-	deposit(state, eid, pid, remaining)
+	deposit(state, eid, pid, qty, int(parcels[0]) if not parcels.is_empty() else 0)
+	return true
 
 
 ## Prélève `qty` unités (tout ou rien). Renvoie la provenance [{eid, qty}] ; [] si impossible.
@@ -222,4 +227,7 @@ static func set_total(rs: Ruleset, state: GameState, pid: String, qty: int) -> v
 		inv.erase(pid)
 	for eid in state.stocks:
 		(state.stocks[eid] as Dictionary).erase(pid)
-	give(rs, state, pid, qty)
+	var eid := default_enterprise(rs, state, pid)
+	var plots := state.parcels_of(eid)
+	plots.sort()
+	deposit(state, eid, pid, qty, int(plots[0]) if not plots.is_empty() else 0)

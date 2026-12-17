@@ -16,6 +16,8 @@ var rs: Ruleset
 var seed_value: int = 0
 var world: Dictionary = {}
 var tick: int = 0
+var online_since := {}
+var epoch_ms: int = 0
 var recruited_juniors: Array[int] = []  # identifiants vendus dans le monde pendant la journée de jeu
 var _junior_epoch: int = -1
 var _junior_catalog: Dictionary = {}
@@ -112,6 +114,8 @@ func _begin(hids: Array) -> int:
 func confirm(token: int) -> bool:
 	if _open.is_empty() or int(_open["token"]) != token:
 		return false
+	for h in _open.pre:
+		(engines[h] as LocalAuthority).state.cash_entries.clear()
 	_open = {}
 	return true
 
@@ -158,11 +162,27 @@ func process_command(hid: int, cmd: Dictionary, elapsed_ms: int = -1) -> Diction
 				if seller != hid:
 					touched.append(seller)
 				break
+	var peer_id := 0
+	var bilateral := type == "ProposeDeal"
+	if bilateral:
+		peer_id = int(payload.get("partner_id", 0))
+	elif type in ["AnswerDeal", "CancelDeal"]:
+		var deal := a._deal(int(payload.get("id", -1)))
+		bilateral = deal.has("peer_id")
+		peer_id = int(deal.get("peer_id", 0))
+	if bilateral and peer_id != hid and engines.has(peer_id):
+		touched.append(peer_id)
 	var before_public: Dictionary = _public_snapshot(touched)
 	var token: int = _begin(touched)
+	for h in touched:
+		var authority := engines[h] as LocalAuthority
+		authority.cash_time_ms = 0
+		authority.cash_mode = "hand" if h == hid else ("auto" if online_since.has(str(h)) else "away")
 	_trade = {}
 	var result: CommandResult
-	if type == "PlaceLandBid":
+	if bilateral:
+		result = _bilateral_command(hid, peer_id, type, payload)
+	elif type == "PlaceLandBid":
 		result = a.place_bid(payload, incumbent, elapsed_ms)
 		if result.accepted:
 			for ev in result.events:
@@ -206,6 +226,104 @@ func process_command(hid: int, cmd: Dictionary, elapsed_ms: int = -1) -> Diction
 	return out
 
 
+## Les deux écritures privées sont persistées dans la même transaction versionnée.
+## Les identifiants locaux sont indépendants des changements de pseudonyme.
+func _bilateral_command(hid: int, peer_id: int, type: String, payload: Dictionary) -> CommandResult:
+	if peer_id <= 0 or hid == peer_id or not engines.has(peer_id):
+		return CommandResult.rejected("unknown_partner")
+	var a: LocalAuthority = engines[hid]
+	var b: LocalAuthority = engines[peer_id]
+	if not a.state.has_society() or not b.state.has_society():
+		return CommandResult.rejected("no_society")
+	var d: Dictionary
+	var mirror: Dictionary
+	if type == "ProposeDeal":
+		var role := str(payload.get("role", ""))
+		var pid := str(payload.get("product", ""))
+		var qty := int(payload.get("qty", 0))
+		var unit := int(payload.get("unit_cents", 0))
+		var frequency := str(payload.get("recurrence", "daily"))
+		if role not in ["seller", "buyer"]:
+			return CommandResult.rejected("bad_role")
+		if rs.product(pid).is_empty():
+			return CommandResult.rejected("unknown_product")
+		if unit < 1 or unit > a._ref_price(pid) * ListingRules.MAX_PRICE_FACTOR:
+			return CommandResult.rejected("bad_price")
+		# Les montants doivent aussi traverser JSON sans perte de précision.
+		if qty < 1 or qty > 9007199254740991 / unit:
+			return CommandResult.rejected("bad_qty")
+		if frequency not in ["once", "daily", "weekly"]:
+			return CommandResult.rejected("bad_recurrence")
+		for authority: LocalAuthority in [a, b]:
+			if authority._count_deals("proposed") >= rs.deal_param("max_proposals") or authority._count_deals("active") >= rs.deal_param("max_active"):
+				return CommandResult.rejected("too_many_deals")
+		d = a._new_deal(role, holding_name(peer_id), pid, qty, unit, "proposed", "player", frequency)
+		mirror = b._new_deal("buyer" if role == "seller" else "seller", holding_name(hid), pid, qty, unit, "proposed", "peer", frequency)
+		d.merge({"peer_id": peer_id, "peer_deal": mirror.id})
+		mirror.merge({"peer_id": hid, "peer_deal": d.id})
+	else:
+		d = a._deal(int(payload.get("id", -1)))
+		mirror = b._deal(int(d.get("peer_deal", -1)))
+		if mirror.is_empty() or int(mirror.get("peer_id", 0)) != hid or int(mirror.get("peer_deal", -1)) != int(d.id) or str(mirror.status) != str(d.status):
+			return CommandResult.rejected("unknown_deal")
+		if type == "AnswerDeal":
+			if d.status != "proposed" or d.proposer != "peer" or typeof(payload.get("accept")) != TYPE_BOOL:
+				return CommandResult.rejected("unknown_deal")
+			if payload.accept:
+				if a._count_deals("active") >= rs.deal_param("max_active") or b._count_deals("active") >= rs.deal_param("max_active"):
+					return CommandResult.rejected("too_many_deals")
+				var lack := _pair_delivery(a, d, b, mirror)
+				if lack != "":
+					return CommandResult.rejected(lack)
+			else:
+				a._end_deal(d, "refused")
+				b._end_deal(mirror, "refused")
+		else:
+			if d.status != "active":
+				return CommandResult.rejected("unknown_deal")
+			a._end_deal(d, "resigned")
+			b._end_deal(mirror, "resigned")
+	a.event_emitted.emit(GameEvent.make("DealUpdated", {"id": d.id}, tick))
+	b.event_emitted.emit(GameEvent.make("DealUpdated", {"id": mirror.id}, tick))
+	return CommandResult.ok([])
+
+
+func _pair_delivery(a: LocalAuthority, d: Dictionary, b: LocalAuthority, mirror: Dictionary) -> String:
+	# La validation utilise exactement les règles de la livraison, avant toute mutation.
+	var lack := a.deal_resources_missing(d)
+	if lack.is_empty():
+		lack = b.deal_resources_missing(mirror)
+	if not lack.is_empty():
+		return lack
+	d.status = "active"
+	mirror.status = "active"
+	a._deliver_deal(d)
+	b._deliver_deal(mirror)
+	return ""
+
+
+func _advance_bilateral(all: Array) -> void:
+	for hid: int in all:
+		var a: LocalAuthority = engines[hid]
+		for d: Dictionary in a._deals().duplicate():
+			if not d.has("peer_id") or d.proposer != "player" or d.status != "active" or int(d.next) > tick:
+				continue
+			var b: LocalAuthority = engines.get(int(d.peer_id))
+			if b == null:
+				continue
+			var mirror := b._deal(int(d.peer_deal))
+			if mirror.is_empty() or mirror.status != "active":
+				continue
+			var lack := _pair_delivery(a, d, b, mirror)
+			if not lack.is_empty():
+				for item: Array in [[a, d], [b, mirror]]:
+					var engine: LocalAuthority = item[0]
+					var side: Dictionary = item[1]
+					side.fails = int(side.fails) + 1
+					side.next = tick + engine.deal_interval_hours(side)
+					engine.event_emitted.emit(GameEvent.make("DealSkipped", {"id": side.id, "reason": lack, "product": side.product, "partner": side.partner}, tick))
+
+
 func _junior_offers() -> Dictionary:
 	var ep := ListingRules.epoch(tick)
 	if ep != _junior_epoch:
@@ -245,6 +363,8 @@ func _buy_player_listing(buyer: int, seller: int, payload: Dictionary) -> Comman
 	if not bool(chk["ok"]):
 		return CommandResult.rejected(str(chk["reason"]))
 	var l: Dictionary = s.state.listing(TradeRules.local_id(view_id))
+	if int(payload.get("expected_unit_cents", l.unit_cents)) != int(l.unit_cents):
+		return CommandResult.rejected("invalid_price", "Le prix a changé. Vérifie la nouvelle offre.")
 	if str(l["kind"]) == "employee":
 		var price: int = int(chk["cost"])
 		_trade = {"seller": seller, "buyer": buyer, "listing_id": int(l["id"]), "product": "", "qty": 1, "cost": price, "unit_cents": price, "dest": 0}
@@ -262,8 +382,8 @@ func _buy_player_listing(buyer: int, seller: int, payload: Dictionary) -> Comman
 	_trade = {"seller": seller, "buyer": buyer, "listing_id": int(l["id"]), "product": pid, "qty": qty, "cost": cost, "unit_cents": int(chk["unit_cents"]), "dest": int(chk["dest"])}
 	var amounts := TradeRules.settlement(rs, cost)
 	_trade.merge(amounts)
-	var sale_events: Array = s.apply_player_sale(int(l["id"]), qty, int(amounts.credit), cost)
-	var buy_events: Array = b.apply_player_purchase(view_id, pid, qty, int(amounts.debit), int(chk["dest"]))
+	var sale_events: Array = s.apply_player_sale(int(l["id"]), qty, int(amounts.credit), cost, holding_name(buyer))
+	var buy_events: Array = b.apply_player_purchase(view_id, pid, qty, int(amounts.debit), int(chk["dest"]), cost, holding_name(seller))
 	for e in sale_events:
 		_sink.append({"holding_id": seller, "type": (e as GameEvent).type, "payload": (e as GameEvent).payload, "tick": (e as GameEvent).tick})
 	for e in buy_events:
@@ -287,11 +407,17 @@ func advance_to(target: int, max_ticks: int = MAX_CATCHUP_TICKS) -> Dictionary:
 	var token: int = _begin(all)
 	for i in n:
 		tick += 1
+		for h in all:
+			var authority := engines[h] as LocalAuthority
+			var stamp := epoch_ms + tick * tick_milliseconds if epoch_ms > 0 else roundi(Time.get_unix_time_from_system() * 1000)
+			authority.cash_time_ms = stamp
+			authority.cash_mode = "auto" if online_since.has(str(h)) and int(online_since[str(h)]) <= stamp else "away"
 		if ListingRules.epoch(tick) != ListingRules.epoch(tick - 1):
 			recruited_juniors.clear()
 			_sink.append({"holding_id": 0, "type": "RecruitmentRenewed", "payload": {}, "tick": tick})
 		for hid in all:
 			(engines[hid] as LocalAuthority).advance(1)
+		_advance_bilateral(all)
 	var events: Array = _sink.duplicate()
 	_sink.clear()
 	events.append_array(_public_events(all, before_public))
@@ -336,6 +462,7 @@ func public_players(except_holding: int = 0) -> Array:
 func view(hid: int) -> Dictionary:
 	var a: LocalAuthority = ensure_holding(hid)
 	var d: Dictionary = a.state.to_dict()
+	d.erase("cash_entries")
 	var wo: Dictionary = {}
 	for pid in owners_all:
 		wo[str(pid)] = owners_all[pid]

@@ -17,6 +17,7 @@ var _scroll: ScrollContainer
 
 
 func _init(title: String = "", standard_layout: bool = true) -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	if not standard_layout:
 		return

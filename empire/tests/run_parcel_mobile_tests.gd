@@ -406,7 +406,7 @@ func _run() -> void:
 	await close_sheet(v)
 	check(not v._sheet_open and v._scene == scene and scene._inspected_slot == 0 and scene._outline.visible, "retour du stock sur le bâtiment sélectionné")
 	await click(game._hud._nav_buttons["p:parcels"])
-	var listing: Dictionary = game._companies_info(authority.state, false)
+	var listing: Dictionary = game._companies_info(authority.state)
 	listing.enterprises[0].plots[0].name = "Équateur et plaines des hauts plateaux · Forêt au nord (3.88°N, 21.38°E) · n° 1774"
 	var panel: CompaniesPanel = game._panel
 	panel.refresh(listing)

@@ -15,7 +15,7 @@ extends RefCounted
 ## Les identifiants (entreprise, annonce, bâtiment...) sont ceux du prototype solo : ils se répètent d'une société à l'autre ;
 ## c'est le couple (monde, société) porté par chaque ligne qui les rend uniques.
 
-const SPLIT_KEYS: Array = ["society", "enterprises", "owners", "stocks", "listings"]
+const SPLIT_KEYS: Array = ["cash_entries", "society", "enterprises", "owners", "stocks", "listings"]
 
 
 static func to_rows(holding_id: int, st: GameState) -> Dictionary:
@@ -60,13 +60,13 @@ static func to_rows(holding_id: int, st: GameState) -> Dictionary:
 			extra[k] = d[k]
 	extra["society"] = soc
 	extra["npc_listings"] = npc
-	return {"holding_id": holding_id, "holding": holding, "enterprises": enterprises, "stocks": stocks, "owners": owners, "listings": listings, "extra": extra}
+	return {"cash_entries": st.cash_entries.duplicate(true), "holding_id": holding_id, "holding": holding, "enterprises": enterprises, "stocks": stocks, "owners": owners, "listings": listings, "extra": extra}
 
 
 static func from_rows(rows: Dictionary) -> GameState:
 	var h: Dictionary = rows["holding"]
 	var extra: Dictionary = (rows.get("extra", {}) as Dictionary).duplicate(true)
-	var d: Dictionary = {}
+	var d: Dictionary = {"cash_entries": rows.get("cash_entries", [])}
 	for k in extra:
 		if k != "npc_listings" and k != "society":
 			d[k] = extra[k]

@@ -1,0 +1,44 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { freePort, startDb, startGodot, startNode, pickParcels, Player, assertOk, setupProducer, waitFor } from './helpers/stack.js';
+
+test('EW-052 · contrat privé, décision concurrente et relecture après redémarrage', async t => {
+  const db = await startDb();
+  let engine, service;
+  t.after(async () => { await service?.stop(); await engine?.stop(); await db.stop(); });
+  engine = await startGodot(await freePort());
+  const [parcel] = await pickParcels(engine.port, 'agriculture', 1);
+  service = await startNode(db.url, engine.port);
+  const a = new Player(service.base, 'LacNord');
+  const b = new Player(service.base, 'LacSud');
+  const c = new Player(service.base, 'LacSud2');
+  for (const p of [a, b, c]) await p.register();
+  await setupProducer(a, 'Verger du Lac', parcel);
+  for (const p of [b, c]) assertOk(await p.cmd('FoundSociety', { name:p.name, family:'agriculture' }), 'fondation');
+  await waitFor(async () => { await a.sync(); return a.stock('wheat') >= 7; }, {timeout:40000, what:'première récolte'});
+  const request = {partner_id:b.holdingId, role:'seller', product:'wheat', qty:7, unit_cents:95, recurrence:'once'};
+  assertOk(await a.cmd('ProposeDeal', request), 'proposition');
+  await Promise.all([a.sync(), b.sync(), c.sync()]);
+  const from = a.state.society.deals.find(d => d.peer_id === b.holdingId);
+  const to = b.state.society.deals.find(d => d.peer_id === a.holdingId);
+  assert.equal(from.status, 'proposed');
+  assert.equal(to.status, 'proposed');
+  assert.equal((c.state.society.deals ?? []).some(d => d.peer_id != null), false);
+  assert.equal((await a.cmd('AnswerDeal', {id:from.id, accept:true})).accepted, false);
+  assert.equal((await c.cmd('AnswerDeal', {id:to.id, accept:true})).accepted, false);
+  const results = await Promise.all([b.cmd('AnswerDeal', {id:to.id, accept:true}), b.cmd('AnswerDeal', {id:to.id, accept:true})]);
+  assert.equal(results.filter(r => r.accepted).length, 1);
+  await service.stop();
+  service = null;
+  await engine.stop();
+  engine = null;
+  engine = await startGodot(await freePort());
+  service = await startNode(db.url, engine.port);
+  for (const p of [a,b]) { p.base = service.base; await p.login(); await p.sync(0); }
+  const readDeal = (p,id) => p.state.society.deals.find(d => d.id === id);
+  assert.equal(readDeal(a,from.id).balance, 665);
+  assert.equal(readDeal(b,to.id).balance, -665);
+  assert.equal(readDeal(b,to.id).end_reason, 'done');
+  assert.equal(b.stock('wheat'), 7);
+  assert.equal((await b.cmd('AnswerDeal', {id:to.id, accept:true})).accepted, false);
+});

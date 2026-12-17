@@ -33,6 +33,8 @@ var _graphics_error := ""
 var _selected_parcel: int = -1
 var _founding: FoundingDialog = null
 var _open_region_index: int = -1
+const StockPanel := preload("res://empire/ui/stock_panel.gd")
+var _stocks: StockPanel
 var _panel: CompaniesPanel = null
 var _market_panel: MarketPanel = null
 var _parcel_view: ParcelView = null
@@ -312,6 +314,8 @@ func _on_session_lost() -> void:
 ## Retour arrière universel (bouton Retour Android, touche Échap) : ferme la couche la plus haute.
 ## Retourne false si on est déjà au niveau le plus haut (carte du monde).
 func _go_back() -> bool:
+	if is_instance_valid(_panel) and _panel.finance and _panel.journal.close_detail():
+		return true
 	var root := get_tree().root
 	var detail := root.get_node_or_null("EmployeeDetailLayer/EmployeeDetails")
 	if is_instance_valid(detail):
@@ -356,7 +360,8 @@ func _go_back() -> bool:
 		_back_info()
 		return true
 	if _market_panel != null and is_instance_valid(_market_panel):
-		_close_market()
+		if not _market_panel.close_dialog():
+			_close_market()
 		return true
 	if is_instance_valid(_emp_panel):
 		if is_instance_valid(_emp_panel._picker):
@@ -365,6 +370,9 @@ func _go_back() -> bool:
 		if _emp_panel.is_training_open():
 			_emp_panel.hide_training(true)
 			return true
+	if is_instance_valid(_stocks):
+		_close_stocks()
+		return true
 	if _panel != null and is_instance_valid(_panel):
 		_close_panel()
 		return true
@@ -407,7 +415,7 @@ func _process(_dt: float) -> void:
 				_missions_dock._layout_shortcuts()
 				if is_instance_valid(_parcel_view):
 					_parcel_view._layout()
-	var world_view: bool = _open_region_index < 0 and not (_parcel_view != null and is_instance_valid(_parcel_view)) \
+	var world_view: bool = not is_instance_valid(_stocks) and _open_region_index < 0 and not (_parcel_view != null and is_instance_valid(_parcel_view)) \
 		and not (_panel != null and is_instance_valid(_panel)) and not (_info_panel != null and is_instance_valid(_info_panel)) \
 		and not (_market_panel != null and is_instance_valid(_market_panel)) and not (_emp_panel != null and is_instance_valid(_emp_panel))
 	_missions_dock.set_shown(world_view and not _hud.is_card_open() and not is_instance_valid(_reward_view))
@@ -419,7 +427,7 @@ func _process(_dt: float) -> void:
 func _map_only_view(include_terrain := false) -> bool:
 	if is_instance_valid(_parcel_view) and (not include_terrain or _parcel_view.screen_visible() or (_parcel_view.mobile_landscape() and _parcel_view._sheet_open)):
 		return false
-	for node: Variant in [_reward_view, _panel, _info_panel, _market_panel, _emp_panel, _sale_overlay, _price_dialog, _notif_panel]:
+	for node: Variant in [_reward_view, _stocks, _panel, _info_panel, _market_panel, _emp_panel, _sale_overlay, _price_dialog, _notif_panel]:
 		if is_instance_valid(node):   # variante : une fenêtre déjà libérée ne doit pas être typée en Node
 			return false
 	if _relogin_open or _verification_open or is_instance_valid(_founding) and _founding.visible:
@@ -969,6 +977,7 @@ func _reason_text(code: String) -> String:
 		"bad_price": return "Prix invalide (trop haut ou trop bas)."
 		"deal_refused": return "La société refuse : le prix proposé ne lui convient pas."
 		"too_many_deals": return "Tu as déjà trop de contrats actifs."
+		"unknown_partner": return "Cette société est indisponible."
 		"unknown_deal": return "Contrat introuvable."
 		"not_sales_building": return "Il faut un bâtiment de vente."
 		"line_busy": return "Cette ligne est déjà occupée."
@@ -1465,6 +1474,7 @@ func _close_all_screens(keep_parcel_view: bool = false) -> void:
 	_close_info()
 	_close_market()
 	_close_employees()
+	_close_stocks()
 	_close_panel()
 	if not keep_parcel_view:
 		_close_parcel_view(false)
@@ -1510,7 +1520,7 @@ func _on_search_go(group: String, data: Dictionary) -> void:
 		"stock":
 			var eid: int = int(data["enterprise_id"])
 			var pid2: String = str(data["product_id"])
-			if StockRules.in_enterprise(st, eid, pid2) <= 0:
+			if StockRules.total(st, pid2) <= 0:
 				_search.refresh_modal("Ce stock a changé : liste actualisée.")
 				return
 			_search.close_all()
@@ -1519,6 +1529,9 @@ func _on_search_go(group: String, data: Dictionary) -> void:
 
 
 func _on_nav_pressed(id: String) -> void:
+	if id in ["map","companies","stocks","market","finance","ranking"] and not is_instance_valid(_parcel_view):
+		if is_instance_valid(_stocks) or is_instance_valid(_market_panel) or is_instance_valid(_panel) or is_instance_valid(_info_panel):
+			_close_all_screens(true)
 	if id.begins_with("p:"):
 		var sec: String = id.substr(2)
 		if sec == "back":
@@ -1535,10 +1548,11 @@ func _on_nav_pressed(id: String) -> void:
 		return
 	match id:
 		"map":
+			_hud.hide_card()
 			_map.go_home()
 		"my_parcels":
 			_open_properties()
-		"my_stocks":
+		"my_stocks", "stocks":
 			_open_inventory()
 		"companies":
 			_open_panel("companies")
@@ -1566,9 +1580,10 @@ func _on_nav_pressed(id: String) -> void:
 
 
 func _back_info() -> void:
+	if _info_panel is MarketContracts and _info_panel.close_top():
+		return
 	if _info_panel.ranking != null and _ranking_player >= 0:
-		_info_panel.ranking.close_profile()
-		_show_ranking(_ranking_metric)
+		_close_info()
 	elif _info_panel.has_meta("rank_return"):
 		var state: Dictionary = _info_panel.get_meta("rank_return")
 		_open_ranking(state.metric)
@@ -1580,7 +1595,7 @@ func _back_info() -> void:
 
 func _close_info() -> void:
 	if _info_panel != null and is_instance_valid(_info_panel):
-		if _info_panel.ranking != null or _info_panel.has_meta("rank_return"):
+		if _info_panel is MarketContracts or _info_panel.ranking != null or _info_panel.has_meta("rank_return"):
 			_hud.highlight_nav()
 			if not is_instance_valid(_market_panel) and not is_instance_valid(_panel):
 				_search_layer.show()
@@ -1707,20 +1722,18 @@ func _open_ranking(metric: String) -> void:
 					break
 		elif id == "ranking_back":
 			_back_info()
-		elif id == "contracts":
-			_open_contracts()
-		elif id.begins_with("propose:"):
-			_propose_to(id.substr(8)))
+		elif id.begins_with("contract:"):
+			for entry: Dictionary in _all_rank_entries(_state()):
+				if not entry.is_player and int(entry.id) == int(id.substr(9)):
+					_open_contracts(entry)
+					break)
 	_show_ranking(metric)
 
 
 func _refresh_public_sheet() -> void:
 	if not is_instance_valid(_info_panel) or _info_panel.ranking == null:
 		return
-	if _ranking_player >= 0:
-		_show_player_sheet(_ranking_player,_ranking_metric)
-	else:
-		_show_ranking(_ranking_metric)
+	_show_ranking(_ranking_metric,_ranking_player)
 
 
 ## Le raccourci est uniquement visuel. La fiche, l’infobulle et le tri conservent les centimes.
@@ -1735,7 +1748,7 @@ func _ranking_amount(cents: int) -> String:
 	return Money.amount(cents, true)
 
 
-func _show_ranking(metric: String) -> void:
+func _show_ranking(metric: String, preferred_id: int = -1) -> void:
 	_ranking_metric = metric
 	_ranking_player = -1
 	var st: GameState = _state()
@@ -1751,9 +1764,13 @@ func _show_ranking(metric: String) -> void:
 			"compact": str(ed[metric]) if metric == "level" else _ranking_amount(int(ed[metric])),
 			"amount": str(ed[metric]) if metric == "level" else Money.amount(int(ed[metric]), true),
 			"level": int(ed["level"]), "points_text": ed.get("points_text", "—"), "avatar_texture": ed.get("avatar_texture"),
-			"metric_label": label, "company_name":ed.get("company_name",""),
+			"metric_label": label, "company_name":ed.get("company_name",ed.name),
 			"value_text": ("niv. " + val) if metric == "level" else val, "sub_text": "Niveau %d · %d entreprise(s) · %d parcelle(s)" % [int(ed["level"]), int(ed["enterprises"]), int(ed["parcels"])]})
+	_info_panel.ranking.update_wallet(st.cash(),st.empire_tokens)
 	_info_panel.show_ranking(RankingRules.METRICS, metric, rows)
+	if not rows.is_empty():
+		var index := rows.find_custom(func(row: Dictionary) -> bool: return int(row.id) == preferred_id)
+		_show_player_sheet(int(rows[maxi(0,index)].id),metric)
 
 
 ## Fiche publique d'une société : uniquement des informations déjà visibles de tous.
@@ -1765,11 +1782,10 @@ func _show_player_sheet(pid: int, back_metric: String) -> void:
 		if int(ed["id"]) == pid:
 			var actions: Array = []
 			if not bool(ed.is_player):
-				if bool(ed.simulated):
-					actions.append(["propose:" + str(ed.name), "Proposer un contrat", UiTheme.BLUE])
-				elif Authority.is_remote:
+				if Authority.is_remote and not bool(ed.simulated):
 					actions.append(["message:" + str(pid), "Message", UiTheme.GREEN])
-			_info_panel.show_sections([{"id":pid, "title": str(ed["name"]) + (" · société simulée" if bool(ed["simulated"]) else ""),
+				actions.append(["contract:" + str(pid), "Contrat", UiTheme.GOLD])
+			_info_panel.show_sections([{"id":pid, "title": str(ed["name"]),
 				"logo":ed.get("avatar_texture"), "company_name":ed.get("company_name",ed.name),
 				"rows": [["Compagnie", str(ed.get("company_name",ed.name))], ["Niveau", str(ed["level"])], ["Entreprises", str(ed["enterprises"])], ["Parcelles", str(ed["parcels"])],
 					["Valeur des entreprises", Money.format_short(int(ed["enterprise_value"]))], ["Chiffre d'affaires", Money.format_short(int(ed["sales_total"]))],
@@ -2258,20 +2274,12 @@ func _finish_reveal(dialog: RecruitReveal, roster: bool, shop: bool) -> void:
 		_resume_shop_receipt()
 
 
-func _deal_count(st: GameState, status: String) -> int:
-	var n: int = 0
-	for d in st.society.get("deals", []):
-		if str((d as Dictionary)["status"]) == status:
-			n += 1
-	return n
-
-
 func _contract_panel(title: String) -> void:
 	var back := {}
 	if is_instance_valid(_info_panel):
 		back = _info_panel.ranking.context() if _info_panel.ranking != null else _info_panel.get_meta("rank_return", {})
 	_close_info()
-	if title in ["Contrats", "Récompenses quotidiennes"]:
+	if title == "Récompenses quotidiennes":
 		_info_panel = SocietyDialog.new(title)
 		_info_panel.set_meta("restore_search", _search_layer.visible)
 		_search_layer.hide()
@@ -2285,54 +2293,90 @@ func _contract_panel(title: String) -> void:
 	_info_panel.closed.connect(_back_info)
 
 
-## Espace de gestion des contrats (Social → Mes contrats) : propositions reçues, contrats actifs, historique.
-func _open_contracts() -> void:
-	var st: GameState = _state()
+const MarketContracts := preload("res://empire/ui/market_contracts.gd")
+
+func _open_contracts(target: Dictionary = {}) -> void:
+	var st := _state()
 	if not st.has_society():
 		return
-	var rs: Ruleset = DataRegistry.ruleset
-	var sections: Array = [{"title": "Contrats (%d actif%s · %d proposition%s en attente)" % [_deal_count(st, "active"), "s" if _deal_count(st, "active") > 1 else "", _deal_count(st, "proposed"), "s" if _deal_count(st, "proposed") > 1 else ""],
-		"rows": [["Livraison", "à l'acceptation, puis à chaque échéance (ponctuel, tous les jours ou chaque semaine)"], ["Manque de stock, d'énergie ou d'argent", "la livraison est reportée à l'échéance suivante"], ["Pour proposer", "Social → Fiche d'une société → Proposer un contrat"]]}]
-	for status in ["proposed", "active", "ended"]:
-		for dv in st.society.get("deals", []):
-			var dd: Dictionary = dv
-			if str(dd["status"]) != status:
-				continue
-			var pid: String = str(dd["product"])
-			var seller: bool = str(dd["role"]) == "seller"
-			var ref: int = MarketRules.price_cents(rs, st, SEED, pid)
-			var ratio: int = int(dd["unit_cents"]) * 1000 / maxi(ref, 1)
-			var rows2: Array = [["Tu", "vends" if seller else "achètes"], ["Récurrence", _rec_text(str(dd.get("recurrence", "daily")))], ["Marchandise / livraison", "%d × %s" % [int(dd["qty"]), rs.product_name(pid)]],
-				["Prix", "%s / u. (%s%d %% du cours)" % [Money.format_short(int(dd["unit_cents"])), "+" if ratio >= 1000 else "−", absi(ratio - 1000) / 10]],
-				["Argent / livraison", "%s%s" % ["+" if seller else "−", Money.format_short(int(dd["qty"]) * int(dd["unit_cents"]))]]]
-			if seller:
-				rows2.append(["Énergie / livraison", "⚡ %d" % int(Authority.current.call("deal_energy_cost", dd))])
-			if status == "proposed":
-				sections.append({"title": "Proposition de %s" % str(dd["partner"]), "rows": rows2,
-					"buttons": [["ans:%d:1" % int(dd["id"]), "Accepter", UiTheme.GREEN], ["ans:%d:0" % int(dd["id"]), "Refuser", UiTheme.RED]]})
-			elif status == "active":
-				rows2.append(["Livré jusqu'ici", str(int(dd["delivered"]))])
-				if int(dd.get("fails", 0)) > 0:
-					rows2.append(["Livraisons reportées", str(int(dd["fails"]))])
-				rows2.append(["Bilan cumulé", Money.format_short(int(dd["balance"]))])
-				rows2.append(["Prochaine livraison", "dans %s" % _hours_text(maxi(int(dd.get("next", 0)) - st.tick, 0))])
-				sections.append({"title": "Contrat · %s" % str(dd["partner"]), "rows": rows2, "buttons": [["cancel:%d" % int(dd["id"]), "Résilier", UiTheme.GREY]]})
-			else:
-				rows2.append(["Statut", "Terminé" if str(dd.get("end_reason", "")) == "done" else "Annulé · %s" % _reason_text(str(dd.get("end_reason", "")))])
-				rows2.append(["Livré au total", str(int(dd["delivered"]))])
-				sections.append({"title": "Contrat terminé · %s" % str(dd["partner"]), "rows": rows2})
-			(sections.back() as Dictionary).merge({"status": status, "seller": seller, "id": int(dd.id), "partner": dd.partner, "pid": pid,
-				"unit": Money.format_short(int(dd.unit_cents)), "delta": "%+d %% du cours" % ((ratio - 1000) / 10),
-				"amount": Money.format_short(int(dd.qty) * int(dd.unit_cents)), "once": dd.get("recurrence", "daily") == "once"})
-	if _info_panel == null or not is_instance_valid(_info_panel) or _info_panel.title_text() != "Contrats":
-		_contract_panel("Contrats")
+	if not _info_panel is MarketContracts:
+		var back := {}
+		if is_instance_valid(_info_panel) and _info_panel.ranking != null:
+			back = _info_panel.ranking.context()
+		_close_market()
+		_close_info()
+		var view := MarketContracts.new()
+		_info_panel = view
+		add_child(view)
+		if not back.is_empty():
+			view.set_meta("rank_return",back)
+		view.closed.connect(_back_info)
+		view.action_pressed.connect(_on_contract_action)
+		view.proposal_requested.connect(_submit_proposal)
 		_deal_error = ""
-		_info_panel.action_pressed.connect(_on_contract_action)
-	_info_panel.update_view({"sections": sections, "cash": Money.amount(st.cash()), "tokens": Money.grouped(st.empire_tokens),
-		"pending": _deal_wait.duplicate(), "error": _deal_error})
+		_hud.highlight_nav("market")
+		_search_layer.hide()
+	if not target.is_empty():
+		_info_panel.target = target.duplicate()
+		_info_panel.target["company_name"] = target.get("company_name",target.name)
+	var rs := DataRegistry.ruleset
+	var deals: Array = []
+	for original: Dictionary in st.society.get("deals",[]):
+		var d := original.duplicate()
+		var seller: bool = d.role == "seller"
+		var pid := str(d.product)
+		var ref := MarketRules.price_cents(rs,st,SEED,pid)
+		var delta := Money.div_round((int(d.unit_cents) - ref) * 100, maxi(ref,1))
+		var amount := int(d.qty) * int(d.unit_cents)
+		var stat: Array = [["Par livraison","%d unités" % d.qty],["Fréquence",{"once":"Ponctuelle","daily":"Tous les jours","weekly":"Chaque semaine"}.get(d.get("recurrence","daily"),"Tous les jours")],["Prix unitaire",Money.amount(int(d.unit_cents)) + " d."],["Marché","Au cours" if delta == 0 else "%+d %% du cours" % delta]]
+		var badge := "Envoyée" if d.has("peer_id") and d.proposer == "player" else "Reçue"
+		var hint := "En attente de la décision du partenaire." if badge == "Envoyée" else "Première livraison dès l’acceptation."
+		if d.status == "proposed":
+			if seller:
+				stat.append_array([["Stock disponible",Money.grouped(st.stock(pid))],["Énergie requise","%d / %d" % [int(Authority.current.call("deal_energy_cost",d)),EnergyRules.now_milli(rs,st) / 1000]]])
+			else:
+				stat.append_array([["Places libres",Money.grouped(StockRules.room(rs,st,st.company_id(),pid))],["Solde disponible",Money.amount(st.cash())+" d."]])
+		else:
+			stat.append_array([["Quantité livrée","%d unités" % d.delivered],["Bilan cumulé",("+" if int(d.balance) > 0 else "") + Money.amount(int(d.balance)) + " d."]])
+			if d.status == "active":
+				badge = "Actif"
+				hint = "Prochaine livraison · Dans " + _hours_text(maxi(int(d.next)-st.tick,0))
+				if int(d.get("fails",0)) > 0:
+					hint += " · %d report(s)" % d.fails
+			else:
+				badge = {"done":"Terminé","refused":"Refusé","resigned":"Résilié"}.get(str(d.get("end_reason","")),"Annulé")
+				hint = "Contrat " + badge.to_lower()
+		d.merge({"stats":stat,"amount":("+" if seller else "−") + Money.amount(amount) + " d.","seller":seller,"product_name":rs.product_name(pid),"badge":badge,"hint":hint})
+		deals.append(d)
+	var products: Array = []
+	for p: Dictionary in rs.products:
+		products.append({"id":p.id,"name":p.name,"stock":st.stock(str(p.id)),"price":MarketRules.price_cents(rs,st,SEED,str(p.id))})
+	_info_panel.update_view({"deals":deals,"cash":st.cash(),"tokens":st.empire_tokens,"products":products,"pending":_deal_wait.duplicate(),"error":_deal_error})
+
+
+func _submit_proposal(payload: Dictionary) -> void:
+	if _deal_wait.has(-1):
+		return
+	_deal_wait[-1] = true
+	var origin: WeakRef = weakref(_info_panel)
+	Authority.send(GameCommand.make("ProposeDeal",payload),func(res: CommandResult) -> void:
+		_deal_wait.erase(-1)
+		_deal_error = "" if res.accepted else _reason_text(res.reason_code)
+		_hud.toast(("Proposition envoyée" if payload.has("partner_id") else "Première livraison effectuée") if res.accepted else _deal_error)
+		if origin.get_ref() == _info_panel and _info_panel is MarketContracts:
+			_info_panel.proposal_completed(res.accepted,_deal_error)
+		if _info_panel is MarketContracts:
+			_open_contracts())
 
 
 func _on_contract_action(id: String) -> void:
+	if id.begins_with("market:"):
+		_close_info()
+		_open_market(id.substr(7))
+		return
+	if id == "choose_partner":
+		_open_ranking(_ranking_metric)
+		return
 	var cmd: GameCommand = null
 	var ok_text: String = ""
 	if id.begins_with("ans:"):
@@ -2355,43 +2399,8 @@ func _on_contract_action(id: String) -> void:
 		_deal_wait.erase(deal_id)
 		_deal_error = "" if res.accepted else (res.detail if not res.detail.is_empty() else _reason_text(res.reason_code))
 		_hud.toast(ok_text if res.accepted else _deal_error)
-		if _info_panel is SocietyDialog and _info_panel.title_text() == "Contrats":
+		if _info_panel is MarketContracts:
 			_open_contracts())
-
-
-## Social → fiche d'une société → Proposer un contrat : d'abord vendre ou acheter, puis la marchandise.
-func _propose_to(partner: String) -> void:
-	_contract_panel("Contrat avec %s" % partner)
-	_info_panel.action_pressed.connect(func(id: String) -> void: _pick_deal_product(id, partner))
-	_info_panel.show_sections([{"title": "Que veux-tu faire ?", "rows": [["Livraison", "à l'acceptation, puis selon la récurrence que tu choisis"]],
-		"buttons": [["seller", "Je lui vends une marchandise", UiTheme.BLUE], ["buyer", "Je lui achète une marchandise", UiTheme.BLUE]]}])
-
-
-## Nouveau contrat : choix de la marchandise, puis quantité par livraison et prix.
-func _pick_deal_product(role: String, partner: String) -> void:
-	var rs: Ruleset = DataRegistry.ruleset
-	var st: GameState = _state()
-	var sections: Array = []
-	for pr in rs.products:
-		var pid: String = str((pr as Dictionary)["id"])
-		if role == "seller" and st.stock(pid) <= 0:
-			continue
-		sections.append({"title": str((pr as Dictionary)["name"]), "rows": [["Cours", Money.format_short(MarketRules.price_cents(rs, st, SEED, pid)) + " / u."], ["En stock", str(st.stock(pid))]],
-			"buttons": [["pick:" + pid, "Choisir", UiTheme.GREEN]]})
-	if sections.is_empty():
-		_hud.toast("Aucune marchandise en stock à vendre.")
-		return
-	_contract_panel("Je vends · quoi ?" if role == "seller" else "J'achète · quoi ?")
-	_info_panel.action_pressed.connect(func(id: String) -> void:
-		var pid2: String = id.substr(5)
-		_close_info()
-		var qmax: int = mini(1000, _state().stock(pid2)) if role == "seller" else 1000
-		_show_price_dialog({"title": "Contrat · %s" % rs.product_name(pid2), "subtitle": "Quantité livrée à chaque échéance et prix à l'unité. %s" % ("Tu dois avoir la marchandise et l'énergie pour envoyer le contrat." if role == "seller" else "Tu dois avoir l'argent pour envoyer le contrat."),
-			"ref_cents": MarketRules.price_cents(rs, _state(), SEED, pid2), "qty_max": qmax}, func(unit: int, qty: int) -> void:
-				_pending_deal = {"role": role, "partner": partner, "product": pid2, "qty": qty, "unit_cents": unit}
-				_hud.show_modal("Récurrence du contrat", "Une seule livraison, ou une livraison à chaque échéance ? Si tu manques de ressources à une échéance, elle est reportée : le contrat n'est pas rompu.",
-					[["rec:once", "Ponctuel", UiTheme.BLUE], ["rec:daily", "Tous les jours", UiTheme.GREEN], ["rec:weekly", "Chaque semaine", UiTheme.GREEN], ["rec:cancel", "Annuler", UiTheme.GREY]])))
-	_info_panel.show_sections(sections)
 
 
 func _on_mission_action(id: String) -> void:
@@ -2429,26 +2438,9 @@ var _deal_wait := {}
 var _deal_error := ""
 var _sale_wait := {}
 var _sale_errors := {}
-var _pending_deal: Dictionary = {}
-
-
-func _rec_text(rec: String) -> String:
-	match rec:
-		"once": return "ponctuel (une livraison)"
-		"weekly": return "chaque semaine"
-	return "tous les jours"
 
 
 func _on_modal_choice(id: String) -> void:
-	if id.begins_with("rec:"):
-		var pending: Dictionary = _pending_deal
-		_pending_deal = {}
-		if id != "rec:cancel" and not pending.is_empty():
-			pending["recurrence"] = id.substr(4)
-			Authority.send(GameCommand.make("ProposeDeal", pending), func(res: CommandResult) -> void:
-				_hud.toast("Contrat accepté : première livraison effectuée !" if res.accepted else (res.detail if not res.detail.is_empty() else _reason_text(res.reason_code)))
-				_open_contracts())
-		return
 	if id == "reset":
 		Authority.send(GameCommand.make("ResetGame"), func(res: CommandResult) -> void:
 			if not res.accepted:
@@ -2725,7 +2717,7 @@ func _hq_bonus_text(rs: Ruleset, kind: String, lvl: int, plot_level: int) -> Str
 		"management":
 			return "+%s de production" % _bps_text(GameState.Land.bonus(rs, plot_level, kind, "production_permille_per_level", lvl))
 		"warehouse":
-			return "%d unités par produit" % GameState.Land.capacity(rs, plot_level, lvl)
+			return "+%d places dans le stock commun" % (GameState.Land.capacity(rs, plot_level, lvl) - rs.warehouse_capacity(0))
 	return "+%s de recharge · −%s d’énergie de vente" % [
 		_bps_text(GameState.Land.bonus(rs, plot_level, kind, "energy_regen_permille_per_level", lvl)),
 		_bps_text(mini(GameState.Land.bonus(rs, plot_level, kind, "sale_energy_cut_permille_per_level", lvl), 6000))]
@@ -2806,25 +2798,11 @@ func _holders_text(st: GameState, pid: String) -> String:
 
 
 ## Lignes de stock de l'entrepôt d'une entreprise : [{id, name, qty, price_text, value_text}].
-func _enterprise_stock_rows(rs: Ruleset, st: GameState, eid: int) -> Array:
-	var rows: Array = []
-	for p in rs.products:
-		var pid: String = str((p as Dictionary)["id"])
-		var q: int = StockRules.in_enterprise(st, eid, pid)
-		if q > 0:
-			rows.append({"id": pid, "name": str((p as Dictionary)["name"]), "qty": q, "price_text": Money.format_short(MarketRules.price_cents(rs, st, SEED, pid)),
-				"value_text": Money.format_short(MarketRules.sale_cents(rs, st, SEED, pid, q))})
-	return rows
-
-
-func _companies_info(st: GameState, stocks: bool) -> Dictionary:
+func _companies_info(st: GameState) -> Dictionary:
 	var rs: Ruleset = DataRegistry.ruleset
 	var ents: Array = []
 	for e in st.enterprises:
 		var ed: Dictionary = e
-		if stocks:
-			ents.append({"id": ed.id, "name": ed.name, "stock": _enterprise_stock_rows(rs, st, int(ed.id)), "capacity": StockRules.capacity(rs, st, int(ed.id))})
-			continue
 		var plots: Array = []
 		var families := {}
 		var units := {}
@@ -2861,30 +2839,76 @@ func _companies_info(st: GameState, stocks: bool) -> Dictionary:
 				"warehouse_level": int(warehouse.get("level", 0))})
 		ents.append({"id": int(ed["id"]), "name": str(ed["name"]), "family_id": str(ed["family"]), "family_name": "Multi-activités" if families.size() > 1 else rs.family_name(str(families.keys()[0] if not families.is_empty() else ed.family)), "color": _family_color(str(ed["family"])),
 			"parcel_count": plots.size(), "plots": plots})
-	if not stocks:
-		return {"cash_amount": Money.amount(st.cash()), "tokens": st.empire_tokens, "enterprises": ents}
-	var stock: Array = []
-	for p in rs.products:
-		var pd: Dictionary = p
-		var qty: int = st.stock(str(pd["id"]))
-		if qty > 0:
-			stock.append({"id": str(pd["id"]), "name": str(pd["name"]), "qty": qty, "detail": _holders_text(st, str(pd["id"])),
-				"price_text": Money.format_short(MarketRules.price_cents(rs, st, SEED, str(pd["id"]))),
-				"value_text": Money.format_short(MarketRules.sale_cents(rs, st, SEED, str(pd["id"]), qty))})
-	return {"cash_text": Money.format_short(st.cash()), "cash_amount": Money.amount(st.cash()), "enterprises": ents, "stock": stock}
+	return {"cash_amount":Money.amount(st.cash()), "tokens":st.empire_tokens, "enterprises":ents}
 
 
-func _open_inventory(eid: int = -1, product: String = "") -> void:
-	_open_panel("stocks")
-	if eid >= 0 and is_instance_valid(_panel):
-		_panel.focus_stock(eid, product)
+func _stock_info(st: GameState) -> Dictionary:
+	var rs := DataRegistry.ruleset
+	var products := []
+	var value := 0
+	var totals := StockRules.totals(st)
+	for item: Dictionary in rs.products:
+		var qty := int(totals.get(item.id, 0))
+		if qty <= 0:
+			continue
+		var price := MarketRules.price_cents(rs, st, SEED, item.id)
+		products.append({"id":item.id, "name":item.name, "category":item.category, "qty":qty, "price":price, "value":qty * price})
+		value += qty * price
+	var plots := []
+	var depots := 0
+	for id: int in st.owners:
+		var level := st.plot_level(id)
+		var warehouse := st.service_level(id, "warehouse")
+		depots += int(warehouse > 0)
+		plots.append({"id":id, "name":_parcels_by_id.get(id, {}).get("name", "Parcelle n° %d" % id),
+			"level":level, "warehouse":warehouse, "bonus":GameState.Land.factor(level) - 10000,
+			"added":StockRules.contribution(rs, st, id)})
+	plots.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
+		return a.added > b.added if a.added != b.added else a.id < b.id)
+	return {"cash":st.cash(), "tokens":st.empire_tokens, "products":products, "plots":plots,
+		"value":value, "used":StockRules.used(st), "base":rs.warehouse_capacity(0),
+		"capacity":StockRules.capacity(rs, st), "step":rs.warehouse_capacity(1) - rs.warehouse_capacity(0),
+		"depots":depots}
 
-func _open_panel(tab: String = "companies") -> void:
+
+func _open_inventory(_eid: int = -1, product: String = "") -> void:
 	var st := _state()
 	if not st.has_society():
 		_show_founding()
 		return
-	var finance := tab in ["evolution", "stocks"]
+	if not is_instance_valid(_stocks):
+		_close_all_screens(true)
+		_search_layer.hide()
+		_stocks = StockPanel.new()
+		add_child(_stocks)
+		_stocks.closed.connect(_close_stocks)
+		_stocks.sell_product.connect(_ask_price_product)
+	_stocks.refresh(_stock_info(st))
+	_stocks.focus_product(product)
+	_hud.highlight_nav("stocks")
+	_tut_flag("stock")
+
+
+func _close_stocks() -> void:
+	if not is_instance_valid(_stocks):
+		return
+	_stocks.hide()
+	_stocks.queue_free()
+	_stocks = null
+	_hud.highlight_nav()
+	_search_layer.show()
+
+
+func _open_panel(tab: String = "companies") -> void:
+	if tab == "stocks":
+		_open_inventory()
+		return
+	_close_stocks()
+	var st := _state()
+	if not st.has_society():
+		_show_founding()
+		return
+	var finance := tab in ["evolution", "transactions"]
 	if not is_instance_valid(_panel) or _panel.finance != finance:
 		_close_panel()
 		_search_layer.hide()
@@ -2892,9 +2916,6 @@ func _open_panel(tab: String = "companies") -> void:
 		add_child(_panel)
 		_panel.closed.connect(_close_panel)
 		_panel.tab_requested.connect(_open_panel)
-		_panel.inventory_requested.connect(_open_inventory)
-		_panel.sell_pressed.connect(_on_sell_pressed)
-		_panel.sell_from_pressed.connect(func(eid: int, pid: String) -> void: _open_sale_overlay(pid, eid))
 		_panel.locate_pressed.connect(func(pid: int) -> void:
 			var slot := _panel.location_slot
 			_close_panel()
@@ -2914,8 +2935,6 @@ func _open_panel(tab: String = "companies") -> void:
 			_attach_employees()
 	if tab == "companies":
 		_notifications.mark_menu_read("companies")
-	if tab == "stocks":
-		_tut_flag("stock")
 	var destination := "p:parcels" if is_instance_valid(_parcel_view) else "companies"
 	_hud.highlight_nav("finance" if finance else destination)
 	_panel.select_tab(tab)
@@ -2938,9 +2957,11 @@ func _refresh_management(st: GameState) -> void:
 		_panel.update_wallet(st.cash(), st.empire_tokens)
 	match _panel.tab:
 		"evolution":
-			_panel.report.refresh(Authority.current as RemoteAuthority, st.cash())
-		"stocks", "companies":
-			_panel.refresh(_companies_info(st, _panel.finance))
+			_panel.report.refresh(Authority.current as RemoteAuthority, st.cash(), st)
+		"transactions":
+			_panel.journal.refresh(st, Authority.current as RemoteAuthority)
+		"companies":
+			_panel.refresh(_companies_info(st))
 		"employees":
 			_emp_panel.refresh(_employees_info(st))
 
@@ -2952,9 +2973,11 @@ func _refresh_panels(st: GameState) -> void:
 		else:
 			_close_info()
 	_refresh_properties(st)
+	if is_instance_valid(_stocks):
+		_stocks.refresh(_stock_info(st))
 	_refresh_management(st)
 	_refresh_public_sheet()
-	if _info_panel is SocietyDialog and _info_panel.title_text() == "Contrats":
+	if _info_panel is MarketContracts:
 		_open_contracts()
 	if _market_panel != null and is_instance_valid(_market_panel):
 		_market_panel.refresh(_market_info(st))
@@ -3026,6 +3049,7 @@ func _market_info(st: GameState) -> Dictionary:
 				var lot_price := TradeRules.settlement(rs, total)
 				var small_price := TradeRules.settlement(rs, small)
 				offers_p.append({"product": ld.product, "listing_id": int(ld["id"]), "family": rs.product_family(str(ld["product"]), true), "price_cents": int(ld["unit_cents"]), "name": rs.product_name(str(ld["product"])), "seller": str(ld["seller_name"]), "qty": int(ld["qty"]),
+					"remaining": _hours_text(24 - st.tick % 24 if str(ld.seller) == "npc" else maxi(int(ld.get("expires", st.tick)) - st.tick, 0)), "total_cents": lot_price.debit,
 					"unit_text": Money.format_short(int(ld["unit_cents"])), "total_text": Money.format_short(lot_price.debit), "quote": _market_quote(lot_price), "small_quote": _market_quote(small_price),
 					"delta_pct": (float(ld["unit_cents"]) / float(maxi(ref, 1)) - 1.0) * 100.0, "affordable": st.cash() >= int(lot_price.debit), "left_text": _npc_left_text(st) if str(ld["seller"]) == "npc" else "Expire dans %s" % _hours_text(maxi(int(ld.get("expires", st.tick)) - st.tick, 0)),
 					"small_text": Money.format_short(small_price.debit), "small_affordable": st.cash() >= int(small_price.debit)})
@@ -3039,9 +3063,12 @@ func _market_info(st: GameState) -> Dictionary:
 				card["left_text"] = _npc_left_text(st) if str(ld["seller"]) == "npc" else "Expire dans %s" % _hours_text(maxi(int(ld.get("expires", st.tick)) - st.tick, 0))
 				card["price_text"] = Money.format_short(total)
 				card["delta_pct"] = (float(total) / float(maxi(val, 1)) - 1.0) * 100.0
-				card["affordable"] = EmployeeRules.hire_blocked(rs, st, emp, total).is_empty()
+				var blocked := EmployeeRules.hire_blocked(rs, st, emp, total)
+				card["affordable"] = blocked.is_empty()
+				card["blocked_text"] = _reason_text(blocked) if not blocked.is_empty() else ""
 				if EmployeeRules.is_manager(emp) and st.level() < rs.manager_min_level():
 					card["required_level"] = rs.manager_min_level()
+					card["blocked_text"] = "Société niv. %d requis" % rs.manager_min_level()
 				offers_e.append(card)
 		else:
 			var title: String
@@ -3052,7 +3079,7 @@ func _market_info(st: GameState) -> Dictionary:
 			else:
 				title = str((ld["employee"] as Dictionary)["name"])
 				detail = "carte employé"
-			var own := {"product": ld.get("product", ""), "listing_id": int(ld["id"]), "kind": kind, "title": title, "detail": detail, "price_text": Money.format_short(total),
+			var own := {"price_cents": int(ld.unit_cents), "qty": int(ld.qty), "total_cents": total, "name": rs.product_name(str(ld.product)) if kind == "product" else title, "product": ld.get("product", ""), "listing_id": int(ld["id"]), "kind": kind, "title": title, "detail": detail, "price_text": Money.format_short(total),
 				"hours_left": maxi(int(ld.get("expires", st.tick)) - st.tick, 0), "left_text": "Expire dans %s" % _hours_text(maxi(int(ld.get("expires", st.tick)) - st.tick, 0))}
 			if kind == "employee":
 				own.merge(_employee_card(rs, st, ld.employee))
@@ -3065,18 +3092,18 @@ func _market_info(st: GameState) -> Dictionary:
 		var qty: int = st.stock(str(pd["id"]))
 		if qty > 0:
 			var c: Dictionary = _product_cours(rs, st, str(pd["id"]))
-			stock.append({"family": rs.product_family(str(pd["id"]), true), "price_cents": int(c["price"]), "id": str(pd["id"]), "name": str(pd["name"]), "qty": qty, "detail": _holders_text(st, str(pd["id"])), "price_text": Money.format_short(int(c["price"])) + " / u.",
+			stock.append({"total_cents": qty * int(c.price), "family_name": rs.family_name(rs.product_family(str(pd.id), true)), "family": rs.product_family(str(pd["id"]), true), "price_cents": int(c["price"]), "id": str(pd["id"]), "name": str(pd["name"]), "qty": qty, "detail": _holders_text(st, str(pd["id"])), "price_text": Money.format_short(int(c["price"])) + " / u.",
 				"change_pct": float(c["change"]), "hist": c["hist"]})
 	var team: Array = []
 	for e in st.employees:
 		var card := _employee_card(rs, st, e)
 		card.sale_status = _market_sale_status(st, e)
 		team.append(card)
-	return {"cash": st.cash(), "tokens": st.empire_tokens, "offers_products": offers_p, "offers_employees": offers_e, "stock": stock, "team": team,
+	return {"used": StockRules.used(st), "capacity": StockRules.capacity(rs, st), "cash": st.cash(), "tokens": st.empire_tokens, "offers_products": offers_p, "offers_employees": offers_e, "stock": stock, "team": team,
 		"my_listings": mine, "filters": _family_filters(), "count_text": "%d/%d" % [st.employees.size(), rs.max_employees(st.level())]}
 
 
-func _open_market() -> void:
+func _open_market(mode: String = "buy") -> void:
 	_tut_flag("market")
 	var st: GameState = _state()
 	if not st.has_society():
@@ -3088,12 +3115,18 @@ func _open_market() -> void:
 	_market_panel = MarketPanel.new()
 	add_child(_market_panel)
 	_market_panel.closed.connect(_close_market)
+	_market_panel.contracts_pressed.connect(_open_contracts)
+	_market_panel.set_mode(mode)
 	_market_panel.buy_pressed.connect(func(lid: int, qty: int) -> void:
-		Authority.send(GameCommand.make("BuyListing", {"listing_id": lid, "qty": qty}), func(res: CommandResult) -> void:
+		var panel := _market_panel
+		var payload := {"listing_id": lid, "qty": qty, "expected_unit_cents": panel.confirmed_unit}
+		Authority.send(GameCommand.make("BuyListing", payload), func(res: CommandResult) -> void:
+			if is_instance_valid(panel):
+				panel.purchase_finished()
 			_hud.toast("Achat effectué !" if res.accepted else (res.detail if not res.detail.is_empty() else _reason_text(res.reason_code)))))
 	_market_panel.cancel_pressed.connect(func(lid: int) -> void: _send("CancelListing", {"listing_id": lid}, "Annonce retirée"))
 	_market_panel.relist_pressed.connect(_ask_relist)
-	_market_panel.sell_product_pressed.connect(_open_sale_overlay)
+	_market_panel.sell_product_pressed.connect(_ask_price_product)
 	_market_panel.sell_employee_pressed.connect(_ask_price_employee)
 	_market_panel.refresh(_market_info(st))
 
@@ -3118,7 +3151,7 @@ func _ask_relist(listing_id: int) -> void:
 		return
 	var is_emp: bool = str(l["kind"]) == "employee"
 	var ref: int = EmployeeRules.value_cents(rs, l["employee"]) if is_emp else int(_product_cours(rs, _state(), str(l["product"]))["price"])
-	_show_price_dialog({"title": "Nouveau prix", "subtitle": "Remise en vente pour %d h avec le prix choisi." % ListingRules.LISTING_HOURS,
+	_show_price_dialog({"title": "Nouveau prix", "confirm": "Modifier le prix", "current_cents": int(l.unit_cents), "product": l.product, "card": _employee_card(rs,_state(),l.employee) if is_emp else {}, "name": str(l.employee.name) if is_emp else rs.product_name(str(l.product)), "subtitle": "Remise en vente pour %d h avec le prix choisi." % ListingRules.LISTING_HOURS,
 		"ref_cents": ref, "qty_max": 0, "market_goods": not is_emp, "fixed_qty": int(l["qty"]), "ref_label": "Au cours" if not is_emp else "À la valeur estimée"}, func(unit: int, _q: int) -> void:
 			_send("RelistListing", {"listing_id": listing_id, "price_cents": unit}, "Annonce remise en vente !"))
 
@@ -3128,11 +3161,11 @@ func _ask_price_product(product_id: String) -> void:
 	var rs: Ruleset = DataRegistry.ruleset
 	var st: GameState = _state()
 	var qty: int = st.stock(product_id)
-	if qty <= 0:
+	if qty <= 0 or _sale_wait.has(product_id):
 		return
-	_show_price_dialog({"title": "Vendre · %s" % rs.product_name(product_id), "subtitle": "Tu as %d en stock. Fixe ton prix : les acheteurs comparent au cours." % qty,
+	_show_price_dialog({"title": "Stock et vente", "product": product_id, "name": rs.product_name(product_id), "subtitle": "%s unités disponibles" % Money.grouped(qty), "full": st.player_listing_count() >= ListingRules.MAX_PLAYER_LISTINGS,
 		"ref_cents": MarketRules.price_cents(rs, st, SEED, product_id), "qty_max": qty, "market_goods": true}, func(unit: int, q: int) -> void:
-			_send("ListProduct", {"product": product_id, "qty": q, "unit_cents": unit}, "Annonce publiée !"))
+			_submit_product(null, product_id, GameCommand.make("ListProduct", {"product": product_id, "qty": q, "unit_cents": unit}), "Annonce publiée !"))
 
 
 func _ask_price_employee(employee_id: int) -> void:
@@ -3140,7 +3173,7 @@ func _ask_price_employee(employee_id: int) -> void:
 	var e: Dictionary = _state().employee(employee_id)
 	if e.is_empty():
 		return
-	_show_price_dialog({"title": "Vendre · %s" % str(e["name"]), "subtitle": "Carte %s · estimée %s" % [str(e["rarity"]), Money.format_short(EmployeeRules.value_cents(rs, e))],
+	_show_price_dialog({"title": "Vendre un employé", "card": _employee_card(rs,_state(),e), "name": str(e.name), "full": _state().player_listing_count() >= ListingRules.MAX_PLAYER_LISTINGS, "subtitle": "Carte %s · estimée %s" % [str(e["rarity"]), Money.format_short(EmployeeRules.value_cents(rs, e))],
 		"ref_cents": EmployeeRules.value_cents(rs, e), "qty_max": 0, "ref_label": "À la valeur estimée"}, func(unit: int, _q: int) -> void:
 			_send("ListEmployee", {"employee_id": employee_id, "price_cents": unit}, "Carte mise en vente !"))
 
@@ -3156,10 +3189,6 @@ func _show_price_dialog(cfg: Dictionary, on_ok: Callable) -> void:
 	d.confirmed.connect(func(unit: int, q: int) -> void:
 		d.queue_free()
 		on_ok.call(unit, q))
-
-
-func _on_sell_pressed(product_id: String) -> void:
-	_open_sale_overlay(product_id)
 
 
 # --- Vue de la parcelle --------------------------------------------------------------------------
@@ -3270,12 +3299,12 @@ func _parcel_view_info(st: GameState, pid: int, slot: int = 0) -> Dictionary:
 			if hd.placed:
 				pads[int(hd.slot)] = {"kind": hd.kind, "name": hd.short, "level": hd.level, "building": hd.building, "ratio": hd.ratio}
 		info["hq_pads"] = pads
-		var stock_rows_local: Array = []
-		var amounts: Dictionary = st.plot_stocks.get(str(pid), {})
+		var stock_rows: Array = []
+		var amounts := StockRules.totals(st)
 		for product in amounts:
 			if int(amounts[product]) > 0:
-				stock_rows_local.append({"id": product, "name": rs.product_name(product), "qty": amounts[product]})
-		info["warehouse"] = {"capacity": StockRules.plot_capacity(rs, st, pid), "stock": stock_rows_local}
+				stock_rows.append({"id": product, "name": rs.product_name(product), "qty": amounts[product]})
+		info["warehouse"] = {"capacity":StockRules.capacity(rs, st), "used":StockRules.used(st), "stock":stock_rows}
 	var built := st.building_on(pid, slot)
 	if built.is_empty():
 		info.merge(_parcel_construction_info(rs, st, parcel))
@@ -3923,10 +3952,6 @@ func _stats_sections(rs: Ruleset, st: GameState, eid: int, pid: int, built: Dict
 			local.staff += 1
 			local.wages += wage
 	var level := st.plot_level(pid)
-	var stock := 0
-	var amounts: Dictionary = st.plot_stocks.get(str(pid), {})
-	for qty in amounts.values():
-		stock += int(qty)
 	var services := []
 	for kind: String in HQ_SHORT:
 		var service := st.service(pid, kind)
@@ -3942,7 +3967,7 @@ func _stats_sections(rs: Ruleset, st: GameState, eid: int, pid: int, built: Dict
 			["Bâtiments d’activité", "%d / %d" % [local.sites, st.available_sites(pid)]],
 			["Niveaux cumulés", str(local.levels)], ["Employés affectés", str(local.staff)],
 			["Salaires", "%s / jour" % Money.format_short(local.wages)], ["Cycles terminés", str(local.cycles)],
-			["Stock local", "%d / %d" % [stock, StockRules.plot_capacity(rs, st, pid)]]]},
+			["Places apportées au stock commun", Money.grouped(StockRules.contribution(rs, st, pid))]]},
 	]
 	if not built.is_empty():
 		var def := rs.building(str(built.type))

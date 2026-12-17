@@ -558,3 +558,14 @@ func cash_history() -> Dictionary:
 	if session_token != token or int(r.status) != 200:
 		return {"error": "Historique indisponible"}
 	return r.json
+
+
+func cash_transactions(days: int, mode: String, flow: String, cursor: Dictionary) -> Dictionary:
+	var session_token := token
+	var path := "/v1/finance/transactions?days=%d&mode=%s&flow=%s" % [days, mode, flow]
+	if not cursor.is_empty():
+		path += "&ms=%d&seq=%d" % [int(cursor.at_ms), int(cursor.seq)]
+	var r := await net.request(HTTPClient.METHOD_GET, path, null, session_token)
+	if session_token != token or int(r.status) != 200:
+		return {"error": "Journal indisponible"}
+	return r.json

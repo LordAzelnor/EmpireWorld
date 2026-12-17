@@ -1913,7 +1913,7 @@ func _sec_hq() -> void:
 	_right.add_child(lc)
 
 
-## Entrepôt : les produits en stock de l'entreprise (quantité sur la capacité par produit).
+## Le service local contribue à la réserve commune à toutes les parcelles.
 func _warehouse_stock_card() -> void:
 	var w: Dictionary = _info.get("warehouse", {})
 	var cap: int = maxi(int(w.get("capacity", 0)), 1)
@@ -1921,7 +1921,8 @@ func _warehouse_stock_card() -> void:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 8)
 	card.add_child(v)
-	v.add_child(UiTheme.label("Stock disponible sur la parcelle", 24, UiTheme.GOLD, 4))
+	v.add_child(UiTheme.label("Stock commun · %d / %d unités" % [int(w.get("used", 0)), cap], 24, UiTheme.GOLD, 4))
+	v.add_child(_bar(clampf(float(w.get("used", 0)) / cap, 0, 1), UiTheme.GREEN, 8.0))
 	v.add_child(_abtn("Ouvrir mon inventaire", "secondary", func() -> void: inventory_requested.emit("")))
 	var rows: Array = w.get("stock", [])
 	if rows.is_empty():
@@ -1936,8 +1937,7 @@ func _warehouse_stock_card() -> void:
 		head.add_child(ProductPortrait.make(str(rd.id), UiTheme.fs(38, 22)))
 		head.add_child(nm)
 		head.add_child(_abtn("Voir le stock", "secondary", func() -> void: inventory_requested.emit(str(rd.id))))
-		head.add_child(UiTheme.label("%d / %d" % [int(rd["qty"]), cap], 20, UiTheme.TEXT_SOFT, 3))
-		v.add_child(_bar(clampf(float(int(rd["qty"])) / float(cap), 0.0, 1.0), UiTheme.GREEN, 8.0))
+		head.add_child(UiTheme.label(Money.grouped(int(rd.qty)), 20, UiTheme.TEXT_SOFT, 3))
 	_right.add_child(card)
 
 

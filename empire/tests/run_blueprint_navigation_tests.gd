@@ -77,7 +77,7 @@ func check_faces(button: Button) -> void:
 
 func views() -> void:
 	var nav: Dictionary = game._hud._nav_buttons
-	check(nav.keys() == ["map", "companies", "market", "finance", "ranking"], "cinq commandes dans l’ordre")
+	check(nav.keys() == ["map", "companies", "stocks", "market", "finance", "ranking"], "six commandes dans l’ordre")
 	for button: Button in nav.values():
 		check_faces(button)
 	await snap("01-monde")

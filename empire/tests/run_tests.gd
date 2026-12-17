@@ -1108,7 +1108,7 @@ func test_hq(rs: Ruleset) -> void:
 	var b: Dictionary = a.state.building_on(pid)
 	var line: Dictionary = (b["lines"] as Array)[0]
 	line["running"] = false
-	StockRules.give(rs, a.state, "wheat", rs.warehouse_capacity(0))
+	StockRules.give(rs, a.state, "wheat", StockRules.room(rs, a.state))
 	a.advance(2)
 	check(not bool(line["running"]), "entrepôt plein : production bloquée")
 	# sauvegarde
@@ -1180,7 +1180,7 @@ func test_sales(rs: Ruleset) -> void:
 	check_eq(a.submit(GameCommand.make("StartSale", {"parcel_id": pid, "line": 0, "product": "phones", "qty": 5, "unit_cents": 15000})).reason_code, "not_sellable_here", "le supermarché ne vend pas de téléphones")
 	check_eq(a.submit(GameCommand.make("StartSale", {"parcel_id": 1, "line": 0, "product": "bread", "qty": 10, "unit_cents": 95})).reason_code, "not_sales_building", "il faut un bâtiment de vente")
 	check_eq(a.submit(GameCommand.make("StartSale", {"parcel_id": pid, "line": 0, "product": "bread", "qty": 10, "unit_cents": 999999})).reason_code, "bad_price", "prix absurde refusé")
-	StockRules.give(rs, a.state, "bread", 9000)
+	StockRules.set_total(rs, a.state, "bread", 9000)  # ancienne sauvegarde en excédent
 	check_eq(a.submit(GameCommand.make("StartSale", {"parcel_id": pid, "line": 0, "product": "bread", "qty": 5000, "unit_cents": 95})).reason_code, "storage_full", "capacité de stockage du bâtiment")
 	StockRules.set_total(rs, a.state, "bread", 300)
 	var cash0: int = a.state.cash()
@@ -1523,16 +1523,16 @@ func test_warehouses(rs: Ruleset) -> void:
 	check_eq(StockRules.default_enterprise(rs, a.state, "wheat"), ea, "blé : entreprise agricole")
 	check_eq(StockRules.default_enterprise(rs, a.state, "phones"), ea, "sans entreprise de la famille : la plus ancienne")
 	# capacité : le cycle terminé attend de la place, rien n'est perdu ; deux lignes respectent la capacité
-	var cap: int = StockRules.plot_capacity(rs, a.state, pa)
+	var cap: int = StockRules.capacity(rs, a.state)
 	(mill["lines"] as Array)[0]["queue"] = []   # le moulin ne doit pas consommer de blé pendant ce test
 	(mill["lines"] as Array)[0]["running"] = false
 	StockRules.set_total(rs, a.state, "wheat", 0)
-	StockRules.deposit(a.state, ea, "wheat", cap - 30, pa)
+	StockRules.deposit(a.state, ea, "wheat", StockRules.room(rs, a.state) - 30, pa)
 	var fline: Dictionary = (farm["lines"] as Array)[0]
 	fline["running"] = true
 	fline["acc"] = 0
 	a.advance(3)
-	check_eq(StockRules.in_plot(a.state, pa, "wheat"), cap, "entrepôt plein : la production s'arrête pile à la capacité")
+	check_eq(StockRules.used(a.state), cap, "entrepôt plein : la production s'arrête pile à la capacité")
 	check(not bool(fline["running"]), "entrepôt plein : la ligne attend de la place sans rien prélever")
 	StockRules.set_total(rs, a.state, "wheat", 0)
 	a.advance(1)
@@ -1995,7 +1995,7 @@ func test_manual_orders(rs: Ruleset) -> void:
 	var s: LocalAuthority = c[0]
 	var spid: int = c[1]
 	var sb: Dictionary = s.state.building_on(spid)
-	StockRules.give(rs, s.state, "vegetables", 100000)
+	StockRules.set_total(rs, s.state, "vegetables", 100000)  # inventaire excédentaire, les ventes restent permises
 	var vref: int = s._ref_price("vegetables")
 	var cap: int = rs.sales_storage(rs.building(str(sb["type"])), int(sb["level"]))
 	var rate: int = s.sale_rate_milli(sb, {"product": "vegetables", "unit_cents": vref})

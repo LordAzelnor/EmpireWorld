@@ -2,7 +2,7 @@
 import { atlasVersion } from './atlas.js';
 import express from 'express';
 import { attachAccountRoutes } from './account_routes.js';
-import { cashHistory } from './finance.js';
+import { cashHistory, transactions } from './finance.js';
 import { attachChat } from './chat.js';
 import { VERSION } from './version.js';
 import { HttpError, CrashSimulated } from './world.js';
@@ -63,6 +63,20 @@ export function createApp({ world, auth, config, log }) {
 
   app.get('/v1/finance', needGame, async (req, res) => {
     res.json(await cashHistory(world.pool, world.worldId, req.account.holdingId));
+  });
+
+  app.get('/v1/finance/transactions', needGame, async (req, res) => {
+    const { mode = 'all', flow = 'all' } = req.query;
+    const days = Number(req.query.days ?? 1);
+    const cursorMs = req.query.ms === undefined ? null : Number(req.query.ms);
+    const cursorSeq = req.query.seq === undefined ? null : Number(req.query.seq);
+    if (!['all','hand','auto','away'].includes(mode) || !['all','in','out'].includes(flow) ||
+        ![-1,1,5,15,30,90].includes(days) || (cursorMs === null) !== (cursorSeq === null) ||
+        (cursorMs !== null && (!Number.isSafeInteger(cursorMs) || !Number.isSafeInteger(cursorSeq)))) {
+      throw new HttpError(400, 'bad_filters', 'Filtres du journal invalides');
+    }
+    res.set('Cache-Control', 'no-store').json(await transactions(world.pool, world.worldId, req.account.holdingId,
+      { mode, flow, days, cursorMs, cursorSeq }));
   });
 
   app.get('/v1/sync', needGame, async (req, res) => {

@@ -112,6 +112,14 @@ export class World {
     this.link.close();
   }
 
+  onlineSince() {
+    const users = {};
+    for (const cl of this.clients) {
+      if (cl.holdingId) users[cl.holdingId] = Math.min(users[cl.holdingId] ?? Infinity, cl.connectedAt);
+    }
+    return users;
+  }
+
   currentTick(now = Date.now()) { return Math.max(0, Math.floor((now - this.epochMs) / this.tickMs)); }
 
   async ensureHolding(holdingId) {
@@ -130,7 +138,7 @@ export class World {
       for (let guard = 0; guard < 100000; guard++) {
         const target = this.currentTick();
         if (target <= this.tick || this.stopped) return;
-        const out = await this.link.request('advance', { target, max: 24 });
+        const out = await this.link.request('advance', { target, max: 24, epoch_ms: this.epochMs, online_since: this.onlineSince() });
         if (!out.ok) throw new Error(`avance refusée : ${out.error}`);
         if (out.to === out.from) return;
         let res;
@@ -182,7 +190,7 @@ export class World {
         if (prev.request_hash !== requestHash) throw new HttpError(409, 'command_conflict', 'ce command_id a déjà servi pour une autre commande');
         return { ...prev.result, command_id: commandId, type: prev.type, replayed: true };
       }
-      const out = await this.link.request('command', { holding_id: account.holdingId, elapsed_ms: Date.now() - this.epochMs, command: { command_id: commandId, type, payload } });
+      const out = await this.link.request('command', { online_since: this.onlineSince(), holding_id: account.holdingId, elapsed_ms: Date.now() - this.epochMs, command: { command_id: commandId, type, payload } });
       if (!out.ok) throw new HttpError(503, 'game_error', out.error || 'erreur du serveur de jeu');
       const result = out.result;
       const cmd = { accountId: account.accountId, commandId, holdingId: account.holdingId, type, requestHash, accepted: result.accepted, reason: result.reason || '', result: { accepted: result.accepted, reason: result.reason || '', detail: result.detail || '', events: result.events, tick: out.tick }, tick: out.tick };

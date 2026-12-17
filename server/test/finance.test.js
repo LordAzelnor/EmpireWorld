@@ -68,14 +68,56 @@ test('EW-005 · clôtures réelles, vente, salaire hors connexion, rejeu et fron
   }
   assert.deepEqual((await a.http('GET','/v1/finance?holding_id='+b.holdingId+'&world_id=2')).points,report.points);
   const same = new Player(other.base,a.name);
-  await same.login();
+  const sameSession = await same.login();
   assert.deepEqual((await history(same)).points,[]);
   assertOk(await same.cmd('FoundSociety',{name:'Autre',family:'agriculture'}),'fondation autre monde');
   assert.equal((await history(same)).points.length,1);
   assert.equal((await history(b)).points.length,1);
+  const book = (p, query='') => p.http('GET','/v1/finance/transactions?days=90'+query);
+  const own = await book(a);
+  const sale = own.entries.find(x => x.reason==='Vente au marché');
+  assert.equal(sale.details.gross, 1200);
+  assert.equal(sale.details.fees, 12);
+  assert.equal(sale.net, 1188);
+  assert.equal(sale.after_cents - sale.before_cents, sale.net);
+  assert.equal(own.entries.filter(x => x.reason==='Acquisition foncière').length,1);
+  assert.ok(!own.entries.some(x => x.reason==='Achat au marché'));
+  const purchase = (await book(b)).entries.find(x => x.reason==='Achat au marché');
+  assert.equal(purchase.net, -(purchase.details.gross+purchase.details.fees));
+  const outgoing = await book(a,'&flow=out');
+  assert.equal(outgoing.income, own.income);
+  assert.equal(outgoing.expenses, own.expenses);
+  assert.ok(outgoing.entries.every(x=>x.net<0));
+  const wagesTx = (await book(a,'&mode=away')).entries.find(x=>x.reason==='Salaires');
+  assert.equal(wagesTx.net, -wages.payload.total);
+  assert.ok(wagesTx.details.employees[0].name);
+  assert.equal((await book(a,'&mode=auto')).entries.filter(x=>x.seq===wagesTx.seq).length,1);
+  assert.equal((await book(same)).entries.length,1);
+  await svc.world.mutex.run(() => svc.world.reloadAll());
+  assert.deepEqual((await book(a)).entries,own.entries);
+
+  // Frontières UTC et pagination du journal, sur la société du monde isolé.
+  const midnight = Date.parse(new Date().toISOString().slice(0,10)+'T00:00:00Z');
+  await other.pool.query(`INSERT INTO cash_entries(world_id,holding_id,seq,at_ms,mode,reason,source,net,before_cents,after_cents,details)
+    SELECT 2,$1,100+i,$2::bigint-1,'auto','Vente en rayon','Recette',100,i*100,(i+1)*100,'{}' FROM generate_series(0,59) i`,[sameSession.holding_id,midnight]);
+  const yesterday = '/v1/finance/transactions?days=-1&mode=auto';
+  const page1 = await same.http('GET',yesterday);
+  assert.equal(page1.entries.length,50);
+  assert.equal(page1.income,6000);
+  assert.ok(page1.more);
+  const last = page1.entries.at(-1);
+  const page2 = await same.http('GET',yesterday+'&ms='+last.at_ms+'&seq='+last.seq);
+  assert.equal(page2.entries.length,10);
+  assert.ok(!page2.more);
+  assert.equal(page2.income,page1.income);
+  assert.equal(new Set([...page1.entries,...page2.entries].map(x=>x.seq)).size,60);
+  assert.equal((await same.http('GET','/v1/finance/transactions?days=1&mode=auto')).income,0);
+  const justOut = await same.http('GET',yesterday+'&flow=out');
+  assert.deepEqual(justOut.entries,[]);
+  assert.equal(justOut.income,page1.income);
   if (process.env.FINANCE_CAPTURE_DIR) {
     const project = fileURLToPath(new URL('../../', import.meta.url));
-    for (const size of ['844x390','640x320','1440x900']) {
+    for (const size of ['844x390','640x320','1440x810']) {
       const dir = path.join(process.env.FINANCE_CAPTURE_DIR,size);
       await mkdir(dir,{recursive:true});
       const data = await mkdtemp(path.join(tmpdir(),'empire-finance-ui-'));
@@ -83,7 +125,7 @@ test('EW-005 · clôtures réelles, vente, salaire hors connexion, rejeu et fron
         '--path',project,'--rendering-method','gl_compatibility','--resolution',size,
         '--script','empire/tests/run_finance_tests.gd','--','--server',svc.base,
         '--user',a.name,'--password','motdepasse-test','--capture-dir',dir,
-      ],{timeout:50000,env:{...process.env,XDG_DATA_HOME:data}});
+      ],{timeout:50000,env:{...process.env,XDG_DATA_HOME:data,APPDATA:data,LOCALAPPDATA:data}});
       assert.match(stdout,/0 échec/);
       t.diagnostic(stdout.split('\n').find(line => line.startsWith('EW-005')));
     }

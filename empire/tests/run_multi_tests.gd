@@ -29,6 +29,7 @@ func _initialize() -> void:
 	test_catchup_and_deadlines()
 	test_employee_market()
 	test_junior_rotation()
+	test_bilateral_contracts()
 	print("--------------------------------")
 	if _failures.is_empty():
 		print("OK : %d vérifications" % _checks)
@@ -404,3 +405,71 @@ func test_junior_rotation() -> void:
 	check_eq(next.size(), 50, "nouvelle journée : cinquante offres")
 	check_eq(_reason(_do(1, "BuyListing", {"listing_id":int(offers[1].id)})), "listing_gone", "une ancienne offre encore affichée ne peut pas être achetée")
 	check_eq(GameState.from_dict(_host.view(1)).listing(int(next[0].id)).employee.train_level, 1, "carte lisible sur le client")
+
+func test_bilateral_contracts() -> void:
+	_host = WorldHost.new(_rs, 2026)
+	for i in [1, 2, 3]:
+		_do(i, "FoundSociety", {"name":"Comptoir %d" % i, "family":"agriculture"})
+	var parcels: Array = []
+	for i in [1,2]:
+		var pid := _pick(["H","G","F","E"], "agriculture", parcels)
+		parcels.append(pid)
+		check(_ok(_do(i,"AcquireParcel",{"parcel_id":pid})), "parcelle de recette")
+		check(_ok(_do(i,"BuildBuilding",{"parcel_id":pid,"building_id":"field_wheat"})), "réserve d’énergie de recette")
+	var a: LocalAuthority = _host.engines[1]
+	var b: LocalAuthority = _host.engines[2]
+	var c: LocalAuthority = _host.engines[3]
+	for engine: LocalAuthority in [a,b,c]:
+		engine.state.society["deals"] = []
+	StockRules.give(_rs, a.state, "wheat", 70)
+	var offer := {"partner_id":2, "role":"seller", "product":"wheat", "qty":70, "unit_cents":95, "recurrence":"once"}
+	var initial_a := a.state.cash()
+	var initial_b := b.state.cash()
+	var sent := _do(1, "ProposeDeal", offer)
+	check(_ok(sent) and sent.rows.size() == 2, "proposition persistée par paire")
+	var da: Dictionary = a._deals().back()
+	var db: Dictionary = b._deals().back()
+	check_eq(da.peer_id, 2, "cible stable")
+	check_eq(db.peer_id, 1, "expéditeur stable")
+	check_eq(a.state.cash(), initial_a, "envoi sans débit")
+	check_eq(a.state.stock("wheat"), 70, "envoi sans réservation")
+	check(not _ok(_do(1, "AnswerDeal", {"id":da.id, "accept":true})), "expéditeur ne peut accepter")
+	check(not _ok(_do(3, "AnswerDeal", {"id":db.id, "accept":true})), "tiers ne peut accepter")
+	var reloaded := WorldHost.new(_rs, 2026)
+	for hid in _host.holding_ids():
+		reloaded.load_holding(HoldingCodec.to_rows(hid, _host.engines[hid].state))
+	_host = reloaded
+	a = _host.engines[1]
+	b = _host.engines[2]
+	b.state.society.cash = 0
+	check(_do(2, "AnswerDeal", {"id":db.id, "accept":true}).rows.is_empty(), "refus initial atomique sans écritures")
+	b.state.society.cash = initial_b
+	var accepted := _do(2, "AnswerDeal", {"id":db.id,"accept":true})
+	check(_ok(accepted), "acceptation après reconnexion · " + _reason(accepted))
+	check_eq(a.state.cash(), initial_a + 6650, "net reçu exact")
+	check_eq(b.state.cash(), initial_b - 6650, "net payé exact")
+	check_eq(a.state.stock("wheat"), 0, "sortie vendeur")
+	check_eq(b.state.stock("wheat"), 70, "entrée acheteur")
+	check_eq(a._deal(da.id).end_reason, "done", "ponctuel terminé")
+	check(not _ok(_do(2, "AnswerDeal", {"id":db.id,"accept":true})), "double validation refusée")
+	offer.role = "buyer"
+	offer.recurrence = "daily"
+	check(_ok(_do(1, "ProposeDeal",offer)), "proposition d'achat")
+	da = a._deals().back()
+	db = b._deals().back()
+	check(_ok(_do(2,"AnswerDeal",{"id":db.id,"accept":true})), "contrat d'achat accepté")
+	check_eq(a.state.stock("wheat"),70,"livraison inverse")
+	var before := int(da.balance)
+	var advanced := _host.advance_to(int(da.next))
+	_host.confirm(int(advanced.token))
+	check_eq(da.fails, 1, "échéance impossible reportée")
+	check_eq(db.next, da.next, "date identique chez les deux sociétés")
+	check_eq(int(da.balance), before, "report sans débit")
+	check_eq(_events(advanced,"DealDelivered",1).size(),0,"aucune livraison au report")
+	check(_ok(_do(1,"CancelDeal",{"id":da.id})), "résiliation")
+	check_eq(b._deal(db.id).get("end_reason", ""), "resigned", "résiliation visible chez le partenaire")
+	check(_ok(_do(1,"ProposeDeal",offer)), "seconde proposition")
+	da = a._deals().back()
+	db = b._deals().back()
+	check(_ok(_do(2,"AnswerDeal",{"id":db.id,"accept":false})), "refus explicite")
+	check_eq(da.end_reason, "refused", "refus persistant chez l'expéditeur")

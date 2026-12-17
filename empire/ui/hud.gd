@@ -16,9 +16,10 @@ signal properties_pressed()
 signal parcel_filter_changed(hidden: Dictionary)   # états de parcelles masqués (« owned », « buyable », « auction », « locked »)
 
 const NAV: Array = [
-	["map", "Monde", UiIcon.Kind.MAP, "#3d9bff"],
+	["map", "Monde", UiIcon.Kind.GLOBE, "#3d9bff"],
 	["companies", "Parcelles", UiIcon.Kind.PIN, "#3d9bff"],
-	["market", "Marché", UiIcon.Kind.COINS, "#4cd137"],
+	["stocks", "Stocks", UiIcon.Kind.STOCK, "#e5c785"],
+	["market", "Marché", UiIcon.Kind.SHOP, "#4cd137"],
 	["finance", "Finance", UiIcon.Kind.CHART, "#a55eea"],
 	["ranking", "Social", UiIcon.Kind.TROPHY, "#ffd32a"],
 ]
@@ -72,6 +73,7 @@ var _compact: bool = false
 
 
 func _ready() -> void:
+	add_to_group("world_navigation")
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_build_top_bar()
@@ -367,6 +369,7 @@ func show_parcel(info: Dictionary) -> void:
 	close.custom_minimum_size = Vector2(UiTheme.min_target(1.0 / k if _compact else 1.0), UiTheme.min_target(1.0 / k if _compact else 1.0))
 	UiTheme.atlas_button(close, "secondary", close.custom_minimum_size.y, _s(14 if _compact else 22))
 	close.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	close.set_meta("tut", "parcel_preview_close")
 	close.pressed.connect(hide_card)
 	close.visible = not _compact   # écran compact : on referme par la carte, le menu ou Retour
 	top.add_child(close)
@@ -999,10 +1002,16 @@ func set_nav(items: Array, active: String = "") -> void:
 		for spec in items:
 			var tw: float = UiTheme.bold_font().get_string_size(str((spec as Array)[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, UiTheme.fs(18, 9)).x
 			nav_w = maxf(nav_w, tw + 28.0)
+	if not _parcel_mode:
+		var safe_width := size.x / maxf(px, .001)
+		nav_w = (safe_width - 16) * (.16 if UiTheme.narrow_layout() else .12) * px
+		_nav_row.add_theme_constant_override("separation", 0)
 	for spec in items:
 		var id: String = str((spec as Array)[0])
 		var b := Button.new()
 		b.custom_minimum_size = Vector2(nav_w, (53 if UiTheme.narrow_layout() else clampf(UiTheme.window_size().y * 0.082, 64, 84)) * px)
+		if not _parcel_mode:
+			b.custom_minimum_size.y = (54 if UiTheme.narrow_layout() else clampf(UiTheme.window_size().y * .085, 56, 90)) * px
 		UiTheme.style_button(b, UiTheme.NAVY_LIGHT)
 		_nav_face(b, id == _base_nav)
 		var col := BoxContainer.new()
@@ -1013,7 +1022,7 @@ func set_nav(items: Array, active: String = "") -> void:
 		col.add_theme_constant_override("separation", 2)
 		col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var icon: Control
-		if NAV_ART.has(id):
+		if _parcel_mode and NAV_ART.has(id):
 			var illustration := TextureRect.new()
 			illustration.texture = nav_texture(id)
 			illustration.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -1026,6 +1035,10 @@ func set_nav(items: Array, active: String = "") -> void:
 			if landscape and id in ["p:upgrade", "p:zone", "p:build"]:
 				kind = UiIcon.Kind.PICKAXE
 			icon = UiIcon.make(kind, UiTheme.sp(18) if landscape else UiTheme.fs(36,22))
+		if not _parcel_mode:
+			icon.custom_minimum_size = Vector2.ONE * (19 if UiTheme.narrow_layout() else clampf(UiTheme.window_size().x*.016, 21, 28)) * px
+		icon.name = "NavigationIcon"
+		icon.modulate = ScreenModal.GOLD if not _parcel_mode and id == _base_nav else Color.WHITE
 		icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		col.add_child(icon)
 		var name_label: Label = UiTheme.label(str((spec as Array)[1]), UiTheme.fs(18,9), UiTheme.A_ACTION if id == _base_nav else UiTheme.A_TEXT, 4)
@@ -1034,6 +1047,12 @@ func set_nav(items: Array, active: String = "") -> void:
 		if landscape:
 			name_label.add_theme_font_size_override("font_size", UiTheme.sp(12))
 			name_label.add_theme_constant_override("outline_size", 0)
+		if not _parcel_mode:
+			name_label.add_theme_font_override("font", ScreenModal.POPPINS_MEDIUM)
+			name_label.add_theme_font_size_override("font_size", roundi(px * (11 if UiTheme.narrow_layout() else clampf(UiTheme.window_size().x*.0096, 13, 17))))
+			name_label.add_theme_constant_override("outline_size", 0)
+			col.offset_top = 0
+			col.offset_bottom = 0
 		col.add_child(name_label)
 		b.accessibility_name = name_label.text
 		b.add_child(col)
@@ -1049,6 +1068,9 @@ func highlight_nav(id: String = "") -> void:
 	for key: String in _nav_buttons:
 		var button: Button = _nav_buttons[key]
 		_nav_face(button, key == active)
+		var icon := button.find_child("NavigationIcon", true, false) as Control
+		if not _parcel_mode and icon:
+			icon.modulate = ScreenModal.GOLD if key == active else Color.WHITE
 		var caption := button.find_child("Caption", true, false) as Label
 		caption.add_theme_color_override("font_color", UiTheme.A_ACTION if key == active else UiTheme.A_TEXT)
 
@@ -1409,6 +1431,7 @@ func _header(title: String, color: Color, icon: Control) -> PanelContainer:
 	t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	row.add_child(t)
 	var close: Button = _icon_button(UiIcon.Kind.CLOSE, UiTheme.RED, 50, 28)
+	close.set_meta("tut", "parcel_preview_close")
 	close.pressed.connect(hide_card)
 	row.add_child(close)
 	p.add_child(row)

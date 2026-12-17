@@ -55,14 +55,13 @@ func _exceptional_history(panel: CompaniesPanel) -> void:
 	await settle()
 	check(report.chart.high == report.chart.low and report._variation.text == Money.format_short(-83, "d."), "série plate et ouverture supérieure au maximum tracé")
 	var bounds := panel.get_global_rect()
-	for target: Control in [report._peak, report._variation, report._balance, report._detail, panel._cash_label, panel._token_label, panel._tabs.stocks, report._periods.get_child(3)]:
+	for target: Control in [report._peak, report._variation, report._balance, report._detail, panel._cash_label, panel._token_label, panel._tabs.transactions, report._periods.get_child(3)]:
 		check(bounds.encloses(target.get_global_rect()), "grand montant contenu dans l’écran · " + str(target.name))
 	await _pick(report.chart, 0)
 	stub.dispose()
 
 
 func _initialize() -> void:
-	UiTheme.preview_phone = root.size.y <= 500
 	_run.call_deferred()
 
 func _run() -> void:
@@ -77,7 +76,7 @@ func _run() -> void:
 		await process_frame
 	await settle()
 	var nav: Dictionary = game._hud._nav_buttons
-	check(nav.keys() == ["map","companies","market","finance","ranking"], "cinq commandes")
+	check(nav.keys() == ["map","companies","stocks","market","finance","ranking"], "six commandes")
 	await snap("01-navigation")
 	await press(nav.finance)
 	var panel: CompaniesPanel = game._panel
@@ -91,7 +90,9 @@ func _run() -> void:
 	check(panel._cash_label.text == Money.amount(game._state().cash()) and panel._token_label.text == Money.grouped(game._state().empire_tokens), "monnaies du compte")
 	check(report.chart.chosen == 4, "sélection initiale de la dernière clôture")
 	await _pick(report.chart, 0)
-	await snap("finance-5j")
+	if root.size == Vector2i(1440,810):
+		check(not panel.shell.phone, "deux colonnes sur PC")
+	await snap("17_Evolution")
 	for i in 4:
 		await press(report._periods.get_child(i))
 		var n: int = [5,15,30,90][i]
@@ -103,7 +104,7 @@ func _run() -> void:
 			peak = maxi(peak, int(point.cents))
 		var delta := int(report._points.back().cents) - int(report._points.front().opening_cents)
 		var variation := ("+" if delta > 0 else "") + Money.format_short(delta, "d.")
-		check(report._period_label.text == "Variation (%d j)" % n and report._variation.text == variation, "variation sur l’ouverture, %d jours" % n)
+		check(report._period_label.tooltip_text == "Variation (%d j)" % n and report._variation.text == variation, "variation sur l’ouverture, %d jours" % n)
 		check(report._peak.text == Money.format_short(peak, "d.") and report._balance.text == Money.format_short(game._state().cash(), "d."), "maximum des clôtures et solde")
 		if n == 90:
 			check(delta < 0, "variation négative sur le monde de recette")
@@ -114,8 +115,17 @@ func _run() -> void:
 	await press(report.chart)
 	check(report.chart.chosen >= 0 and report.chart.chosen < 29, "toucher un point historique")
 	await snap("02-finance")
-	await press(panel._tabs.stocks)
-	check(panel.tab == "stocks" and panel == game._panel, "inventaire dans Finance")
+	await press(panel._tabs.transactions)
+	check(panel.tab == "transactions" and panel == game._panel, "journal dans Finance")
+	while panel.journal._loading:
+		await process_frame
+	await snap("18_Transactions")
+	var payroll := panel.journal.entries.filter(func(tx: Dictionary) -> bool: return tx.reason == "Salaires")
+	check(not payroll.is_empty(), "paie disponible dans le journal")
+	if not payroll.is_empty():
+		await press(panel.journal._buttons[int(payroll[0].seq)])
+		await snap("19_Salaires")
+		panel.journal.close_detail()
 	var chosen := report.chart.chosen
 	await press(panel._tabs.evolution)
 	check(panel.report == report and report.chart.chosen == chosen and report.period == 30, "retour au rapport et à sa sélection")
@@ -140,10 +150,12 @@ func _run() -> void:
 	check(not buttons.is_empty(), "recherche de blé dans un entrepôt")
 	if not buttons.is_empty():
 		await press(buttons[0])
-		var eid: int = game._state().enterprises[0].id
-		check(game._panel.tab == "stocks" and game._panel._focus == {"eid":eid,"product":"wheat"}, "entreprise et produit sélectionnés")
-		var row: Control = game._panel.find_child("stock_%d_wheat" % eid,true,false)
-		await press(row.find_children("*","Button",true,false)[0])
-		check(game._sell_from_eid == eid and is_instance_valid(game._sale_overlay), "action de vente sur le stock sélectionné")
+		check(is_instance_valid(game._stocks) and game._stocks.is_visible_in_tree(), "inventaire depuis la recherche")
+		var sale_buttons: Array = game._stocks.find_children("*","Button",true,false).filter(func(b: Button) -> bool: return b.is_visible_in_tree() and b.text.begins_with("Vendre"))
+		check(not sale_buttons.is_empty(), "vente du produit de la recherche")
+		if not sale_buttons.is_empty():
+			await press(sale_buttons[0])
+			check(is_instance_valid(game._price_dialog) and game._price_dialog.is_visible_in_tree(), "formulaire partagé de vente sur le stock sélectionné")
+
 	print("EW-005 · EW-033 ", root.size, " · ", errors, " échec(s)")
 	quit(0 if errors == 0 else 1)

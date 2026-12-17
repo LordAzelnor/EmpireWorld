@@ -7,6 +7,8 @@ const SCRIM_COLOR := Color("#07101bd9")
 const BlueprintPaper := preload("res://empire/ui/blueprint_paper.gd")
 
 var blueprint_border := false
+## Les grandes fenêtres économiques du Monde laissent la navigation bureau accessible.
+var restrict_to_backdrop := false
 var panel: Control:
 	set(value):
 		panel = value
@@ -44,6 +46,8 @@ func _is_top() -> bool:
 
 
 func _outside(point: Vector2) -> bool:
+	if restrict_to_backdrop and not Rect2(Vector2.ZERO, size).has_point(get_global_transform_with_canvas().affine_inverse() * point):
+		return false
 	return not Rect2(Vector2.ZERO, panel.size).has_point(panel.get_global_transform_with_canvas().affine_inverse() * point)
 
 

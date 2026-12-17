@@ -35,26 +35,13 @@ static func date_fr(day: String, year: bool = true) -> String:
 
 
 func _area() -> Rect2:
-	var font := ScreenModal.POPPINS
-	var label_width := maxf(font.get_string_size(Money.amount(low), HORIZONTAL_ALIGNMENT_LEFT, -1, AXIS_SIZE).x,
-		font.get_string_size(Money.amount(high), HORIZONTAL_ALIGNMENT_LEFT, -1, AXIS_SIZE).x)
-	var left := maxf(0.13 * size.x, label_width + 12 * S.D)
-	var top := maxf(6 * S.D, size.y * 0.15)
-	var bottom := maxf(20 * S.D, size.y * 0.25)
-	return Rect2(left, top, maxf(1, size.x - left - 0.045 * size.x), maxf(1, size.y - top - bottom))
+	return Rect2(2*S.D, 11*S.D, maxf(1, size.x-4*S.D), maxf(1, size.y-33*S.D))
 
 
 func _point(i: int, area: Rect2) -> Vector2:
 	var x := 0.5 if points.size() == 1 else float(i) / float(points.size() - 1)
 	var y := 0.5 if high == low else float(int(points[i].cents) - low) / float(high - low)
 	return area.position + Vector2(x, 1.0 - y) * area.size
-
-
-func _guide(cents: int, y: float, area: Rect2) -> void:
-	var start := Vector2(area.position.x - 7 * S.D, y)
-	draw_dashed_line(start, Vector2(area.end.x + 5 * S.D, y), ScreenModal.LINE, S.D, 3 * S.D)
-	draw_string(ScreenModal.POPPINS, Vector2(0, y + AXIS_SIZE * 0.35), Money.amount(cents),
-		HORIZONTAL_ALIGNMENT_RIGHT, start.x - 10 * S.D, AXIS_SIZE, ScreenModal.SOFT)
 
 
 func _draw() -> void:
@@ -64,16 +51,9 @@ func _draw() -> void:
 	var vertices := PackedVector2Array()
 	for i in points.size():
 		vertices.append(_point(i, area))
-	if low == high:
-		_guide(low, area.get_center().y, area)
-	else:
-		_guide(high, area.position.y, area)
-		@warning_ignore("integer_division")
-		var mid := low + (high - low) / 2
-		if mid > low:
-			var y := area.end.y - area.size.y * float(mid - low) / float(high - low)
-			_guide(mid, y, area)
-		_guide(low, area.end.y, area)
+	for guide in 4:
+		var y := area.position.y + area.size.y * guide / 4
+		draw_dashed_line(Vector2(area.position.x,y), Vector2(area.end.x,y), ScreenModal.LINE, S.D, 3*S.D)
 	if vertices.size() > 1:
 		# Chaque bande partage ses sommets et son opacité avec la suivante.
 		var floor_y := area.end.y + S.D
@@ -95,15 +75,11 @@ func _draw() -> void:
 	if chosen >= 0:
 		draw_circle(vertices[chosen], 5.5 * S.D, ScreenModal.CARD, true, -1, true)
 		draw_circle(vertices[chosen], 4 * S.D, ScreenModal.GOLD, true, -1, true)
-	var stride := maxi(1, ceili(55 * S.D / maxf(1, spacing)))
-	var last := points.size() - 1
-	for i in points.size():
-		if i != 0 and i != last and (i % stride != 0 or last - i < stride):
-			continue
-		var date := date_fr(str(points[i].day), false)
-		var width := ScreenModal.POPPINS.get_string_size(date, HORIZONTAL_ALIGNMENT_LEFT, -1, AXIS_SIZE).x
-		draw_string(ScreenModal.POPPINS, Vector2(clampf(vertices[i].x - width / 2, 0, size.x - width), area.end.y + 20 * S.D),
-			date, HORIZONTAL_ALIGNMENT_LEFT, -1, AXIS_SIZE, ScreenModal.SOFT)
+	var baseline := area.end.y + 18*S.D
+	draw_string(ScreenModal.POPPINS, Vector2(area.position.x,baseline), date_fr(str(points[0].day)),
+		HORIZONTAL_ALIGNMENT_LEFT, -1, AXIS_SIZE, ScreenModal.SOFT)
+	draw_string(ScreenModal.POPPINS, Vector2(area.position.x,baseline), date_fr(str(points.back().day)),
+		HORIZONTAL_ALIGNMENT_RIGHT, area.size.x, AXIS_SIZE, ScreenModal.SOFT)
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -122,5 +98,4 @@ func _gui_input(event: InputEvent) -> void:
 	else:
 		return
 	accept_event()
-	if index != chosen:
-		selected.emit(index)
+	selected.emit(index)
