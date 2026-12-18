@@ -43,7 +43,7 @@ static func _back(caption: String, cb: Callable) -> Button:
 	b.custom_minimum_size.y = (35 if V.compact() else 40)*D
 	return b
 
-static func draw(parent: Control, profile: Dictionary, idx: int, full: bool, go: Callable) -> ScrollContainer:
+static func draw(parent: Control, profile: Dictionary, idx: int, full: bool, go: Callable, auction := Callable()) -> ScrollContainer:
 	var mobile := V.compact()
 	var plots: Array = profile.land
 	var p: Dictionary = plots[idx]
@@ -51,6 +51,8 @@ static func draw(parent: Control, profile: Dictionary, idx: int, full: bool, go:
 	parent.add_child(bar)
 	bar.add_child(_back("Parcelles" if full else "Profil",go.bind(int(p.id) if full else -1,false)))
 	bar.add_child(_text(("Visite · " if full else "Parcelles de ") + str(profile.title),14,19,M.TEXT,M.POPPINS_SEMI))
+	if auction.is_valid() and p.get("sale_id","") != "":
+		bar.add_child(S.button("Aux enchères",auction.bind("auction:" + str(p.sale_id)),"gold"))
 	if full:
 		bar.add_child(V.text("Lecture seule",11,13,M.GOLD))
 	else:

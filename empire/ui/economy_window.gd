@@ -146,15 +146,18 @@ func select_tab(key: String) -> void:
 	for id: String in tabs:
 		var b: Button = tabs[id]
 		var chosen := id == key
-		if id in ["buy","sell","contracts"]:
-			var with_icon := not phone and UiTheme.window_size().x >= 1190
+		if id in ["buy","sell","contracts","auctions"]:
+			var with_icon := not tabs.has("auctions") and not phone and UiTheme.window_size().x >= 1190
 			var asset := {"buy":"market","sell":"coin","contracts":"contract"}
 			b.icon = load("res://empire/atlas/pictogrammes/%s.svg" % asset[id]) if with_icon else null
 			b.add_theme_constant_override("icon_max_width", roundi(font_px * 1.24 * S.D))
 			b.add_theme_constant_override("h_separation", 6 * S.D)
+		var inset := (8 if id in ["buy","sell","contracts"] else 10) if phone else 14
+		if tabs.has("auctions"):
+			inset = (6 if tiny else 8) if phone else 10
 		for state: String in ["normal", "hover", "pressed"]:
 			var fill := Color("#324156") if chosen else Color.TRANSPARENT
-			var face := S.box(fill.lightened(.07) if state == "hover" else fill, Color.TRANSPARENT, 6, (8 if id in ["buy","sell","contracts"] else 10) if phone else 14)
+			var face := S.box(fill.lightened(.07) if state == "hover" else fill, Color.TRANSPARENT, 6, inset)
 			if chosen:
 				face.border_color = GOLD
 				face.border_width_bottom = 3 * S.D
@@ -217,6 +220,9 @@ func _layout() -> void:
 		label.add_theme_font_size_override("font_size", roundi(font_px * .95 * S.D))
 		label.get_parent().get_parent().custom_minimum_size.y = maxf(34, screen.y * .0435) * S.D
 	_tokens_label.get_parent().get_parent().visible = not tiny
+	if tabs.has("auctions"):
+		_cash_label.get_parent().get_parent().visible = not tiny
+		_icon_box.visible = not tiny
 	_close.custom_minimum_size = Vector2(40 if phone else clampf(screen.x * .038, 39, 52), 37 if phone else clampf(screen.y * .0435, 34, 44)) * S.D
 	for side in ["left","right","top","bottom"]:
 		_body_margin.add_theme_constant_override("margin_" + side, (gap if side == "top" else ((4 if phone else 0) if side == "bottom" else padding)) * S.D)

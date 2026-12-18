@@ -186,6 +186,15 @@ export class World {
           throw new HttpError(400, 'bad_payload', 'Le devis doit contenir des montants et identifiants entiers valides.');
       }
     }
+    if (['PublishParcelSale', 'WithdrawParcelSale', 'BidParcelSale'].includes(type)) {
+      const fields = type === 'PublishParcelSale' ? ['parcel_id', 'price_cents'] : ['parcel_id', 'version'];
+      if (type === 'BidParcelSale') fields.push('bid_cents', 'rank', 'last_bid_cents', 'minimum_cents', 'duty_cents');
+      if (fields.some(k => !Number.isSafeInteger(payload[k]) || payload[k] < 0) ||
+          (type === 'PublishParcelSale'
+            ? payload.confirmed !== true || typeof payload.quote !== 'string' || !/^[a-f0-9]{64}$/.test(payload.quote)
+            : typeof payload.sale_id !== 'string' || !/^\d{1,16}-\d{1,16}$/.test(payload.sale_id)))
+        throw new HttpError(400, 'bad_payload', 'Devis de vente invalide.');
+    }
     if (type === 'RenameSociety') companyName(payload.name);
     const requestHash = crypto.createHash('sha256').update(canonical({ type, payload })).digest('hex');
     this.checkRate(account.accountId);
@@ -207,7 +216,7 @@ export class World {
       const cmd = { accountId: account.accountId, commandId, holdingId: account.holdingId, type, requestHash, accepted: result.accepted, reason: result.reason || '', result: { accepted: result.accepted, reason: result.reason || '', detail: result.detail || '', events: result.events, tick: out.tick }, tick: out.tick };
       let res;
       try {
-        res = await commitBatch(this.pool, { worldId: this.worldId, rows: out.rows, versions: this.versions, events: out.events, deadlines: out.deadlines, tick: out.tick, command: cmd, trade: out.trade, hooks: this.hooks });
+        res = await commitBatch(this.pool, { worldId: this.worldId, rows: out.rows, versions: this.versions, events: out.events, deadlines: out.deadlines, tick: out.tick, command: cmd, quote: payload, trade: out.trade, hooks: this.hooks });
       } catch (e) {
         await this.link.request('revert', { token: out.token });
         if (e instanceof GuardFailed) {
@@ -279,6 +288,13 @@ export class World {
     const w = (await this.pool.query('SELECT event_seq, last_tick FROM worlds WHERE id=$1', [this.worldId])).rows[0];
     const rows = after >= 0 && after <= w.event_seq ? await eventsAfter(this.pool, this.worldId, account.holdingId, after) : null;
     const reset = rows === null || rows.length > 1000;
+    // Les alertes privées manquées restent accessibles même si le journal
+    // dépasse la fenêtre de rejeu ou si la première connexion part de -1.
+    if (reset || after < 0 || rows.length > 30) {
+      const notices = await this.pool.query(`SELECT payload FROM events WHERE world_id=$1 AND holding_id=$2
+        AND kind='ParcelAuctionNotice' ORDER BY seq DESC LIMIT 50`, [this.worldId, account.holdingId]);
+      if (notices.rowCount) view.state.auction_notices = notices.rows.reverse().map(e => e.payload);
+    }
     return {
       cursor: w.event_seq, tick: w.last_tick, ...this.clock(),
       reset, events: reset ? [] : rows.map((r) => ({ seq: r.seq, type: r.kind, payload: r.payload, tick: r.tick, public: r.holding_id === null })),

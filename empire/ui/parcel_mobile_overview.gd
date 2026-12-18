@@ -350,7 +350,12 @@ func refresh(info: Dictionary, line: Dictionary, state_text: String) -> void:
 	_progress.hide()
 	product_id = ""
 	var icon := UiIcon.Kind.COINS
-	if not info.owned:
+	if info.get("sale_id","") != "":
+		_title.text = "Aux enchères"
+		_action = "auction"
+		_status.text = str(info.sale_price)
+		icon = UiIcon.Kind.HAMMER
+	elif not info.owned:
 		_title.text = info.price_text
 		_action = str(info.action)
 		_status.text = {"acquire":"Acheter la parcelle", "bid":"Enchérir"}.get(_action, info.blocked_text)

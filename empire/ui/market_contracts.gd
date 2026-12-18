@@ -25,7 +25,7 @@ var _form_hint: Label
 func _init() -> void:
 	super("", false)
 	add_child(shell)
-	shell.setup("Marché","market",{"buy":"Acheter","sell":"Vendre","contracts":"Contrats"})
+	shell.setup("Marché","market",{"buy":"Acheter","sell":"Vendre","auctions":"Enchères","contracts":"Contrats"})
 	shell.select_tab("contracts")
 	shell.tab_requested.connect(func(key: String) -> void:
 		if key != "contracts":

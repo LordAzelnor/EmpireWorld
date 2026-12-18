@@ -16,6 +16,10 @@ signal sell_employee_pressed(employee_id: int)
 signal cancel_pressed(listing_id: int)
 signal relist_pressed(listing_id: int)
 
+const Auctions = preload("res://empire/ui/auction_market.gd")
+signal auction_requested(kind: String, payload: Dictionary)
+var auctions: Auctions
+var regular: Control
 var mode := "buy"
 var tab := "products"
 var filter := ""
@@ -49,7 +53,7 @@ func _init() -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	shell = EconomyWindow.new()
 	add_child(shell)
-	shell.setup("Marché","market",{"buy":"Acheter","sell":"Vendre","contracts":"Contrats"})
+	shell.setup("Marché","market",{"buy":"Acheter","sell":"Vendre","auctions":"Enchères","contracts":"Contrats"})
 	shell.closed.connect(closed.emit)
 	shell.tab_requested.connect(func(key: String) -> void:
 		if key == "contracts":
@@ -99,11 +103,17 @@ func _build() -> void:
 	var body := S.col(0)
 	body.size_flags_vertical = SIZE_EXPAND_FILL
 	_stack.add_child(body)
+	regular = body
+	auctions = Auctions.new()
+	_stack.add_child(auctions)
+	auctions.visible = mode == "auctions"
+	auctions.setup(self,shell)
+	auctions.requested.connect(auction_requested.emit)
 	for key: String in _header_buttons:
 		var b: Button = _header_buttons[key]
-		b.icon = null if _mobile else UiIcon.atlas_texture({"buy":UiIcon.Kind.SHOP,"sell":UiIcon.Kind.COINS,"contracts":UiIcon.Kind.MAIL}[key])
+		b.icon = null
 		b.add_theme_constant_override("icon_max_width",16*D)
-		b.custom_minimum_size.x = 0 if _mobile else 106*D
+		b.custom_minimum_size.x = 0
 	var nav := S.row(_size(10,5))
 	nav.custom_minimum_size.y = _size(31,36) * D
 	body.add_child(nav)
@@ -191,6 +201,8 @@ func update_wallet(cash: int, tokens: int) -> void:
 
 func set_mode(id: String) -> void:
 	mode = id
+	if is_instance_valid(auctions):
+		auctions._stamp = ""
 	set_tab("products")
 
 func set_tab(id: String) -> void:
@@ -229,6 +241,12 @@ func _skin_tab(b: Button, active: bool) -> void:
 func _render(reset := false) -> void:
 	update_wallet(int(_info.get("cash",0)),int(_info.get("tokens",0)))
 	shell.select_tab(mode)
+	shell._body_margin.add_theme_constant_override("margin_bottom",(shell.gap if mode == "auctions" else (4 if shell.phone else 0))*D)
+	regular.visible = mode != "auctions"
+	auctions.visible = not regular.visible
+	if auctions.visible:
+		auctions.refresh(_info.get("auction_data",{}))
+		return
 	for key: String in _tabs:
 		_skin_tab(_tabs[key], key == tab)
 	_tabs.listings.visible = mode == "sell"
@@ -493,6 +511,8 @@ func purchase_finished() -> void:
 	_busy = false
 
 func close_dialog() -> bool:
+	if mode == "auctions" and is_instance_valid(auctions) and auctions.back():
+		return true
 	if not is_instance_valid(_dialog):
 		return false
 	_dialog.queue_free()

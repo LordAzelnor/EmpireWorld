@@ -47,7 +47,7 @@ static func world_entry(rs: Ruleset, state: GameState, holding_id: int, stock_va
 static func player_entry(rs: Ruleset, state: GameState, stock_value: int) -> Dictionary:
 	return {"id": 0, "name": str(state.society.get("name", "Moi")), "is_player": true, "simulated": false, "level": state.level(),
 		"enterprise_value": enterprise_value(rs, state), "sales_total": int(state.society.get("sales_total", 0)),
-		"wealth": state.cash() + stock_value, "enterprises": state.enterprises.size(), "parcels": state.owned_count()}
+		"wealth": state.cash() + state.auction_reserve() + stock_value, "enterprises": state.enterprises.size(), "parcels": state.owned_count()}
 
 
 ## Sociétés simulées : valeurs déterministes (graine du monde) qui progressent avec le temps de jeu.

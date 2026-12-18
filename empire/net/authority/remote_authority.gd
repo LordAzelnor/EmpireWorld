@@ -36,6 +36,7 @@ var account: Dictionary = {}
 var profiles: Dictionary = {}
 var _profile_revision := 0
 var _form_active := false
+var auction_notices: Array = []
 var holding_id: int = 0
 var status: String = "offline"
 var world_seed: int = 2026
@@ -421,6 +422,8 @@ func _apply_update(msg: Dictionary, emit_events: bool) -> void:
 	var before: int = JSON.stringify(_snapshot).hash()
 	var previous_tokens := maxi(0, int(_snapshot.get("empire_tokens", 0)))
 	_snapshot = msg["state"]
+	if _snapshot.has("auction_notices") or int(_snapshot.get("holding_id",holding_id)) != holding_id:
+		auction_notices = _snapshot.get("auction_notices",[])
 	if _rs != null and _rs.published != _snapshot.get("published",[]):
 		WorldContent.apply(_rs,_snapshot.get("published",[]),true)
 	holding_id = int(_snapshot.get("holding_id", holding_id))

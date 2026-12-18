@@ -415,7 +415,7 @@ func _service_shortcut(kind: String) -> void:
 func _mobile_action(id: String) -> void:
 	match id:
 		"acquire": purchase_requested.emit(int(_info.id), int(_info.price), int(_info.rank))
-		"quote", "bid": action_pressed.emit(id)
+		"quote", "bid", "auction": action_pressed.emit(id)
 		"stock":
 			_view = "sale"
 			_prod = _mobile.product_id
@@ -780,6 +780,9 @@ func _sec_plot_upgrade() -> void:
 func _terrain_details() -> void:
 	_section_title.text = "Détails du terrain"
 	_right.add_child(_lbl(str(_info.title), 30, 18, UiTheme.A_TEXT, true))
+	if _info.get("sale_id","") != "" or (_info.owned and _info.get("can_auction",false)):
+		var caption := "Aux enchères" if _info.get("sale_id","") != "" else "Vendre aux enchères"
+		_right.add_child(_abtn(caption, "primary", func() -> void: action_pressed.emit("auction")))
 	for row: Array in _info.rows:
 		_kv2(_right, str(row[1]), str(row[2]))
 	_kv2(_right, "Biome", str(_info.biome))
@@ -1712,6 +1715,8 @@ func _sec_stats() -> void:
 # --- Terrain nu / libre ------------------------------------------------------------------------
 
 func _sec_zone() -> void:
+	if _info.get("sale_id","") != "":
+		_right.add_child(_abtn("Aux enchères", "primary", func() -> void: action_pressed.emit("auction")))
 	_right.add_child(_abtn("Devis de travaux", "secondary", func() -> void: action_pressed.emit("quote")))
 	var i: Dictionary = _info
 	var c: PanelContainer = _card()

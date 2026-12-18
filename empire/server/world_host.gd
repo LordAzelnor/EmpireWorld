@@ -10,6 +10,7 @@ extends RefCounted
 ##   revert(jeton)   -> la transaction a échoué : la mémoire revient EXACTEMENT au dernier état validé.
 ## Un seul jeton à la fois (Node sérialise les écritures d'un monde).
 
+const Exchange = preload("res://empire/server/parcel_exchange.gd")
 const MAX_CATCHUP_TICKS: int = 24
 
 var rs: Ruleset
@@ -150,6 +151,11 @@ func process_command(hid: int, cmd: Dictionary, elapsed_ms: int = -1) -> Diction
 	var type: String = str(cmd.get("type", ""))
 	var payload: Dictionary = cmd.get("payload", {})
 	var touched: Array = [hid]
+	if type in Exchange.COMMANDS:
+		var sale := Exchange.current(self, int(payload.get("parcel_id",0)))
+		for other in [int(sale.get("seller",0)), int(sale.get("leader",0))]:
+			if engines.has(other) and not touched.has(other):
+				touched.append(other)
 	var seller: int = 0
 	var view_lid: int = int(payload.get("listing_id", 0))
 	if type == "BuyListing" and TradeRules.is_view_id(view_lid):
@@ -184,7 +190,9 @@ func process_command(hid: int, cmd: Dictionary, elapsed_ms: int = -1) -> Diction
 		authority.cash_mode = "hand" if h == hid else ("auto" if online_since.has(str(h)) else "away")
 	_trade = {}
 	var result: CommandResult
-	if bilateral:
+	if type in Exchange.COMMANDS:
+		result = Exchange.execute(self, hid, type, payload, maxi(elapsed_ms, tick * tick_milliseconds))
+	elif bilateral:
 		result = _bilateral_command(hid, peer_id, type, payload)
 	elif type == "PlaceLandBid":
 		result = a.place_bid(payload, incumbent, elapsed_ms)
@@ -422,6 +430,9 @@ func advance_to(target: int, max_ticks: int = MAX_CATCHUP_TICKS) -> Dictionary:
 		for hid in all:
 			(engines[hid] as LocalAuthority).advance(1)
 		_advance_bilateral(all)
+		if not Exchange.settle(self, all):
+			revert(token)
+			return {"error":"escrow_mismatch"}
 	var events: Array = _sink.duplicate()
 	_sink.clear()
 	events.append_array(_public_events(all, before_public))
@@ -480,6 +491,11 @@ func view(hid: int) -> Dictionary:
 			if wo.has(str(pid)) and int(wo[str(pid)].holding) == int(other):
 				wo[str(pid)]["display"] = display[pid]
 	d["world_bids"] = public_bids()
+	d["world_sales"] = Exchange.view(self, hid)
+	# Le client utilise exclusivement la projection publique du catalogue.
+	d.society.erase("sale_history")
+	for sale: Dictionary in d.society.get("parcel_sales",{}).values():
+		sale.erase("leader")
 	d["world_owners"] = wo
 	if a.state.has_society():
 		for offer: Dictionary in _junior_offers().values():
@@ -553,6 +569,8 @@ func deadlines_of(hid: int) -> Array:
 		return out
 	var a: LocalAuthority = engines[hid]
 	var st: GameState = a.state
+	for sale: Dictionary in st.society.get("parcel_sales",{}).values():
+		out.append({"kind":"parcel_sale", "ref":str(sale.id), "due_tick":ceili(float(sale.end_ms) / tick_milliseconds)})
 	for bv in st.buildings:
 		var b: Dictionary = bv
 		if int(b.get("upgrade_to", 0)) > 0:

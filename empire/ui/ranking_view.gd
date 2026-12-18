@@ -296,7 +296,7 @@ func _draw() -> void:
 		var idx := land.find_custom(func(p: Dictionary) -> bool: return int(p.id) == _parcel_id)
 		if idx >= 0:
 			var page_view := preload("res://empire/ui/social_parcels.gd")
-			scroll = page_view.draw(shell.body,_profile_data,idx,_visit,_open_land)
+			scroll = page_view.draw(shell.body,_profile_data,idx,_visit,_open_land,action_pressed.emit)
 			# Les instantanés du monde peuvent arriver pendant la lecture de la liste ou de la visite.
 			scroll.set_deferred("scroll_vertical",offset)
 			return

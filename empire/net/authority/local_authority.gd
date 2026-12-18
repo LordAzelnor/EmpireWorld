@@ -97,6 +97,13 @@ func snapshot() -> Dictionary:
 func submit(command: GameCommand) -> CommandResult:
 	if not load_error.is_empty():
 		return CommandResult.rejected("migration_blocked", load_error)
+	var payload := command.payload
+	if command.type in ["BuildBuilding","StartProduction","RemoveOrder","UpgradeBuilding","UpgradeParcel","UpgradeHq","StartSale","CancelSale","CedeParcel"] and state.for_sale(int(payload.get("parcel_id",0))):
+		return CommandResult.rejected("parcel_for_sale", "Cette parcelle est aux enchères.")
+	if command.type == "AssignEmployee":
+		var site := state.building_by_id(int(payload.get("building_id",0)))
+		if not site.is_empty() and state.for_sale(int(site.parcel_id)):
+			return CommandResult.rejected("parcel_for_sale", "Cette parcelle est aux enchères.")
 	if command.type in ["BuyPremiumOffer", "AccelerateTask", "UpgradeBuilding", "UpgradeParcel", "UpgradeHq"] or (command.type == "StartProduction" and command.payload.has("team")):
 		var replay := _premium_replay(command)
 		if replay != null:
@@ -1965,6 +1972,8 @@ func advance(hours: int) -> void:
 		_regen_energy_pool()   # une seule recharge de la réserve commune par heure de jeu
 		for bv in state.buildings:
 			var b: Dictionary = bv
+			if state.for_sale(int(b.parcel_id)):
+				continue
 			if int(b.get("upgrade_to", 0)) > 0:
 				for event: GameEvent in _advance_works(b, int(b.id), 1):
 					event_emitted.emit(event)

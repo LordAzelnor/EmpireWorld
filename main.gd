@@ -7,7 +7,7 @@ var SEED: int = 2026   # en ligne : la graine du monde est celle du serveur
 const SAVE_PATH: String = "user://empire_save.json"
 const WORLD_LOADING := preload("res://empire/ui/loading/world_loading.tscn")
 const WORLD_EVENTS := [
-	"LandBidPlaced", "LandBidReleased", "LandAuctionsChanged", "ParcelCeded", "ParcelOwnerChanged",
+	"ParcelSalesChanged", "ParcelSalePublished", "ParcelAuctionNotice", "LandBidPlaced", "LandBidReleased", "LandAuctionsChanged", "ParcelCeded", "ParcelOwnerChanged",
 	"SocietyFounded", "EnterpriseCreated", "ParcelAcquired", "CashChanged", "GameReset",
 	"BuildingBuilt", "ProductionDone", "ProductSold", "XpGained", "LevelUp", "MarketTick",
 	"EmployeeHired", "ListingCreated", "ListingCancelled", "ListingExpired", "ListingRelisted",
@@ -542,6 +542,8 @@ func _start() -> void:
 		remote.account_changed.connect(_refresh_reminder)
 		_refresh_reminder()
 		Authority.status_changed.connect(func(st_text: String) -> void:
+			if is_instance_valid(_market_panel):
+				_market_panel.refresh(_market_info(_state()))
 			_hud.set_connection(st_text, remote.pending_count())
 			if is_instance_valid(_reward_view):
 				_reward_view.connection_status(st_text)
@@ -725,6 +727,8 @@ func _notify_event(event: GameEvent) -> void:
 	var p: Dictionary = event.payload
 	var rs: Ruleset = DataRegistry.ruleset
 	match event.type:
+		"ParcelAuctionNotice":
+			_notifications.auction_notice(p)
 		"AdminNotice":
 			_admin_notice(p)
 		"ProductionOrderDone":
@@ -783,7 +787,7 @@ func _refresh_idle(st: GameState) -> void:
 	if st.has_society():
 		for b: Dictionary in st.buildings:
 			var pid := int(b.parcel_id)
-			if not _parcels_by_id.has(pid) or int(st.owners.get(pid, -1)) != int(b.enterprise_id):
+			if st.for_sale(pid) or not _parcels_by_id.has(pid) or int(st.owners.get(pid, -1)) != int(b.enterprise_id):
 				continue
 			if int(b.level) <= 0 or int(b.upgrade_to) > 0 or int(b.slot) >= st.available_sites(pid):
 				continue
@@ -843,6 +847,10 @@ func _open_notifications() -> void:
 func _on_notification_activated(item: Dictionary) -> void:
 	var t: Dictionary = item.get("target", {})
 	match str(t.get("type", "")):
+		"auction":
+			_close_all_screens()
+			_open_market("auctions")
+			_market_panel.auctions.focus_sale(str(t.id))
 		"admin_chat":
 			_chat.open_inbox()
 		"admin_notice":
@@ -980,6 +988,8 @@ func _refresh_all() -> void:
 		_hud.set_level(st.level(), float(int(st.society.get("xp", 0))) / float(rs.xp_to_next(st.level())))
 		if Authority.is_remote:
 			var rem := Authority.current as RemoteAuthority
+			for notice: Dictionary in rem.auction_notices:
+				_notifications.auction_notice(notice)
 			for notice: Dictionary in rem.admin_notices():
 				_admin_notice(notice)
 			_hud.set_identity(rem.username, _avatar_index())
@@ -1226,6 +1236,9 @@ func _update_map_status(st: GameState) -> void:
 		for d: Dictionary in _world.parcels:
 			if _map.shows_parcel(d) and not st.owners.has(int(d.id)):
 				status[int(d.id)] = _acquisition_state(rs, st, d)
+		for sale: Dictionary in st.world_sales.values():
+			if sale.status == "open":
+				status[int(sale.pid)] = "player_auction"
 	_map.set_status(status)
 
 
@@ -1282,7 +1295,7 @@ func _parcel_sheet_rows(rs: Ruleset, st: GameState, parcel: Dictionary) -> Array
 		rows.append([UiIcon.Kind.PERSON, "Propriétaire", str((st.world_owners[pid] as Dictionary)["name"])])
 		rows.append([UiIcon.Kind.PIN, "Emplacement", _coords_text(parcel)])
 		rows.append([UiIcon.Kind.MAP, "Région", str((regions[int(parcel["region"])] as Dictionary)["name"])])
-		rows.append([UiIcon.Kind.LOCK, "Statut", "Occupée par une autre société"])
+		rows.append([UiIcon.Kind.LOCK, "Statut", "Aux enchères" if st.sale_on(pid) != "" else "Occupée par une autre société"])
 		return rows
 	if owned:
 		rows.append([UiIcon.Kind.PERSON, "Propriétaire", "Toi · %s" % str(st.society.get("name", ""))])
@@ -1301,6 +1314,8 @@ func _parcel_sheet_rows(rs: Ruleset, st: GameState, parcel: Dictionary) -> Array
 			status = "Libre · enchère système"
 		else:
 			status = "Libre · " + _parcel_blocked_text(rs, parcel, str(check.reason)).to_lower()
+	if st.for_sale(pid):
+		status = "Aux enchères"
 	rows.append([UiIcon.Kind.LOCK if status.contains("niveau") else UiIcon.Kind.STAR, "Statut", status])
 	if owned:
 		rows.append([UiIcon.Kind.FACTORY, "Entreprise", str(st.enterprise(int(st.owners[pid])).get("name", "?"))])
@@ -1408,6 +1423,7 @@ func _on_parcel_selected(parcel: Dictionary) -> void:
 		var act: Dictionary = _acquire_action(rs, st, parcel)
 		info["action"] = act["action"]
 		info["blocked_text"] = act["blocked_text"]
+	_sale_status(st, pid, info)
 	_hud.show_parcel(info)
 
 
@@ -1442,6 +1458,9 @@ func _open_properties(saved: Dictionary = {}, energy: bool = false) -> void:
 		var st := _state()
 		if not st.owners.has(pid):
 			_refresh_properties(st)
+			return
+		if st.for_sale(pid):
+			_on_action_pressed("auction",pid)
 			return
 		var restore := panel.context()
 		_close_all_screens()
@@ -1762,6 +1781,10 @@ func _open_ranking(metric: String) -> void:
 	_info_panel.action_pressed.connect(func(id: String) -> void:
 		if id.begins_with("metric:"):
 			_show_ranking(id.substr(7))
+		elif id.begins_with("auction:"):
+			_close_all_screens()
+			_open_market("auctions")
+			_market_panel.auctions.focus_sale(id.substr(8))
 		elif id.begins_with("player:"):
 			_show_player_sheet(int(id.substr(7)), _ranking_metric)
 		elif id.begins_with("message:"):
@@ -1840,6 +1863,9 @@ func _profile_land(row: Dictionary) -> Array:
 		var region := str(_world.regions[int(p.region)].name)
 		var data: Dictionary = source[id] if mine else source[id].get("display", {})
 		result.append(preload("res://empire/ui/social_parcels.gd").describe(DataRegistry.ruleset, p, region, _coords_text(p), data))
+		if st.sale_on(int(id)) != "":
+			result.back().region += " · Aux enchères"
+			result.back().sale_id = st.sale_on(int(id))
 	return result
 
 
@@ -2127,7 +2153,7 @@ func _profile_info(st: GameState) -> Dictionary:
 			"bonus": ("+%.1f %%" % (float(rs.sales_bonus_permille(level)) / 10.0)).replace(".", ",")},
 		"empire": {"companies": st.enterprises.size(), "parcels": st.owned_count(), "buildings": st.buildings.size(),
 			"levels": lv_sum, "employees": st.employees.size(), "capacity": rs.max_employees(level), "managers": mgrs},
-		"economy": {"cash": st.cash(), "stock": stock_value, "fortune": st.cash() + stock_value, "wages": wages, "cycles": cycles},
+		"economy": {"cash": st.cash(), "stock": stock_value, "fortune": st.cash() + st.auction_reserve() + stock_value, "wages": wages, "cycles": cycles},
 		"steps": steps}
 
 
@@ -2559,6 +2585,15 @@ func _on_modal_choice(id: String) -> void:
 
 
 func _on_action_pressed(kind: String, parcel_id: int) -> void:
+	if kind == "auction":
+		var id := _state().sale_on(parcel_id)
+		_close_all_screens()
+		_open_market("auctions")
+		if id != "":
+			_market_panel.auctions.focus_sale(id)
+		else:
+			_market_panel.auctions.choose("sell","p%d" % parcel_id)
+		return
 	if kind == "quote":
 		var preview := _parcel_view._preview if _parcel_view != null and _parcel_view_id == parcel_id else ""
 		_open_land_project(parcel_id, preview)
@@ -3209,7 +3244,31 @@ func _market_info(st: GameState) -> Dictionary:
 		card.sale_status = _market_sale_status(st, e)
 		team.append(card)
 	return {"used": StockRules.used(st), "capacity": StockRules.capacity(rs, st), "cash": st.cash(), "tokens": st.empire_tokens, "offers_products": offers_p, "offers_employees": offers_e, "stock": stock, "team": team,
+		"auction_data":{"state":st,"rs":rs,"parcels":_parcels_by_id,"regions":_world.regions,
+			"status":(Authority.current as RemoteAuthority).status if Authority.is_remote else "solo",
+			"clock":_auction_time},
 		"my_listings": mine, "filters": _family_filters(), "count_text": "%d/%d" % [st.employees.size(), rs.max_employees(st.level())]}
+
+
+func _sale_status(st: GameState, pid: int, info: Dictionary) -> void:
+	info.sale_id = st.sale_on(pid)
+	if info.sale_id == "":
+		return
+	var sale: Dictionary = st.world_sales[info.sale_id]
+	info.sale_price = Money.format(int(sale.bid if sale.count else sale.start))
+	info.mode = "player_auction"
+
+
+func _auction_time() -> int:
+	return int(GameClock.tick * GameClock.tick_real_seconds() * 1000) + GameClock.tick_phase_ms()
+
+
+func _auction_request(kind: String, payload: Dictionary) -> void:
+	var panel := _market_panel
+	Authority.send(GameCommand.make(kind,payload), func(result: CommandResult) -> void:
+		if is_instance_valid(panel):
+			panel.refresh(_market_info(_state()))
+			panel.auctions.finished(kind,payload,result))
 
 
 func _open_market(mode: String = "buy") -> void:
@@ -3225,6 +3284,7 @@ func _open_market(mode: String = "buy") -> void:
 	add_child(_market_panel)
 	_market_panel.closed.connect(_close_market)
 	_market_panel.contracts_pressed.connect(_open_contracts)
+	_market_panel.auction_requested.connect(_auction_request)
 	_market_panel.set_mode(mode)
 	_market_panel.buy_pressed.connect(func(lid: int, qty: int) -> void:
 		var panel := _market_panel
@@ -3372,13 +3432,14 @@ func _parcel_view_info(st: GameState, pid: int, slot: int = 0) -> Dictionary:
 		"family2": rs.family_name(str(parcel["family2"])) if str(parcel["family2"]) != "" else "", "family2_color": _family_color(str(parcel["family2"])),
 		"rarity": rarity, "rarity_color": WorldMapView.RARITY_COLORS.get(rarity, UiTheme.GREY),
 		"owner_text": str(st.enterprise(eid).get("name", "?")), "filters": _family_filters(), "built": false, "bonuses": _parcel_bonuses(rs, parcel), "pool": [],
-		"owned": eid >= 0, "foreign_owner": st.taken_by_other(pid), "has_activity": not st.building_on(pid).is_empty(), "rows": _parcel_sheet_rows(rs, st, parcel), "rank":st.owned_count()+1, "price": rs.purchase_price(parcel, st.owned_count()), "price_text": _land_price_text(rs.purchase_price(parcel, st.owned_count())),
+		"can_auction":Authority.is_remote and (not st.building_on(pid).is_empty() or not st.plot_state(pid).services.is_empty()), "owned": eid >= 0, "foreign_owner": st.taken_by_other(pid), "has_activity": not st.building_on(pid).is_empty(), "rows": _parcel_sheet_rows(rs, st, parcel), "rank":st.owned_count()+1, "price": rs.purchase_price(parcel, st.owned_count()), "price_text": _land_price_text(rs.purchase_price(parcel, st.owned_count())),
 		"action": "owned", "blocked_text": "", "biome_key": parcel.get("biome_key", "temperate"), "family_id": str(parcel["family"]) if eid < 0 else owner_family,
 	}
 	if eid < 0:
 		var act: Dictionary = _acquire_action(rs, st, parcel)
 		info["action"] = act["action"]
 		info["blocked_text"] = act["blocked_text"]
+	_sale_status(st, pid, info)
 	info["activity_slot"] = slot
 
 	info["sites"] = _activity_sites(rs, st, pid)
@@ -4120,6 +4181,8 @@ func _owned_parcels_list(st: GameState, rs: Ruleset, current: int) -> Array:
 			continue
 		var parcel: Dictionary = _parcels_by_id[pid]
 		var summary := " · ".join(activities[pid]) if activities.has(pid) else "Terrain nu"
+		if st.for_sale(int(pid)):
+			summary = "Aux enchères · " + summary
 		var rar: String = str(parcel["rarity"])
 		out.append({"id": int(pid), "name": parcel.name, "continent": parcel.continent, "family": rs.family_name(parcel.family),
 			"title": ParcelAtlas.title(parcel), "region": str((_world["regions"][int(parcel["region"])] as Dictionary)["name"]),

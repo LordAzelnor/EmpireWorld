@@ -34,6 +34,13 @@ var _invites: Dictionary = {}
 var _notice_refs := {}
 
 
+func auction_notice(p: Dictionary) -> void:
+	var key := "auction:%s:%d" % [p.id, int(p.version)]
+	if not _notice_refs.has(key):
+		_notice_refs[key] = true
+		push("sale", str(p.title), str(p.detail), {"type":"auction","id":p.id}, key)
+
+
 func admin_notice(p: Dictionary) -> bool:
 	var key := str(p.get("reference",""))
 	if key.is_empty() or _notice_refs.has(key):

@@ -18,6 +18,21 @@ static func check(rs: Ruleset, state: GameState, parcel: Dictionary, auction: bo
 	if auction != (rs.acquisition_mode(rarity) == "system_auction"):
 		out["reason"] = "auction_only"
 		return out
+	out = eligible(rs, state, parcel)
+	if out.ok and state.cash() + escrow < int(out.price):
+		out.ok = false
+		out.reason = "insufficient_funds"
+	return out
+
+
+## Pour un transfert le titre est déjà pris. Le prix réellement dû dépend du marché.
+static func eligible(rs: Ruleset, state: GameState, parcel: Dictionary, owned := -1) -> Dictionary:
+	var rarity := str(parcel.rarity)
+	var out := {"ok":false, "reason":"", "price":rs.purchase_price(parcel, state.owned_count() if owned < 0 else owned),
+		"enterprise_id":-1, "family":""}
+	if not state.has_society():
+		out.reason = "no_society"
+		return out
 	if not rs.can_acquire_rarity(state.level(), rarity):
 		out["reason"] = "level_too_low"
 		return out
@@ -37,8 +52,5 @@ static func check(rs: Ruleset, state: GameState, parcel: Dictionary, auction: bo
 		out.reason = "unknown_enterprise"
 		return out
 	out.enterprise_id = eid
-	if state.cash() + escrow < int(out["price"]):
-		out["reason"] = "insufficient_funds"
-		return out
-	out["ok"] = true
+	out.ok = true
 	return out

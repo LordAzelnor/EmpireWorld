@@ -396,6 +396,9 @@ func show_parcel(info: Dictionary) -> void:
 	elif action == "bid":
 		st_kind = UiIcon.Kind.HAMMER
 		st_text = "Libre · aux enchères"
+	if info.get("sale_id","") != "":
+		st_kind = UiIcon.Kind.HAMMER
+		st_text = "Aux enchères · " + str(info.get("sale_price",""))
 	var srow := HBoxContainer.new()
 	srow.add_theme_constant_override("separation", _s(8))
 	srow.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -509,11 +512,16 @@ func show_parcel(info: Dictionary) -> void:
 	actions.add_theme_constant_override("separation", _s(4 if _compact else 8))
 	_card_box.add_child(actions)
 	var min_h: float = maxf(UiTheme.min_target(1.0 / k if _compact else 1.0), 44.0 if _compact else 60.0)
+	var auction: bool = info.get("sale_id","") != ""
+	if auction:
+		actions.add_child(_a_action("Aux enchères", "", UiIcon.Kind.HAMMER, "primary", min_h, func() -> void: action_pressed.emit("auction", pid), "auction"))
 	if owned_here:
 		actions.add_child(_a_action("Ouvrir la parcelle", "", UiIcon.Kind.PIN, "primary", min_h, func() -> void: action_pressed.emit("view", pid), "open"))
 	else:
 		actions.add_child(_a_action("Voir la parcelle", "", UiIcon.Kind.PIN, "secondary", min_h, func() -> void: action_pressed.emit("view", pid), "view"))
-		match action:
+		match "auction" if auction else action:
+			"auction":
+				pass
 			"acquire":
 				actions.add_child(_a_action("Acquérir", str(info["price_text"]), UiIcon.Kind.COINS, "primary", min_h, func() -> void: purchase_requested.emit(pid, int(info.price), int(info.rank)), "acquire"))
 			"bid":

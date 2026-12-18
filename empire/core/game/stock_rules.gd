@@ -73,7 +73,8 @@ static func contribution(rs: Ruleset, state: GameState, plot: int) -> int:
 static func capacity(rs: Ruleset, state: GameState, _eid := -1) -> int:
 	var result := rs.warehouse_capacity(0)
 	for plot in state.owners:
-		result += contribution(rs, state, int(plot))
+		if not state.for_sale(int(plot)):
+			result += contribution(rs, state, int(plot))
 	return result
 
 

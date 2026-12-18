@@ -500,7 +500,8 @@ func _is_hidden(index: int) -> bool:
 		return false
 	var d: Dictionary = _index.parcels[index]
 	var pid: int = int(d["id"])
-	return ParcelFilter.hides(_filters, "owned" if _owned.has(pid) else str(_status.get(pid, "")), str(d["rarity"]), str(d["family"]), str(d.get("family2", "")))
+	var key := "owned" if _owned.has(pid) else str(_status.get(pid, ""))
+	return ParcelFilter.hides(_filters, "auction" if key == "player_auction" else key, str(d["rarity"]), str(d["family"]), str(d.get("family2", "")))
 
 
 ## La recherche manipule le numéro persistant. Le dessin et les outils de cadrage utilisent un indice.
@@ -945,6 +946,8 @@ func _draw_parcels(font: Font) -> void:
 			_marker_layer.add_child(marker)
 		var pid := int(plot.id)
 		var state := "owned" if _owned.has(pid) else str(_status.get(pid, ""))
+		if _status.get(pid) == "player_auction":
+			state = "player_auction"
 		marker.place(_world_to_screen(point), rad, state)
 		if marker.get_index() != visible_markers.size():
 			_marker_layer.move_child(marker, visible_markers.size())
@@ -1005,6 +1008,9 @@ func _draw_parcel_marker(layer: ParcelMarker, d: Dictionary) -> void:
 		"buyable":
 			layer.draw_circle(c, rad + 7.0, Color(UiTheme.GREEN, 0.35))
 			layer.draw_arc(c, rad + 5.0, 0.0, TAU, 36, UiTheme.GREEN, 3.5, true)
+		"player_auction":
+			layer.draw_arc(c, rad + 5.0, 0.0, TAU, 36, UiTheme.ORANGE, 3.0, true)
+			layer.draw_arc(c, rad + 9.0, 0.0, TAU, 36, UiTheme.GOLD if _owned.has(int(d.id)) else Color("#81dbcf"), 2.0, true)
 		"auction":
 			layer.draw_arc(c, rad + 5.0, 0.0, TAU, 36, UiTheme.ORANGE, 3.0, true)
 	layer.draw_circle(c, rad, col1)

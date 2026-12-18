@@ -52,7 +52,6 @@ async function replaceHolding(c, worldId, hid, rows, tick, expectedVersion) {
   if (up.rowCount !== 1) throw new StaleState(`société ${hid}`);
   await c.query('DELETE FROM listings WHERE world_id=$1 AND holding_id=$2', [worldId, hid]);
   await c.query('DELETE FROM stocks WHERE world_id=$1 AND holding_id=$2', [worldId, hid]);
-  await c.query('DELETE FROM parcel_owners WHERE world_id=$1 AND holding_id=$2', [worldId, hid]);
   await c.query('DELETE FROM enterprises WHERE world_id=$1 AND holding_id=$2', [worldId, hid]);
   const J = (a) => JSON.stringify(a || []);
   if (rows.cash_entries?.length) {
@@ -111,6 +110,78 @@ async function guardTrade(c, worldId, trade) {
   if (upL.rowCount !== 1 || upB.rowCount !== 1) throw new GuardFailed('listing_gone', 'mise à jour conditionnelle refusée');
   const upS = await c.query('UPDATE holdings SET cash_cents = cash_cents + $3 WHERE world_id=$1 AND id=$2 RETURNING cash_cents', [worldId, seller, credit]);
   return { buyerCash: upB.rows[0].cash_cents, sellerCash: upS.rows[0].cash_cents, listingLeft: l.rows[0].qty - qty };
+}
+
+// Sous les verrous du monde et des sociétés. L'offre et le séquestre sont
+// persistés dans les instantanés versionnés, la propriété reste relationnelle.
+async function guardParcelSale(c, batch, locked, { id, parcel_id: pid }) {
+  const { rows, worldId, command, quote } = batch;
+  const { rows: [title] } = await c.query(
+    'SELECT holding_id FROM parcel_owners WHERE world_id=$1 AND parcel_id=$2 FOR UPDATE', [worldId, pid]);
+  const seller = title?.holding_id;
+  if (!locked.has(seller)) throw new StaleState('titre de vente absent');
+  const { rows: [source] } = await c.query(
+    "SELECT extra->'society'->'parcel_sales'->$3::text AS sale FROM holdings WHERE world_id=$1 AND id=$2",
+    [worldId, seller, String(pid)]);
+  const old = source.sale;
+  const soc = rows[seller].extra.society;
+  const sale = soc.parcel_sales?.[pid] ?? soc.sale_history?.[id];
+  const sold = sale?.status === 'sold';
+  const owner = sold ? sale.leader : seller;
+  if (!sale || sale.id !== id || sale.pid !== pid || sale.seller !== seller ||
+      !rows[owner]?.owners.some(o => o.parcel_id === pid) || sale.version !== (old?.version ?? 0) + 1)
+    throw new StaleState('lot ou version modifié');
+  if (command?.type === 'PublishParcelSale') {
+    if (old || command.holdingId !== seller || sale.start !== quote.price_cents || sale.count || sale.start <= 0)
+      throw new StaleState('publication périmée');
+    return;
+  }
+  if (!old || old.id !== id || old.status !== 'open' || old.start !== sale.start ||
+      (command && (old.version !== quote.version || quote.sale_id !== id)))
+    throw new StaleState('vente périmée');
+  if (command?.type === 'WithdrawParcelSale') {
+    if (old.count || seller !== command.holdingId || sale.status !== 'withdrawn') throw new StaleState('retrait impossible');
+    return;
+  }
+  const checkFlow = (hid, net) => {
+    const row = rows[hid];
+    const movements = row?.cash_entries.filter(e => e.details.sale_id === id);
+    if (!Number.isSafeInteger(net) || movements?.length !== 1 || movements[0].net !== net ||
+        !Number.isSafeInteger(row.holding.cash_cents) ||
+        (command && locked.get(hid).cash_cents + net !== row.holding.cash_cents))
+      throw new Desync('flux de vente incohérent');
+  };
+  if (old.leader) {
+    const { rows: [prev] } = await c.query(
+      "SELECT extra->'society'->'parcel_escrows'->$3::text AS hold FROM holdings WHERE world_id=$1 AND id=$2",
+      [worldId, old.leader, id]);
+    const hold = prev?.hold;
+    if (!hold || !locked.has(old.leader) || hold.version !== old.version || hold.bid !== old.bid ||
+        hold.total !== old.bid + hold.duty || rows[old.leader].extra.society.parcel_escrows?.[id])
+      throw new StaleState('réserve périmée');
+    if (!sold) checkFlow(old.leader, hold.total);
+    else {
+      if (sale.leader !== old.leader || sale.bid !== old.bid) throw new Desync('adjudication incohérente');
+      checkFlow(seller, sale.bid);
+      // Le seul débit reste la réservation initiale. La ligne acquittée
+      // identifie le règlement sans gonfler les entrées/sorties de Finance.
+      const paid = await c.query(`UPDATE cash_entries SET reason='Acquisition aux enchères',
+        details=details || '{"settled":true}'::jsonb
+        WHERE world_id=$1 AND holding_id=$2 AND seq=$3 AND net=$4 AND details->>'sale_id'=$5`,
+        [worldId, old.leader, hold.seq, -hold.total, id]);
+      if (!paid.rowCount) throw new Desync('réservation introuvable');
+    }
+  }
+  if (command?.type === 'BidParcelSale') {
+    const buyer = sale.leader;
+    const hold = rows[buyer]?.extra.society.parcel_escrows?.[id];
+    if (buyer !== command.holdingId || buyer === seller || buyer === old.leader || old.bid !== quote.last_bid_cents ||
+        sale.bid !== quote.bid_cents || sale.bid < quote.minimum_cents || sale.count !== old.count + 1 ||
+        hold?.version !== sale.version || hold.bid !== sale.bid || hold.duty !== quote.duty_cents ||
+        hold.total !== sale.bid + hold.duty || locked.get(buyer).cash_cents < hold.total ||
+        rows[buyer].owners.length + 1 !== hold.rank) throw new StaleState('devis de mise modifié');
+    checkFlow(buyer, -hold.total);
+  }
 }
 
 /**
@@ -175,6 +246,12 @@ export async function commitBatch(pool, batch) {
       const left = rs.listings.find((x) => x.id === batch.trade.listing_id);
       if ((left ? left.qty : 0) !== expectedAfter.listingLeft) throw new Desync('quantité restante de l\'annonce');
     }
+    for (const event of batch.events) {
+      if (event.type === 'ParcelSalesChanged') await guardParcelSale(c, batch, locked, event.payload);
+    }
+    // Libérer tous les titres concernés avant la première réinsertion, y compris
+    // lors d'un échange croisé. La transaction masque cette étape aux lecteurs.
+    if (hids.length) await c.query('DELETE FROM parcel_owners WHERE world_id=$1 AND holding_id=ANY($2::bigint[])', [worldId, hids]);
     const newVersions = new Map();
     for (const hid of hids) newVersions.set(hid, await replaceHolding(c, worldId, hid, batch.rows[String(hid)], batch.tick, batch.versions.get(hid)));
     // échéances : réécrites pour chaque société écrite
