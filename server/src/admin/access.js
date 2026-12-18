@@ -31,9 +31,6 @@ export function reason(value) {
 export const can = (actor,action) => permissions.includes(action) && (actor.role==='owner'||(Object.hasOwn(roles,actor.role) &&
   [...defaults[actor.role],...options[actor.role]].includes(action) && actor.permissions.includes(action)));
 export function requireRight(actor,action) { if(!can(actor,action)) denied(); }
-export function recent(actor,now) {
-  if(!actor.verified_at||+now-+actor.verified_at>300000) fail(403,'reauth','Confirmez votre identité pour cette intervention.');
-}
 export function publicActor(a) {
   return {id:a.id,avatar:a.avatar,username:a.username,role:a.role,permissions:permissions.filter(k=>can(a,k)),limits:a.limits,approval:a.approval};
 }
@@ -105,12 +102,13 @@ const accountColumns='m.*,m.account_id::text id,a.username,(SELECT avatar FROM h
 const accountFrom='admin_members m JOIN accounts a ON a.id=m.account_id JOIN account_emails e ON e.account_id=m.account_id AND e.confirmed';
 export async function session(c,world,req,stage='active',lock=false) {
   const now=world.config.accountNow(), hash=tokenOf(req);
-  const {rows:[a]}=await c.query(`SELECT ${accountColumns},s.stage,s.token,s.secret,s.verified_at,s.created_at,s.expires_at session_end,s.csrf,s.credential
+  const {rows:[a]}=await c.query(`SELECT ${accountColumns},s.stage,s.token,s.secret,s.verified_at,s.csrf,s.credential
     FROM ${accountFrom} JOIN admin_sessions s ON m.account_id=s.account_id AND m.revision=s.revision
     WHERE s.token=$1 AND s.world_id=$2 AND (m.world_id IS NULL OR m.world_id=$2) AND s.expires_at>$3
     AND s.last_seen>$3::timestamptz-interval '15 minutes' AND m.status!='revoked' ${lock?'FOR UPDATE OF m,s':''}`,[hash,world.worldId,now]);
+  // Une session active exige la MFA validée à la connexion, jusqu’à son expiration ou sa révocation.
   if(!a||!check(a.password_hash+'|'+a.address,a.credential)|| (stage && a.stage!==stage)||
-    (a.stage==='active'&&a.status!=='active')) invalid();
+    (a.stage==='active'&&(a.status!=='active'||!a.verified_at))) invalid();
   if(req.method!=='GET'&&!check(req.headers['x-csrf-token'],a.csrf)) denied();
   // Le rafraîchissement automatique des notifications ne prolonge pas l'accès.
   if(!(req.method==='GET' && /^\/api\/me\/?(?:\?|$)/i.test(req.originalUrl))) {
@@ -122,10 +120,10 @@ export async function session(c,world,req,stage='active',lock=false) {
   }
   return a;
 }
-async function rotate(c,world,a,stage,secret=null,end=null) {
+async function rotate(c,world,a,stage,secret=null) {
   const now=world.config.accountNow(), token=random(),csrf=csrfFor(token);
   if(a.token) await c.query('DELETE FROM admin_sessions WHERE token=$1',[a.token]);
-  const expires=end||new Date(+now+(stage==='active'?3600000:300000));
+  const expires=new Date(+now+(stage==='active'?3600000:300000));
   await c.query(`INSERT INTO admin_sessions(token,account_id,world_id,revision,csrf,stage,created_at,last_seen,expires_at,verified_at,secret,credential)
     VALUES($1,$2,$3,$4,$5,$6,$7,$7,$8,$9,$10,$11)`,[digest(token),a.id,world.worldId,a.revision,digest(csrf),stage,now,expires,
     stage==='active'?now:null,secret,digest(a.password_hash+'|'+a.address)]);
@@ -168,8 +166,7 @@ export async function identity(world,req,res) {
       await audit(c,world,a.id,'logout',a.id);
       return {stage:'closed'};
     }
-    if(action==='reauth'&&a.stage==='active') await password(a,b.password);
-    else if(action!=='verify'||a.stage==='active') denied();
+    if(action!=='verify'||a.stage==='active') denied();
     const enroll=a.stage==='enroll';
     if(enroll&&a.expires_at&&+a.expires_at<=+now) invalid();
     const backup=a.recovery.findIndex(h=>check(b.code,h));
@@ -192,7 +189,7 @@ export async function identity(world,req,res) {
     await c.query(`UPDATE admin_members SET status='active',otp=$2,last_step=$3,recovery=$4,last_seen=$5,revision=$6,
       invite_hash=NULL,expires_at=NULL WHERE account_id=$1`,[a.id,otp,step,codes?codes.map(digest):a.recovery,now,a.revision]);
     await audit(c,world,a.id,enroll?'mfa.enroll':action,a.id);
-    return {...await rotate(c,world,a,'active',null,action==='reauth'?a.session_end:null),codes};
+    return {...await rotate(c,world,a,'active'),codes};
   });
   const {token,maxAge,...body}=result;
   res.cookie(cookie,token||'',{secure:true,httpOnly:true,sameSite:'strict',path:'/',maxAge:maxAge??0});
@@ -204,7 +201,7 @@ export async function team(world,req) {
   let delivery;
   const answer=await tx(pool,async c=>{
     const a=await session(c,world,req,'active',true);
-    requireRight(a,'team'); recent(a,now);
+    requireRight(a,'team');
     const {action,account,role,permissions:grants,limits,approval}=req.body;
     const why=reason(req.body.reason);
     if(id(account)===a.id) denied();

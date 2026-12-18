@@ -1,5 +1,5 @@
 import { regionNames } from '../atlas.js';
-import { audit,can,id,requireRight,fail,session,reason,recent } from './access.js';
+import { audit,can,id,requireRight,fail,session,reason } from './access.js';
 import { current,shown,active,normalize,validKey,versioned,permit,nowOf,keyFor,reference } from './content.js';
 import { catalogue } from './operations.js';
 import { tx } from '../db.js';
@@ -10,7 +10,6 @@ export async function dismissReport(w,req){
   return tx(w.pool,async c=>{
     const author=await session(c,w,req,'active',true);
     requireRight(author,'moderation');
-    recent(author,nowOf(w));
     const report=id(req.body.report), why=reason(req.body.reason);
     const result=await c.query(`UPDATE admin_reports SET resolution='dismiss',resolved_at=$3
       WHERE world_id=$1 AND id=$2 AND resolved_at IS NULL AND reporter<>$4 AND subject<>$4

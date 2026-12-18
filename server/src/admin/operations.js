@@ -3,7 +3,7 @@ import { canonical, HttpError } from '../world.js';
 import { tx } from '../db.js';
 import { setContent } from './schedule.js';
 import { commitBatch } from '../persist.js';
-import { session, recent, audit, id, reason, requireRight, fail } from './access.js';
+import { session, audit, id, reason, requireRight, fail } from './access.js';
 import { current, shown, reference, keyFor, normalize, params, permit, publicRules, versioned, mustReview, money, nowOf } from './content.js';
 
 const hash=value=>crypto.createHash('sha256').update(canonical(value)).digest('hex');
@@ -165,7 +165,6 @@ async function checkVersion(c,w,entry){
 export async function publish(w,req,decision=false){
   return w.mutex.run(async()=>{
     const actor=await session(w.pool,w,req), now=nowOf(w);
-    recent(actor,now);
     if(decision)requireRight(actor,'approve');
     const body=req.body, reference=uuid(body.id), wid=w.worldId;
     const {rows:[prev]}=await w.pool.query('SELECT *,author::text aid FROM admin_requests WHERE id=$1 AND world_id=$2',[reference,wid]);
@@ -199,7 +198,6 @@ export async function publish(w,req,decision=false){
     const pending=!decision&&mustReview(a,category,value);
     const save=async(c,result)=>{
       const who=await session(c,w,req,'active',true);
-      recent(who,nowOf(w));
       const author=await actorFor(c,w,a.id,a.revision);
       permit(author,category,value);
       if(decision)requireRight(who,'approve');

@@ -20,7 +20,10 @@ async function request(path,body){
   const r=await fetch('/api/'+path,{method:body?'POST':'GET',credentials:'same-origin',headers:body?{'Content-Type':'application/json','X-CSRF-Token':csrf}:{},body:body?JSON.stringify(body):undefined});
   const result=await r.json().catch(()=>({}));
   if(!r.ok){
-    if(r.status===401&&me)lock();
+    if(r.status===401&&me){
+      lock();
+      throw Error('Ta session a expiré ou a été fermée. Reconnecte-toi pour continuer.');
+    }
     throw Object.assign(Error(result.message||'Accès ou service indisponible.'),{code:result.error});
   }
   if(result.csrf)csrf=result.csrf;
@@ -91,29 +94,20 @@ function values(el){
   for(const f of el.elements){if(!f.name)continue;if(f.type==='checkbox')d[f.name]=f.checked;if(f.type==='number')d[f.name]=Number(f.value);}
   return d;
 }
-function recentAction(next){
-  const previous=handler,html=$('.db')?.innerHTML,title=$('#dt')?.textContent;
-  modal('Confirmer ton identité',form(fld('password','Mot de passe','','password')+fld('code','Nouveau code TOTP'),'Vérifier'),false,async b=>{
-    const r=await request('auth/reauth',b);
-    if(r.stage!=='active')return lock(r.stage,r.secret);
-    me=await request('me');if(html)modal(title,html,true,previous);return next();
-  });
-}
 async function sensitive(path,body){
-  try{const r=await request(path,body);
-    if(returnEditor&&body.category==='staff'){
-      const prev=returnEditor;returnEditor=null;
-      editing=prev.editing;editorBase=prev.editorBase;
-      if(r.state==='done'){
-        const d=await request('data/'+(editing.category==='grant'?'rewards':editing.category));
-        editorBase.staff=d.base.staff;
-        editing.value.items.push({kind:'person',ref:prev.item,qty:1});
-      }
-      paintEditor();return;
+  const r=await request(path,body);
+  if(returnEditor&&body.category==='staff'){
+    const prev=returnEditor;returnEditor=null;
+    editing=prev.editing;editorBase=prev.editorBase;
+    if(r.state==='done'){
+      const d=await request('data/'+(editing.category==='grant'?'rewards':editing.category));
+      editorBase.staff=d.base.staff;
+      editing.value.items.push({kind:'person',ref:prev.item,qty:1});
     }
-    if(body.category==='production')fabDirty=false;
-    await done(r.state==='pending'?'Demande transmise au propriétaire':'Opération enregistrée');}
-  catch(e){if(e.code==='reauth')return recentAction(()=>sensitive(path,body));throw e;}
+    paintEditor();return;
+  }
+  if(body.category==='production')fabDirty=false;
+  await done(r.state==='pending'?'Demande transmise au propriétaire':'Opération enregistrée');
 }
 function version(item,key=source(),state=data){
   return state.records?.find(x=>x.category===key&&x.item===item)?.version||0;

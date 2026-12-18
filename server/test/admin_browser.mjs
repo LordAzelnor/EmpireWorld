@@ -35,6 +35,7 @@ try{
   const errors=[];
   p.on('pageerror',e=>{errors.push(e.message);console.error(e.message);});
   p.on('response',r=>{if(r.status()>=400&&new URL(r.url()).pathname!=='/api/me')console.error(r.status(),new URL(r.url()).pathname);});
+  p.on('request',r=>{if(r.url()===origin+'/api/auth/reauth')errors.push('Réauthentification pendant une action');});
   await p.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
   await p.goto(origin);
   const fill=(k,v)=>p.locator('[name="'+k+'"]').fill(String(v)),click=a=>p.locator('[data-a="'+a+'"]').first().click(),submit=()=>p.locator('form .fn button:not([type])').last().click();
@@ -63,6 +64,8 @@ try{
   };
   if(!process.argv.includes('--views'))await workflows();
   async function workflows(){
+  // Dépasser le seuil historique avant la première modification dans la console.
+  f.now+=6*60000;
   const files=path.join(out,'workflows');
   fs.mkdirSync(files,{recursive:true});
   const field=k=>p.locator('dialog[open] [name="'+k+'"]');
@@ -141,6 +144,7 @@ try{
   f.now+=61000;
   await click('about');await btn('logout');await fill('username',owner.name);await fill('password','motdepasse-test');await submit();await fill('code',owner.code());await submit();
   await p.locator('nav [data-a="go:16"]').waitFor();
+  f.now+=6*60000;
   await go(15);await click('disconnect:1');await set('reason','Vérification des sessions');await send('team');
 
   }

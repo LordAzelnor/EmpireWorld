@@ -11,6 +11,46 @@ const fresh = url => new pg.Client({connectionString:url});
 const targetMigration = '0019_administration';
 const expectStatus = async (result,status) => assert.equal((await result).status,status);
 
+test('MFA à la connexion uniquement · actions des quatre rôles après six minutes',async t=>{
+  const f=await fixture(t);
+  const owner=await f.register('Directeur'),admin=await f.register('Gestionnaire');
+  const animator=await f.register('Animateur'),moderator=await f.register('Moderateur');
+  await owner.enroll(await f.provision(owner.id));
+  for(const [member,role] of [[admin,'admin'],[animator,'animator'],[moderator,'moderator']]){
+    await member.enroll(await f.invite(owner,member,role));
+  }
+  const actors=[owner,admin,animator,moderator];
+  const sessions=actors.map(a=>[a.cookie,a.csrf]);
+  const mission={title:'Atelier',text:'Produire',objective:'produce',level:1,qty:1,items:[{kind:'xp',qty:5}]};
+  const stale=await owner.prepare('missions','atelier',mission);
+  f.now+=6*60000;
+
+  const prepared=await animator.prepare('missions','atelier',mission);
+  await expectStatus(animator.request('publish',prepared.body,{'x-csrf-token':'invalide'}),403);
+  const pending=await animator.post('publish',prepared.body);
+  assert.equal(pending.state,'pending');
+  assert.equal((await animator.post('publish',prepared.body)).replayed,true);
+  const {digest}=(await owner.get('me')).requests.find(x=>x.id===pending.id);
+  const decision={id:pending.id,digest,approve:true,reason:'Mission vérifiée'};
+  await expectStatus(admin.request('decision',decision),403);
+  await expectStatus(owner.request('publish',stale.body),409);
+  assert.equal((await owner.post('decision',decision)).state,'done');
+  assert.equal((await admin.publish('news','journal',{name:'Actualité',channel:'notification',body:'Bonjour',scope:'account',account:animator.id})).state,'pending');
+
+  const report=await animator.game.http('POST','/v1/reports',{holding:admin.game.holdingId,reason:'Recette de modération'});
+  assert.equal(report.status,201);
+  await moderator.post('dismiss',{report:report.id,reason:'Contrôle du signalement'});
+  await expectStatus(moderator.request('team',{action:'disconnect',account:admin.id,reason:'Test'}),403);
+  for(const [i,a] of actors.entries()){
+    await a.get('me');
+    assert.ok(a.cookie===sessions[i][0]&&a.csrf===sessions[i][1],'La session doit rester la même');
+  }
+  await owner.post('team',{action:'disconnect',account:admin.id,reason:'Fin de la session'});
+  await expectStatus(admin.request('me'),401);
+  assert.equal((await f.sql("SELECT count(*)::int n FROM admin_versions WHERE category='missions' AND item='atelier'"))[0].n,1);
+  assert.equal((await f.sql("SELECT 1 FROM admin_log WHERE action='reauth' OR reason='reauth'")).length,0);
+});
+
 test('A01 · installation vierge et migration sur une copie de la version 0018 sans perte',async t=>{
   const db=await startDb();
   t.after(()=>db.stop());
@@ -161,7 +201,7 @@ test('EW-056 · révocations, sessions et secours de la console isolée',async t
     assert.equal((await owner.get('me')).actor.id,owner.id);
     assert.equal((await f.sql("SELECT * FROM admin_log WHERE action='owner.recover'")).length,1);
   });
-  await t.test('A03 · session inactive malgré les rafraîchissements et échéance absolue malgré la réauthentification',async()=>{
+  await t.test('A03 · inactivité et échéance absolue malgré les actions autorisées',async()=>{
     await expectStatus(owner.request('me',null,{'x-forwarded-proto':'http'}),403);
     await expectStatus(owner.request('me',null,{origin:'https://autre.test'}),403);
     await expectStatus(owner.request('me',null,{'sec-fetch-site':'cross-site'}),403);
@@ -171,10 +211,15 @@ test('EW-056 · révocations, sessions et secours de la console isolée',async t
     for(let i=0;i<5;i++){f.now+=600000;await owner.get('data/players');}
     f.now+=60000;
     const cookie=owner.cookie;
-    await owner.post('auth/reauth',{password:'motdepasse-test',code:owner.code()});
-    assert.ok(cookie!==owner.cookie);
-    await expectStatus(owner.request('me',null,{cookie}),401);
+    await expectStatus(owner.request('auth/reauth',{password:'motdepasse-test',code:owner.code()}),403);
+    await expectStatus(owner.request('auth/verify',{code:owner.code()}),403);
+    await owner.publish('news','fin-session',{name:'Information',channel:'notification',body:'Test de fin de session',scope:'account',account:player.id});
+    assert.ok(cookie===owner.cookie);
     f.now+=540000;await expectStatus(owner.request('me'),401);
+    await owner.login();
+    await expectStatus(owner.request('data/players'),401);
+    f.now+=300000;
+    await expectStatus(owner.request('auth/verify',{code:owner.code()}),401);
   });
   await t.test('A04 · refus volontaire, changement d’adresse et échéance auditée',async()=>{
     f.now+=61000;await owner.enroll();

@@ -101,6 +101,6 @@ export function attachAdmin(app,w){
 }
 function nullSafeAction(req){
   const action=req.params?.action;
-  const part=['login','logout','verify','reauth'].includes(action)?action:req.route?.path??'unknown';
+  const part=['login','logout','verify'].includes(action)?action:req.route?.path??'unknown';
   return 'access.'+part;
 }
