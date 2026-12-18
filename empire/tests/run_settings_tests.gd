@@ -320,13 +320,20 @@ func _scenarios(game: Node, view: Vector2i) -> void:
 	await _close(game)
 
 	# Les métadonnées du monde sont fournies à l'ouverture, sans connexion réseau dans ce test.
+	var saved_version := AppVersion._cache
+	AppVersion._cache = {"version":"0.1", "build":"abc1234", "count":""}
 	var online := SettingsPanel.new("0.1.42", "abc1234")
 	game.add_child(online)
 	online.show_settings(gs.SCHEMA, gs.values, game._settings_buttons())
 	online.set_wallet(Money.amount(state.cash()), Money.grouped(state.empire_tokens))
 	await settle()
 	await settle()
-	check(_texts(online._window).count(AppVersion.label("0.1.42", "abc1234")) == 1, tag + "versions client et serveur dans Général")
+	check(_texts(online._window).count("v0.1.42 (abc1234) · serveur v0.1.42 (abc1234)") == 1, tag + "compteur Web manquant, même commit dans Général")
+	check(AppVersion.label("0.1.43", "def5678").begins_with("v0.1.0 (abc1234)"), tag + "aucun compteur repris d'un autre commit")
+	check(AppVersion.label("0.2.42", "abc1234").begins_with("v0.1.0 (abc1234)"), tag + "version mineure différente")
+	AppVersion._cache["count"] = "41"
+	check(AppVersion.label("0.1.42", "abc1234").begins_with("v0.1.41 (abc1234)"), tag + "compteur embarqué prioritaire")
+	AppVersion._cache = saved_version
 	_inside(online._page_general.find_child("Version", true, false), online._page_scroll, tag + "versions client et serveur lisibles")
 	await snap("versions-" + _size_tag(view))
 	online.queue_free()

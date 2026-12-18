@@ -76,6 +76,8 @@ En bas de l’onglet **Général**, le jeu affiche la version du client, par exe
 
 Les deux premiers nombres viennent de `empire/data/version.json`. Le dernier correspond au nombre de commits du dépôt (`git rev-list --count HEAD`). Dans l’éditeur, Godot utilise `empire/data/build.json` si le compteur y figure. À défaut, il lit Git directement.
 
+Si un ancien export Web contient le commit sans le compteur, Général reprend le numéro du serveur uniquement lorsque le commit Git, la version majeure et la version mineure correspondent. Le compteur inclus dans le client reste prioritaire.
+
 Avant un export manuel, lancer `tools/stamp-build.ps1` sous Windows ou `tools/stamp-build.sh` pour actualiser ce fichier ignoré par Git. Un `+` après le commit signale des changements locaux. Le staging génère le fichier à chaque export. Le serveur calcule sa version à partir de `package.json` et du nombre de commits, avec les éventuelles valeurs de `BUILD_COUNT` et `BUILD_ID`. Il l’annonce dans `/healthz` et `/v1/world`.
 
 ### Voir les autres joueurs

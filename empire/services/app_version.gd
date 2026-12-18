@@ -53,7 +53,16 @@ static func build() -> String:
 
 ## Texte de version dans Général : « v0.1.42 (abc1234) » en solo ; en ligne : « v0.1.42 (abc1234) · serveur v0.1.42 (def5678) ».
 static func label(server_version: String = "", server_build: String = "") -> String:
-	var t: String = "v%s (%s)" % [version(), build()]
+	var d := _load()
+	var client_version := version()
+	var client_build := build()
+	# Certains exports Web ne fournissent que le commit. Le compteur est commun
+	# uniquement pour la même révision, sans modifier la version locale en cache.
+	if d["count"] == "" and client_build == server_build and client_build.length() >= 7 and client_build.is_valid_hex_number():
+		var prefix := major_minor(str(d["version"])) + "."
+		if server_version.begins_with(prefix) and server_version.trim_prefix(prefix).is_valid_int():
+			client_version = server_version
+	var t: String = "v%s (%s)" % [client_version, client_build]
 	if server_version != "" or server_build != "":
 		t += " · serveur v%s (%s)" % [server_version if server_version != "" else "?", server_build if server_build != "" else "?"]
 	return t
