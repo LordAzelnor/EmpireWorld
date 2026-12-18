@@ -398,6 +398,7 @@ func _go_back() -> bool:
 # peuvent changer de côté sans changer la taille du viewport.
 var _safe_poll := 0.0
 var _last_safe := Rect2()
+var _last_cutouts: Array = []
 
 
 func _process(_dt: float) -> void:
@@ -410,8 +411,11 @@ func _process(_dt: float) -> void:
 		if _safe_poll <= 0.0:
 			_safe_poll = 0.25
 			var safe := UiTheme.safe_rect(get_viewport().get_visible_rect().size)
-			if safe != _last_safe:
+			var holes := UiTheme.window_cutouts()
+			if safe != _last_safe or holes != _last_cutouts:
 				_last_safe = safe
+				_last_cutouts = holes.duplicate()
+				_chat._layout(UiTheme.available_rect(_chat.size))
 				_hud._fit_parcel_safe_area()
 				_missions_dock._layout_shortcuts()
 				if is_instance_valid(_parcel_view):
@@ -537,7 +541,6 @@ func _start() -> void:
 		_hud.add_child(_email_reminder)
 		remote.account_changed.connect(_refresh_reminder)
 		_refresh_reminder()
-		_hud.set_version_text(AppVersion.label(remote.server_version, remote.server_build))
 		Authority.status_changed.connect(func(st_text: String) -> void:
 			_hud.set_connection(st_text, remote.pending_count())
 			if is_instance_valid(_reward_view):
@@ -1977,7 +1980,8 @@ func _open_boost(target: Dictionary, mode: String = "", notice: String = "") -> 
 
 func _open_settings() -> void:
 	_close_info()
-	var panel := SettingsPanel.new()   # EW-043 : onglets Général / Compte ; InfoPanel n'en garde que les signaux
+	var remote := Authority.current as RemoteAuthority
+	var panel := SettingsPanel.new(remote.server_version, remote.server_build) if remote != null else SettingsPanel.new()
 	_info_panel = panel
 	add_child(panel)
 	panel.closed.connect(_close_info)

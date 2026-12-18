@@ -1,5 +1,5 @@
 # Écrit empire/data/build.json (ignoré par git) : identifiant du commit et NOMBRE DE COMMITS, à lancer AVANT chaque export (Android, Web…).
-# Le numéro en bas à droite du jeu devient « v<majeur>.<mineur>.<commits> (<commit>) » et monte tout seul ; « + » = changements non commités.
+# Le numéro dans Paramètres → Général devient « v<majeur>.<mineur>.<commits> (<commit>) » et monte tout seul ; « + » = changements non commités.
 Set-Location (Join-Path $PSScriptRoot "..")
 $b = (git rev-parse --short HEAD).Trim()
 if (git status --porcelain -- . ":!empire/data/build.json") { $b += "+" }

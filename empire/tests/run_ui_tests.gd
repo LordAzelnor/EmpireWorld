@@ -352,6 +352,9 @@ func _shop_tab(scene: Node, hud: Control, chat: Node, tag: String) -> void:
 	var logical := UiTheme.window_size() / view.size
 	check((view.end.x - r.end.x) * logical.x < 60 and r.end.y <= nav.global_position.y and view.encloses(r), tag + "boutique au-dessus de la navigation")
 	check((r.size * logical).y >= 43, tag + "cible boutique au format tactile")
+	check(shop.get_meta("tut", "") == "shop_tab", tag + "cible Boutique du tutoriel")
+	if UiTheme.phone_layout() and UiTheme.window_size().aspect() > 1:
+		check((r.size * logical).distance_to(Vector2(68, 68)) < 1, tag + "boutique mobile de 68 × 68")
 	shop.pressed.emit()
 	check(is_instance_valid(scene._info_panel) and scene._info_panel.title_text() == "Boutique", tag + "accès à la Boutique")
 	scene.call("_go_back")
@@ -486,9 +489,13 @@ func _run(size: Vector2i) -> void:
 	scene.call("_close_stocks")
 	var mail: Button = hud.find_child("NotificationsButton", true, false)
 	var chat: ChatDock = scene.get("_chat")
-	check(chat._tab.size.x >= ChatDock.TAB_WIDTH * maxf(70, UiTheme.sp(50)) - 0.01 and chat._tab.size.y >= ChatDock.TAB_HEIGHT * UiTheme.tap() - 0.01, tag + "languette sur toute sa cible tactile")
-	check(chat._tab.size.x < 1.25 * maxf(70, UiTheme.sp(50)) and chat._tab.size.y > 1.25 * UiTheme.tap(), tag + "languette moins large et plus haute")
-	# La languette n'existe que sur le monde et les régions : masquée dès qu'un onglet, une fenêtre ou un popup est ouvert.
+	if UiTheme.phone_layout() and size.x > size.y:
+		var logical := UiTheme.window_size() / root.get_visible_rect().size
+		check((chat._tab.size * logical).distance_to(Vector2(72, 50)) < 1, tag + "languette mobile de 72 × 50")
+	else:
+		check(chat._tab.size.x >= ChatDock.TAB_WIDTH * maxf(70, UiTheme.sp(50)) - 0.01 and chat._tab.size.y >= ChatDock.TAB_HEIGHT * UiTheme.tap() - 0.01, tag + "languette sur toute sa cible tactile")
+		check(chat._tab.size.x < 1.25 * maxf(70, UiTheme.sp(50)) and chat._tab.size.y > 1.25 * UiTheme.tap(), tag + "languette moins large et plus haute")
+	# La languette de la carte et du terrain disparaît derrière les panneaux et modales.
 	await process_frame
 	await process_frame
 	check(chat._tab.is_visible_in_tree(), tag + "languette visible sur la carte")
@@ -1049,6 +1056,8 @@ func _run_tutorial(size: Vector2i) -> void:
 	check(is_instance_valid(scene._market_panel) and scene._market_panel.mode == "buy" and int(_gs().get_value("tutorial_step")) == 6,tag+"le Marché ouvre l’étape de l’employé offert")
 	await _tutorial_target(guide,"panel_close",tag)
 	for fallback: String in ["parcel_preview_close","nav_map"]:
+		# En mode headless, 15 images peuvent précéder le prochain calcul de la cible.
+		await create_timer(TutorialGuide.RESOLVE_EVERY).timeout
 		if guide.target_name() == fallback:
 			await _tutorial_target(guide,fallback,tag)
 	await _tutorial_target(guide,"gift_shortcut",tag)

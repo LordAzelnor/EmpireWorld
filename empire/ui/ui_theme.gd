@@ -422,8 +422,51 @@ static func cutout_safe_area(pixels: Vector2, system: Rect2, holes: Array, gap: 
 	return Rect2(lo, hi - lo) if hi.x > lo.x and hi.y > lo.y else usable
 
 
+## Découpes physiques dans la fenêtre. Une marge iOS ou CSS seule ne localise pas la caméra.
+static var _preview_holes: Array = []
+
+static func window_cutouts() -> Array:
+	if preview_phone:
+		return _preview_holes
+	var holes: Array = []
+	if OS.has_feature("android") and not OS.has_feature("web"):
+		var origin := Vector2(DisplayServer.window_get_position() - DisplayServer.screen_get_position())
+		for hole: Rect2 in DisplayServer.get_display_cutouts():
+			holes.append(Rect2(hole.position - origin, hole.size))
+	return holes
+
+
+## Pour une rangée fixe seulement, récupérer le bord si la découpe connue explique
+## exactement le retrait et si aucune caméra n'intersecte la rangée. Les autres
+## marges système restent prioritaires, notamment sur iOS et dans les navigateurs.
+static func row_area(view: Vector2, safe: Rect2, y0: float, y1: float) -> Rect2:
+	var holes := window_cutouts()
+	if holes.is_empty() or view.x <= 0 or view.y <= 0:
+		return safe
+	var px := physical_window_size()
+	var scale := view / px.max(Vector2.ONE)
+	var gap := ceilf(4 * pixel_ratio())
+	var projected := cutout_safe_area(px, Rect2(Vector2.ZERO, px), holes, gap)
+	var left := projected.position.x * scale.x
+	var right := projected.end.x * scale.x
+	var clear_left := left > 0 and is_equal_approx(left, safe.position.x)
+	var clear_right := right < view.x and is_equal_approx(right, safe.end.x)
+	for raw: Rect2 in holes:
+		var r := raw.grow(gap)
+		if r.position.y * scale.y < y1 and r.end.y * scale.y > y0:
+			if r.position.x * scale.x <= left:
+				clear_left = false
+			if r.end.x * scale.x >= right:
+				clear_right = false
+	var start := 0.0 if clear_left else safe.position.x
+	var end_x := view.x if clear_right else safe.end.x
+	return Rect2(start, safe.position.y, end_x - start, safe.size.y)
+
+
 ## Espace utilisable entre les encoches, dans les coordonnées du contrôle.
 static func safe_rect(size: Vector2) -> Rect2:
+	if preview_phone and _preview_safe.has_area():
+		return Rect2(_preview_safe.position * size, _preview_safe.size * size)
 	var rect := Rect2(Vector2.ZERO, size)
 	var pixels := physical_window_size()
 	if pixels.x <= 0 or pixels.y <= 0:
@@ -431,12 +474,9 @@ static func safe_rect(size: Vector2) -> Rect2:
 	var scale := size / pixels
 	if OS.has_feature("mobile") and not OS.has_feature("web"):
 		var safe := Rect2(DisplayServer.get_display_safe_area())
-		var holes: Array = []
+		var holes := window_cutouts()
 		if OS.has_feature("android"):
-			var origin := Vector2(DisplayServer.window_get_position() - DisplayServer.screen_get_position())
-			safe.position -= origin
-			for hole: Rect2 in DisplayServer.get_display_cutouts():
-				holes.append(Rect2(hole.position - origin, hole.size))
+			safe.position -= Vector2(DisplayServer.window_get_position() - DisplayServer.screen_get_position())
 		var available := cutout_safe_area(pixels, safe, holes, ceilf(4.0 * pixel_ratio()))
 		rect = Rect2(available.position * scale, available.size * scale)
 	if OS.has_feature("web"):
@@ -455,6 +495,8 @@ static func safe_rect(size: Vector2) -> Rect2:
 
 ## La recette bureau peut émuler un écran tactile aux dimensions du téléphone.
 static var preview_phone := false
+## Rectangle normalisé réservé aux scénarios de recette sur le bureau.
+static var _preview_safe := Rect2()
 
 
 static func phone_layout() -> bool:

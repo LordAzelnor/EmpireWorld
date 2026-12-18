@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Écrit res://empire/data/build.json (ignoré par git) : identifiant du commit et NOMBRE DE COMMITS, à lancer AVANT chaque export (Android, Web…).
-# Le numéro en bas à droite du jeu devient « v<majeur>.<mineur>.<commits> (<commit>) » et monte tout seul ; « + » = changements non commités.
+# Le numéro dans Paramètres → Général devient « v<majeur>.<mineur>.<commits> (<commit>) » et monte tout seul ; « + » = changements non commités.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 B="$(git rev-parse --short HEAD)"; [ -n "$(git status --porcelain -- . ':!empire/data/build.json')" ] && B="$B+"

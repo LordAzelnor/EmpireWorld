@@ -10,12 +10,14 @@ const SERVICE_ICON := {"management": UiIcon.Kind.FACTORY, "warehouse": UiIcon.Ki
 const CREAM := Color("#fff2d6")
 const GOLD := Color("#efd098")
 var terrain := VBoxContainer.new()
+var _content := Control.new()
 var product_id := ""
 var _region := Label.new()
 var _place := Label.new()
 var _locality := Label.new()
 var _biome := Label.new()
 var _land_level := Button.new()
+var _head := VBoxContainer.new()
 var _land_work := UiTheme.work_bar()
 var _bonus := Label.new()
 var _number := Label.new()
@@ -67,18 +69,23 @@ func _init() -> void:
 	curves.mouse_filter = MOUSE_FILTER_IGNORE
 	add_child(curves)
 	curves.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
-	add_child(terrain)
+	# Le papier et les courbes couvrent tout l'écran. Les commandes et le terrain
+	# interactif partagent un seul repère, sans décaler les gestes ni le zoom.
+	_content.mouse_filter = MOUSE_FILTER_IGNORE
+	add_child(_content)
+	_content.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	_content.add_child(terrain)
 	terrain.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	var frame := Panel.new()
 	frame.mouse_filter = MOUSE_FILTER_IGNORE
 	frame.add_theme_stylebox_override("panel", UiTheme.a_box(Color.TRANSPARENT, Color("#abccd31c"), 0, 0, 0))
-	add_child(frame)
+	_content.add_child(frame)
 	frame.set_anchors_and_offsets_preset(PRESET_FULL_RECT, PRESET_MODE_MINSIZE, _px(8))
 
-	var head := VBoxContainer.new()
+	var head := _head
 	head.mouse_filter = MOUSE_FILTER_IGNORE
 	head.add_theme_constant_override("separation", 0)
-	add_child(head)
+	_content.add_child(head)
 	head.anchor_right = 0.30
 	head.offset_left = _px(16)
 	head.offset_top = _px(10)
@@ -115,7 +122,7 @@ func _init() -> void:
 	details.add_theme_constant_override("icon_max_width", _px(15))
 	details.add_theme_font_size_override("font_size", _px(13))
 	details.custom_minimum_size = Vector2(_px(76), UiTheme.tap())
-	add_child(details)
+	_content.add_child(details)
 	details.set_anchors_and_offsets_preset(PRESET_TOP_RIGHT)
 	details.offset_left = -_px(90)
 	details.offset_right = -_px(12)
@@ -127,13 +134,13 @@ func _init() -> void:
 	compass.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	compass.modulate.a = 0.48
 	compass.mouse_filter = MOUSE_FILTER_IGNORE
-	add_child(compass)
+	_content.add_child(compass)
 	compass.set_anchors_and_offsets_preset(PRESET_CENTER_RIGHT)
 	compass.offset_left = -_px(66)
 	compass.offset_right = -_px(28)
 	compass.offset_top = -_px(30)
 	compass.offset_bottom = _px(8)
-	_label(self, _number, 11, Color("#c7d4d3"))
+	_label(_content, _number, 11, Color("#c7d4d3"))
 	_number.set_anchors_and_offsets_preset(PRESET_BOTTOM_RIGHT)
 	_number.grow_horizontal = GROW_DIRECTION_BEGIN
 	_number.grow_vertical = GROW_DIRECTION_BEGIN
@@ -143,7 +150,7 @@ func _init() -> void:
 	shape.border_width_left = _px(3)
 	for state in ["normal", "pressed", "hover"]:
 		_primary.add_theme_stylebox_override(state, shape)
-	add_child(_primary)
+	_content.add_child(_primary)
 	_primary.set_anchors_and_offsets_preset(PRESET_BOTTOM_LEFT)
 	_primary.grow_vertical = GROW_DIRECTION_BEGIN
 	_primary.offset_left = _px(16)
@@ -186,7 +193,7 @@ func _init() -> void:
 	labels.add_child(_progress)
 
 	_services.name = "Services"
-	add_child(_services)
+	_content.add_child(_services)
 	_services.anchor_left = 0.845
 	_services.anchor_right = 1.0
 	_services.offset_right = -_px(8)
@@ -200,7 +207,7 @@ func _init() -> void:
 		button.pressed.connect(service_requested.emit.bind(kind))
 		_services.add_child(button)
 	_activities.name = "Activites"
-	add_child(_activities)
+	_content.add_child(_activities)
 	_activities.set_anchors_and_offsets_preset(PRESET_BOTTOM_WIDE)
 	_activities.offset_bottom = -_px(4)
 	_activities.grow_vertical = GROW_DIRECTION_BEGIN
@@ -212,6 +219,40 @@ func _init() -> void:
 		button.pressed.connect(site_requested.emit.bind(slot))
 		_activities.add_child(button)
 		_site_buttons.append(button)
+
+
+func fit_edges(view: Vector2, safe: Rect2) -> void:
+	_content.offset_left = safe.position.x
+	_content.offset_right = safe.end.x - view.x
+	if _narrow:
+		var row := UiTheme.row_area(view, safe, safe.end.y - _px(106), safe.end.y - _px(54))
+		_activities.offset_left = _px(8) + row.position.x - safe.position.x
+		_activities.offset_right = -_px(8) + row.end.x - safe.end.x
+		var phone := UiTheme.phone_layout()
+		var center := safe.end.y - _px(ChatDock.PHONE_TAB_CENTER)
+		var radius := _px(ChatDock.PHONE_TAB_HEIGHT * 0.5 + 2)
+		var tab := UiTheme.row_area(view, safe, center - radius, center + radius)
+		_details.offset_left = _px(ChatDock.PHONE_TAB_WIDTH + 6 if phone else 61) + tab.position.x - safe.position.x
+		_details.offset_right = _details.offset_left + _px(82)
+	# Réserver la hauteur de la ligne du tchat, y compris avec la barre de gestes.
+	# Garder le numéro de parcelle lisible sous Logistique, ou à sa gauche
+	# quand les trois cibles de 44 unités occupent toute la hauteur du terrain.
+	var short := _narrow and safe.size.y < _px(358)
+	var tight := _narrow and safe.size.y < _px(324)
+	_services.offset_top = clampf(safe.size.y - _px(319), _px(4), _px(41)) if _narrow else _px(41)
+	_number.offset_right = -_px(16) - (safe.size.x * 0.155 if tight else 0.0)
+	_place.max_lines_visible = 1 if _narrow and safe.size.y < _px(394) else 2
+	if short:
+		if _land_level.get_parent() != _content:
+			_land_level.reparent(_content, false)
+		_land_level.set_anchors_and_offsets_preset(PRESET_BOTTOM_LEFT)
+		_land_level.offset_left = _details.offset_right + _px(5)
+		_land_level.offset_right = _land_level.offset_left + _px(110)
+		_land_level.offset_top = _details.offset_top
+		_land_level.offset_bottom = _details.offset_bottom
+	elif _land_level.get_parent() != _head:
+		_land_level.reparent(_head, false)
+		_head.move_child(_land_level, _bonus.get_index())
 
 
 func _shortcut() -> Button:

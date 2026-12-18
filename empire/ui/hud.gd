@@ -52,13 +52,13 @@ var _toast_label: Label
 var _toast_tween: Tween
 var _conn: PanelContainer = null     # bandeau de connexion (monde en ligne) : « Reconnexion… », actions en attente
 var _conn_label: Label = null
-var _version_label: Label = null     # numéro de version (client et serveur), bas à droite
 var _shop_tab: Button = null         # onglet « Boutique », coin inférieur droit
 var _card_tween: Tween
 var _nav_row: HBoxContainer
 var _nav_buttons: Dictionary = {}
 var _nav_items: Array = []
 var _nav_shape := Vector2.ZERO
+var _nav_width := -1.0
 var _base_nav := "map"
 var _nav_badges: Dictionary = {}
 var _company_idle := false
@@ -83,7 +83,6 @@ func _ready() -> void:
 	_build_card()
 	_build_toast()
 	_build_connection_banner()
-	_build_version_label()
 	_build_shop_tab()
 	resized.connect(_fit_preview, CONNECT_DEFERRED)
 	resized.connect(_fit_map_filter, CONNECT_DEFERRED)
@@ -843,8 +842,11 @@ func _fit_status_bar() -> void:
 	var gap := UiTheme.sp(2 if narrow else 5) if compact else 12
 	_top_bar.add_theme_constant_override("separation", gap)
 	_top_resources.add_theme_constant_override("separation", 0 if compact else 7)
-	_top_bar.offset_left = margin
-	_top_bar.offset_right = -margin
+	var full := get_viewport_rect().size
+	var safe := UiTheme.safe_rect(full)
+	var row := UiTheme.row_area(full, safe, safe.position.y, safe.position.y + maxf(UiTheme.sp(58), _top_bar.get_combined_minimum_size().y + margin))
+	_top_bar.offset_left = margin + row.position.x - safe.position.x
+	_top_bar.offset_right = -margin + row.end.x - safe.end.x
 	_top_bar.offset_top = UiTheme.sp(2) if compact else 0
 	_top_bar.offset_bottom = _top_bar.offset_top + _top_bar.get_combined_minimum_size().y
 	queue_redraw()
@@ -987,8 +989,13 @@ func _build_nav() -> void:
 func set_nav(items: Array, active: String = "") -> void:
 	_nav_items = items
 	_nav_shape = UiTheme.window_size()
+	var full := get_viewport_rect().size
+	var safe := UiTheme.safe_rect(full)
+	var band := _nav_area(full, safe)
+	_nav_width = band.size.x
 	var landscape := _landscape_parcel()
 	_anchor_bottom_center(_nav_row, 0)
+	_center_nav(band, safe)
 	_nav_row.add_theme_constant_override("separation", UiTheme.sp(3))
 	_base_nav = active if active != "" else "map"
 	for c in _nav_row.get_children():
@@ -996,16 +1003,19 @@ func set_nav(items: Array, active: String = "") -> void:
 		c.queue_free()
 	_nav_buttons.clear()
 	# Téléphone : tous les boutons s'élargissent juste assez pour que le plus long libellé tienne dans sa boîte.
-	var px := size.x / maxf(UiTheme.window_size().x, 1)
+	var px := get_viewport_rect().size.x / maxf(UiTheme.window_size().x, 1)
 	var nav_w := minf(143 if not UiTheme.narrow_layout() else 112, UiTheme.window_size().x / (items.size() + 1)) * px
 	if UiTheme.compact_mode():
 		for spec in items:
 			var tw: float = UiTheme.bold_font().get_string_size(str((spec as Array)[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, UiTheme.fs(18, 9)).x
 			nav_w = maxf(nav_w, tw + 28.0)
 	if not _parcel_mode:
-		var safe_width := size.x / maxf(px, .001)
+		var safe_width := _nav_width / maxf(px, .001)
 		nav_w = (safe_width - 16) * (.16 if UiTheme.narrow_layout() else .12) * px
 		_nav_row.add_theme_constant_override("separation", 0)
+	if UiTheme.narrow_layout() and items.size() > 0:
+		var gaps := _nav_row.get_theme_constant("separation") * (items.size() - 1)
+		nav_w = minf(nav_w, floorf((_nav_width - gaps) / items.size()))
 	for spec in items:
 		var id: String = str((spec as Array)[0])
 		var b := Button.new()
@@ -1078,7 +1088,6 @@ func highlight_nav(id: String = "") -> void:
 ## Mode « vue parcelle » : la carte n'est plus visible, donc ni zoom, ni retour, ni fiche flottante.
 func set_parcel_mode(on: bool) -> void:
 	_parcel_mode = on
-	_version_label.visible = not _landscape_parcel()
 	queue_redraw()
 	_fit_parcel_safe_area()
 	_update_filter()
@@ -1090,6 +1099,16 @@ func set_parcel_mode(on: bool) -> void:
 		_card.visible = false
 
 
+func _nav_area(full: Vector2, safe: Rect2) -> Rect2:
+	return UiTheme.row_area(full, safe, safe.end.y - UiTheme.sp(64), safe.end.y)
+
+
+func _center_nav(band: Rect2, safe: Rect2) -> void:
+	var center := (band.get_center().x - safe.position.x) / maxf(safe.size.x, 1)
+	_nav_row.set_anchor(SIDE_LEFT, center, true)
+	_nav_row.set_anchor(SIDE_RIGHT, center, true)
+
+
 func _fit_parcel_safe_area() -> void:
 	var full := get_viewport_rect().size
 	var safe := UiTheme.safe_rect(full)
@@ -1097,9 +1116,12 @@ func _fit_parcel_safe_area() -> void:
 	offset_top = safe.position.y
 	offset_right = safe.end.x - full.x
 	offset_bottom = safe.end.y - full.y
-	if not _nav_items.is_empty() and _nav_shape != UiTheme.window_size():
+	var band := _nav_area(full, safe)
+	if not _nav_items.is_empty() and (_nav_shape != UiTheme.window_size() or not is_equal_approx(band.size.x, _nav_width)):
 		set_nav(_nav_items, _base_nav)
+	_center_nav(band, safe)
 	_fit_status_bar()
+	_fit_map_filter()
 
 
 func _landscape_parcel() -> bool:
@@ -1120,13 +1142,16 @@ func _nav_face(button: Button, active: bool) -> void:
 func _draw() -> void:
 	if not is_instance_valid(_top_bar) or not is_instance_valid(_nav_row):
 		return
-	var px := size.x / maxf(UiTheme.window_size().x, 1)
+	# Les cibles restent dans le HUD sûr. Seul le fond va jusqu'aux bords physiques.
+	var full := get_viewport_rect().size
+	var origin := -global_position
+	var px := full.x / maxf(UiTheme.window_size().x, 1)
 	var top := maxf(_top_bar.get_rect().end.y, (50 if UiTheme.narrow_layout() else clampf(UiTheme.window_size().y * 0.08, 64, 82)) * px)
 	var bottom := _nav_row.position.y
-	draw_rect(Rect2(0, 0, size.x, top), ScreenModal.BAR)
-	draw_rect(Rect2(0, bottom, size.x, size.y - bottom), ScreenModal.BAR)
-	draw_line(Vector2(0, top), Vector2(size.x, top), ScreenModal.LINE, UiTheme.sp(1))
-	draw_line(Vector2(0, bottom), Vector2(size.x, bottom), ScreenModal.LINE, UiTheme.sp(1))
+	draw_rect(Rect2(origin, Vector2(full.x, top - origin.y)), ScreenModal.BAR)
+	draw_rect(Rect2(origin.x, bottom, full.x, origin.y + full.y - bottom), ScreenModal.BAR)
+	for y in [top, bottom]:
+		draw_line(Vector2(origin.x, y), Vector2(origin.x + full.x, y), ScreenModal.LINE, UiTheme.sp(1))
 
 
 var _legend: PanelContainer = null
@@ -1234,8 +1259,9 @@ func _fit_map_filter() -> void:
 		_parcel_filter.offset_left = _back_button.get_rect().end.x + _s(4) if _back_button.visible else 0
 		_parcel_filter.offset_right = -roundf(size.x * 0.33) - _s(9)
 	else:
-		_parcel_filter.offset_left = 0
-		_parcel_filter.offset_right = 0
+		var center_shift := get_viewport_rect().size.x * 0.5 - global_position.x - size.x * 0.5
+		_parcel_filter.offset_left = maxf(0, 2 * center_shift)
+		_parcel_filter.offset_right = minf(0, 2 * center_shift)
 
 
 func _update_filter() -> void:
@@ -1330,26 +1356,11 @@ func _build_connection_banner() -> void:
 	add_child(_conn)
 
 
-func _build_version_label() -> void:
-	_version_label = UiTheme.a_label("", 16, UiTheme.A_SOFT, true)
-	_version_label.modulate = Color(1, 1, 1, 0.75)
-	_version_label.anchor_left = 1.0
-	_version_label.anchor_right = 1.0
-	_version_label.anchor_top = 1.0
-	_version_label.anchor_bottom = 1.0
-	_version_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_version_label.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_version_label.offset_right = -12.0
-	_version_label.offset_bottom = -8.0
-	_version_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_version_label.text = AppVersion.label()
-	add_child(_version_label)
-
-
 ## Même Boutique que le compteur premium du bandeau.
 func _build_shop_tab() -> void:
-	var w: float = float(UiTheme.fs(164, 60))
-	var h: float = float(UiTheme.fs(68, 58))
+	var square := UiTheme.phone_layout() and UiTheme.window_size().aspect() > 1
+	var w: float = UiTheme.sp(68) if square else UiTheme.fs(164, 60)
+	var h: float = w if square else UiTheme.fs(68, 58)
 	_shop_tab = Button.new()
 	_shop_tab.custom_minimum_size = Vector2(w, h)
 	UiTheme.style_button(_shop_tab, UiTheme.NAVY_LIGHT, 24, UiTheme.GOLD)
@@ -1364,13 +1375,14 @@ func _build_shop_tab() -> void:
 	_shop_tab.offset_bottom = -(_nav_row.size.y + UiTheme.sp(10))
 	_shop_tab.offset_top = _shop_tab.offset_bottom - h
 	var col := BoxContainer.new()
-	col.vertical = false
+	col.vertical = square
 	col.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 8)
-	col.offset_bottom -= 6.0
+	if not square:
+		col.offset_bottom -= 6.0
 	col.alignment = BoxContainer.ALIGNMENT_CENTER
 	col.add_theme_constant_override("separation", 2)
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var icon: UiIcon = UiIcon.make(UiIcon.Kind.SHOP, UiTheme.fs(40, 28))
+	var icon: UiIcon = UiIcon.make(UiIcon.Kind.SHOP, UiTheme.sp(30) if square else UiTheme.fs(40, 28))
 	icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	col.add_child(icon)
 	var name_label: Label = UiTheme.label("Boutique", UiTheme.fs(22, 10), UiTheme.TEXT, 4)
@@ -1385,8 +1397,8 @@ func _build_shop_tab() -> void:
 	_nav_row.item_rect_changed.connect(func() -> void:
 		var px := size.x / maxf(UiTheme.window_size().x, 1)
 		_shop_tab.offset_bottom = -_nav_row.size.y - 12 * px
-		_shop_tab.offset_top = _shop_tab.offset_bottom - 44 * px
-		_shop_tab.offset_left = _shop_tab.offset_right - 104 * px)
+		_shop_tab.offset_top = _shop_tab.offset_bottom - (h if square else 44 * px)
+		_shop_tab.offset_left = _shop_tab.offset_right - (w if square else 104 * px))
 	card_changed.connect(_update_shop_tab)
 
 
@@ -1394,11 +1406,6 @@ func _build_shop_tab() -> void:
 func _update_shop_tab() -> void:
 	if _shop_tab != null:
 		_shop_tab.visible = not _parcel_mode and not (_card.visible and _parcel_card)
-
-
-func set_version_text(text: String) -> void:
-	if _version_label != null:
-		_version_label.text = text
 
 
 # --- Fiche -------------------------------------------------------------------

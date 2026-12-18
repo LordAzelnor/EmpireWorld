@@ -3,6 +3,7 @@ extends "res://empire/tests/gameplay_ui_test.gd"
 ## actions du compte, confirmation « Nouvelle partie », Échap / retour système, mise en page.
 ##   godot --headless --path . --script res://empire/tests/run_settings_tests.gd -- --1280x720 | --1920x1080 | --667x320 | --844x390 | --915x412 [--phone]
 ## --phone active l'aperçu téléphone (UiTheme.preview_phone). Les tailles ≤ 915 px de large doivent être lancées avec --phone.
+## Avec rendu graphique, --captures DOSSIER enregistre les vues testées.
 
 var changes: Array = []
 
@@ -13,6 +14,8 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
+	if "--captures" in args and args.find("--captures") + 1 < args.size():
+		output = args[args.find("--captures") + 1]
 	var sizes := {"--1280x720": Vector2i(1280, 720), "--1920x1080": Vector2i(1920, 1080), "--667x320": Vector2i(667, 320), "--844x390": Vector2i(844, 390), "--915x412": Vector2i(915, 412)}
 	var size := Vector2i(1280, 720)
 	for key: String in sizes:
@@ -140,6 +143,7 @@ func _scenarios(game: Node, view: Vector2i) -> void:
 	gs.set_value("reduced_motion", false)
 	gs.set_value("show_tutorial", false)
 	game._refresh_all()
+	check(not _texts(game._hud).has(AppVersion.label()), tag + "version retirée du HUD")
 	var panel := await _open(game)
 	check(panel.page() == "general", tag + "ouvre sur Général")
 	var window: Control = panel._window
@@ -165,6 +169,11 @@ func _scenarios(game: Node, view: Vector2i) -> void:
 		_inside(part, window, tag + "en-tête")
 	if phone:
 		check(_screen_rect(window.find_child("Close", true, false)).size.y >= 43.0 * (view.y / float(UiTheme.window_size().y)) - 0.5, tag + "croix tactile ≥ 44")
+	var version := panel._page_general.find_child("Version", true, false) as Label
+	check(version != null and version.text == AppVersion.label() and version.is_visible_in_tree(), tag + "version du client dans Général en solo")
+	if version != null:
+		_inside(version, panel._page_scroll, tag + "version lisible")
+		check(_screen_rect(version).position.y >= _screen_rect(window.find_child("Future", true, false)).end.y, tag + "version sous les réglages")
 	await snap("general-" + _size_tag(view))
 
 	# 2. Général : le contenu vient du schéma ; les réglages absents sont sous « Bientôt », inactifs.
@@ -203,6 +212,7 @@ func _scenarios(game: Node, view: Vector2i) -> void:
 	window = panel._window
 	check(changes.size() == 2 and is_equal_approx(float(gs.get_value("ui_scale")), 0.85) and is_equal_approx(root.content_scale_factor, 0.85), tag + "Réduite : appliquée tout de suite à l'échelle de la fenêtre")
 	check(panel.page() == "general" and window.find_child("Setting_ui_scale", true, false) != null and _screen_rect(window).size.x > 100.0, tag + "fenêtre intacte après le changement d'échelle")
+	check(_texts(window).count(AppVersion.label()) == 1, tag + "version unique après changement d'échelle")
 	var detail := window.find_child("Setting_ui_scale", true, false).find_child("Detail", true, false) as Label
 	check((detail != null and detail.text == "Affichage compact") or (detail == null and UiTheme.window_size().x <= 690.0), tag + "texte d'aide de la taille réduite (masqué sous 690 px)")
 	await _tap(window.find_child("Choice_ui_scale_0", true, false))
@@ -252,6 +262,7 @@ func _scenarios(game: Node, view: Vector2i) -> void:
 	# 5. Rafraîchissement : onglet actif et défilement conservés quand un réglage change.
 	await _tap(panel._tab_account)
 	check(panel.page() == "account", tag + "onglet Compte")
+	check(not _texts(panel._window).has(AppVersion.label()), tag + "aucune version dans Compte")
 	gs.set_value("reduced_motion", true)
 	panel.show_settings(gs.SCHEMA, gs.values, game._settings_buttons())
 	await settle()
@@ -307,6 +318,19 @@ func _scenarios(game: Node, view: Vector2i) -> void:
 	gs.set_value("reduced_motion", false)
 	panel.show_settings(gs.SCHEMA, gs.values, game._settings_buttons())
 	await _close(game)
+
+	# Les métadonnées du monde sont fournies à l'ouverture, sans connexion réseau dans ce test.
+	var online := SettingsPanel.new("0.1.42", "abc1234")
+	game.add_child(online)
+	online.show_settings(gs.SCHEMA, gs.values, game._settings_buttons())
+	online.set_wallet(Money.amount(state.cash()), Money.grouped(state.empire_tokens))
+	await settle()
+	await settle()
+	check(_texts(online._window).count(AppVersion.label("0.1.42", "abc1234")) == 1, tag + "versions client et serveur dans Général")
+	_inside(online._page_general.find_child("Version", true, false), online._page_scroll, tag + "versions client et serveur lisibles")
+	await snap("versions-" + _size_tag(view))
+	online.queue_free()
+	await settle()
 
 	# 9. Nouvelle partie : ouverture, retour, annulation et Échap ne réinitialisent rien ; seule la confirmation le fait.
 	var company_before: String = str(state.society.get("name", ""))

@@ -1,9 +1,9 @@
 class_name AppVersion
 extends RefCounted
-## Numéro de version affiché en bas à droite du jeu : « v<majeur>.<mineur>.<n> » où n = NOMBRE DE COMMITS du dépôt, donc il monte tout seul
+## Numéro de version affiché dans Paramètres → Général : « v<majeur>.<mineur>.<n> » où n = NOMBRE DE COMMITS du dépôt, donc il monte tout seul
 ## à chaque mise à jour (aucun fichier à éditer). « majeur.mineur » vient de res://empire/data/version.json (à changer seulement pour un jalon).
 ## « build » = identifiant court du commit et « count » = nombre de commits, écrits dans res://empire/data/build.json (ignoré par git) par
-## tools/stamp-build.sh|ps1 AVANT chaque export (le staging le fait tout seul). Lancé depuis l'éditeur, le jeu les lit directement via git.
+## tools/stamp-build.sh|ps1 AVANT chaque export (le staging le fait tout seul). Dans l’éditeur, Git sert de repli si le compteur est absent.
 ## Sans rien de tout cela : « v<majeur>.<mineur>.0 (dev) ».
 
 static var _cache: Dictionary = {}
@@ -51,7 +51,7 @@ static func build() -> String:
 	return str(_load()["build"])
 
 
-## Texte du coin du jeu : « v0.1.42 (abc1234) » en solo ; en ligne : « v0.1.42 (abc1234) · serveur v0.1.42 (def5678) ».
+## Texte de version dans Général : « v0.1.42 (abc1234) » en solo ; en ligne : « v0.1.42 (abc1234) · serveur v0.1.42 (def5678) ».
 static func label(server_version: String = "", server_build: String = "") -> String:
 	var t: String = "v%s (%s)" % [version(), build()]
 	if server_version != "" or server_build != "":

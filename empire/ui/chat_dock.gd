@@ -4,6 +4,9 @@ extends Control
 signal unread_changed(count: int)
 signal threads_changed(threads: Array)
 
+const PHONE_TAB_WIDTH := 72
+const PHONE_TAB_HEIGHT := 50
+const PHONE_TAB_CENTER := 134
 const TAB_WIDTH := 1.05    # languette : moins large qu'avant (1,25) …
 const TAB_HEIGHT := 1.4     # … et un peu plus haute (1,25)
 
@@ -34,6 +37,7 @@ var _global_seen := 0
 var _global_last := 0
 var _inbox_error := ""
 var _layout_key := Rect2()
+var _layout_canvas := Vector2.ZERO
 var _layout_in := 0.0
 var _unread_total := 0
 var _header: PanelContainer
@@ -61,7 +65,9 @@ func setup(authority: RemoteAuthority) -> void:
 	_drawer.add_theme_stylebox_override("panel", paper)
 	_drawer.hide()
 	_build_drawer()
-	ChatSkin.button(_tab, Color("#203e57"), ChatSkin.GOLD)
+	var mobile := UiTheme.phone_layout() and UiTheme.window_size().aspect() > 1
+	var tab_ink := ChatSkin.ENTRY if mobile else ChatSkin.GOLD
+	ChatSkin.button(_tab, Color("#efce87") if mobile else Color("#203e57"), tab_ink)
 	_tab.custom_minimum_size = tab_target()
 	_tab.tooltip_text = "Tchat global"
 	_tab.accessibility_name = "Tchat global"
@@ -70,7 +76,7 @@ func setup(authority: RemoteAuthority) -> void:
 		shape.set_corner_radius_all(UiTheme.sp(16))
 		shape.corner_radius_top_left = 0
 		shape.corner_radius_bottom_left = 0
-		shape.border_color = ChatSkin.GOLD
+		shape.border_color = Color("#ffdf9a") if mobile else ChatSkin.GOLD
 		shape.set_border_width_all(1)
 	var symbols := _tab_symbols
 	symbols.mouse_filter = MOUSE_FILTER_IGNORE
@@ -85,21 +91,21 @@ func setup(authority: RemoteAuthority) -> void:
 		pic.size_flags_vertical = SIZE_SHRINK_CENTER
 		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		pic.texture = ChatSkin.icon(glyph)
-		pic.modulate = ChatSkin.GOLD
+		pic.modulate = tab_ink
 		pic.mouse_filter = MOUSE_FILTER_IGNORE
 		symbols.add_child(pic)
 	_global_dot = Panel.new()
 	_global_dot.mouse_filter = MOUSE_FILTER_IGNORE
-	_global_dot.add_theme_stylebox_override("panel", ChatSkin.box(ChatSkin.GOLD, 8))
+	_global_dot.add_theme_stylebox_override("panel", ChatSkin.box(UiTheme.RED if mobile else ChatSkin.GOLD, 8))
 	_tab.add_child(_global_dot)
 	_global_dot.set_anchors_and_offsets_preset(PRESET_TOP_RIGHT)
 	_global_dot.offset_left = -UiTheme.sp(13)
 	_global_dot.offset_right = -UiTheme.sp(5)
 	_global_dot.offset_top = UiTheme.sp(5)
 	_global_dot.offset_bottom = UiTheme.sp(13)
-	_mention_badge = UiTheme.a_label("@", UiTheme.fs(20, 13), ChatSkin.PAPER, true)
+	_mention_badge = UiTheme.a_label("@", UiTheme.fs(20, 13), ChatSkin.GOLD if mobile else ChatSkin.PAPER, true)
 	_mention_badge.name = "MentionBadge"
-	_mention_badge.add_theme_stylebox_override("normal", ChatSkin.box(ChatSkin.GOLD, 10, 4))
+	_mention_badge.add_theme_stylebox_override("normal", ChatSkin.box(ChatSkin.ENTRY if mobile else ChatSkin.GOLD, 10, 4))
 	_tab.add_child(_mention_badge)
 	_mention_badge.set_anchors_and_offsets_preset(PRESET_TOP_RIGHT)
 	_mention_badge.grow_horizontal = GROW_DIRECTION_BEGIN
@@ -167,6 +173,8 @@ func set_map_context(on: bool) -> void:
 	if _map_context == on:
 		return
 	_map_context = on
+	if not on and _open and _page == "general" and UiTheme.phone_layout():
+		_toggle(false)
 	_update_tab()
 
 
@@ -366,7 +374,8 @@ func _process(delta: float) -> void:
 		return
 	_layout_in = 0.10
 	var rect := UiTheme.available_rect(size)
-	if rect != _layout_key:
+	if rect != _layout_key or size != _layout_canvas:
+		_layout_canvas = size
 		_layout_key = rect
 		_layout(rect)
 
@@ -384,6 +393,8 @@ static func shrink_for(area: Vector2, compact: bool) -> float:
 
 
 static func tab_target() -> Vector2:
+	if UiTheme.phone_layout() and UiTheme.window_size().aspect() > 1:
+		return Vector2(UiTheme.sp(PHONE_TAB_WIDTH), UiTheme.sp(PHONE_TAB_HEIGHT))
 	var target := Vector2(maxf(70, UiTheme.sp(50)) * TAB_WIDTH, UiTheme.tap() * TAB_HEIGHT)
 	if UiTheme.compact_mode() and UiTheme.window_size().aspect() > 1:
 		target.x += UiTheme.sp(6)
@@ -424,12 +435,30 @@ func _layout(rect: Rect2) -> void:
 	_drawer.scale = Vector2.ONE * unit
 	_drawer.size = Vector2(width, minf(845, maxf(1, area.y - top - bottom)))
 	_drawer.position = rect.position + Vector2(lerpf(-width - 10, inset, _slide), top) * unit
+	if UiTheme.phone_layout() and UiTheme.window_size().aspect() > 1:
+		# Même languette au-dessus des emplacements, sur la carte et sur le terrain.
+		# Extension purement visuelle derrière la caméra, jamais de cible sous la découpe.
+		_tab.custom_minimum_size = tab_target()
+		_tab.reset_size()
+		_tab_symbols.get_child(0).custom_minimum_size = Vector2.ONE * UiTheme.sp(34)
+		_tab_symbols.get_child(1).custom_minimum_size = Vector2.ONE * UiTheme.sp(14)
+		var y := maxf(rect.position.y, rect.end.y - UiTheme.sp(PHONE_TAB_CENTER) - _tab.size.y * 0.5)
+		var band := UiTheme.row_area(size, rect, y - UiTheme.sp(1), y + _tab.size.y + UiTheme.sp(1))
+		_tab.position = Vector2(band.position.x, y)
+		var paper := _drawer.get_theme_stylebox("panel") as StyleBoxFlat
+		paper.expand_margin_left = rect.position.x / unit + inset
+		for state in ["normal", "hover", "pressed"]:
+			var skin := _tab.get_theme_stylebox(state) as StyleBoxFlat
+			skin.expand_margin_left = band.position.x
+		return
 	_tab.custom_minimum_size = Vector2.ONE * UiTheme.tap() if _parcel_mode else tab_target()
 	_tab.reset_size()
 	_tab.position = rect.position + Vector2(UiTheme.sp(8) if _parcel_mode else 0, rect.size.y - UiTheme.sp(106) - _tab.size.y if _parcel_mode else (rect.size.y - _tab.size.y) / 2)
 
 
 func set_parcel_mode(on: bool) -> void:
+	if UiTheme.phone_layout():
+		on = false
 	if _parcel_mode == on:
 		return
 	_parcel_mode = on

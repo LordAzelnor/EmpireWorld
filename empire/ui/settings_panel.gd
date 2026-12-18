@@ -83,6 +83,7 @@ var _actions: Array = []
 var _identity: Dictionary = {}
 var _cash_text := ""
 var _tokens_text := ""
+var _version_text: String
 var _page := "general"
 var _m: Dictionary = {}
 var _tier_key := ""
@@ -111,8 +112,9 @@ var _instant := true
 var _schema_key := ""
 
 
-func _init() -> void:
+func _init(server_version: String = "", server_build: String = "") -> void:
 	super("", false)
+	_version_text = AppVersion.label(server_version, server_build)
 	_setup()
 
 
@@ -300,6 +302,13 @@ static func metrics(w: Vector2) -> Dictionary:
 	m["touch"] = UiTheme.phone_layout()
 	m["margin_x"] = 8.0 if t4 else 14.0
 	m["margin_y"] = 5.0 if t4 else 9.0
+	if w.y < 346.0:
+		# Conserver la ligne de version sans réduire la hauteur des cibles tactiles.
+		m["margin_y"] = 0.0
+		m["pad_y"] = 4.0
+		m["soon_top"] = 3.0
+		m["soon_gap"] = 2.0
+		m["future_gy"] = 2.0
 	return m
 
 
@@ -364,16 +373,11 @@ func _rebuild() -> void:
 	_wrap.add_theme_constant_override("margin_top", roundi(_m["pad_y"] * D))
 	_wrap.add_theme_constant_override("margin_bottom", roundi(_m["pad_y"] * D))
 	_page_scroll.add_child(_wrap)
-	var pages := Control.new()
-	pages.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	pages.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	pages.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_wrap.add_child(pages)
+	# La page visible transmet sa hauteur minimale au défilement sur les petits écrans.
 	_page_general = _general_page()
 	_page_account = _account_page()
-	for p: Control in [_page_general, _page_account]:
-		p.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		pages.add_child(p)
+	_wrap.add_child(_page_general)
+	_wrap.add_child(_page_account)
 	_page_scroll.resized.connect(_fit_page)
 	_instant = true
 	_sync_state()
@@ -557,7 +561,14 @@ func _general_page() -> Control:
 		if bool(spec[4]):
 			left.add_child(_setting_row(spec))
 	left.add_child(_soon_block())
-	return _split(left, _shortcuts())
+	var page_box := S.col(4 if _m["compact"] else 10)
+	page_box.add_child(_split(left, _shortcuts()))
+	var version := _text(_version_text, _m["small"], MUTED, M.POPPINS)
+	version.name = "Version"
+	version.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	version.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	page_box.add_child(version)
+	return page_box
 
 
 func _heading(icon_name: String, caption: String) -> Control:

@@ -232,6 +232,8 @@ func _layout() -> void:
 			if _scene.get_parent() != _mobile.terrain:
 				_scene.reparent(_mobile.terrain, false)
 			_mobile.configure_layout(mobile)
+			if not mobile:
+				_mobile.fit_edges(size, Rect2(Vector2.ZERO, size))
 		elif _scene.get_parent() != _left:
 			_scene.reparent(_left, false)
 			_left.move_child(_scene, _tags.get_index() + 1)
@@ -254,8 +256,7 @@ func _layout() -> void:
 		_mobile.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		_mobile.offset_top = top
 		_mobile.offset_bottom = -bottom
-		_mobile.offset_left = safe.position.x
-		_mobile.offset_right = safe.end.x - size.x
+		_mobile.fit_edges(size, safe)
 		var width := minf(safe.size.x, clampf(safe.size.x * 0.43, UiTheme.sp(300), UiTheme.sp(510)))
 		_margin.add_theme_constant_override("margin_top", roundi(top))
 		_margin.add_theme_constant_override("margin_bottom", roundi(bottom))
