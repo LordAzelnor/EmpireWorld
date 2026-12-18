@@ -579,6 +579,17 @@ func _show_inbox() -> void:
 	scroll.set_deferred("scroll_vertical", _inbox_y)
 
 
+var _admin_messages: Array = []
+
+
+func admin_message(title: String, text: String) -> void:
+	_admin_messages.push_front(title+"\n"+text)
+	if _admin_messages.size()>50:
+		_admin_messages.resize(50)
+	if is_instance_valid(_list):
+		_render_list()
+
+
 func _render_list() -> void:
 	for child in _list.get_children():
 		_list.remove_child(child)
@@ -589,11 +600,16 @@ func _render_list() -> void:
 		ChatSkin.button(retry)
 		retry.pressed.connect(refresh_inbox)
 		_list.add_child(retry)
-	elif _threads.is_empty():
+	elif _threads.is_empty() and _admin_messages.is_empty():
 		var empty := UiTheme.a_label("Aucune conversation. Ouvre la fiche d'un joueur depuis le classement pour lui écrire." if remote != null else "La messagerie nécessite le mode en ligne.", 14, ChatSkin.MUTED)
 		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		empty.add_theme_stylebox_override("normal", ChatSkin.box(ChatSkin.PAPER, 0, 15, 12))
 		_list.add_child(empty)
+	for text: String in _admin_messages:
+		var message := UiTheme.a_label("Empire World · "+text,14,ChatSkin.INK)
+		message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		message.add_theme_stylebox_override("normal",ChatSkin.box(ChatSkin.SAGE,0,15,12))
+		_list.add_child(message)
 	for entry: Dictionary in _threads:
 		_list.add_child(_inbox_row(entry))
 
@@ -662,6 +678,7 @@ func close_top() -> bool:
 
 
 func reset_session() -> void:
+	_admin_messages.clear()
 	_generation += 1
 	_mention_revision += 1
 	_set_mentioned(false)

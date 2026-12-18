@@ -5,6 +5,7 @@ extends SceneTree
 ## Aucune règle n'est écrite ici : tout vit dans WorldHost et dans les règles du dépôt (empire/core).
 
 const DEFAULT_PORT: int = 47001
+const AdminWorld = preload("res://empire/server/admin_world.gd")
 
 var _tcp := TCPServer.new()
 var _peer: StreamPeerTCP = null
@@ -99,7 +100,7 @@ func _handle(line: String) -> void:
 			var collision := ParcelAtlas.legacy_collision(_seed)
 			_reply(rid, {"ok": collision.is_empty(), "error": collision})
 		"reset":   # Node recharge tout le monde (démarrage du service, reconnexion)
-			var rs: Ruleset = _host.rs
+			var rs: Ruleset = Ruleset.load_from_dir()
 			var world := _host.world
 			if req.has("atlas"):
 				var atlas: Dictionary = req.atlas
@@ -118,9 +119,23 @@ func _handle(line: String) -> void:
 					_reply(rid, {"ok": false, "error": "migration_blocked", "detail": issue, "holding_id": rows.holding_id})
 					_migration_blocked = true
 					return
+			if req.has("records") or not _host.rs.published.is_empty():
+				for a: LocalAuthority in candidate.engines.values():
+					AdminWorld.snapshot_orders(a)
+				WorldContent.apply(rs,req.get("records",[]),true)
+				for a: LocalAuthority in candidate.engines.values():
+					WorldContent.reconcile_lines(rs,a.state)
 			_host = candidate
 			_migration_blocked = false
 			_reply(rid, {"ok": true, "holdings": candidate.engines.size(), "tick": candidate.tick})
+		"admin_catalog":
+			_reply(rid,{"ok":true,"catalog":AdminWorld.baseline(Ruleset.load_from_dir())})
+		"admin_staff":
+			_reply(rid, AdminWorld.staff(_host))
+		"admin_preview":
+			_reply(rid,AdminWorld.preview(_host,req))
+		"admin_apply":
+			_reply(rid,AdminWorld.apply(_host,req))
 		"ensure":
 			_host.ensure_holding(int(req["holding_id"]))
 			_reply(rid, {"ok": true})

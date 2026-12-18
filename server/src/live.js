@@ -1,11 +1,12 @@
 // WebSocket sécurisé (WSS terminé par Caddy) : événements en direct. Première trame du client : {type:"auth", token, after}.
 // Le service répond par une mise à jour complète (état + événements manqués depuis le curseur), puis pousse chaque changement APRÈS sa validation en base.
+import { policy } from './admin/schedule.js';
 import { WebSocketServer } from 'ws';
 
 export function attachLive({ server, world, auth, log }) {
   const wss = new WebSocketServer({ noServer: true, perMessageDeflate: { threshold: 1024 }, maxPayload: 16 * 1024 });
   server.on('upgrade', (req, socket, head) => {
-    if (!req.url?.startsWith('/v1/live')) { socket.destroy(); return; }
+    if ((world.config.adminOrigin && req.headers.host?.toLowerCase()===new URL(world.config.adminOrigin).host) || !req.url?.startsWith('/v1/live')) { socket.destroy(); return; }
     wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
   });
 
@@ -15,6 +16,8 @@ export function attachLive({ server, world, auth, log }) {
       holdingId: 0, accountId: 0, alive: true,
       send(obj) {
         if (ws.readyState !== ws.OPEN) return;
+        try { policy(world, client.accountId, obj.type?.startsWith('chat_')?'chat':'game'); }
+        catch(e){ if(e.code!=='chat_closed') client.invalidate();return; }
         if (Date.now() >= client.expiresAt) { client.invalidate(); return; }
         if (+auth.now() >= client.verificationDue) { ws.close(4403,'confirmation requise'); return; }
         ws.send(JSON.stringify(obj));
@@ -35,6 +38,7 @@ export function attachLive({ server, world, auth, log }) {
           const account = await auth.authenticate(msg.token);
           if (!account) { ws.close(4401, 'session invalide'); return; }
           if (ws.readyState !== ws.OPEN) return;
+          try { policy(world, account.accountId); } catch { ws.close(4403,'Accès restreint');return; }
           client.verificationDue = account.verificationDue;
           if (+auth.now() >= client.verificationDue) { ws.close(4403,'confirmation requise'); return; }
           if (Number.isFinite(client.verificationDue)) verificationTimer = setTimeout(async () => {

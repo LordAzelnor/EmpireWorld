@@ -43,6 +43,8 @@ static func sale_rate_milli(item: Dictionary, unit_cents: int, speed_steps: Arra
 ## Durée (millièmes d'heure de jeu) de `qty` unités ; -1 si elle est infinie (plus personne n'achète à ce prix).
 static func duration_mh(kind: String, item: Dictionary, qty: int, unit_cents: int, speed_steps: Array) -> int:
 	if kind == "production":
+		if item.has("mult") and item.has("raw"):
+			return ProductionRules.duration_milli_hours(item.raw,qty,int(item.mult))
 		return int(item["unit_mh"]) * qty
 	var rate: int = sale_rate_milli(item, unit_cents, speed_steps)
 	if rate <= 0:
@@ -54,7 +56,10 @@ static func duration_mh(kind: String, item: Dictionary, qty: int, unit_cents: in
 static func max_qty(kind: String, item: Dictionary, unit_cents: int, speed_steps: Array, max_hours: int) -> int:
 	var by_time: int
 	if kind == "production":
-		by_time = max_hours * 1000 / maxi(int(item["unit_mh"]), 1)
+		if item.has("mult") and item.has("raw"):
+			by_time = ProductionRules.max_units_for_time(item.raw,int(item.mult),max_hours)
+		else:
+			by_time = max_hours * 1000 / maxi(int(item["unit_mh"]), 1)
 		return clampi(by_time, 0, MAX_QTY)
 	var rate: int = sale_rate_milli(item, unit_cents, speed_steps)
 	by_time = rate * max_hours / 1000
@@ -90,6 +95,7 @@ func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 
 
+var _revision_changed := false
 var _submitted := false
 var _crew: Array = []
 var _expected_team: Array = []
@@ -468,9 +474,10 @@ func _stat_card(title: String, icon_kind: int) -> Array:
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	card.size_flags_stretch_ratio = 1.0
 	card.custom_minimum_size.x = UiTheme.sp(40)
-	card.add_theme_stylebox_override("panel", ScreenModal.box(ScreenModal.CARD, ScreenModal.LINE, 10.0, 14.0, 12.0))
+	var compact: bool = UiTheme.phone_layout() and not _item().raw.inputs.is_empty()
+	card.add_theme_stylebox_override("panel", ScreenModal.box(ScreenModal.CARD, ScreenModal.LINE, 10.0, 14.0, 6.0 if compact else 12.0))
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", ScreenModal.r(7))
+	v.add_theme_constant_override("separation", ScreenModal.r(4 if compact else 7))
 	card.add_child(v)
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", ScreenModal.r(8))
@@ -629,7 +636,7 @@ func _render_screen() -> void:
 	rv.add_child(space1)
 	var stats := HBoxContainer.new()
 	stats.add_theme_constant_override("separation", ScreenModal.r(12))
-	stats.custom_minimum_size.y = ScreenModal.r(110)
+	stats.custom_minimum_size.y = ScreenModal.r(90 if UiTheme.phone_layout() and not it.raw.inputs.is_empty() else 110)
 	rv.add_child(stats)
 	var dc := _stat_card("Durée", UiIcon.Kind.CLOCK)
 	_dur = dc[1]
@@ -658,6 +665,9 @@ func _render_screen() -> void:
 		_crew_open.custom_minimum_size.y = maxf(UiTheme.tap(), _crew_open.custom_minimum_size.y)
 		rv.add_child(_crew_open)
 		_build_crew()
+	_detail = VBoxContainer.new()
+	_detail.add_theme_constant_override("separation", ScreenModal.r(4))
+	rv.add_child(_detail)
 	if bool(sc.get("favored", false)) and str(sc.get("bonus", "")) != "":
 		var info := PanelContainer.new()
 		info.add_theme_stylebox_override("panel", ScreenModal.box(ScreenModal.BAR, ScreenModal.LINE, 8.0, 14.0, 7.0))
@@ -670,9 +680,6 @@ func _render_screen() -> void:
 		itxt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		itxt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		irow.add_child(itxt)
-	_detail = VBoxContainer.new()
-	_detail.add_theme_constant_override("separation", ScreenModal.r(4))
-	rv.add_child(_detail)
 	_update()
 
 
@@ -797,6 +804,17 @@ func _refresh_quote(it: Dictionary) -> void:
 	var quote: Dictionary = _ctx.project_team.call(_crew, int(_ctx.line), int(it.id))
 	_draft_error = str(quote.get("error", ""))
 	if _draft_error.is_empty():
+		if quote.has("raw"):
+			if int(_ctx.get("recipe_revision",0)) != int(quote.recipe_revision):
+				_request_key = ""
+				_revision_changed = true
+				_reply_error = "La recette a changé. Vérifiez le nouveau coût avant de confirmer."
+			_ctx.recipe_revision = quote.recipe_revision
+			_ctx.launch_team = quote.launch_team
+			it.raw = quote.raw
+			it.batch = ProductionRules.batch_units(quote.raw)
+			it.mult = quote.mult
+			it.names = quote.names
 		it.unit_mh = quote.unit_mh
 		it.e_cycle_milli = quote.e_cycle_milli
 		it.have = quote.have
@@ -964,6 +982,10 @@ func _submit() -> void:
 	if _submitted:
 		return
 	var r: Dictionary = validate()
+	if _revision_changed:
+		_revision_changed = false
+		_update()
+		return
 	if not bool(r["ok"]):
 		_update()
 		return

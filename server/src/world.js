@@ -5,6 +5,7 @@
 //   2. Godot applique en mémoire et renvoie les lignes à écrire + les événements (jeton de transaction)
 //   3. UNE transaction SQL valide (gardes, état, résultat, journal, échéances)  -> succès : confirm ; échec : revert (la mémoire revient au dernier état validé)
 //   4. APRÈS validation seulement : diffusion WSS puis réponse HTTP.
+import { initializeContent, policy, refresh, nextBatch, projectAt } from './admin/schedule.js';
 import crypto from 'node:crypto';
 import { atlasCount, atlasVersion, installAtlas } from './atlas.js';
 import { commitBatch, recordRejection, findCommand, eventsAfter, loadWorldRows, GuardFailed, StaleState, Desync } from './persist.js';
@@ -63,6 +64,7 @@ export class World {
     this.link.on('down', () => this.onGodotDown());
     await this.mutex.run(() => this.reloadAll());
     await this.catchUp();
+    this.adminTimer = setInterval(() => refresh(this).catch(e=>this.log("calendrier",e.code)), 5000);
     this.timer = setInterval(() => { this.catchUp().catch((e) => this.log('tick', e.message)); }, Math.max(100, Math.min(1000, Math.floor(this.tickMs / 4))));
   }
 
@@ -82,7 +84,8 @@ export class World {
     });
     const { holdings, versions } = await loadWorldRows(this.pool, this.worldId);
     this.versions = versions;
-    const r = await this.link.request('reset', { tick: this.tick, tick_ms: this.tickMs, holdings, atlas, junior_hires: w.junior_hires });
+    const records=await initializeContent(this);
+    const r = await this.link.request('reset', { ...(records.length?{records}:{}), tick: this.tick, tick_ms: this.tickMs, holdings, atlas, junior_hires: w.junior_hires });
     if (!r.ok) throw new Error(`Chargement du monde refusé · société ${r.holding_id ?? '?'} · ${r.detail ?? r.error}`);
     this.atlas = atlas;
     this.log('monde chargé', `tick ${this.tick}, ${holdings.length} société(s)`);
@@ -107,6 +110,7 @@ export class World {
   async stop() {
     this.stopped = true;
     clearInterval(this.timer);
+    clearInterval(this.adminTimer);
     await this.mutex.run(async () => {});
     for (const cl of this.clients) cl.close?.();
     this.link.close();
@@ -137,8 +141,13 @@ export class World {
     await this.mutex.run(async () => {
       for (let guard = 0; guard < 100000; guard++) {
         const target = this.currentTick();
-        if (target <= this.tick || this.stopped) return;
-        const out = await this.link.request('advance', { target, max: 24, epoch_ms: this.epochMs, online_since: this.onlineSince() });
+        if(this.stopped)return;
+        if(target<=this.tick){
+          if(this.timed)await projectAt(this,this.config.accountNow());
+          return;
+        }
+        const max=await nextBatch(this,target);
+        const out = await this.link.request('advance', { target, max, epoch_ms: this.epochMs, online_since: this.onlineSince() });
         if (!out.ok) throw new Error(`avance refusée : ${out.error}`);
         if (out.to === out.from) return;
         let res;
@@ -169,7 +178,7 @@ export class World {
   async submit(account, body) {
     const { command_id: commandId, type, payload = {} } = body || {};
     if (typeof commandId !== 'string' || !COMMAND_ID.test(commandId)) throw new HttpError(400, 'bad_command_id', 'command_id invalide (8 à 64 caractères : lettres, chiffres, _ -)');
-    if (typeof type !== 'string' || !COMMAND_TYPE.test(type)) throw new HttpError(400, 'bad_type', 'type de commande invalide');
+    if (typeof type !== 'string' || /^admin/i.test(type) || !COMMAND_TYPE.test(type)) throw new HttpError(400, 'bad_type', 'type de commande invalide');
     if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) throw new HttpError(400, 'bad_payload', 'payload invalide');
     if (['AcquireParcel', 'CedeParcel', 'PlaceLandBid'].includes(type)) {
       for (const key of ['parcel_id', 'rank', 'price_cents', 'bid_cents', 'last_bid_cents']) {
@@ -181,6 +190,7 @@ export class World {
     const requestHash = crypto.createHash('sha256').update(canonical({ type, payload })).digest('hex');
     this.checkRate(account.accountId);
     return this.mutex.run(async () => {
+      policy(this,account.accountId);
       if (+this.config.accountNow() >= account.verificationDue) {
         throw new HttpError(403, 'verification_required', 'Confirme ton adresse e-mail pour jouer.');
       }
@@ -190,6 +200,7 @@ export class World {
         if (prev.request_hash !== requestHash) throw new HttpError(409, 'command_conflict', 'ce command_id a déjà servi pour une autre commande');
         return { ...prev.result, command_id: commandId, type: prev.type, replayed: true };
       }
+      if(this.timed)await projectAt(this,this.config.accountNow());
       const out = await this.link.request('command', { online_since: this.onlineSince(), holding_id: account.holdingId, elapsed_ms: Date.now() - this.epochMs, command: { command_id: commandId, type, payload } });
       if (!out.ok) throw new HttpError(503, 'game_error', out.error || 'erreur du serveur de jeu');
       const result = out.result;
@@ -244,13 +255,27 @@ export class World {
   async sync(account, after = 0) {
     return this.mutex.run(async () => {
       if (this.recovering || !this.link.up) throw new HttpError(503, 'world_unavailable', 'le monde redémarre, réessaie dans un instant');
+      policy(this,account.accountId);
       return this.buildSync(account, after);
     });
   }
 
+  publicSettings(){
+    const config=this.content?.get('config|world')?.value;
+    if(!config)return {};
+    const {name,chat,join,maintenance,message}=config;
+    return {settings:{name,chat,join,maintenance,message}};
+  }
+  async appendNotices(state,holdingId){
+    if(!this.content?.size)return;
+    const {rows}=await this.pool.query(`SELECT payload FROM events WHERE world_id=$1 AND holding_id=$2
+      AND kind='AdminNotice' ORDER BY seq DESC LIMIT 50`,[this.worldId,holdingId]);
+    if(rows.length)state.admin_notices=rows.reverse().map(x=>x.payload);
+  }
   async buildSync(account, after) {
     const view = await this.link.request('view', { holding_id: account.holdingId });
     if (!view.ok) throw new HttpError(503, 'game_error', 'état indisponible');
+    await this.appendNotices(view.state,account.holdingId);
     const w = (await this.pool.query('SELECT event_seq, last_tick FROM worlds WHERE id=$1', [this.worldId])).rows[0];
     const rows = after >= 0 && after <= w.event_seq ? await eventsAfter(this.pool, this.worldId, account.holdingId, after) : null;
     const reset = rows === null || rows.length > 1000;

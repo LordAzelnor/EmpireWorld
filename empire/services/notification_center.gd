@@ -31,6 +31,25 @@ var _next_id: int = 1
 ## Un rafraîchissement ne réarme pas les alertes déjà lues.
 var _idle: Dictionary = {}
 var _invites: Dictionary = {}
+var _notice_refs := {}
+
+
+func admin_notice(p: Dictionary) -> bool:
+	var key := str(p.get("reference",""))
+	if key.is_empty() or _notice_refs.has(key):
+		return false
+	_notice_refs[key]=true
+	var target := {"type":"admin_chat" if p.get("channel","")=="chat" else "admin_notice"}
+	push("event",str(p.title),str(p.body),target,"admin:"+key)
+	return true
+
+
+func reset_session() -> void:
+	items.clear()
+	_idle.clear()
+	_invites.clear()
+	_notice_refs.clear()
+	changed.emit()
 
 
 ## Une entrée par invitation en attente. Un rafraîchissement conserve son état de lecture.

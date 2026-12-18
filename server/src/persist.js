@@ -99,9 +99,10 @@ async function guardTrade(c, worldId, trade) {
   if (l.rowCount === 0) throw new GuardFailed('listing_gone', 'annonce absente ou déjà vendue');
   if (l.rows[0].qty < qty) throw new GuardFailed('quantity_unavailable', `reste ${l.rows[0].qty}`);
   if (l.rows[0].unit_cents !== unit || unit * qty !== cost) throw new GuardFailed('price_changed', 'le prix de l\'annonce a changé');
+  const latest = (await c.query("SELECT value FROM admin_versions WHERE world_id=$1 AND category='economy' AND item='world' ORDER BY version DESC LIMIT 1",[worldId])).rows[0]?.value;
   const commission = (bps) => Number((BigInt(cost)*BigInt(bps)+5000n)/10000n);
-  const debit = trade.product ? cost + commission(fees.buyer_fee_bps) : cost;
-  const credit = trade.product ? cost - commission(fees.seller_fee_bps) : cost;
+  const debit = trade.product ? cost + commission(latest?.buyer??fees.buyer_fee_bps) : cost;
+  const credit = trade.product ? cost - commission(latest?.seller??fees.seller_fee_bps) : cost;
   if (trade.product && (debit !== trade.debit || credit !== trade.credit)) throw new Desync('commission incohérente');
   const b = await c.query('SELECT cash_cents FROM holdings WHERE world_id=$1 AND id=$2 FOR UPDATE', [worldId, buyer]);
   if (b.rowCount === 0 || b.rows[0].cash_cents < debit) throw new GuardFailed('insufficient_funds', 'fonds insuffisants à la validation');
@@ -204,6 +205,7 @@ export async function commitBatch(pool, batch) {
       [worldId, k.accountId, k.commandId, k.holdingId, k.type, k.requestHash, k.accepted, k.reason || '', JSON.stringify({ ...k.result, cursor: seq }), firstSeq, lastSeq, batch.tick]);
     }
     await c.query('UPDATE worlds SET event_seq=$2, last_tick=GREATEST(last_tick,$3) WHERE id=$1', [worldId, seq, batch.lastTick ?? w.last_tick]);
+    if (batch.adminCommit) await batch.adminCommit(c);
     if (batch.hooks?.beforeCommit) await batch.hooks.beforeCommit(c);
     await c.query('COMMIT');
     return { firstSeq, lastSeq, cursor: seq, versions: newVersions, journal: rowsEv };

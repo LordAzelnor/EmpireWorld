@@ -179,12 +179,15 @@ func refresh(sections: Array, pending: int, gift_available: bool) -> void:
 		var v := VBoxContainer.new()
 		v.add_theme_constant_override("separation", 6)
 		p.add_child(v)
-		v.add_child(UiTheme.label(str(sd.get("title", "")), 22, UiTheme.GOLD, 5))
+		var title := UiTheme.label(str(sd.get("title", "")), 22, UiTheme.GOLD, 5)
+		title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		v.add_child(title)
 		for r in sd.get("rows", []):
 			var row := HBoxContainer.new()
 			v.add_child(row)
 			var l: Label = UiTheme.label(str(r[0]), 18, UiTheme.TEXT_SOFT, 3)
 			l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			row.add_child(l)
 			row.add_child(UiTheme.label(str(r[1]), 18, UiTheme.TEXT, 4))
 		for bt in sd.get("buttons", []):

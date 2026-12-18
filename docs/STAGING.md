@@ -47,8 +47,6 @@ Consulter le prochain passage avec `systemctl list-timers empire-staging-update.
 
 `bash /opt/empire-world/server/deploy/staging/update.sh` (pull, dépendances, redémarrage, contrôle). Les migrations s'appliquent au démarrage (`AUTO_MIGRATE=1`).
 
-## Repartir d'un monde neuf
-Changer `WORLD_CODE` (ex. `staging2`) dans `/etc/empire-world/gateway.env` puis `systemctl restart empire-gateway` : nouveau monde, ancien conservé en base. C'est aussi le moyen de changer `TICK_MS`.
+## Administration du monde actif
 
-## Non vérifié ici
-Cet environnement n'a pas accès à Internet sortant vers votre VPS, Neon, Cloudflare : les scripts n'ont **pas** été exécutés sur un vrai serveur. Points à confirmer au premier déploiement : pooler Neon en mode transaction, URL de téléchargement de Godot (`GODOT_VERSION`), bibliothèques système de Godot headless sur l'image du VPS, WSS à travers le nuage orange Cloudflare.
+Le client vise le monde `staging` n° 1. Conserver son code, son époque, la base et la route du jeu. Le frontal web et l’écoute de la passerelle peuvent avoir des ports différents. Pour ajouter le nom d’hôte de la console, suivre le [guide EW-057](EXPLOITATION_EW057.md) et contrôler le port Node dans le dernier résultat interne `service.admin`. L’ouverture de l’interface exige aussi la publication de la route du tunnel. Vérifier le DNS, le certificat, les protections de l’API et le jeu après publication.

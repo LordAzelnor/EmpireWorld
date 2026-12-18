@@ -1360,8 +1360,7 @@ func test_production_sales(rs: Ruleset) -> void:
 	check_eq(a.state.stock("wheat"), w_stop, "affecter un employé ne relance aucune production")
 	# durée maximale : la quantité tient dans max_order_hours avec l'équipe actuelle
 	var rec0: Dictionary = rs.recipe_at(rs.building("field_wheat"), 0)
-	var umh: int = ProductionRules.unit_milli_hours(rec0, a.production_mult(b, 0))
-	var n_max: int = rs.max_order_hours() * 1000 / umh
+	var n_max: int = rs.max_order_hours() * ProductionRules.hour_budget(a.production_mult(b, 0)) / ProductionRules.unit_work(rec0)
 	check_eq(a.submit(GameCommand.make("StartProduction", {"parcel_id": pid, "line": 0, "recipe": 0, "count": n_max + 1})).reason_code, "too_long", "plus de 24 h de production refusé")
 	check_eq(a.submit(GameCommand.make("StartProduction", {"parcel_id": pid, "line": 0, "recipe": 0, "count": 0})).reason_code, "invalid_count", "quantité obligatoire")
 	check(_produce(rs, a, pid).accepted, "la plus grosse quantité payable en énergie est acceptée")
@@ -1967,8 +1966,7 @@ func test_manual_orders(rs: Ruleset) -> void:
 	check(not bool(b["running"]), "la ligne est à l'arrêt")
 	# la durée se calcule avec l'équipe actuelle
 	var rec: Dictionary = rs.recipe_at(rs.building("field_wheat"), 0)
-	var umh: int = ProductionRules.unit_milli_hours(rec, a.production_mult(b, 0))
-	var n_max: int = 24 * 1000 / umh
+	var n_max: int = 24 * ProductionRules.hour_budget(a.production_mult(b, 0)) / ProductionRules.unit_work(rec)
 	check_eq(a.submit(GameCommand.make("StartProduction", {"parcel_id": int(field["id"]), "line": 0, "recipe": 0, "count": n_max + 1})).reason_code, "too_long", "au-delà de 24 h : refusé")
 	# énergie : toute la commande doit être payable au départ, sinon rien ne démarre
 	var cycle_milli := ProductionRules.crew_cycle_energy(rs, a.state, b, rec, a.state.team_of_line(int(b.id), 0))

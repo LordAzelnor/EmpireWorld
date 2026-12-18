@@ -11,6 +11,7 @@ const parcels = atlas.regions.flatMap(region => region.plots.concat(reserve[regi
 if (parcels.length !== 5250 || new Set(parcels.map(p => p.parcel_id)).size !== 5250)
   throw new Error('Registre géographique incomplet');
 
+export const regionNames = Object.fromEntries(atlas.regions.map(r=>[r.id,r.name]));
 export const atlasCount = atlas.parcel_count;
 export const atlasVersion = 3;
 const previous = JSON.parse(gunzipSync(readFileSync(new URL('./atlas-v1.json.gz', import.meta.url))));

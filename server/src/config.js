@@ -36,6 +36,7 @@ export function loadConfig(overrides = {}) {
     },
     http: { host: env.HOST || '127.0.0.1', port: int(env.PORT, 8080), trustProxy: int(env.TRUST_PROXY, 1), corsOrigins: (env.CORS_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean) },
     accountNow: () => new Date(),
+    adminOrigin: env.ADMIN_ORIGIN, adminKey:env.ADMIN_MFA_KEY, adminEnvironment:env.ADMIN_ENVIRONMENT,
     publicOrigin: env.PUBLIC_ORIGIN || 'https://staging.empworld.fun',
     smtpUrl: env.SMTP_URL, mailFrom: env.MAIL_FROM || 'Empire World <contact@empworld.fun>',
     publisher: env.PRIVACY_PUBLISHER || 'SOVR (éditeur provisoire)', privacyContact: env.PRIVACY_CONTACT || 'contact@sovr.fr',

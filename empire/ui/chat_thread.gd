@@ -367,6 +367,17 @@ func _message_row(msg: Dictionary, id: int) -> MessageRow:
 	stamp.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	head.add_child(stamp)
 	col.add_child(body)
+	if not own and is_instance_valid(remote):
+		var report := Button.new()
+		report.flat=true
+		report.text="⋯"
+		report.tooltip_text="Signaler ce message"
+		report.accessibility_name=report.tooltip_text
+		report.custom_minimum_size.x=36
+		report.size_flags_vertical=Control.SIZE_SHRINK_BEGIN
+		report.add_theme_color_override("font_color",ChatSkin.MUTED)
+		report.pressed.connect(preload("res://empire/ui/report_dialog.gd").open.bind(self,remote,int(msg.author_id),author,id))
+		line.add_child(report)
 	if bool(msg.get("mention_unread", false)) or (channel != "global" and not own and msg.read_at == null):
 		_unread[id] = row
 	return group

@@ -255,6 +255,8 @@ func logout() -> void:
 
 func start(rs: Ruleset, p_world_seed: int, _save_path: String = "") -> void:
 	_rs = rs
+	if _snapshot.has("published") or not rs.published.is_empty():
+		WorldContent.apply(rs,_snapshot.get("published",[]),true)
 	if token != "":
 		p_world_seed = world_seed   # le monde est celui du serveur
 	world_seed = p_world_seed
@@ -419,6 +421,8 @@ func _apply_update(msg: Dictionary, emit_events: bool) -> void:
 	var before: int = JSON.stringify(_snapshot).hash()
 	var previous_tokens := maxi(0, int(_snapshot.get("empire_tokens", 0)))
 	_snapshot = msg["state"]
+	if _rs != null and _rs.published != _snapshot.get("published",[]):
+		WorldContent.apply(_rs,_snapshot.get("published",[]),true)
 	holding_id = int(_snapshot.get("holding_id", holding_id))
 	_tick = t
 	cursor = c
@@ -554,6 +558,25 @@ func chat_request(path: String, data: Variant = null) -> Dictionary:
 	if int(r.status) != 200:
 		return {"error": str(r.json.get("message", "Service indisponible"))}
 	return r.json
+
+func report_player(holding: int, reason: String, message: int = 0) -> Dictionary:
+	var session_token := token
+	var data := {"holding":holding,"reason":reason}
+	if message>0:
+		data.message_id=message
+	var r := await net.request(HTTPClient.METHOD_POST,"/v1/reports",data,session_token)
+	if session_token!=token or r.net_error:
+		return {"error":"Connexion interrompue"}
+	if int(r.status)==401:
+		session_lost.emit()
+	if int(r.status)!=201:
+		return {"error":str(r.json.get("message","Signalement indisponible"))}
+	return r.json
+
+
+func admin_notices() -> Array:
+	return _snapshot.get("admin_notices",[])
+
 
 ## Les relations sont privées et ne font pas partie des instantanés économiques.
 func friend_request(data: Variant = null) -> Dictionary:

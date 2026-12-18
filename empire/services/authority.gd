@@ -38,6 +38,8 @@ func online_url() -> String:
 
 
 func use_local() -> void:
+	if current is RemoteAuthority and not DataRegistry.ruleset.published.is_empty():
+		WorldContent.apply(DataRegistry.ruleset,[],true)
 	_unbind_remote()
 	is_remote = false
 	var local := LocalAuthority.new()

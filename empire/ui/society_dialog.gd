@@ -87,7 +87,9 @@ func _rewards() -> void:
 		var d: Dictionary = _model.days[i]
 		var accent: Color = [Color("#8bc5ac"), M.GOLD, M.SOFT][int(d.state)]
 		var card := Button.new()
-		card.accessibility_name = "Jour %d · %s · %s" % [i + 1, d.cash, d.label]
+		var title := str(d.get("day","Jour %d" % (i+1)))
+		var summary := str(d.get("summary",""))
+		card.accessibility_name = "%s · %s · %s" % [title, summary if summary!="" else d.cash,d.label]
 		card.custom_minimum_size.y = maxf(UiTheme.tap(), M.r(44))
 		card.add_theme_stylebox_override("normal", M.box(M.RAISED if selected == i else M.BODY, accent if i == selected else M.LINE, 5, 6, 2))
 		card.pressed.connect(func() -> void:
@@ -95,11 +97,18 @@ func _rewards() -> void:
 			_draw_page())
 		days.add_child(card)
 		var values := HBoxContainer.new()
+		values.add_theme_constant_override("separation",M.r(14))
 		card.add_child(values)
 		values.mouse_filter = MOUSE_FILTER_IGNORE
 		values.set_anchors_and_offsets_preset(PRESET_FULL_RECT, PRESET_MODE_MINSIZE, M.r(6))
-		_label(values, "Jour %d" % (i + 1), 17, accent, "semi", true)
+		_label(values, title, 17, accent, "semi", summary=="")
 		_label(values, str(d.label), 15, M.SOFT)
+		if summary!="":
+			var details := _label(values,summary,15,M.TEXT,"regular",true)
+			details.mouse_filter=MOUSE_FILTER_IGNORE
+			details.resized.connect(func() -> void:
+				card.custom_minimum_size.y=maxf(UiTheme.tap(),details.get_minimum_size().y + M.r(16)))
+			continue
 		var icon := TextureRect.new()
 		icon.texture = M.DUCAT
 		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -112,7 +121,13 @@ func _rewards() -> void:
 	var day: Dictionary = _model.days[selected]
 	shell.set_footer_visible(true)
 	var caption := "Jour %d · %s · %d XP%s" % [selected + 1, day.cash, day.xp, " · énergie pleine" if day.energy else ""]
+	if day.get("summary","")!="":
+		caption=str(day.get("day","Jour %d"%(selected+1)))+" · "+str(day.label)
 	shell.set_status(_model.error if _model.error != "" else caption)
 	var caption_action := ["Déjà récupérée", "Récupérer le jour %d" % (selected + 1), "À venir"][int(day.state)] as String
-	var claim := shell.add_footer_button(caption_action, "primary", func() -> void: action_pressed.emit("claim"))
+	var act := "claim"
+	if day.has("day"):
+		act="daily_retry:"+str(day.day)
+		caption_action="Récupérer le lot"
+	var claim := shell.add_footer_button(caption_action,"primary",action_pressed.emit.bind(act))
 	claim.disabled = day.state != 1 or _model.pending

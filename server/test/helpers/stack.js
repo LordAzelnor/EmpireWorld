@@ -1,6 +1,6 @@
 // Outils de test : vraie base PostgreSQL (binaires embarqués), vrai serveur Godot headless, vrai service Node, clients HTTP/WSS.
 import EmbeddedPostgres from 'embedded-postgres';
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -26,7 +26,15 @@ export async function startDb() {
   await pgs.start();
   await pgs.createDatabase('empire');
   const url = `postgres://empire:empire@127.0.0.1:${port}/empire`;
-  return { url, stop: async () => { await pgs.stop(); fs.rmSync(dir, { recursive: true, force: true }); } };
+  return { url, stop: async () => {
+    // Sous Windows, taskkill peut être indisponible. Arrêter uniquement le cluster de ce test.
+    if (process.platform === 'win32' && pgs.process?.exitCode === null) {
+      const ctl = path.join(path.dirname(pgs.process.spawnfile), 'pg_ctl.exe');
+      execFileSync(ctl, ['stop','-m','fast','-D',dir,'-t','15'], { windowsHide:true });
+      pgs.process = undefined;
+    } else await pgs.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  } };
 }
 
 export async function startGodot(port, seed = 2026) {
@@ -77,6 +85,7 @@ export async function startNode(dbUrl, godotPort, extra = {}) {
 export async function crashNode(svc) {
   svc.world.stopped = true;
   clearInterval(svc.world.timer);
+  clearInterval(svc.world.adminTimer);
   svc.world.link.close();
   svc.server.closeAllConnections?.();
   await new Promise((r) => svc.server.close(r));

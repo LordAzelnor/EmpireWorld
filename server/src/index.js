@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { pathToFileURL } from 'node:url';
 import { spawn } from 'node:child_process';
 import { loadConfig } from './config.js';
 import { createPool } from './db.js';
@@ -10,13 +11,15 @@ import { Auth } from './auth.js';
 import { createApp } from './http.js';
 import { attachLive } from './live.js';
 import { Faults } from './faults.js';
+import { configureService, reportService } from './admin/hosting.js';
 
 /** Assemble et démarre le service. Retourne { stop, world, server, config } (utilisé par le programme principal et par les tests). */
-export async function startService(overrides = {}) {
+export async function startService(overrides = {}, configure = null) {
   const config = loadConfig(overrides);
   const log = (...a) => { if (!config.quiet) console.log(new Date().toISOString(), ...a); };
   if (config.autoMigrate) await migrate(config.directUrl, { log });
   const pool = createPool(config.databaseUrl, config.poolMax);
+  if (configure) await configure(pool, config, log);
   let godotProc = null;
   if (config.godot.spawn) {
     godotProc = spawn(config.godot.bin, ['--headless', '--path', config.godot.project, '--script', 'res://tools/server.gd', '--', '--port', String(config.godot.port), '--seed', String(config.worldSeed), ...(config.godot.testControls ? ['--test-controls'] : [])], { stdio: config.quiet ? 'ignore' : 'inherit' });
@@ -36,6 +39,7 @@ export async function startService(overrides = {}) {
     await mail.stop();
     await world.stop();
     for (const ws of wss.clients) ws.terminate();
+    wss.close();
     server.closeAllConnections?.();
     await new Promise((r) => server.close(r));
     await pool.end();
@@ -44,8 +48,9 @@ export async function startService(overrides = {}) {
   return { stop, world, server, config, pool, godotProc };
 }
 
-if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
-  const svc = await startService();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const svc = await startService({}, configureService);
+  reportService(svc).catch(() => svc.world.log('administration', 'contrôle local indisponible'));
   const shutdown = async () => { await svc.stop(); process.exit(0); };
   process.on('SIGTERM', shutdown);
   process.on('SIGINT', shutdown);

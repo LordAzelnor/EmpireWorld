@@ -3,6 +3,10 @@
 Jeu de gestion économique multijoueur — Godot 4 (GDScript), mobile en priorité (paysage), PC ensuite.
 Conception complète dans `docs/` (GDD, ECONOMY, EMPLOYEES, MAP_AND_LAND, PROGRESSION, TECHNICAL_ARCHITECTURE, ROADMAP).
 
+## Administration privée · EW-056 V2
+
+La console reste fermée tant que son origine HTTPS et le propriétaire du jeu n’ont pas été configurés explicitement. Consulter le [guide d’accès et d’exploitation](docs/ADMINISTRATION.md), les [résultats des 29 scénarios de recette](docs/RECETTE_EW056.md) et le [raccordement au monde actif](docs/EXPLOITATION_EW057.md).
+
 ## État : phase 0 — fondations
 
 Le projet contient la structure, les types de base et la chaîne commande → autorité → événement. Il n'y a pas encore de gameplay.

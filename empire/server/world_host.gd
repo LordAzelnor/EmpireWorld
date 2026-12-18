@@ -114,6 +114,10 @@ func _begin(hids: Array) -> int:
 func confirm(token: int) -> bool:
 	if _open.is_empty() or int(_open["token"]) != token:
 		return false
+	if _open.has("records"):
+		WorldContent.apply(rs,_open.records,true)
+		for a: LocalAuthority in engines.values():
+			WorldContent.reconcile_lines(rs,a.state)
 	for h in _open.pre:
 		(engines[h] as LocalAuthority).state.cash_entries.clear()
 	_open = {}
@@ -484,6 +488,10 @@ func view(hid: int) -> Dictionary:
 	d["foreign_listings"] = public_listings(hid)
 	d["world_players"] = public_players(hid)
 	d["holding_id"] = hid
+	d.storage_capacity = StockRules.capacity(rs,a.state)
+	d.energy_capacity = EnergyRules.total_cap_milli(rs,a.state)
+	if not rs.published.is_empty():
+		d.published = rs.published
 	return d
 
 
@@ -558,7 +566,7 @@ func deadlines_of(hid: int) -> Array:
 			var mult: int = a.production_mult(b, li)
 			if mult <= 0:
 				continue
-			var recipe: Dictionary = ProductionRules.recipe_at(rs, b, int(((line["queue"] as Array)[0] as Dictionary)["recipe"]))
+			var recipe: Dictionary = ProductionRules.order_recipe(rs,b,line.queue[0])
 			var left: int = maxi(ProductionRules.unit_work(recipe) - int(line.get("acc", 0)), 0)
 			var budget: int = maxi(ProductionRules.hour_budget(mult), 1)
 			out.append({"kind": "production_unit", "ref": "b%d:l%d" % [int(b["id"]), li], "due_tick": st.tick + maxi((left + budget - 1) / budget, 1)})

@@ -1,4 +1,6 @@
 // API HTTPS (derrière Caddy) : sessions, commandes idempotentes, synchronisation d'état, marché public.
+import { attachAdmin } from './admin/http.js';
+import { policy } from './admin/schedule.js';
 import { atlasVersion } from './atlas.js';
 import express from 'express';
 import { attachAccountRoutes } from './account_routes.js';
@@ -14,6 +16,7 @@ export function createApp({ world, auth, config, log }) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', config.http.trustProxy);
+  attachAdmin(app,world);
   app.use(['/v1/auth/register','/v1/account/update','/v1/account/form/register','/v1/account/form/update'], express.json({limit:'150kb'}));
   app.use(express.json({limit:'64kb'}));
 
@@ -47,17 +50,40 @@ export function createApp({ world, auth, config, log }) {
   };
 
   const gameAccess = (req, _res, next) => {
+    policy(world,req.account.accountId,req.originalUrl.toLowerCase().startsWith('/v1/chat')?'chat':'game');
     if (+auth.now() >= req.account.verificationDue) throw new HttpError(403,'verification_required','Confirme ton adresse e-mail pour jouer.');
     next();
   };
   const needGame = [needAuth, gameAccess];
+  app.post(['/v1/auth/register','/v1/account/form/register'],(_req,_res,next)=>{policy(world,null,'register');next();});
+  app.post('/v1/auth/login',(_req,_res,next)=>{policy(world,null);next();});
+  app.post('/v1/reports',needGame,async(req,res)=>{
+    const {holding,reason,message_id:message}=req.body??{};
+    if(!Number.isSafeInteger(holding)||typeof reason!=='string'||reason.length<3||reason.length>400||holding===req.account.holdingId)
+      throw new HttpError(400,'report','Signalement invalide.');
+    world.checkRate(req.account.accountId);
+    let evidence='';
+    if(message!==undefined){
+      if(!Number.isSafeInteger(message)||message<1)throw new HttpError(400,'evidence','Message invalide.');
+      const {rows:[msg]}=await world.pool.query(`SELECT body,created_at FROM chat_messages
+        WHERE world_id=$1 AND id=$2 AND author_id=$3 AND (recipient_id IS NULL OR recipient_id=$4)`,
+        [world.worldId,message,holding,req.account.holdingId]);
+      if(!msg)throw new HttpError(404,'evidence','Message indisponible.');
+      evidence=msg.created_at.toISOString()+' · '+msg.body;
+    }
+    const r=await world.pool.query(`INSERT INTO admin_reports(world_id,reporter,subject,reason,evidence,created_at)
+      SELECT $1,$2,h.account_id,$4,$6,$5 FROM holdings h WHERE world_id=$1 AND id=$3 RETURNING id::text`,
+      [world.worldId,req.account.accountId,holding,reason,config.accountNow(),evidence]);
+    if(!r.rowCount)throw new HttpError(404,'report','Joueur absent.');
+    res.status(201).json(r.rows[0]);
+  });
   attachAccountRoutes(app,{auth,world,config,needAuth,gameAccess,limitAuth});
   attachChat(app, world, needGame);
   attachFriends(app, world, needGame);
 
   app.get('/healthz', (_req, res) => res.json({ ok: true, tick: world.tick, godot: world.link.up, ...VERSION }));
 
-  app.get('/v1/world', (_req, res) => res.set('Cache-Control', 'no-store').json({ protocol: PROTOCOL, code: config.worldCode, atlas_version: atlasVersion, ...world.atlas, seed: config.worldSeed, tick: world.tick, ...VERSION, ...world.clock() }));
+  app.get('/v1/world', (_req, res) => res.set('Cache-Control', 'no-store').json({ protocol: PROTOCOL, code: config.worldCode, ...world.publicSettings(), atlas_version: atlasVersion, ...world.atlas, seed: config.worldSeed, tick: world.tick, ...VERSION, ...world.clock() }));
 
   app.post('/v1/auth/register', async (req, res) => { limitAuth(req); res.set('Cache-Control','no-store').status(201).json(await auth.register(req.body || {})); auth.wakeMailer(); });
   app.post('/v1/auth/login', async (req, res) => { limitAuth(req); res.set('Cache-Control','no-store').json(await auth.login(req.body?.username, req.body?.password, req.body?.timezone)); });
@@ -96,6 +122,7 @@ export function createApp({ world, auth, config, log }) {
 
   // Données publiques (site, back-office) : annonces ouvertes du marché, lues dans l'état VALIDÉ en base.
   app.get('/v1/market', async (_req, res) => {
+    policy(world,null);
     const r = await world.pool.query(
       `SELECT l.holding_id, l.id AS listing_id, h.name AS seller_name, l.product, l.qty, l.unit_cents, l.expires_tick
          FROM listings l JOIN holdings h ON h.world_id = l.world_id AND h.id = l.holding_id

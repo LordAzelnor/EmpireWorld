@@ -1,0 +1,9 @@
+{
+  "enabled": true,
+  "gameOrigin": "https://staging.empworld.fun",
+  "adminOrigin": "https://admin.empworld.fun",
+  "environment": "Monde actif",
+  "worldId": 1,
+  "worldCode": "staging",
+  "epochMs": "1795911081853"
+}

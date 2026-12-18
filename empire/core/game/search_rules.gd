@@ -68,7 +68,7 @@ static func active_lines(rs: Ruleset, state: GameState) -> Array:
 			var line: Dictionary = (b["lines"] as Array)[li]
 			if not bool(line.get("running", false)) or (line["queue"] as Array).is_empty():
 				continue
-			var rec: Dictionary = rs.recipe_at(def, int(((line["queue"] as Array)[0] as Dictionary)["recipe"]))
+			var rec: Dictionary = ProductionRules.order_recipe(rs,b,line.queue[0])
 			var names: PackedStringArray = PackedStringArray()
 			for o in rec["outputs"]:
 				names.append(rs.product_name(str((o as Dictionary)["product"])))

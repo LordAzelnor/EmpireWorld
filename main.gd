@@ -15,7 +15,7 @@ const WORLD_EVENTS := [
 	"UpgradeStarted", "HqUpgradeStarted", "HqUpgraded", "CheckedIn", "DailyClaimed",
 	"MissionClaimed", "RecruitRevealSeen", "SaleStarted", "SaleCancelled", "SaleDone", "DealUpdated", "DealDelivered",
 	"DealEnded", "DealSkipped", "ProductionChanged", "ProductionQueued", "EmployeeDismissed", "ProductionOrderDone",
-	"WagesPaid", "WagesUnpaid", "TrainingStarted", "TrainingDone", "RemoteSynced"
+	"AdminNotice", "AdministrationChanged", "WagesPaid", "WagesUnpaid", "TrainingStarted", "TrainingDone", "RemoteSynced"
 ]
 
 var is_ready: bool = false
@@ -294,7 +294,7 @@ func _on_session_lost() -> void:
 	if not Authority.is_remote or _relogin_open or _verification_open:
 		return
 	_relogin_open = true
-	_notifications.sync_invites([], {})
+	_notifications.reset_session()
 	if is_instance_valid(_reward_view):
 		_reward_view.hide()
 		_reward_view.queue_free()
@@ -713,10 +713,20 @@ func _building_label(building_id: int) -> String:
 
 
 ## Transforme un événement de jeu en notification (le toast, lui, reste géré par _on_game_event).
+func _admin_notice(p: Dictionary) -> void:
+	if not _notifications.admin_notice(p):
+		return
+	match str(p.get("channel","")):
+		"chat": _chat.admin_message(str(p.title),str(p.body))
+		"announcement": _hud.toast(str(p.title))
+
+
 func _notify_event(event: GameEvent) -> void:
 	var p: Dictionary = event.payload
 	var rs: Ruleset = DataRegistry.ruleset
 	match event.type:
+		"AdminNotice":
+			_admin_notice(p)
 		"ProductionOrderDone":
 			var bdef: Dictionary = rs.building(str(p["type"]))
 			var recipe: Dictionary = rs.recipe_at(bdef, int(p["recipe"]))
@@ -833,6 +843,10 @@ func _open_notifications() -> void:
 func _on_notification_activated(item: Dictionary) -> void:
 	var t: Dictionary = item.get("target", {})
 	match str(t.get("type", "")):
+		"admin_chat":
+			_chat.open_inbox()
+		"admin_notice":
+			preload("res://empire/ui/report_dialog.gd").read_notice(self,item)
 		"friend":
 			_close_all_screens()
 			_open_ranking("level")
@@ -950,6 +964,7 @@ func _refresh_wallet(tokens: int, state: GameState = null) -> void:
 	if _info_panel is PremiumShop:
 		if state == null:
 			state = _state()
+		(_info_panel as PremiumShop).refresh_catalog(state.society.get("premium_purchases",{}))
 		(_info_panel as PremiumShop).update_wallet(state.cash(), tokens, DataRegistry.ruleset.max_employees(state.level()) - state.employees.size(), _shop_pending)
 
 
@@ -965,6 +980,8 @@ func _refresh_all() -> void:
 		_hud.set_level(st.level(), float(int(st.society.get("xp", 0))) / float(rs.xp_to_next(st.level())))
 		if Authority.is_remote:
 			var rem := Authority.current as RemoteAuthority
+			for notice: Dictionary in rem.admin_notices():
+				_admin_notice(notice)
 			_hud.set_identity(rem.username, _avatar_index())
 		else:
 			_hud.set_identity(str(st.society.get("name", "")), _avatar_index())
@@ -988,6 +1005,7 @@ func _refresh_all() -> void:
 
 func _reason_text(code: String) -> String:
 	match code:
+		"recipe_changed": return "La recette a changé. Vérifie les nouveaux besoins avant de confirmer."
 		"task_gone": return "Cette tâche est terminée ou a changé."
 		"missing_inputs": return "Matières premières insuffisantes pour la prochaine unité."
 		"production_blocked": return "Production bloquée. Vérifie le stock, les intrants et l’énergie."
@@ -2031,7 +2049,7 @@ func _switch_account() -> void:
 	if _relogin_open:
 		return
 	_relogin_open = true
-	_notifications.sync_invites([], {})
+	_notifications.reset_session()
 	_clear_session()
 	_close_info()
 	_hud.toast("Déconnexion…")
@@ -2209,25 +2227,44 @@ func _refresh_missions() -> void:
 		var days := []
 		for i in rs.daily_days():
 			var state := 0 if i < cur or (i == cur and claimed) else (1 if i == cur else 2)
-			days.append({"cash": Money.format_short(rs.daily_cash_cents(i, st.level())), "xp": rs.daily_xp(i),
-				"energy": rs.daily_refills_energy(i + 1), "state": state, "label": ["✓ Récupéré", "Disponible", "À venir"][state]})
+			var lot := WorldRewards.daily(rs,"",i+1)
+			if i==cur and st.society.get("daily_entitlement",{}).get("day","")==_reward_date():
+				lot=st.society.daily_entitlement
+			var summary := WorldRewards.summary(rs,WorldRewards.daily_items(lot,st.level(),rs)) if lot.has("items") else ""
+			var amount := rs.daily_amount(int(lot.get("base",0)),st.level(),int(lot.get("bonus",0)))
+			days.append({"cash": Money.format_short(amount), "xp": int(lot.get("xp",0)), "summary":summary,
+				"energy": lot.get("full",false), "state": state, "label": ["✓ Récupéré", "Disponible", "À venir"][state]})
+		for lot: Dictionary in st.society.get("pending_daily",{}).values():
+			days.append({"cash":"","xp":0,"energy":false,"state":1,"label":"En attente","day":lot.day,
+				"summary":WorldRewards.summary(rs,WorldRewards.daily_items(lot,st.level(),rs))})
 		_info_panel.update_view({"cash": Money.amount(st.cash()), "tokens": Money.grouped(st.empire_tokens), "days": days,
 			"current": cur, "streak": streak, "error": _daily_error, "pending": _daily_wait})
 	var sections: Array = []
 	var gift_available := false
 	var done_ids: Array = st.society.get("missions_done", [])
 	var receipts: Dictionary = st.society.get("unseen_recruits", {})
-	for md: Dictionary in rs.missions:
+	var boost: Dictionary = st.society.get("gift_boost",{})
+	if int(boost.get("end",0)) > st.tick:
+		sections.append({"title":"Bonus de production","rows":[["Cadence +%d %%" % int(boost.percent),"%d h" % (int(boost.end)-st.tick)]],"buttons":[]})
+	for effect: Dictionary in rs.live_effects:
+		var scope := "Toutes les activités" if effect.family=="all" else rs.family_name(effect.family)
+		sections.append({"title":str(effect.name),"rows":[[scope,"%+d %%" % int(effect.percent)]],"buttons":[]})
+	for md: Dictionary in WorldRewards.missions(rs,st):
 		var mid := str(md.id)
 		var is_done := done_ids.has(mid)
-		var ready := not is_done and TutorialRules.is_done(str(md.condition), st, {}, -1)
+		var ready := not is_done and WorldRewards.ready(md,st)
 		if mid == GIFT_MISSION and md.get("reward", {}).has("employee"):
 			gift_available = ready or not receipts.get(GIFT_RECEIPT, []).is_empty()
 			continue
 		var label := "Déjà récupérée" if is_done else ("Récupérer" if ready else "À accomplir")
-		sections.append({"title": str(md.get("title", mid)), "rows": [[str(md.get("text", "")), "✓" if is_done else ""]],
+		var rows := [[str(md.get("text", "")), "✓" if is_done else ""]]
+		if md.has("objective"):
+			var n := int(st.society.get("mission_progress",{}).get(mid,{}).get("count",0))
+			var target := "Niveau %d requis" % int(md.level) if st.level()<int(md.level) else "%d / %d" % [n,int(md.qty)]
+			rows.append([WorldRewards.summary(rs,md.items),target])
+		sections.append({"title": str(md.get("title", mid)), "rows": rows,
 			"buttons": [["claim:" + mid, label, UiTheme.GREEN if ready else UiTheme.GREY, not ready]]})
-	_missions_dock.refresh(sections, 0 if claimed else 1, gift_available)
+	_missions_dock.refresh(sections, st.society.get("pending_daily",{}).size() + (0 if claimed else 1), gift_available or receipts.keys().any(func(k): return str(k).begins_with("gift:")))
 
 
 func _new_reward(caption: String, compact := false) -> RecruitReveal:
@@ -2245,6 +2282,10 @@ func _new_reward(caption: String, compact := false) -> RecruitReveal:
 
 func _open_gift() -> void:
 	var st := _state()
+	for key in st.society.get("unseen_recruits",{}):
+		if str(key).begins_with("gift:"):
+			_show_recruit_result(key,st.society.unseen_recruits[key],false)
+			return
 	var pending: Array = st.society.get("unseen_recruits", {}).get(GIFT_RECEIPT, [])
 	if not pending.is_empty():
 		_show_recruit_result(GIFT_RECEIPT, pending, false)
@@ -2472,19 +2513,31 @@ func _on_mission_action(id: String) -> void:
 	if id.begins_with("claim:"):
 		Authority.send(GameCommand.make("ClaimMission", {"mission_id": id.substr(6)}), func(res: CommandResult) -> void:
 			_hud.toast("Récompense récupérée !" if res.accepted else (res.detail if not res.detail.is_empty() else _reason_text(res.reason_code)))
-			_refresh_missions())
+			_refresh_missions()
+			if res.accepted:
+				_reveal_grant("gift:mission:"+id.substr(6)))
 		return
-	if id != "claim" or _daily_wait or str(_state().society.get("last_claim", "")) == _reward_date():
+	var retry := id.begins_with("daily_retry:")
+	var day := id.trim_prefix("daily_retry:") if retry else _reward_date()
+	if (not retry and id != "claim") or _daily_wait or str(_state().society.get("last_claim", "")) == day:
 		_refresh_missions()
 		return
 	_daily_wait = true
 	_daily_error = ""
 	_refresh_missions()
-	Authority.send(GameCommand.make("ClaimDaily", {"date": _reward_date()}), func(res: CommandResult) -> void:
+	Authority.send(GameCommand.make("ClaimDaily", {"date": _reward_date(), "entitlement_day":day}), func(res: CommandResult) -> void:
 		_daily_wait = false
 		_daily_error = "" if res.accepted else (res.detail if not res.detail.is_empty() else _reason_text(res.reason_code))
 		_hud.toast("Récompense récupérée !" if res.accepted else _daily_error)
-		_refresh_missions())
+		_refresh_missions()
+		if res.accepted:
+			_reveal_grant("gift:daily:"+day))
+
+
+func _reveal_grant(key: String) -> void:
+	var employees: Array = _state().society.get("unseen_recruits",{}).get(key,[])
+	if not employees.is_empty():
+		_show_recruit_result(key,employees,false)
 
 
 const SocietyDialog := preload("res://empire/ui/society_dialog.gd")
@@ -2823,7 +2876,7 @@ func _hq_info(rs: Ruleset, st: GameState, pid: int) -> Array:
 					if line.queue.is_empty():
 						rates.append(title + " · aucune commande")
 						continue
-					var recipe := ProductionRules.recipe_at(rs, building, int(line.queue[0].recipe))
+					var recipe := ProductionRules.order_recipe(rs,building,line.queue[0])
 					var team := st.team_of_line(int(building.id), li)
 					var values := PackedStringArray()
 					for office in [lvl, mini(to, rs.hq_max_level())]:
@@ -3254,7 +3307,7 @@ func _activity_sites(rs: Ruleset, st: GameState, pid: int) -> Array:
 	var sites := []
 	for slot in GameState.ACTIVITY_SLOTS:
 		var b := st.building_on(pid, slot)
-		var open := slot < st.available_sites(pid)
+		var open := not b.is_empty() or slot < st.available_sites(pid)
 		var site := {"open": open, "requirement": "" if open else st.site_requirement(rs, pid, slot)}
 		if not b.is_empty():
 			site.merge({"idle": _notifications.idle_detail(int(b.id)), "id": b.id, "type": b.type, "family": rs.building(str(b.type)).family, "name": rs.building(str(b.type)).name, "level": b.level,
@@ -3276,13 +3329,30 @@ func _activity_sites(rs: Ruleset, st: GameState, pid: int) -> Array:
 					site.workers = st.team_of_line(int(b.id), li).size()
 					if not line.queue.is_empty():
 						var order: Dictionary = line.queue[0]
-						var recipe := rs.recipe_at(def, int(order.recipe))
+						var recipe := ProductionRules.order_recipe(rs,b,order)
 						site.crop = recipe.outputs[0].product
 						var fraction := ProductionRules.unit_progress_permille(rs, b, li) / 1000.0
 						site.ratio = (float(order.made) + fraction) / maxi(1, int(order.qty0))
 					break
 		sites.append(site)
 	return sites
+
+
+func _production_card(rs: Ruleset, st: GameState, def: Dictionary, r: Dictionary, ridx: int) -> Dictionary:
+	var ins: Array = []
+	for i2 in (r as Dictionary)["inputs"]:
+		var pid2: String = str((i2 as Dictionary)["product"])
+		ins.append({"id": pid2, "name": rs.product_name(pid2), "need": int((i2 as Dictionary)["qty"]), "have": st.stock(pid2)})
+	var outs: Array = []
+	var names: PackedStringArray = PackedStringArray()
+	var lot: PackedStringArray = PackedStringArray()
+	for o in (r as Dictionary)["outputs"]:
+		var q: int = int((o as Dictionary)["qty"])   # lot de référence : le niveau et les bonus accélèrent, ils ne changent pas la quantité par unité
+		outs.append({"name": rs.product_name(str((o as Dictionary)["product"])), "qty": q, "id": str((o as Dictionary)["product"])})
+		names.append(rs.product_name(str((o as Dictionary)["product"])))
+		lot.append("%d %s" % [q, rs.product_name(str((o as Dictionary)["product"]))])
+	return {"idx": ridx, "title": "lot de %s en %d h · ⚡%d" % [", ".join(lot), int((r as Dictionary)["cycle_hours"]), rs.energy_cycle_cost(str(def["family"]), r)], "short": ", ".join(names),
+		"inputs": ins, "outputs": outs, "cycle_hours": int((r as Dictionary)["cycle_hours"]), "raw": r, "energy_cycle": rs.energy_cycle_cost(str(def["family"]), r), "batch": ProductionRules.batch_units(r)}
 
 
 func _parcel_view_info(st: GameState, pid: int, slot: int = 0) -> Dictionary:
@@ -3386,25 +3456,9 @@ func _parcel_view_info(st: GameState, pid: int, slot: int = 0) -> Dictionary:
 		if int((e0 as Dictionary)["assigned"]) == int(built["id"]):
 			n_assigned += 1
 	var recipes: Array = []
-	var ridx: int = 0
 	for recipe_index in rs.recipes_of(def).size():
 		var r := ProductionRules.recipe_at(rs,built,recipe_index)
-		var ins: Array = []
-		var in_names: PackedStringArray = PackedStringArray()
-		for i2 in (r as Dictionary)["inputs"]:
-			var pid2: String = str((i2 as Dictionary)["product"])
-			ins.append({"id": pid2, "name": rs.product_name(pid2), "need": int((i2 as Dictionary)["qty"]), "have": st.stock(pid2)})
-		var outs: Array = []
-		var names: PackedStringArray = PackedStringArray()
-		var lot: PackedStringArray = PackedStringArray()
-		for o in (r as Dictionary)["outputs"]:
-			var q: int = int((o as Dictionary)["qty"])   # lot de référence : le niveau et les bonus accélèrent, ils ne changent pas la quantité par unité
-			outs.append({"name": rs.product_name(str((o as Dictionary)["product"])), "qty": q, "id": str((o as Dictionary)["product"])})
-			names.append(rs.product_name(str((o as Dictionary)["product"])))
-			lot.append("%d %s" % [q, rs.product_name(str((o as Dictionary)["product"]))])
-		recipes.append({"idx": ridx, "title": "lot de %s en %d h · ⚡%d" % [", ".join(lot), int((r as Dictionary)["cycle_hours"]), rs.energy_cycle_cost(str(def["family"]), r)], "short": ", ".join(names),
-			"inputs": ins, "outputs": outs, "cycle_hours": int((r as Dictionary)["cycle_hours"]), "raw": r, "energy_cycle": rs.energy_cycle_cost(str(def["family"]), r), "batch": ProductionRules.batch_units(r)})
-		ridx += 1
+		recipes.append(_production_card(rs,st,def,r,recipe_index))
 	# lignes de production : employés, file de commandes, avancement
 	var lines_out: Array = []
 	var blockers: Array = []
@@ -3427,7 +3481,7 @@ func _parcel_view_info(st: GameState, pid: int, slot: int = 0) -> Dictionary:
 		var oi: int = 0
 		for od in ld["queue"]:
 			var odd: Dictionary = od
-			var rec: Dictionary = recipes[clampi(int(odd["recipe"]), 0, recipes.size() - 1)]
+			var rec: Dictionary = _production_card(rs,st,def,ProductionRules.order_recipe(rs,built,odd),int(odd.recipe))
 			var cont: bool = int(odd["left"]) < 0
 			var made_o: int = int(odd.get("made", 0))
 			var total_o: int = 0 if cont else made_o + int(odd["left"])
@@ -3453,7 +3507,7 @@ func _parcel_view_info(st: GameState, pid: int, slot: int = 0) -> Dictionary:
 			status_l = "File vide : ajoute une production"
 		else:
 			var head: Dictionary = queue_out[0]
-			var cur_rec: Dictionary = recipes[int(head["recipe"])]
+			var cur_rec: Dictionary = _production_card(rs,st,def,ProductionRules.order_recipe(rs,built,head),int(head.recipe))
 			var raw_rec: Dictionary = cur_rec["raw"]
 			var q_u: int = int(cur_rec["batch"])
 			var made_h: int = int(head["made"])
@@ -3583,7 +3637,7 @@ func _parcel_view_info(st: GameState, pid: int, slot: int = 0) -> Dictionary:
 	info["energy_ratio"] = float(EnergyRules.now_milli(rs, st)) / float(maxi(EnergyRules.total_cap_milli(rs, st), 1))
 	info["building"] = {"building_id": int(built["id"]), "type": str(built["type"]), "name": str(def["name"]), "level": level, "max_level": rs.building_max_level(), "status": str(base["status"]),
 		"ratio": main_ratio, "running": any_running, "yield_text": yield_text, "upgrade": up, "levels": levels, "free_slots": slots - n_assigned, "posts": posts, "free_count": free_count,
-		"roster": roster, "refresh_roster": _line_roster.bind(int(built.id)), "project_team": _project_line_team.bind(int(built.id)), "launch_team": _launch_line_team.bind(pid, int(built.id)),
+		"roster": roster, "refresh_roster": _line_roster.bind(int(built.id)), "project_team": _project_line_team.bind(int(built.id)), "launch_team": _launch_line_team.bind(pid, int(built.id),rs.recipe_revision), "recipe_revision": rs.recipe_revision,
 		"team_text": "%d/%d postes" % [n_assigned, slots], "recipes": recipes, "lines": lines_out, "slots": slots,
 		"upgrading": upgrading, "upgrade_to": up_to, "up_ratio": up_ratio, "upgrade_left_text": "reste %s" % _hours_text(left)}
 	var stock_rows: Array = []
@@ -3591,7 +3645,7 @@ func _parcel_view_info(st: GameState, pid: int, slot: int = 0) -> Dictionary:
 	var out_ids: Array = []
 	for ln2 in built["lines"]:
 		for od2 in (ln2 as Dictionary)["queue"]:
-			var rec2: Dictionary = rs.recipe_at(def, int((od2 as Dictionary)["recipe"]))
+			var rec2: Dictionary = ProductionRules.order_recipe(rs,built,od2)
 			for i2 in rec2["inputs"]:
 				in_ids.append(str((i2 as Dictionary)["product"]))
 			for o2 in rec2["outputs"]:
@@ -3777,7 +3831,7 @@ func _sale_overview(rs: Ruleset, st: GameState, built: Dictionary, def: Dictiona
 				var head_makes: bool = false
 				var queued: bool = false
 				for oi in q.size():
-					var rr: Dictionary = rs.recipe_at(def, int((q[oi] as Dictionary)["recipe"]))
+					var rr: Dictionary = ProductionRules.order_recipe(rs,built,q[oi])
 					for o3 in rr["outputs"]:
 						if str((o3 as Dictionary)["product"]) == pid:
 							queued = true
@@ -4159,7 +4213,7 @@ func _open_parcel_view(pid: int, slot: int = -1) -> void:
 	_parcel_view.return_pressed.connect(_return_from_shelf)
 	_parcel_view.boost_requested.connect(_open_boost)
 	_parcel_view.queue_pressed.connect(func(line: int, recipe: int, count: int) -> void:
-		_send("StartProduction", {"parcel_id": _parcel_view_id, "building_id": _selected_building_id(), "line": line, "recipe": recipe, "count": count}, "Production lancée !"))
+		_send("StartProduction", {"parcel_id": _parcel_view_id, "building_id": _selected_building_id(), "line": line, "recipe": recipe, "recipe_revision":DataRegistry.ruleset.recipe_revision, "count": count}, "Production lancée !"))
 	_parcel_view.remove_order_pressed.connect(func(line: int, index: int) -> void:
 		_send("RemoveOrder", {"parcel_id": _parcel_view_id, "building_id": _selected_building_id(), "line": line, "index": index}, "Commande retirée"))
 	_parcel_view.purchase_requested.connect(_confirm_parcel_purchase)
@@ -4343,14 +4397,20 @@ func _project_line_team(ids: Array, li: int, recipe_idx: int, bid: int) -> Dicti
 		return {"error": _reason_text(draft.error)}
 	var recipe := ProductionRules.recipe_at(rs, b, recipe_idx)
 	var have := {}
+	var names := {}
 	for item: Dictionary in recipe.inputs:
 		have[str(item.product)] = st.stock(str(item.product))
-	return {"unit_mh": ProductionRules.unit_milli_hours(recipe, ProductionRules.team_mult_permille(rs, st, b, draft.team)),
+		names[str(item.product)] = rs.product_name(item.product)
+	for item: Dictionary in recipe.outputs:
+		names[str(item.product)]=rs.product_name(item.product)
+	var mult := ProductionRules.team_mult_permille(rs, st, b, draft.team)
+	return {"unit_mh": ProductionRules.unit_milli_hours(recipe,mult), "raw":recipe, "names":names, "mult":mult,
+		"recipe_revision":rs.recipe_revision, "launch_team":_launch_line_team.bind(int(b.parcel_id),bid,rs.recipe_revision),
 		"e_cycle_milli": ProductionRules.crew_cycle_energy(rs, st, b, recipe, draft.team), "have": have, "energy": EnergyRules.now_milli(rs, st)}
 
 
-func _launch_line_team(ids: Array, expected: Array, li: int, recipe: int, count: int, request_id: String, reply: Callable, pid: int, bid: int) -> void:
-	var cmd := GameCommand.make("StartProduction", {"parcel_id": pid, "building_id": bid, "line": li, "recipe": recipe, "count": count, "team": ids.duplicate(), "expected_team": expected.duplicate()})
+func _launch_line_team(ids: Array, expected: Array, li: int, recipe: int, count: int, request_id: String, reply: Callable, pid: int, bid: int, revision: int = 0) -> void:
+	var cmd := GameCommand.make("StartProduction", {"recipe_revision":revision,"parcel_id": pid, "building_id": bid, "line": li, "recipe": recipe, "count": count, "team": ids.duplicate(), "expected_team": expected.duplicate()})
 	cmd.command_id = request_id
 	Authority.send(cmd, func(res: CommandResult) -> void:
 		if res.accepted:

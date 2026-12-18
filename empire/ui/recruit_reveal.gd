@@ -226,7 +226,11 @@ func show_results() -> void:
 	S.expand(center)
 	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.add_child(center)
-	var row := S.row(6)
+	var row := GridContainer.new()
+	var width := UiTheme.window_size().x * (1.0 if UiTheme.phone_layout() else 0.7)
+	row.columns = clampi(int((width-28)/168),1,maxi(1,employees.size()))
+	row.add_theme_constant_override("h_separation",6*D)
+	row.add_theme_constant_override("v_separation",6*D)
 	center.add_child(row)
 	for employee: Dictionary in employees:
 		row.add_child(_card(employee))

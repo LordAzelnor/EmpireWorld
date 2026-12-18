@@ -45,7 +45,7 @@ static func percent(e: Dictionary, family: String, target: String) -> int:
 	for effect: Dictionary in effects(e, family):
 		if effect.active and effect.target == target:
 			pct += int(effect.pct)
-	return pct
+	return mini(pct, int(EFFECTS.data.max_percent))
 
 
 static func crew_energy_permille(rs: Ruleset, team: Array, family: String) -> int:
@@ -114,7 +114,7 @@ static func manager_bonus_permille(rs: Ruleset, e: Dictionary, kind: String) -> 
 
 static func wage_cents_per_day(rs: Ruleset, e: Dictionary) -> int:
 	var base := value_cents(rs, e) * int(rs.employees["wage_permille_per_day"]) / 1000
-	return roundi(base * (100 - percent(e, "", "wage")) / 100.0)
+	return rs.scaled(roundi(int(e.get("base_wage",base)) * (100 - percent(e, "", "wage")) / 100.0),"wages")
 
 
 static func pool_price_cents(rs: Ruleset, e: Dictionary) -> int:
@@ -291,6 +291,8 @@ const PORTRAIT_COUNT: int = 100
 ## (employees.json : `first_name_gender` et `portraits`), puis déduit du nom et de l'âge : stable, identique chez tous les
 ## joueurs, il suit l'employé quand il est vendu. Rien à stocker ni à synchroniser. Prénom inconnu : toute la planche.
 static func portrait_index(rs: Ruleset, e: Dictionary) -> int:
+	if e.has("portrait"):
+		return clampi(int(e.portrait),0,99)
 	var h: int = int(("%s|%d" % [str(e.get("name", "")), int(e.get("age", 0))]).hash())
 	var first: String = str(e.get("name", "")).get_slice(" ", 0)
 	var gender: Dictionary = rs.employees.get("first_name_gender", {})

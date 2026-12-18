@@ -1,0 +1,63 @@
+body.locked :is(aside,header){display:none}
+body.locked main{margin:0;display:grid;place-items:center;min-height:100dvh}
+.locked #page{width:min(510px,100%);margin:auto}
+.locked .brand{height:auto;justify-content:center;padding-block:18px}
+.locked .brand svg{width:62px;color:var(--gold)}
+.locked h1{font-size:28px}
+pre{font:12px/1.6 P;white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%;margin:8px 0}
+td pre{min-width:100px;max-width:280px}
+.map>img{width:100%;height:100%;position:absolute;inset:0}
+.month{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
+.month>div{min-height:70px;padding:7px;background:#101d2c;border:1px solid var(--line);border-radius:7px}
+.month .link{display:block;width:100%;overflow-wrap:anywhere;font-size:11px}
+.stack{display:grid;gap:14px;align-content:start}
+.stack>.panel+.panel{margin-top:0}
+#filters{flex-wrap:wrap}
+#filters label{flex:1 1 124px;min-width:0}
+#filters input,#find,.db select,.db input:not([type=checkbox]){width:100%;max-width:100%}
+.account b,.line .grow,.dlg b,.metric,.prizeField{overflow-wrap:anywhere}
+.fabDesk{scroll-margin:64px}
+dialog .wide{min-width:0}
+dialog form>.wide .scroll{max-height:47dvh}
+#employeePreview .ico:has(.person){width:auto;height:auto}
+dialog .form label{min-width:0}
+@media(max-width:850px){.env{max-width:26vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}header{gap:7px}header .tag{font-size:10px;display:inline-flex!important;max-width:32vw;white-space:normal} .fn .btn{min-height:44px}.ico{min-width:38px;min-height:38px}.month>div{padding:2px}.month .link{white-space:normal}.fabDesk .fabLine{grid-template-columns:30px minmax(0,1fr) 68px 38px}.fabLine small{display:none}}
+
+body.saving{cursor:progress}
+body.saving::before{content:"";position:fixed;top:0;width:100%;height:2px;background:var(--gold);z-index:200}
+header{padding-top:env(safe-area-inset-top)}
+aside{padding-block:env(safe-area-inset-top) env(safe-area-inset-bottom)}
+.context{margin-top:14px}
+.context summary{cursor:pointer;color:var(--gold)}
+.context .wrap{margin-top:8px}
+.catalogBack{display:none}
+@media(max-width:800px){.catalogBack{display:flex;margin-top:12px}.fabLibrary{scroll-margin:64px}}
+@media(pointer:coarse){.btn,.ico,.tabs button{min-height:44px}.ico{min-width:44px}}
+
+#filters .tools[hidden]{display:none}
+#filters .tools label{flex:0 1 auto;min-width:145px;max-width:100%}
+#filters input,#filters select{min-width:0;max-width:100%}
+#filters .tools input[type=search]{flex:1 1 175px}
+@media(max-width:600px){#filters .tools label{flex:1 1 145px}#filters .tools input[type=search]{flex-basis:100%}}
+
+form label[hidden]{display:none}
+#fabPicks{margin-top:12px}
+#fabPicks .line{min-height:44px}
+
+header .env span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header .env .dot,header .env svg{flex-shrink:0}
+@media(max-width:600px){
+  header .env{min-width:68px;max-width:min(38vw,155px)}
+  .tools>.ico[data-a="versions"]{order:1}
+  .prizeOptions label:has(input[type=checkbox]){display:flex;justify-content:flex-start;align-items:center}
+  .prizeOptions input[type=checkbox]{width:17px}
+}
+
+#teamRights{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:12px}
+#face img{width:100%;height:100%;object-fit:cover}
+#faceGrid[hidden]{display:none}
+@media(max-width:600px){#teamRights{grid-template-columns:1fr}}
+
+@media(max-width:600px){
+  header .env span{display:-webkit-box;white-space:normal;overflow-wrap:anywhere;line-height:1.2;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+}

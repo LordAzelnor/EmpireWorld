@@ -7,6 +7,7 @@ extends RefCounted
 ## complet coûte exactement ce que dit la recette (ex. 2,5 composants par téléphone → 3, 2, 3, 2…).
 ## Les bonus (équipe, manager, siège, niveau du bâtiment) accélèrent la production : durée d'une unité / multiplicateur.
 
+const MAX_UNITS_PER_TICK: int = 600
 const MAX_ORDER_UNITS: int = 100000   # plafond d'une commande en quantité (au-delà : « en continu »)
 
 
@@ -52,7 +53,7 @@ static func inputs_for(recipe: Dictionary, units: int, n0: int = 0) -> Array:
 
 ## Travail nominal d'une unité, en millionièmes d'heure de jeu (durée à rendement 1000 ‰).
 static func unit_work(recipe: Dictionary) -> int:
-	return maxi(int(recipe["cycle_hours"]) * 1000000 / batch_units(recipe), 1)
+	return maxi(int(recipe["cycle_hours"]) * 10000 * int(recipe.get("duration_pct",100)) / batch_units(recipe), 1)
 
 
 ## Travail accompli par une ligne en une heure de jeu, pour un multiplicateur de production en ‰.
@@ -63,12 +64,26 @@ static func hour_budget(mult_permille: int) -> int:
 ## Durée d'une unité en millièmes d'heure de jeu pour un multiplicateur de production en ‰ (1000 = nominal).
 static func unit_milli_hours(recipe: Dictionary, mult_permille: int) -> int:
 	var q: int = batch_units(recipe)
-	return maxi(int(recipe["cycle_hours"]) * 1000 * 1000 / (q * maxi(mult_permille, 1)), 1)
+	return maxi(int(recipe["cycle_hours"]) * 10000 * int(recipe.get("duration_pct",100)) / (q * maxi(mult_permille, 1)), 1)
+
+
+## Cumul du travail avant arrondi. Le garde-fou de la simulation est partagé
+## avec le lancement et l’aperçu joueur, y compris pour de très grands lots.
+static func duration_milli_hours(recipe: Dictionary, units: int, mult_permille: int) -> int:
+	var work := unit_work(recipe)
+	var speed := mini(hour_budget(mult_permille), work * MAX_UNITS_PER_TICK)
+	return maxi(1, (work * units * 1000 + speed / 2) / speed) if units > 0 else 0
+
+
+static func max_units_for_time(recipe: Dictionary, mult_permille: int, max_hours: int) -> int:
+	var work := unit_work(recipe)
+	var speed := mini(hour_budget(mult_permille), work * MAX_UNITS_PER_TICK)
+	return mini(MAX_ORDER_UNITS, (max_hours * speed * 1000 + speed - 1 - speed / 2) / (work * 1000))
 
 
 ## Durée totale (heures de jeu, arrondie au-dessus) de `units` unités.
 static func hours_for(recipe: Dictionary, units: int, mult_permille: int) -> int:
-	var mh: int = unit_milli_hours(recipe, mult_permille) * units
+	var mh := duration_milli_hours(recipe, units, mult_permille)
 	return (mh + 999) / 1000
 
 
@@ -121,6 +136,12 @@ static func team_mult_permille(rs: Ruleset, st: GameState, b: Dictionary, team: 
 	if not manager.is_empty():
 		y = y * (100 + EmployeeRules.percent(manager, str(rs.building(str(b.type)).family), "cadence")) / 100
 	y = y * site_multiplier(rs, b) / 1000
+	var boost: Dictionary=st.society.get("gift_boost",{})
+	if int(boost.get("end",0))>st.tick:
+		y=y*(100+int(boost.percent))/100
+	for effect: Dictionary in rs.live_effects:
+		if effect.family in ["all",rs.building(str(b.type)).family]:
+			y=y*(100+int(effect.percent))/100
 	return maxi(y * rs.building_output_permille(int(b["level"])) / 1000, 1)
 
 
@@ -141,7 +162,7 @@ static func draft_team(rs: Ruleset, st: GameState, b: Dictionary, li: int, ids: 
 	for person: Dictionary in st.employees:
 		if int(person.assigned) == int(b.id) and int(person.get("line", 0)) != li:
 			occupied += 1
-	if occupied + ids.size() > rs.staff_slots(int(b.level)):
+	if occupied + ids.size() > rs.staff_slots(int(b.level)) and not ids.all(func(id): return st.team_of_line(int(b.id), li).any(func(e): return e.id == id)):
 		return {"error": "team_full"}
 	var team: Array = []
 	var seen := {}
@@ -162,7 +183,16 @@ static func draft_team(rs: Ruleset, st: GameState, b: Dictionary, li: int, ids: 
 
 ## Lot équivalent entier. La durée et les coûts restent proportionnels, même pour une recette d'une seule voiture.
 static func recipe_at(rs: Ruleset, b: Dictionary, index: int) -> Dictionary:
-	var raw := rs.recipe_at(rs.building(str(b.type)), index)
+	return adjusted(rs.recipe_at(rs.building(str(b.type)), index), b)
+
+
+static func order_recipe(rs: Ruleset, b: Dictionary, order: Dictionary) -> Dictionary:
+	if order.has("recipe_snapshot"):
+		return adjusted(order.recipe_snapshot,b)
+	return recipe_at(rs,b,int(order.recipe))
+
+
+static func adjusted(raw: Dictionary, b: Dictionary) -> Dictionary:
 	var effects: Dictionary = b.get("effects", {})
 	var yield_pm := 1000 + int(effects.get("yield",0))
 	var material_pm := 1000 - int(effects.get("saving",0))
@@ -227,10 +257,10 @@ static func unit_progress_permille(rs: Ruleset, b: Dictionary, li: int) -> int:
 	var line: Dictionary = (b["lines"] as Array)[li]
 	if (line["queue"] as Array).is_empty() or not bool(line["running"]):
 		return 0
-	var recipe: Dictionary = recipe_at(rs,b, int(((line["queue"] as Array)[0] as Dictionary)["recipe"]))
+	var recipe: Dictionary = order_recipe(rs,b,line.queue[0])
 	return clampi(int(line.get("acc", 0)) * 1000 / unit_work(recipe), 0, 1000)
 
 
 ## Unités du produit principal fabriquées par heure de jeu, en millièmes, pour un multiplicateur donné.
 static func units_per_hour_milli(recipe: Dictionary, mult_permille: int) -> int:
-	return hour_budget(mult_permille) * 1000 / unit_work(recipe)
+	return mini(MAX_UNITS_PER_TICK * 1000, hour_budget(mult_permille) * 1000 / unit_work(recipe))

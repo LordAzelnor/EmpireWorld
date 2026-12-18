@@ -24,6 +24,7 @@ var _cash := 0
 var _quote: Dictionary
 var _summary: Label
 var _catalog: Array
+var _purchases := {}
 var _frame := PanelContainer.new()
 var _tabs := HBoxContainer.new()
 var _cards := HBoxContainer.new()
@@ -417,10 +418,16 @@ func _arrange_packs(holder: Control, amount: int) -> void:
 
 
 ## Illustration recadrée d'une offre (cadre de largeur variable) ; le paquet de cartes remplace le portrait des offres d'employé.
+func _offer_illustration(offer: Dictionary) -> Texture2D:
+	if not str(offer.get("illustration","")).is_empty():
+		return load(offer.illustration)
+	return SILVER if offer.tab=="Ducats" else TOKEN
+
+
 func _offer_art(offer: Dictionary) -> Control:
-	if offer.has("portrait"):
+	if offer.has("portrait") or (offer.has("quantity") and not offer.has("illustration")):
 		return _deck_visual(offer)
-	var source: Texture2D = load(offer.illustration)
+	var source := _offer_illustration(offer)
 	var crop := AtlasTexture.new()
 	crop.atlas = source
 	var art := TextureRect.new()
@@ -502,7 +509,7 @@ func _add_offer_phone(offer: Dictionary) -> void:
 	content.add_child(frame)
 	if _tab == "Ducats":
 		var coin := TextureRect.new()
-		coin.texture = load(offer.illustration)
+		coin.texture = _offer_illustration(offer)
 		coin.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		coin.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		coin.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -683,11 +690,12 @@ func _show_tab(caption: String) -> void:
 		_selector.get_parent().get_node("QuantityLabel").visible = _selector.visible
 	for i in _selector.get_child_count():
 		(_selector.get_child(i) as Button).set_pressed_no_signal(_quantity == i + 1)
-	_empty.visible = caption == "Skins"
-	_scroll.visible = not _empty.visible
 	for offer: Dictionary in _catalog:
-		if (caption == "Packs" and offer.get("featured", false)) or (caption != "Packs" and caption != "Skins" and offer.tab == caption and int(offer.get("quantity", _quantity)) == _quantity):
+		var matches: bool = offer.tab==caption or (caption=="Packs" and offer.get("featured",false))
+		if matches and (caption!="Employés" or int(offer.get("quantity",_quantity))==_quantity):
 			_add_offer(offer)
+	_empty.visible = _cards.get_child_count()==0
+	_scroll.visible = not _empty.visible
 	_scroll.scroll_horizontal = 0
 	_fit_cards()
 	_refresh_actions()
@@ -713,7 +721,7 @@ func _add_offer(offer: Dictionary) -> void:
 	var art: Control
 	if offer.tab == "Ducats":
 		var coin := TextureRect.new()
-		coin.texture = load(offer.illustration)
+		coin.texture = _offer_illustration(offer)
 		coin.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		coin.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		coin.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -784,6 +792,20 @@ func _price(offer: Dictionary) -> String:
 	return Money.grouped(int(offer.price)) + " jetons"
 
 
+func refresh_catalog(purchases: Dictionary) -> void:
+	_purchases=purchases
+	if _catalog==_rules.premium_offers:
+		return
+	_catalog=_rules.premium_offers
+	if not _selected.is_empty() and not _catalog.has(_selected):
+		cancel_confirmation()
+	_show_tab(_tab)
+
+
+func _at_limit(offer: Dictionary) -> bool:
+	return int(offer.get("limit",0))>0 and int(_purchases.get(offer.id,0))>=int(offer.limit)
+
+
 func update_wallet(cash: int, tokens: int, free_posts: int, pending: String) -> void:
 	_cash = cash
 	_cash_balance.text = Money.amount(cash)
@@ -809,6 +831,8 @@ func _refresh_actions() -> void:
 			btn.text = "Bientôt disponible"
 		elif _pending == offer.id:
 			btn.text = "Achat en cours…"
+		elif _at_limit(offer):
+			btn.text = "Limite atteinte"
 		else:
 			btn.disabled = not _pending.is_empty()
 			btn.text = ""
@@ -816,9 +840,11 @@ func _refresh_actions() -> void:
 	if is_instance_valid(_confirm) and not _selected.is_empty():
 		var enough := _tokens >= int(_selected.price)
 		var full := int(_selected.get("quantity", 0)) > _free_posts
-		_confirm.disabled = not enough or full or not _pending.is_empty() or (_selected.has("quantity") and _quote.weights.is_empty())
+		_confirm.disabled = _at_limit(_selected) or not enough or full or not _pending.is_empty() or (_selected.has("quantity") and _quote.weights.is_empty())
 		if _pending != "":
 			_notice.text = "Achat en cours…"
+		elif _at_limit(_selected):
+			_notice.text = "Limite d’achat atteinte"
 		elif full:
 			_notice.text = "Places disponibles dans l’effectif · %d" % maxi(0, _free_posts)
 		else:
@@ -857,14 +883,17 @@ func _dialog_content() -> VBoxContainer:
 
 func _update_quote() -> void:
 	var gain := 0
+	var gained_tokens := 0
 	var weights := {}
 	for reward: Dictionary in _selected.rewards:
 		if reward.type == "ducats":
 			gain += int(reward.qty) * Money.CENTS_PER_UNIT
+		elif reward.type == "tokens":
+			gained_tokens+=int(reward.qty)
 		elif reward.type == "recruit":
 			weights = EmployeeRules.premium_weights(_rules, reward.get("allowed"))
 	_quote = {"offer_id": _selected.id, "price": int(_selected.price), "weights": weights, "rewards": _selected.rewards,
-		"after_tokens": _tokens - int(_selected.price), "after_cash": _cash + gain}
+		"after_tokens": _tokens + gained_tokens - int(_selected.price), "after_cash": _cash + gain}
 	var lines := PackedStringArray()
 	if not weights.is_empty():
 		var total := 0
@@ -874,6 +903,10 @@ func _update_quote() -> void:
 		for grade: String in weights:
 			odds.append("%s %.2f %%" % [grade, 100.0 * int(weights[grade]) / total])
 		lines.append("Par recrue · " + " / ".join(odds).replace(".", ","))
+	if int(_selected.get("discount",0))>0:
+		lines.append("Remise · −%d %%" % int(_selected.discount))
+	if int(_selected.get("limit",0))>0:
+		lines.append("Achats · %d / %d" % [int(_purchases.get(_selected.id,0)),int(_selected.limit)])
 	lines.append("Coût · " + _price(_selected))
 	if _quote.after_tokens >= 0:
 		lines.append("Après achat · %s jetons" % Money.grouped(_quote.after_tokens))

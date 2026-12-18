@@ -7,7 +7,7 @@ const SAVE_VERSION: int = 6   # 2 : stocks par entreprise, énergie commune, for
 const STARTER_ID: int = 1000000
 const MAX_TEAM: int = 2   # ancien plafond fixe (voir Ruleset.staff_slots)
 const MAX_QUEUE: int = 6
-const MAX_UNITS_PER_TICK: int = 600
+const MAX_UNITS_PER_TICK: int = ProductionRules.MAX_UNITS_PER_TICK
 
 var state: GameState = GameState.new()
 var save_path: String = ""
@@ -195,6 +195,8 @@ func submit(command: GameCommand) -> CommandResult:
 	if dedupe_commands and result.reason_code != "save_failed":
 		_results_by_command[command.command_id] = result
 	if result.accepted:
+		if command.type in ["BuildBuilding","AcquireParcel","HireEmployee","TrainEmployee"]:
+			WorldRewards.progress(_rs,state,command.type,1)
 		for e in result.events:
 			event_emitted.emit(e)
 	return result
@@ -271,6 +273,9 @@ func _buy_premium_offer(command: GameCommand) -> CommandResult:
 			break
 	if offer.is_empty() or offer.currency != "tokens" or offer.rewards.is_empty():
 		return CommandResult.rejected("offer_unavailable")
+	var bought: Dictionary = state.society.get("premium_purchases",{})
+	if int(offer.get("limit",0)) > 0 and int(bought.get(offer_id,0))>=int(offer.limit):
+		return CommandResult.rejected("offer_unavailable")
 	var cost := int(offer.price)
 	if cost <= 0 or command.payload.get("price", -1) != cost:
 		return CommandResult.rejected("offer_changed")
@@ -278,6 +283,8 @@ func _buy_premium_offer(command: GameCommand) -> CommandResult:
 		return CommandResult.rejected("insufficient_tokens")
 	var employees := state.employees.duplicate()
 	var society := state.society.duplicate()
+	society.premium_purchases = bought.duplicate()
+	society.premium_purchases[offer_id] = int(bought.get(offer_id,0))+1
 	var tokens := state.empire_tokens - cost
 	var recruits := []
 	var rng := RandomNumberGenerator.new()
@@ -308,7 +315,7 @@ func _buy_premium_offer(command: GameCommand) -> CommandResult:
 				return CommandResult.rejected("offer_unavailable")
 	if tokens < int(command.payload.get("after_tokens", 0)) or int(society.cash) < int(command.payload.get("after_cash", 0)) or not _same_json(command.payload.get("rewards", []), offer.rewards):
 		return CommandResult.rejected("offer_changed")
-	var data := {"offer_id": offer_id, "recruits": recruits, "tokens": tokens, "cash": society.cash}
+	var data := {"offer_id": offer_id, "paid_tokens":cost, "recruits": recruits, "tokens": tokens, "cash": society.cash}
 	if not recruits.is_empty():
 		# L’identifiant réservé ne se recycle pas, même après revente ou redémarrage du serveur.
 		data["receipt_id"] = "pack:%d" % int(recruits[0].id)
@@ -365,7 +372,7 @@ func project_boost(target: Dictionary, mode: String, phase_ms: int, events: Arra
 		var finite: bool = int(order.left) > 0 or line.queue.size() > 1
 		if not finite and mode == "finish":
 			return {"error": "continuous_order"}
-		var unit := ProductionRules.unit_work(ProductionRules.recipe_at(_rs, b, int(order.recipe)))
+		var unit := ProductionRules.unit_work(ProductionRules.order_recipe(_rs,b,order))
 		var speed := mini(ProductionRules.hour_budget(mult), unit * MAX_UNITS_PER_TICK)
 		var left := maxi(1, int(order.left))
 		var work := maxi(0, unit * left - int(line.acc))
@@ -428,7 +435,7 @@ func project_boost(target: Dictionary, mode: String, phase_ms: int, events: Arra
 	var step := int(_rs.acceleration.get("step_seconds", 300)) * 1000
 	if step <= 0 or q.gain_ms <= 0:
 		return {"error": "no_time_gain"}
-	q.price = ceili(float(q.gain_ms) / step)
+	q.price = maxi(1,_rs.scaled(ceili(float(q.gain_ms) / step),"boost"))
 	q.after_tokens = state.empire_tokens - int(q.price)
 	if not q.has("after_ms"):
 		q.after_ms = maxi(0, int(q.remaining_ms) - int(q.gain_ms)) if int(q.remaining_ms) >= 0 else -1
@@ -616,6 +623,7 @@ func _build_building(payload: Dictionary) -> CommandResult:
 	_apply_site_effects(b, _parcels[pid], str(def.family))
 	state.next_building_id += 1
 	state.buildings.append(b)
+	WorldContent.reconcile_lines(_rs, state)
 	_init_energy()
 	_start_all(b)
 	_save()
@@ -688,6 +696,8 @@ func _check_recipe(b: Dictionary, idx: int) -> bool:
 ## `max_order_hours` heures avec l'équipe actuelle. Rien ne démarre tout seul : ni la construction, ni l'affectation d'un employé.
 func _start_production(command: GameCommand) -> CommandResult:
 	var payload := command.payload
+	if payload.get("recipe_revision",0) != _rs.recipe_revision:
+		return CommandResult.rejected("recipe_changed")
 	var ref: Dictionary = _line_ref(payload)
 	if ref.has("error"):
 		return CommandResult.rejected(str(ref["error"]))
@@ -733,7 +743,7 @@ func _start_production(command: GameCommand) -> CommandResult:
 	if mult <= 0:
 		return CommandResult.rejected("no_staff")
 	var recipe: Dictionary = ProductionRules.recipe_at(_rs, b, idx)
-	if ProductionRules.unit_milli_hours(recipe, mult) * count > _rs.max_order_hours() * 1000:
+	if ProductionRules.duration_milli_hours(recipe, count, mult) > _rs.max_order_hours() * 1000:
 		return CommandResult.rejected("too_long")
 	var cycle_energy := ProductionRules.crew_cycle_energy(_rs, state, b, recipe, team)
 	if EnergyRules.now_milli(_rs, state) < ProductionRules.order_energy_milli(cycle_energy, ProductionRules.batch_units(recipe), count):
@@ -757,6 +767,8 @@ func _start_production(command: GameCommand) -> CommandResult:
 	_init_energy_if_built()
 	var order := _new_order(idx, count)
 	order.cycle_energy_milli = cycle_energy
+	order.recipe_snapshot = _rs.recipe_at(_rs.building(str(b.type)),idx).duplicate(true)
+	order.recipe_revision = _rs.recipe_revision
 	q.append(order)
 	_pay_unit(b, li)
 	var data := {"building_id": int(b.id), "line": li}
@@ -966,6 +978,7 @@ func apply_player_sale(listing_id: int, qty: int, cost: int, gross: int, buyer_n
 		state.listings.erase(d)
 	record_cash(cost, "Vente au marché", buyer_name, {"product": product, "qty": qty, "unit_cents": d.unit_cents, "gross": gross, "fees": gross - cost})
 	state.society["sales_total"] = int(state.society.get("sales_total", 0)) + gross
+	WorldRewards.progress(_rs, state, "sell", qty, product)
 	events.append(GameEvent.make("ListingSold", {"listing_id": listing_id, "kind": "product", "product": product, "qty": qty, "revenue": cost, "quiet": false}, state.tick))
 	events.append_array(_gain_xp(_rs.xp_for_sale(gross)))
 	events.append(GameEvent.make("CashChanged", {"cash": state.cash()}, state.tick))
@@ -1089,6 +1102,7 @@ func _market_flow(d: Dictionary) -> void:
 		state.listings.erase(d)
 	record_cash(revenue, "Vente au marché", "Annonce n° %d" % int(d.id), {"product": d.product, "qty": units, "unit_cents": d.unit_cents, "gross": gross, "fees": gross - revenue, "bonus": gross - units * int(d.unit_cents)})
 	state.society["sales_total"] = int(state.society.get("sales_total", 0)) + gross
+	WorldRewards.progress(_rs, state, "sell", units, str(d.product))
 	event_emitted.emit(GameEvent.make("ListingSold", {"listing_id": int(d["id"]), "kind": "product", "product": str(d["product"]), "qty": units, "gross":gross, "seller_fee":gross-revenue, "revenue": revenue, "quiet": int(d["qty"]) > 0}, state.tick))
 	for e in _gain_xp(_rs.xp_for_sale(gross)):
 		event_emitted.emit(e)
@@ -1106,7 +1120,7 @@ func _production_lock(e: Dictionary) -> CommandResult:
 		return null
 	var order: Dictionary = line.queue[0]
 	var def := _rs.building(str(b.type))
-	var recipe := ProductionRules.recipe_at(_rs, b, int(order.recipe))
+	var recipe := ProductionRules.order_recipe(_rs,b,order)
 	var message := "%s · %s · %s." % [ParcelAtlas.title(_parcels[int(b.parcel_id)]), def.name, _rs.product_name(str(recipe.outputs[0].product))]
 	var rate := production_mult(b, li)
 	if rate > 0 and line.running and int(order.left) > 0:
@@ -1218,6 +1232,13 @@ func _check_in(payload: Dictionary) -> CommandResult:
 		gap = int((Time.get_unix_time_from_datetime_string(day + "T00:00:00") - Time.get_unix_time_from_datetime_string(last + "T00:00:00")) / 86400)
 	state.society["streak"] = int(state.society.get("streak", 0)) + 1 if gap == 1 else 1
 	state.society["last_checkin"] = day
+	var index: int=(int(state.society.streak)-1)%_rs.daily_days()+1
+	var previous: Dictionary=state.society.get("daily_entitlement",{})
+	if previous.has("items") and previous.day!=state.society.get("last_claim",""):
+		var pending: Dictionary=state.society.get("pending_daily",{})
+		pending[previous.day]=previous
+		state.society.pending_daily=pending
+	state.society.daily_entitlement=WorldRewards.daily(_rs,day,index)
 	_save()
 	return CommandResult.ok([GameEvent.make("CheckedIn", {"streak": int(state.society["streak"])}, state.tick)])
 
@@ -1230,20 +1251,41 @@ func _claim_daily(payload: Dictionary) -> CommandResult:
 	var day: String = str(payload.get("date", ""))
 	if day == "":
 		return CommandResult.rejected("bad_date")
-	if str(state.society.get("last_claim", "")) == day:
+	var requested := str(payload.get("entitlement_day",day))
+	var retry := requested!=day
+	var pending: Dictionary=state.society.get("pending_daily",{})
+	if (retry and not pending.has(requested)) or (not retry and str(state.society.get("last_claim",""))==day):
 		return CommandResult.rejected("already_claimed")
 	var streak: int = maxi(int(state.society.get("streak", 1)), 1)
 	var idx: int = (streak - 1) % _rs.daily_days()
-	var cash: int = _rs.daily_cash_cents(idx, state.level())
-	var refill: bool = _rs.daily_refills_energy(idx + 1)
+	var entitlement: Dictionary=pending[requested] if retry else state.society.get("daily_entitlement",{})
+	if entitlement.get("day","")!=requested:
+		entitlement=WorldRewards.daily(_rs,day,idx+1)
+	if entitlement.has("items"):
+		if not retry and state.society.get("last_checkin","")!=day:
+			return CommandResult.rejected("bad_date")
+		var gift := WorldRewards.daily_items(entitlement,state.level(),_rs)
+		var receipt:=WorldRewards.grant(self,gift,"daily:"+requested)
+		if receipt.has("error"):
+			return CommandResult.rejected(receipt.error)
+		if retry:
+			pending.erase(requested)
+		else:
+			state.society.last_claim=day
+		receipt.day=int(entitlement.get("index",idx+1))
+		receipt.energy=gift.any(func(x):return x.kind in ["energy","full"])
+		_save()
+		return CommandResult.ok([GameEvent.make("DailyClaimed",receipt,state.tick)])
+	var cash := _rs.daily_amount(int(entitlement.base),state.level(),int(entitlement.bonus))
+	var refill := bool(entitlement.full)
 	state.society["last_claim"] = day
 	record_cash(cash, "Récompense quotidienne", "Jour %d" % (idx + 1))
 	if refill and not state.buildings.is_empty():
 		_init_energy()
 		state.energy_pool = maxi(state.energy_pool, EnergyRules.total_cap_milli(_rs, state))
-	var events: Array = [GameEvent.make("DailyClaimed", {"day": idx + 1, "cash": cash, "xp": _rs.daily_xp(idx), "energy": refill}, state.tick),
+	var events: Array = [GameEvent.make("DailyClaimed", {"day": idx + 1, "cash": cash, "xp": int(entitlement.xp), "energy": refill}, state.tick),
 		GameEvent.make("CashChanged", {"cash": state.cash()}, state.tick)]
-	events.append_array(_gain_xp(_rs.daily_xp(idx)))
+	events.append_array(_gain_xp(int(entitlement.xp)))
 	_save()
 	return CommandResult.ok(events)
 
@@ -1254,12 +1296,22 @@ func _claim_mission(payload: Dictionary) -> CommandResult:
 	if not state.has_society():
 		return CommandResult.rejected("no_society")
 	var id: String = str(payload.get("mission_id", ""))
-	var m: Dictionary = _rs.mission(id)
+	var m: Dictionary = state.society.get("mission_progress",{}).get(id,{}).get("mission",_rs.mission(id))
 	if m.is_empty():
 		return CommandResult.rejected("unknown_mission")
 	var done: Array = state.society.get("missions_done", [])
 	if done.has(id):
 		return CommandResult.rejected("already_claimed")
+	if m.has("objective"):
+		if not WorldRewards.ready(m,state):
+			return CommandResult.rejected("mission_not_done")
+		var recorded: Dictionary=state.society.mission_progress[id].mission
+		var granted:=WorldRewards.grant(self,recorded.items,"mission:"+id)
+		if granted.has("error"):
+			return CommandResult.rejected(granted.error)
+		state.society.missions_done=done+[id]
+		_save()
+		return CommandResult.ok([GameEvent.make("MissionClaimed",{"mission_id":id},state.tick)])
 	if not TutorialRules.is_done(str(m.get("condition", "")), state, {}, -1):
 		return CommandResult.rejected("mission_not_done")
 	var events: Array = []
@@ -1414,6 +1466,7 @@ func _tick_sales(b: Dictionary) -> void:
 		record_cash(revenue, "Vente en rayon", str(_rs.building(str(b.type)).name), {"product": pid, "qty": units, "unit_cents": sale.unit_cents, "gross": units * int(sale.unit_cents), "bonus": revenue - units * int(sale.unit_cents)})
 		state.society["sales_total"] = int(state.society.get("sales_total", 0)) + revenue
 		earned_total += revenue
+		WorldRewards.progress(_rs,state,"sell",units,pid)
 		event_emitted.emit(GameEvent.make("ProductSold", {"product": pid, "qty": units, "revenue": revenue, "quiet": true}, state.tick))
 		for e in _gain_xp(_rs.xp_for_sale(revenue)):
 			event_emitted.emit(e)
@@ -1622,6 +1675,7 @@ func _deliver_deal(d: Dictionary) -> String:
 		StockRules.take(state, pid, qty, deal_eid)   # d'abord l'entreprise de la famille, puis les autres
 		record_cash(total, "Livraison de contrat", str(d.partner), {"product": pid, "qty": qty, "unit_cents": d.unit_cents, "contract_id": d.id})
 		state.society["sales_total"] = int(state.society.get("sales_total", 0)) + total
+		WorldRewards.progress(_rs, state, "sell", qty, pid)
 		d["balance"] = int(d["balance"]) + total
 	else:
 		if state.cash() < total:
@@ -1994,7 +2048,7 @@ func _work_line(b: Dictionary, li: int, budget: int, done: Dictionary, only_head
 	while not q.is_empty() and (budget > 0 if only_head else guard < MAX_UNITS_PER_TICK):
 		guard += 1
 		var order: Dictionary = q[0]
-		var recipe: Dictionary = ProductionRules.recipe_at(_rs, b, int(order["recipe"]))
+		var recipe: Dictionary = ProductionRules.order_recipe(_rs,b,order)
 		if not bool(line["running"]) and not _pay_unit(b, li, done):
 			break   # intrants, énergie ou place en entrepôt manquants : la ligne attend
 		if only_head and not _unit_fits(b, recipe, int(order.get("made", 0)) + 1, 0, int(line.get("excess_ceiling", 0))):
@@ -2035,7 +2089,7 @@ func _pay_unit(b: Dictionary, li: int, progress: Dictionary = {}) -> bool:
 	if (line["queue"] as Array).is_empty():
 		return false
 	var order: Dictionary = (line["queue"] as Array)[0]
-	var recipe: Dictionary = ProductionRules.recipe_at(_rs, b, int(order["recipe"]))
+	var recipe: Dictionary = ProductionRules.order_recipe(_rs,b,order)
 	var n: int = int(order.get("made", 0)) + 1
 	var q: int = ProductionRules.batch_units(recipe)
 	var needs: Array = ProductionRules.inputs_for(recipe, 1, n - 1)
@@ -2074,13 +2128,14 @@ func _complete_unit(b: Dictionary, li: int, done: Dictionary) -> void:
 	var line: Dictionary = (b["lines"] as Array)[li]
 	var q: Array = line["queue"]
 	var order: Dictionary = q[0]
-	var recipe: Dictionary = ProductionRules.recipe_at(_rs, b, int(order["recipe"]))
+	var recipe: Dictionary = ProductionRules.order_recipe(_rs,b,order)
 	var n: int = int(order.get("made", 0)) + 1
 	var qu: int = ProductionRules.batch_units(recipe)
 	for o in recipe["outputs"]:
 		var amt: int = ProductionRules.floor_share(int((o as Dictionary)["qty"]), qu, n)
 		if amt > 0:
 			StockRules.deposit(state, int(b["enterprise_id"]), str((o as Dictionary)["product"]), amt, int(b.parcel_id))
+	WorldRewards.progress(_rs,state,"produce",1,str(recipe.outputs[0].product))
 	order["made"] = n
 	line["running"] = false
 	line["acc"] = 0
@@ -2372,7 +2427,7 @@ func _migrate_production() -> void:
 				line.erase("excess_ceiling")
 				continue
 			var order: Dictionary = q[0]
-			var recipe: Dictionary = ProductionRules.recipe_at(_rs, b, int(order["recipe"]))
+			var recipe: Dictionary = ProductionRules.order_recipe(_rs,b,order)
 			var qu: int = ProductionRules.batch_units(recipe)
 			var cyc_h: int = maxi(int(recipe["cycle_hours"]), 1)
 			if bool(line.get("running", false)):
@@ -2406,7 +2461,7 @@ func _migrate_production() -> void:
 			for k in range(1, q.size()):   # commandes suivantes : cycles -> unités
 				var o2: Dictionary = q[k]
 				if int(o2["left"]) > 0:
-					var r2: Dictionary = ProductionRules.recipe_at(_rs, b, int(o2["recipe"]))
+					var r2: Dictionary = ProductionRules.order_recipe(_rs,b,o2)
 					o2["left"] = int(o2["left"]) * ProductionRules.batch_units(r2)
 					o2["qty0"] = int(o2["left"])
 					o2["made"] = 0

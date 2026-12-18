@@ -347,6 +347,9 @@ static func from_dict(d: Dictionary, legacy_owner := "") -> GameState:
 			var q: Array = []
 			for o in (ln as Dictionary).get("queue", []):
 				q.append({"task_id": str(o.get("task_id", "legacy-%d" % q.size())), "recipe": int((o as Dictionary)["recipe"]), "left": int((o as Dictionary)["left"]), "made": int((o as Dictionary).get("made", 0)), "qty0": int((o as Dictionary).get("qty0", 0))})
+				if o.has("recipe_snapshot"):
+					q.back()["recipe_snapshot"] = o.recipe_snapshot.duplicate(true)
+					q.back()["recipe_revision"] = int(o.get("recipe_revision", 0))
 				if o.has("cycle_energy_milli"):
 					q.back()["cycle_energy_milli"] = int(o.cycle_energy_milli)
 			var line_out: Dictionary = {"queue": q, "acc": int((ln as Dictionary).get("acc", 0)), "running": bool((ln as Dictionary).get("running", false)),
@@ -444,6 +447,9 @@ static func _employee_from(ed: Dictionary, legacy_owner := "") -> Dictionary:
 	var person := {"id": int(ed["id"]), "name": str(ed["name"]), "age": int(ed["age"]), "rarity": str(ed["rarity"]),
 		"skills": sk, "spec": str(ed["spec"]), "assigned": int(ed.get("assigned", 0)), "line": int(ed.get("line", 0)), "role": str(ed.get("role", "worker")), "enterprise": int(ed.get("enterprise", 0)), "suspended": bool(ed.get("suspended", false)),
 		"train_level": int(ed.get("train_level", 1)), "training": _training_from(ed.get("training", {}))}
+	for key: String in ["portrait", "base_wage"]:
+		if ed.has(key):
+			person[key]=int(ed[key])
 	if ed.has("talent"):
 		person.talent = ed.talent.duplicate(true)
 		for field: String in ["version", "job_pct", "trait_pct"]:

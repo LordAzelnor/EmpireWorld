@@ -434,6 +434,8 @@ func _draw_profile() -> void:
 	right.add_child(sc)
 	var stats: Array = _profile_data.rows
 	V.stats(sc,[stats[1],stats[3],stats[2],stats[4],stats[5],stats[6]])
+	if _profile_data.get("can_friend",false) and is_instance_valid(_remote):
+		V.action(sc,"Signaler ce joueur",preload("res://empire/ui/report_dialog.gd").open.bind(self,_remote,_origin,str(_profile_data.title)))
 	var actions := S.row(8)
 	right.add_child(actions)
 	var land: Array = _profile_data.get("land",[])

@@ -22,6 +22,17 @@ var sales: Dictionary = {}
 var land: Dictionary = {}
 var atelier: Dictionary = {}
 var missions: Array = []          # missions.json : missions à récompense unique (dont l'employé offert)
+var original := {}
+var published: Array = []
+var factors := {}
+var gifts := {}
+var live_effects: Array = []
+var recipe_revision := 0
+var land_rules: Dictionary = {}
+
+func scaled(value: int, field: String) -> int:
+	return (value * int(factors.get(field,100)) + 50) / 100
+
 var errors: PackedStringArray = PackedStringArray()
 
 
@@ -139,7 +150,10 @@ func land_class(parcel: Dictionary) -> Dictionary:
 
 func purchase_price(parcel: Dictionary, owned: int) -> int:
 	var prices: Array = land_class(parcel).prices
-	return int(prices[owned]) if owned >= 0 and owned < prices.size() else -1
+	if owned < 0 or owned >= prices.size():
+		return -1
+	var cost := scaled(int(prices[owned]),"land")
+	return cost if cost <= MAX_SAFE_CENTS else -1
 
 
 func site_effects(parcel: Dictionary, family: String) -> Dictionary:
@@ -318,7 +332,7 @@ func minimum_bid(parcel: Dictionary, current: int) -> int:
 
 ## Réserve de l’enchère et valeur de cession du terrain nu, en centimes.
 func parcel_price_cents(rarity: String) -> int:
-	return int(land.classes[int(land.base[rarity])].prices[0])
+	return scaled(int(land.classes[int(land.base[rarity])].prices[0]),"land")
 
 
 ## Bâtiments d'une famille : [{id, name, family, unlock_level, cost_cents, recipe (ou null)}].
@@ -381,7 +395,7 @@ func max_level() -> int:
 ## XP nécessaire pour passer du niveau `level` au suivant : base × niveau^exposant.
 func xp_to_next(level: int) -> int:
 	var x: Dictionary = levels.get("xp", {})
-	return int(round(float(x.get("base", 100)) * pow(float(level), float(x.get("exponent_permille", 1500)) / 1000.0)))
+	return scaled(int(round(float(x.get("base", 100)) * pow(float(level), float(x.get("exponent_permille", 1500)) / 1000.0))),"xp")
 
 
 ## Améliorations de bâtiment (niveaux 1..max) : coût, bonus de production, niveau de société requis.
@@ -401,7 +415,7 @@ func building_output_permille(level: int) -> int:
 
 ## Coût (centimes) pour passer un bâtiment au niveau `to_level`.
 func upgrade_cost_cents(def: Dictionary, to_level: int) -> int:
-	return int(def["cost_cents"]) * _building_table("upgrade_cost_mult_permille", to_level) / 1000
+	return scaled(int(def["cost_cents"]) * _building_table("upgrade_cost_mult_permille", to_level) / 1000,"upgrade")
 
 
 ## Durée (heures de jeu) des travaux pour passer au niveau `to_level`.
@@ -472,6 +486,8 @@ func unlocks_at(level: int) -> PackedStringArray:
 	for lv in range(2, building_max_level() + 1):
 		if upgrade_min_player_level(lv) == level and level > 1:
 			result.append("Améliorations de bâtiment : niveau %d" % lv)
+		if hq_min_player_level(lv) == level and level > 1:
+			result.append("Services de parcelle · niveau %d" % lv)
 	if level > 1:
 		result.append("Ventes +%.1f %% au total" % (float(sales_bonus_permille(level)) / 10.0))
 		if level == manager_min_level():
@@ -518,7 +534,8 @@ func _energy_family_mult(family: String) -> int:
 func energy_cycle_cost(family: String, recipe: Dictionary) -> int:
 	var cycles := int(recipe.get("reference_cycles", 1))
 	var hours := int(recipe.cycle_hours) / cycles
-	return cycles * maxi(1, hours * _energy("per_cycle_hour") * _energy_family_mult(family) / 1000)
+	var nominal := hours * _energy("per_cycle_hour") * _energy_family_mult(family) / 1000
+	return cycles * maxi(1, roundi(nominal * int(recipe.get("energy_pct",100)) / 100.0))
 
 
 ## Capacité d'énergie d'une parcelle selon le niveau de son bâtiment (unités entières).
@@ -571,7 +588,7 @@ func _hq_table(key: String, level: int) -> int:
 
 
 func hq_cost_cents(kind: String, to_level: int) -> int:
-	return int(hq_kind(kind).get("base_cost_cents", 0)) * _hq_table("cost_mult_permille", to_level) / 1000
+	return scaled(int(hq_kind(kind).get("base_cost_cents", 0)) * _hq_table("cost_mult_permille", to_level) / 1000,"upgrade")
 
 
 func hq_hours(to_level: int) -> int:
@@ -588,7 +605,7 @@ func hq_bonus(kind: String, key: String, level: int) -> int:
 
 
 func warehouse_capacity(level: int) -> int:
-	return int(hq.get("warehouse_base_capacity", 1000)) + hq_bonus("warehouse", "capacity_per_level", level)
+	return int(hq.get("warehouse_base_capacity", 1000)) + scaled(hq_bonus("warehouse", "capacity_per_level", level),"storage")
 
 
 # --- Rétention : récompense quotidienne, commandes de PNJ, progression hors ligne -----------------
@@ -596,7 +613,11 @@ func warehouse_capacity(level: int) -> int:
 func daily_cash_cents(day_index: int, player_level: int) -> int:
 	var t: Array = retention.get("daily_cash_cents", [50000])
 	var base: int = int(t[clampi(day_index, 0, t.size() - 1)])
-	return base * (1000 + int(retention.get("cash_level_bonus_permille", 0)) * maxi(player_level - 1, 0) / 10) / 1000
+	return daily_amount(base,player_level,int(retention.get("cash_level_bonus_permille",0)))
+
+
+func daily_amount(base: int, player_level: int, bonus: int) -> int:
+	return base * (1000 + bonus * maxi(player_level - 1, 0) / 10) / 1000
 
 
 func daily_xp(day_index: int) -> int:

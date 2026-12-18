@@ -1412,7 +1412,7 @@ func _open_production_dialog(b: Dictionary, d: Dictionary) -> void:
 		var out_sheet: Dictionary = ((_info.get("sale", {}) as Dictionary).get("sheets", {}) as Dictionary).get(str((outs[0] as Dictionary)["id"]) if not outs.is_empty() else "", {})
 		items.append({"id": int(rec["idx"]), "name": str((outs[0] as Dictionary)["name"]) if not outs.is_empty() else str(rec["short"]),
 			"stock": int(out_sheet.get("stock", -1)), "ref_cents": int(out_sheet.get("ref_cents", -1)),
-			"unit_mh": ProductionRules.unit_milli_hours(rec["raw"], mult), "raw": rec["raw"], "have": have, "names": names,
+			"mult": mult, "unit_mh": ProductionRules.unit_milli_hours(rec["raw"], mult), "raw": rec["raw"], "have": have, "names": names,
 			"e_cycle_milli": int(rec["energy_cycle"]) * 1000, "batch": int(rec["batch"])})
 	var dlg := OrderDialog.new()
 	_show_dialog(dlg)
@@ -1429,6 +1429,7 @@ func _open_production_dialog(b: Dictionary, d: Dictionary) -> void:
 		ctx["refresh_roster"] = b.refresh_roster
 		ctx["project_team"] = b.project_team
 		ctx["launch_team"] = b.launch_team
+		ctx.recipe_revision = b.get("recipe_revision",0)
 	if _use_screen() or b.has("roster"):
 		var head := _screen_head(b)
 		head["cadence"] = cadence_bonus(str(head["bonus"]))

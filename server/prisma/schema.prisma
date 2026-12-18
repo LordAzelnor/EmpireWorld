@@ -339,3 +339,154 @@ model Friendship {
   @@index([worldId, hi], map: "friendships_by_hi")
   @@map("friendships")
 }
+
+// EW-056. L'unicité partielle du propriétaire, les FK et le journal immuable
+// sont appliqués par PostgreSQL dans 0019_administration.
+model AdminMember {
+  accountId   BigInt    @id @map("account_id")
+  worldId     Int?      @map("world_id")
+  role        String
+  status      String
+  permissions String[]  @default([])
+  limits      Json      @default("{}")
+  approval    Boolean   @default(true)
+  inviteHash  Bytes?    @unique @map("invite_hash")
+  expiresAt   DateTime? @map("expires_at") @db.Timestamptz(6)
+  otp         Bytes?
+  lastStep    BigInt    @default(-1) @map("last_step")
+  recovery    Bytes[]   @default([])
+  revision    Int       @default(1)
+  lastSeen    DateTime? @map("last_seen") @db.Timestamptz(6)
+
+  @@map("admin_members")
+}
+
+model AdminSession {
+  token      Bytes     @id
+  accountId  BigInt    @map("account_id")
+  worldId    Int       @map("world_id")
+  revision   Int
+  csrf       Bytes
+  stage      String
+  createdAt  DateTime  @map("created_at") @db.Timestamptz(6)
+  lastSeen   DateTime  @map("last_seen") @db.Timestamptz(6)
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(6)
+  verifiedAt DateTime? @map("verified_at") @db.Timestamptz(6)
+  secret     Bytes?
+  credential Bytes
+
+  @@index([accountId], map: "admin_session_account")
+  @@map("admin_sessions")
+}
+
+model AdminLog {
+  id        BigInt   @id @default(autoincrement())
+  worldId   Int?     @map("world_id")
+  author    BigInt?
+  reviewer  BigInt?
+  action    String
+  target    String
+  reason    String
+  result    String
+  reference String
+  at        DateTime @db.Timestamptz(6)
+  prior     Json?
+  effect    Json?
+
+  @@index([worldId, at(sort: Desc)], map: "admin_log_world")
+  @@map("admin_log")
+}
+
+model AdminRequest {
+  id        String   @id @db.Uuid
+  worldId   Int      @map("world_id")
+  author    BigInt
+  revision  Int
+  payload   Json
+  digest    String
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+  createdAt DateTime @map("created_at") @db.Timestamptz(6)
+  state     String   @default("pending")
+  reviewer  BigInt?
+  decision  String?
+  result    Json?
+
+  @@index([worldId, author, state], map: "admin_requests_world")
+  @@map("admin_requests")
+}
+
+model AdminBudget {
+  author   BigInt
+  day      DateTime @db.Date
+  currency String
+  spent    BigInt
+
+  @@id([author, day, currency])
+  @@map("admin_budgets")
+}
+
+model AdminVersion {
+  worldId   Int      @map("world_id")
+  category  String
+  item      String
+  version   Int
+  value     Json
+  author    BigInt
+  reviewer  BigInt?
+  at        DateTime @db.Timestamptz(6)
+  reference String   @db.Uuid
+
+  @@id([worldId, category, item, version])
+  @@map("admin_versions")
+}
+
+model AdminDraft {
+  worldId  Int      @map("world_id")
+  author   BigInt
+  category String
+  item     String
+  version  Int
+  value    Json
+  changed  DateTime @db.Timestamptz(6)
+
+  @@id([worldId, author, category, item])
+  @@map("admin_drafts")
+}
+
+model AdminDelivery {
+  worldId    Int      @map("world_id")
+  category   String
+  item       String
+  occurrence String
+  holdingId  BigInt   @map("holding_id")
+  version    Int
+  at         DateTime @db.Timestamptz(6)
+  payload    Json
+  result     Json?
+
+  @@id([worldId, category, item, occurrence, holdingId])
+  @@map("admin_deliveries")
+}
+
+model AdminMetric {
+  worldId Int      @map("world_id")
+  at      DateTime @db.Timestamptz(6)
+  stats   Json
+
+  @@id([worldId, at])
+  @@map("admin_metrics")
+}
+
+model AdminReport {
+  id         BigInt    @id @default(autoincrement())
+  worldId    Int       @map("world_id")
+  reporter   BigInt
+  subject    BigInt
+  reason     String
+  evidence   String
+  createdAt  DateTime  @map("created_at") @db.Timestamptz(6)
+  resolution String?
+  resolvedAt DateTime? @map("resolved_at") @db.Timestamptz(6)
+
+  @@map("admin_reports")
+}
