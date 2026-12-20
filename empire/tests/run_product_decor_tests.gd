@@ -96,9 +96,20 @@ func market_test() -> void:
 
 func visual_decor(scene: ParcelScene) -> Dictionary:
 	var entries := {}
-	for layer: Dictionary in scene._layers:
+	# Si le climat du kit manque, les décors du plateau historique restent disponibles.
+	var info: Dictionary = game._parcel_view._info
+	check(scene._roads != null and not scene._legacy, "terrain illustré et chemins")
+	var art := preload("res://empire/ui/parcel_visuals.gd")
+	var climate: Dictionary = art._climates[info.biome_key]
+	art._climates.erase(info.biome_key)
+	var fallback := ParcelScene.new()
+	fallback.configure(info, 0)
+	art._climates[info.biome_key] = climate
+	check(fallback._legacy and fallback._ground != null, "plateau de secours")
+	for layer: Dictionary in fallback._layers:
 		if layer.has("decor"):
 			entries[layer.rect.position] = layer.decor
+	fallback.free()
 	return entries
 
 

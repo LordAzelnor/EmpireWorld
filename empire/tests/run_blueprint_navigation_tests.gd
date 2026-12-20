@@ -230,7 +230,7 @@ func navigation() -> void:
 	check(game._parcel_view_id == 570,"ouvrir la parcelle bâtie")
 	if game._parcel_view != null:
 		var scene: ParcelScene = game._parcel_view._scene
-		await tap(scene.get_global_transform_with_canvas() * (scene._origin()+Vector2(scene.ACTIVITY_CENTERS[0])*scene._scale_factor()))
+		await tap(scene.get_global_transform_with_canvas() * (scene._origin()+scene.site_center(0)*scene._scale_factor()))
 		check(scene._outline.visible and game._parcel_view.section == "building_card","sélection et surbrillance")
 		await press(game._parcel_view._footer.get_child(0))
 		check(game._parcel_view.section == "production" and game._activity_slot == 0,"ouvrir le verger")

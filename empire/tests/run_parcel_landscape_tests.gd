@@ -151,7 +151,7 @@ func run() -> void:
 	check(game._parcel_view_id == pid and game._parcel_view != null, "entrée sur l’exploitation")
 	if game._parcel_view != null:
 		var scene: ParcelScene = game._parcel_view._scene
-		var point := scene._origin() + Vector2(scene.ACTIVITY_CENTERS[0]) * scene._scale_factor()
+		var point := scene._origin() + scene.site_center(0) * scene._scale_factor()
 		await _tap(scene.get_global_transform_with_canvas() * point)
 		check(game._parcel_view.section == "building_card" and scene._inspected_slot == 0, "sélection du verger")
 		await press(game._parcel_view._footer.get_child(0))

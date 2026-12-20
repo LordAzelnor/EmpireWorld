@@ -25,6 +25,8 @@ var _primary := Button.new()
 var _title := Label.new()
 var _status := Label.new()
 var _thumb := TextureRect.new()
+var _compass := TextureRect.new()
+var _hammer := UiIcon.make(UiIcon.Kind.HAMMER, 0)
 var _progress := ProgressBar.new()
 var _action := ""
 var _services := VBoxContainer.new()
@@ -58,19 +60,6 @@ func _init() -> void:
 	paper.mouse_filter = MOUSE_FILTER_IGNORE
 	add_child(paper)
 	paper.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
-	resized.connect(func() -> void:
-		ink.set_shader_parameter("logical_size", size * 100.0 / maxf(1, _px(100)))
-		queue_redraw())
-	var curves := TextureRect.new()
-	curves.texture = preload("res://empire/atlas/blueprint/courbes_parcelle.svg")
-	curves.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	curves.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	curves.modulate.a = 0.15
-	curves.mouse_filter = MOUSE_FILTER_IGNORE
-	add_child(curves)
-	curves.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
-	# Le papier et les courbes couvrent tout l'écran. Les commandes et le terrain
-	# interactif partagent un seul repère, sans décaler les gestes ni le zoom.
 	_content.mouse_filter = MOUSE_FILTER_IGNORE
 	add_child(_content)
 	_content.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
@@ -78,7 +67,7 @@ func _init() -> void:
 	terrain.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	var frame := Panel.new()
 	frame.mouse_filter = MOUSE_FILTER_IGNORE
-	frame.add_theme_stylebox_override("panel", UiTheme.a_box(Color.TRANSPARENT, Color("#abccd31c"), 0, 0, 0))
+	frame.add_theme_stylebox_override("panel", UiTheme.a_box(Color.TRANSPARENT, Color("#b28a512d"), 0, 0, 0))
 	_content.add_child(frame)
 	frame.set_anchors_and_offsets_preset(PRESET_FULL_RECT, PRESET_MODE_MINSIZE, _px(8))
 
@@ -89,20 +78,22 @@ func _init() -> void:
 	head.anchor_right = 0.30
 	head.offset_left = _px(16)
 	head.offset_top = _px(10)
-	_label(head, _region, 11, GOLD, true)
+	_label(head, _region, 11, Color("#895722"), true)
 	_region.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_label(head, _place, 27, CREAM)
+	_label(head, _place, 27, Color("#302819"))
 	_place.add_theme_font_override("font", SERIF)
 	_place.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_place.max_lines_visible = 2
 	_place.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_label(head, _locality, 14, Color("#d2e0e1"))
+	_label(head, _locality, 14, Color("#50452e"))
 	_locality.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	var bio := HBoxContainer.new()
 	bio.mouse_filter = MOUSE_FILTER_IGNORE
 	head.add_child(bio)
-	bio.add_child(UiIcon.make(UiIcon.Kind.LEAF, _px(12)))
-	_label(bio, _biome, 12, Color("#c1d9d3"))
+	var leaf := UiIcon.make(UiIcon.Kind.LEAF, _px(12))
+	leaf.modulate = Color("#455339")
+	bio.add_child(leaf)
+	_label(bio, _biome, 12, Color("#455339"))
 	head.add_child(_land_level)
 	_land_level.add_child(_land_work)
 	_land_work.set_anchors_preset(PRESET_BOTTOM_WIDE)
@@ -113,11 +104,13 @@ func _init() -> void:
 	UiTheme.atlas_button(_land_level, "secondary", UiTheme.tap(), _px(12))
 	_land_level.size_flags_horizontal = SIZE_SHRINK_BEGIN
 	_land_level.pressed.connect(func() -> void: action_requested.emit("upgrade"))
-	_label(head, _bonus, 12, GOLD)
+	_label(head, _bonus, 12, Color("#754a16"))
 	_bonus.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var details := _details
 	details.text = "Détails"
 	details.flat = true
+	details.add_theme_color_override("font_color", Color("#50412b"))
+	details.add_theme_color_override("icon_normal_color", Color("#765221"))
 	details.icon = UiIcon.atlas_texture(UiIcon.Kind.MAP)
 	details.add_theme_constant_override("icon_max_width", _px(15))
 	details.add_theme_font_size_override("font_size", _px(13))
@@ -129,10 +122,10 @@ func _init() -> void:
 	details.offset_top = _px(6)
 	details.offset_bottom = _px(6) + UiTheme.tap()
 	details.pressed.connect(func() -> void: action_requested.emit("details"))
-	var compass := TextureRect.new()
+	var compass := _compass
 	compass.texture = preload("res://empire/atlas/blueprint/boussole.svg")
 	compass.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	compass.modulate.a = 0.48
+	compass.modulate = Color("#936b3e80")
 	compass.mouse_filter = MOUSE_FILTER_IGNORE
 	_content.add_child(compass)
 	compass.set_anchors_and_offsets_preset(PRESET_CENTER_RIGHT)
@@ -140,7 +133,7 @@ func _init() -> void:
 	compass.offset_right = -_px(28)
 	compass.offset_top = -_px(30)
 	compass.offset_bottom = _px(8)
-	_label(_content, _number, 11, Color("#c7d4d3"))
+	_label(_content, _number, 11, Color("#594932"))
 	_number.set_anchors_and_offsets_preset(PRESET_BOTTOM_RIGHT)
 	_number.grow_horizontal = GROW_DIRECTION_BEGIN
 	_number.grow_vertical = GROW_DIRECTION_BEGIN
@@ -171,6 +164,8 @@ func _init() -> void:
 	_thumb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_thumb.mouse_filter = MOUSE_FILTER_IGNORE
 	row.add_child(_thumb)
+	_thumb.add_child(_hammer)
+	_hammer.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	var labels := VBoxContainer.new()
 	labels.size_flags_horizontal = SIZE_EXPAND_FILL
 	labels.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -252,7 +247,8 @@ func fit_edges(view: Vector2, safe: Rect2) -> void:
 		_land_level.offset_bottom = _details.offset_bottom
 	elif _land_level.get_parent() != _head:
 		_land_level.reparent(_head, false)
-		_head.move_child(_land_level, _bonus.get_index())
+		if _bonus.get_parent() == _head:
+			_head.move_child(_land_level, _bonus.get_index())
 
 
 func _shortcut() -> Button:
@@ -270,12 +266,27 @@ func configure_layout(narrow: bool) -> void:
 	_activities.offset_left = _px(8 if narrow else 0)
 	_activities.offset_right = -_activities.offset_left
 	if narrow:
+		# Sur un terrain libre, le côté des services est disponible pour les
+		# deux spécialités. Le nom, le prix et le tchat restent à gauche.
+		if _bonus.get_parent() != _content:
+			_bonus.reparent(_content, false)
+		_bonus.set_anchors_and_offsets_preset(PRESET_TOP_RIGHT)
+		_bonus.anchor_left = 0.79
+		_bonus.offset_left = 0
+		_bonus.offset_right = -_px(12)
+		_bonus.offset_top = _px(10)
+		_bonus.offset_bottom = _bonus.offset_top
+		_bonus.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		_details.set_anchors_and_offsets_preset(PRESET_BOTTOM_LEFT)
 		_details.offset_left = _px(61)
 		_details.offset_right = _px(143)
 		_details.offset_top = -_px(102)
 		_details.offset_bottom = -_px(56)
 	else:
+		if _bonus.get_parent() != _head:
+			_bonus.reparent(_head, false)
+			_bonus.set_anchors_and_offsets_preset(PRESET_TOP_LEFT)
+		_bonus.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		_details.set_anchors_and_offsets_preset(PRESET_TOP_RIGHT)
 		_details.offset_left = -_px(118)
 		_details.offset_right = -_px(12)
@@ -341,6 +352,9 @@ func refresh(info: Dictionary, line: Dictionary, state_text: String) -> void:
 	_land_level.text = "Niv. %d  ·  %s" % [int(info.get("plot_level", 1)), info.get("plot_bonus", "")]
 	_bonus.text = str(info.sites[info.activity_slot].get("bonus_text", "")) if info.built else "\n".join(info.bonuses)
 	_bonus.visible = not info.owned and not _bonus.text.is_empty()
+	# Les effets complémentaires de rareté peuvent occuper plusieurs lignes.
+	_compass.anchor_top = 0.78 if _narrow and _bonus.visible else 0.5
+	_compass.anchor_bottom = _compass.anchor_top
 	var work: Dictionary = info.get("plot_work", {})
 	_land_work.visible = info.owned and bool(work.get("busy", false))
 	_land_work.value = float(work.get("ratio", 0.0))
@@ -398,7 +412,11 @@ func refresh(info: Dictionary, line: Dictionary, state_text: String) -> void:
 		_status.text = "%s · niv. %d/%d" % [status, b.level, b.max_level]
 		_progress.visible = ratio >= 0
 		_progress.value = 100.0 * ratio
-	_thumb.texture = ParcelArtCatalog.texture(product_id) if product_id != "" else UiIcon.atlas_texture(icon)
+	_hammer.visible = icon == UiIcon.Kind.HAMMER
+	if _hammer.visible:
+		_thumb.texture = null
+	else:
+		_thumb.texture = ParcelArtCatalog.texture(product_id) if product_id != "" else UiIcon.atlas_texture(icon)
 	_thumb.custom_minimum_size.x = _px(34 if info.built else 21)
 	_thumb.modulate = Color.WHITE if product_id != "" else GOLD
 	_primary.accessibility_name = _title.text + " · " + _status.text

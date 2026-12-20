@@ -1,10 +1,10 @@
 shader_type canvas_item;
-uniform vec2 logical_size = vec2(844.0, 291.0);
+
+uniform vec4 paper : source_color = vec4(1.0, 0.95686, 0.86667, 1.0);
+uniform vec4 middle : source_color = vec4(0.98824, 0.93725, 0.84314, 1.0);
+uniform vec4 edge : source_color = vec4(0.96471, 0.89804, 0.76863, 1.0);
 
 void fragment() {
-	vec2 cell = mod(UV * logical_size, 24.0);
-	float grid = 1.0 - smoothstep(0.0, 1.0, min(cell.x, cell.y));
-	float light = max(0.0, 1.0 - length((UV - vec2(0.54, 0.49)) * vec2(1.4, 1.0)));
-	vec3 paper = mix(vec3(0.12, 0.16, 0.21), vec3(0.20, 0.26, 0.31), light);
-	COLOR = vec4(mix(paper, vec3(0.66, 0.78, 0.82), grid * 0.018), 1.0);
+	float radius = length((UV - vec2(0.5, 0.44)) / vec2(0.707107, 0.79196));
+	COLOR = mix(mix(paper, middle, clamp((radius - 0.4) / 0.4, 0.0, 1.0)), edge, clamp((radius - 0.8) / 0.2, 0.0, 1.0));
 }
