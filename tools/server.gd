@@ -95,7 +95,7 @@ func _handle(line: String) -> void:
 		return
 	match str(req.get("op", "")):
 		"hello":
-			_reply(rid, {"ok": true, "protocol": 2, "atlas_version": ParcelAtlas.VERSION, "default_parcels": ParcelAtlas.COUNT, "seed": _seed, "tick": _host.tick, "parcels": (_host.world["parcels"] as Array).size(), "holdings": _host.engines.size()})
+			_reply(rid, {"ok": true, "protocol": 2, "partial_clock": true, "resale_pricing": 2, "atlas_version": ParcelAtlas.VERSION, "default_parcels": ParcelAtlas.COUNT, "seed": _seed, "tick": _host.tick, "parcels": (_host.world["parcels"] as Array).size(), "holdings": _host.engines.size()})
 		"validate_legacy_atlas":
 			var collision := ParcelAtlas.legacy_collision(_seed)
 			_reply(rid, {"ok": collision.is_empty(), "error": collision})
@@ -109,7 +109,7 @@ func _handle(line: String) -> void:
 					return
 				world = ParcelAtlas.world(_seed, atlas.retired)
 			var candidate := WorldHost.new(rs, _seed, world)
-			candidate.tick_milliseconds = maxi(1, int(req.get("tick_ms", 150000)))
+			candidate.tick_milliseconds = maxi(1, int(req.get("tick_ms", 3600000)))
 			candidate.set_tick(int(req.get("tick", 0)))
 			for lid in req.get("junior_hires", []):
 				candidate.recruited_juniors.append(int(lid))
@@ -127,7 +127,7 @@ func _handle(line: String) -> void:
 					WorldContent.reconcile_lines(rs,a.state)
 			_host = candidate
 			_migration_blocked = false
-			_reply(rid, {"ok": true, "holdings": candidate.engines.size(), "tick": candidate.tick})
+			_reply(rid, {"ok": true, "holdings": candidate.engines.size(), "tick": candidate.tick, "deadlines":candidate._deadlines_of(candidate.holding_ids())})
 		"admin_catalog":
 			_reply(rid,{"ok":true,"catalog":AdminWorld.baseline(Ruleset.load_from_dir())})
 		"admin_staff":
@@ -144,6 +144,12 @@ func _handle(line: String) -> void:
 			var out: Dictionary = _host.process_command(int(req["holding_id"]), req.get("command", {}), int(req.get("elapsed_ms", -1)))
 			out["ok"] = not out.has("error")
 			_reply(rid, out)
+		"advance_partial":
+			_host.online_since = req.get("online_since", {})
+			_host.epoch_ms = int(req["epoch_ms"])
+			var part := _host.advance_partial(req["ids"], int(req["elapsed_ms"]))
+			part.ok = not part.has("error")
+			_reply(rid, part)
 		"advance":
 			_host.online_since = req.get("online_since", {})
 			_host.epoch_ms = int(req.get("epoch_ms", 0))
@@ -153,7 +159,11 @@ func _handle(line: String) -> void:
 		"view":
 			_reply(rid, {"ok": true, "state": _host.view(int(req["holding_id"])), "tick": _host.tick, "deadlines": _host.deadlines_of(int(req["holding_id"]))})
 		"confirm":
-			_reply(rid, {"ok": _host.confirm(int(req["token"]))})
+			var ok := _host.confirm(int(req["token"]))
+			var response := {"ok":ok}
+			if ok and req.get("refresh_deadlines",false):
+				response.deadlines = _host._deadlines_of(_host.holding_ids())
+			_reply(rid, response)
 		"revert":
 			_reply(rid, {"ok": _host.revert(int(req["token"]))})
 		"pick_parcels":   # tests : parcelles peu chères d'une famille, hors liste d'exclusion

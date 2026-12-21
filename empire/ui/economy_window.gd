@@ -164,8 +164,8 @@ func select_tab(key: String) -> void:
 			b.add_theme_stylebox_override(state, face)
 		for state: String in ["font_color", "font_hover_color", "font_pressed_color"]:
 			b.add_theme_color_override(state, GOLD if chosen else SOFT)
-		b.add_theme_font_size_override("font_size", roundi(font_px * .95 * S.D))
-		b.custom_minimum_size.y = (32 if tiny else (35 if phone else clampf(UiTheme.window_size().y * .0435, 33, 44))) * S.D
+		b.add_theme_font_size_override("font_size", (roundi(font_px * .95 * S.D) if phone else UiTheme.PC.amount * S.D))
+		b.custom_minimum_size.y = (32 if tiny else (35 if phone else UiTheme.PC.tab)) * S.D
 
 
 func _process(delta: float) -> void:
@@ -173,7 +173,7 @@ func _process(delta: float) -> void:
 	if _safe_poll > 0:
 		return
 	_safe_poll = .15
-	if frame and (_last_window != UiTheme.window_size() or _last_rect != UiTheme.available_rect(size)):
+	if frame and (_last_window != UiTheme.layout_size() or _last_rect != UiTheme.available_rect(size)):
 		_layout()
 
 
@@ -189,7 +189,7 @@ static func frame_rect(view_size: Vector2, usable: Rect2, units_per_pixel: Vecto
 func _layout() -> void:
 	if not frame or size.x < 1:
 		return
-	var screen := UiTheme.window_size().max(Vector2.ONE)
+	var screen := UiTheme.layout_size().max(Vector2.ONE)
 	var unit := size / screen
 	_last_window = screen
 	_last_rect = UiTheme.available_rect(size)
@@ -200,12 +200,12 @@ func _layout() -> void:
 	frame.scale = unit / S.D
 	_fit_frame()
 	# Sur ordinateur la navigation mondiale reste au premier plan sous le panneau.
-	var nav_height := clampf(screen.y * .085, 56, 90)
+	var nav_height := clampf(UiTheme.window_size().y * .085, 56, 90) / UiTheme.desktop_factor()
 	var world_hud = get_tree().get_first_node_in_group("world_navigation") if is_inside_tree() else null
 	_dim.offset_bottom = -nav_height * unit.y if not phone and world_hud and not world_hud._parcel_mode else 0
-	font_px = (11 if tiny else 12) if phone else roundi(clampf(screen.x * .0096, 13, 17))
-	padding = (8 if tiny else 12) if phone else roundi(clampf(screen.x * .011, 12, 22))
-	gap = (5 if tiny else 7) if phone else roundi(clampf(screen.y * .0135, 9, 16))
+	font_px = (11 if tiny else 12) if phone else UiTheme.PC.text
+	padding = (8 if tiny else 12) if phone else UiTheme.PC.padding
+	gap = (5 if tiny else 7) if phone else UiTheme.PC.gap
 	var face: StyleBoxFlat = _head.get_theme_stylebox("panel")
 	face.content_margin_left = padding * S.D
 	face.content_margin_right = padding * S.D
@@ -213,17 +213,17 @@ func _layout() -> void:
 	face.corner_radius_top_right = 9 * S.D
 	face.set_border_width_all(0)
 	face.border_width_bottom = S.D
-	_head.custom_minimum_size.y = ((46 if tiny else 52) if phone else clampf(screen.y * .073, 56, 76)) * S.D
-	_title.add_theme_font_size_override("font_size", roundi(font_px * (1.78 if phone else 1.94) * S.D))
-	_icon.custom_minimum_size = Vector2.ONE * (17 if phone else 23) * S.D
+	_head.custom_minimum_size.y = ((46 if tiny else 52) if phone else UiTheme.PC.header) * S.D
+	_title.add_theme_font_size_override("font_size", (roundi(font_px * 1.78 * S.D) if phone else UiTheme.PC.title * S.D))
+	_icon.custom_minimum_size = Vector2.ONE * (17 if phone else UiTheme.PC.icon) * S.D
 	for label: Label in [_cash_label, _tokens_label]:
-		label.add_theme_font_size_override("font_size", roundi(font_px * .95 * S.D))
-		label.get_parent().get_parent().custom_minimum_size.y = maxf(34, screen.y * .0435) * S.D
+		label.add_theme_font_size_override("font_size", (roundi(font_px * .95 * S.D) if phone else UiTheme.PC.amount * S.D))
+		label.get_parent().get_parent().custom_minimum_size.y = (maxf(34, screen.y * .0435) if phone else UiTheme.PC.tab) * S.D
 	_tokens_label.get_parent().get_parent().visible = not tiny
 	if tabs.has("auctions"):
 		_cash_label.get_parent().get_parent().visible = not tiny
 		_icon_box.visible = not tiny
-	_close.custom_minimum_size = Vector2(40 if phone else clampf(screen.x * .038, 39, 52), 37 if phone else clampf(screen.y * .0435, 34, 44)) * S.D
+	_close.custom_minimum_size = Vector2(40 if phone else UiTheme.PC.row, 37 if phone else UiTheme.PC.button) * S.D
 	for side in ["left","right","top","bottom"]:
 		_body_margin.add_theme_constant_override("margin_" + side, (gap if side == "top" else ((4 if phone else 0) if side == "bottom" else padding)) * S.D)
 	body.add_theme_constant_override("separation", gap * S.D)

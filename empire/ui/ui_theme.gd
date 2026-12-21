@@ -264,6 +264,47 @@ static func management_tab(button: Button) -> void:
 
 
 ## Taille réelle de la fenêtre principale (celle que lit aussi le HUD ; fonctionne aussi sans écran, pour les tests).
+## Unité commune aux fenêtres PC. Les dimensions sont exprimées en pixels
+## logiques avant suréchantillonnage (D). Le canevas du jeu reste indépendant.
+const PC := {
+	"title":24, "text":13, "amount":13, "icon":22, "button":36, "tab":34,
+	"field":34, "row":44, "gap":10, "padding":14, "header":56, "caption":12,
+}
+static var desktop_preference := 0.0
+
+
+static func desktop_density(available: Vector2, system: float, preference: float) -> float:
+	if available.x <= 1020 or available.y <= 600:
+		return 1.0
+	# Le plus petit axe donne le budget, y compris sur un écran ultra-large.
+	var budget := minf(available.x / 1280.0, available.y / 720.0)
+	var normal := minf(clampf(system, 1.0, 3.0), maxf(1.0, budget))
+	if preference > 0.0:
+		return normal * preference
+	return maxf(normal, clampf(1.0 + (budget - 1.0) * .28, 1.0, 1.42))
+
+
+static func desktop_factor() -> float:
+	if phone_layout() or narrow_layout():
+		return 1.0
+	var system := DisplayServer.screen_get_scale()
+	if OS.has_feature("windows") and system <= 1.0:
+		system = DisplayServer.screen_get_dpi() / 96.0
+	# Sur le web le ratio de pixels est déjà pris en compte par window_size.
+	if OS.has_feature("web"):
+		system = 1.0
+	var available := available_rect(physical_window_size()).size / pixel_ratio()
+	return desktop_density(available, system, desktop_preference)
+
+
+static func layout_size() -> Vector2:
+	return window_size() / desktop_factor()
+
+
+static func panel_unit(canvas: Vector2) -> float:
+	return canvas.x / maxf(layout_size().x, 1.0)
+
+
 static func window_size() -> Vector2:
 	return physical_window_size() / pixel_ratio()
 

@@ -27,9 +27,10 @@ var owners_all: Dictionary = {}    # id de parcelle -> { holding, name } : parta
 
 var _sink: Array = []              # événements collectés pendant l'opération courante
 var _open: Dictionary = {}         # jeton ouvert : { token, pre: { holding -> état }, tick }
-var tick_milliseconds: int = 150000
+var tick_milliseconds: int = 3600000
 var _next_token: int = 1
 var _seq: int = 0
+const Materials := preload("res://empire/core/game/work_materials.gd")
 var _trade: Dictionary = {}        # dernier échange entre joueurs de la commande en cours (décrit à la base pour ses gardes SQL)
 
 
@@ -151,6 +152,14 @@ func process_command(hid: int, cmd: Dictionary, elapsed_ms: int = -1) -> Diction
 	var type: String = str(cmd.get("type", ""))
 	var payload: Dictionary = cmd.get("payload", {})
 	var touched: Array = [hid]
+	var basket := {}
+	if type == "BuyMaterials":
+		# La liste des sociétés à verrouiller vient des offres du serveur.
+		basket = Materials.quote(rs, a.state, payload, public_listings(hid))
+		for part: Dictionary in basket.get("lines", []):
+			var owner := TradeRules.holding_of(int(part.listing_id))
+			if owner > 0 and engines.has(owner) and not touched.has(owner):
+				touched.append(owner)
 	if type in Exchange.COMMANDS:
 		var sale := Exchange.current(self, int(payload.get("parcel_id",0)))
 		for other in [int(sale.get("seller",0)), int(sale.get("leader",0))]:
@@ -186,12 +195,32 @@ func process_command(hid: int, cmd: Dictionary, elapsed_ms: int = -1) -> Diction
 	var token: int = _begin(touched)
 	for h in touched:
 		var authority := engines[h] as LocalAuthority
+		# L’intervalle avant la commande appartient à l’ancien état, y compris
+		# pour le vendeur ou le partenaire dont les ressources vont changer.
+		if tick_milliseconds == GameTime.HOUR_MS and elapsed_ms >= 0:
+			_advance_holding(int(h), mini(elapsed_ms, (tick + 1) * GameTime.HOUR_MS - 1))
 		authority.cash_time_ms = 0
 		authority.cash_mode = "hand" if h == hid else ("auto" if online_since.has(str(h)) else "away")
 	_trade = {}
 	var result: CommandResult
 	if type in Exchange.COMMANDS:
 		result = Exchange.execute(self, hid, type, payload, maxi(elapsed_ms, tick * tick_milliseconds))
+	elif type == "QuoteMaterials":
+		result = Materials.proposal(Materials.quote(rs, a.state, payload, public_listings(hid)), tick)
+	elif type == "BuyMaterials":
+		# La progression avant commande peut produire un matériau ou expirer
+		# une offre. Refuser tout changement de panier après le choix des vendeurs.
+		var fresh := Materials.quote(rs, a.state, payload, public_listings(hid))
+		if fresh.get("basket", "") != basket.get("basket", ""):
+			result = CommandResult.rejected("quote_changed")
+		else:
+			result = _buy_materials(hid, payload, fresh)
+		if not result.accepted:
+			# Annuler également les mouvements et événements des premiers vendeurs.
+			revert(token)
+			_trade = {}
+			touched = [hid]
+			token = _begin(touched)
 	elif bilateral:
 		result = _bilateral_command(hid, peer_id, type, payload)
 	elif type == "PlaceLandBid":
@@ -318,7 +347,7 @@ func _advance_bilateral(all: Array) -> void:
 	for hid: int in all:
 		var a: LocalAuthority = engines[hid]
 		for d: Dictionary in a._deals().duplicate():
-			if not d.has("peer_id") or d.proposer != "player" or d.status != "active" or int(d.next) > tick:
+			if not d.has("peer_id") or d.proposer != "player" or d.status != "active" or not GameTime.due(a.state, d, "next"):
 				continue
 			var b: LocalAuthority = engines.get(int(d.peer_id))
 			if b == null:
@@ -332,7 +361,7 @@ func _advance_bilateral(all: Array) -> void:
 					var engine: LocalAuthority = item[0]
 					var side: Dictionary = item[1]
 					side.fails = int(side.fails) + 1
-					side.next = tick + engine.deal_interval_hours(side)
+					GameTime.schedule(engine.state, side, "next", engine.deal_interval_hours(side) * GameTime.HOUR_MS)
 					engine.event_emitted.emit(GameEvent.make("DealSkipped", {"id": side.id, "reason": lack, "product": side.product, "partner": side.partner}, tick))
 
 
@@ -361,6 +390,39 @@ func _hire_junior(hid: int, lid: int) -> CommandResult:
 		buyer.event_emitted.emit(ev)
 	recruited_juniors.append(lid)
 	_sink.append({"holding_id": 0, "type": "JuniorRecruited", "payload": {"listing_id": lid}, "tick": tick})
+	return CommandResult.ok(events)
+
+
+## Un seul jeton WorldHost, une commande et une transaction SQL pour l'ensemble.
+## Les annonces sont relues et réglées avec les mêmes primitives qu'un achat manuel.
+func _buy_materials(hid: int, payload: Dictionary, basket: Dictionary) -> CommandResult:
+	var reason := Materials.verify_purchase(basket, payload)
+	if reason != "":
+		return CommandResult.rejected(reason)
+	var trades := []
+	var npc_debit := 0
+	var events := []
+	for part: Dictionary in basket.lines:
+		var result: CommandResult
+		if TradeRules.is_view_id(int(part.listing_id)):
+			var seller := TradeRules.holding_of(int(part.listing_id))
+			result = _buy_player_listing(hid, seller, part)
+			if not result.accepted:
+				return result
+			trades.append(_trade)
+		else:
+			var buyer: LocalAuthority = engines[hid]
+			result = buyer._buy_listing(part, false)
+			if not result.accepted:
+				return result
+			npc_debit += int(part.gross) + int(part.fee)
+			for event: GameEvent in result.events:
+				buyer.event_emitted.emit(event)
+		events.append_array(result.events)
+	_trade = {"parts":trades, "buyer":hid, "npc_debit":npc_debit, "total":basket.total}
+	var summary := GameEvent.make("MaterialsBought", {"qty":basket.missing, "cost":basket.total}, tick)
+	events.append(summary)
+	(engines[hid] as LocalAuthority).event_emitted.emit(summary)
 	return CommandResult.ok(events)
 
 
@@ -405,6 +467,82 @@ func _buy_player_listing(buyer: int, seller: int, payload: Dictionary) -> Comman
 
 # --- Horloge ---------------------------------------------------------------------------------
 
+func _advance_holding(hid: int, elapsed: int) -> void:
+	var a: LocalAuthority = engines[hid]
+	var remaining := elapsed - GameTime.elapsed(a.state)
+	if remaining <= 0:
+		return
+	var stamp := epoch_ms + (elapsed / GameTime.HOUR_MS) * tick_milliseconds + (elapsed % GameTime.HOUR_MS) * tick_milliseconds / GameTime.HOUR_MS
+	a.cash_time_ms = stamp if epoch_ms > 0 else roundi(Time.get_unix_time_from_system() * 1000)
+	a.cash_mode = "auto" if online_since.has(str(hid)) and int(online_since[str(hid)]) <= stamp else "away"
+	a.advance_ms(remaining)
+
+
+## Les échéances partagées (contrats et enchères) coupent la tranche des deux
+## parties au même instant, même lors d’un rattrapage de plusieurs heures.
+func _advance_group(ids: Array, target: int) -> bool:
+	var times := {target:true}
+	if tick_milliseconds == GameTime.HOUR_MS:
+		for hid in ids:
+			var a: LocalAuthority = engines[hid]
+			for d: Dictionary in a._deals():
+				if d.status == "active" and d.has("peer_id"):
+					var due := GameTime.deadline(d, "next")
+					if due <= target:
+						times[due] = true
+			for sale: Dictionary in a.state.society.get("parcel_sales", {}).values():
+				if int(sale.end_ms) <= target:
+					times[int(sale.end_ms)] = true
+	var ordered := times.keys()
+	ordered.sort()
+	for stamp: int in ordered:
+		for hid in ids:
+			_advance_holding(int(hid), stamp)
+		_advance_bilateral(ids)
+		if not Exchange.settle(self, ids, stamp if tick_milliseconds == GameTime.HOUR_MS else tick * tick_milliseconds):
+			return false
+	return true
+
+
+## Réveil sélectif entre deux heures. Le lot suit le même protocole transactionnel
+## que les heures entières. Pas de parcours de toutes les sociétés par seconde.
+func advance_partial(ids: Array, elapsed_ms: int) -> Dictionary:
+	if not _open.is_empty() or elapsed_ms / GameTime.HOUR_MS != tick or tick_milliseconds != GameTime.HOUR_MS:
+		return {"error":"clock_changed"}
+	var touched := []
+	for id in ids:
+		if engines.has(int(id)) and not touched.has(int(id)):
+			touched.append(int(id))
+	var i := 0
+	while i < touched.size():
+		var a: LocalAuthority = engines[touched[i]]
+		for d: Dictionary in a._deals():
+			if d.status == "active" and d.has("peer_id") and GameTime.deadline(d, "next") <= elapsed_ms:
+				var peer := int(d.peer_id)
+				if engines.has(peer) and not touched.has(peer):
+					touched.append(peer)
+		for sale: Dictionary in a.state.society.get("parcel_sales", {}).values():
+			var leader := int(sale.leader)
+			if int(sale.end_ms) <= elapsed_ms and engines.has(leader) and not touched.has(leader):
+				touched.append(leader)
+		i += 1
+	touched.sort()
+	var before := _public_snapshot(touched)
+	var token := _begin(touched)
+	if not _advance_group(touched, elapsed_ms):
+		revert(token)
+		return {"error":"escrow_mismatch"}
+	var events := _sink.duplicate()
+	_sink.clear()
+	events.append_array(_public_events(touched, before))
+	var rows := {}
+	for hid in touched:
+		var st: GameState = engines[hid].state
+		if st.has_society():
+			rows[str(hid)] = HoldingCodec.to_rows(int(hid), st)
+	return {"token":token, "from":tick, "to":tick, "rows":rows, "events":events, "deadlines":_deadlines_of(touched)}
+
+
 ## Fait avancer le monde jusqu'au tick `target` (au plus `max_ticks` d'un coup). Ordre de simulation de la branche : une heure de jeu
 ## après l'autre, sociétés par identifiant croissant ; chaque société fait sa propre heure complète (marché, salaires, contrats, ventes PNJ, production).
 func advance_to(target: int, max_ticks: int = MAX_CATCHUP_TICKS) -> Dictionary:
@@ -419,18 +557,10 @@ func advance_to(target: int, max_ticks: int = MAX_CATCHUP_TICKS) -> Dictionary:
 	var token: int = _begin(all)
 	for i in n:
 		tick += 1
-		for h in all:
-			var authority := engines[h] as LocalAuthority
-			var stamp := epoch_ms + tick * tick_milliseconds if epoch_ms > 0 else roundi(Time.get_unix_time_from_system() * 1000)
-			authority.cash_time_ms = stamp
-			authority.cash_mode = "auto" if online_since.has(str(h)) and int(online_since[str(h)]) <= stamp else "away"
 		if ListingRules.epoch(tick) != ListingRules.epoch(tick - 1):
 			recruited_juniors.clear()
 			_sink.append({"holding_id": 0, "type": "RecruitmentRenewed", "payload": {}, "tick": tick})
-		for hid in all:
-			(engines[hid] as LocalAuthority).advance(1)
-		_advance_bilateral(all)
-		if not Exchange.settle(self, all):
+		if not _advance_group(all, tick * GameTime.HOUR_MS):
 			revert(token)
 			return {"error":"escrow_mismatch"}
 	var events: Array = _sink.duplicate()
@@ -570,40 +700,50 @@ func deadlines_of(hid: int) -> Array:
 	var a: LocalAuthority = engines[hid]
 	var st: GameState = a.state
 	for sale: Dictionary in st.society.get("parcel_sales",{}).values():
-		out.append({"kind":"parcel_sale", "ref":str(sale.id), "due_tick":ceili(float(sale.end_ms) / tick_milliseconds)})
-	for bv in st.buildings:
-		var b: Dictionary = bv
-		if int(b.get("upgrade_to", 0)) > 0:
-			out.append({"kind": "building_upgrade", "ref": "b%d" % int(b["id"]), "due_tick": st.tick + int(b["upgrade_left"])})
-		if rs.is_sales(rs.building(str(b["type"]))):
+		out.append({"kind":"parcel_sale", "ref":str(sale.id), "due_tick":ceili(float(sale.end_ms) / tick_milliseconds),"due_ms":int(sale.end_ms)})
+	var now := GameTime.elapsed(st)
+	var boost: Dictionary = st.society.get("gift_boost", {})
+	if not GameTime.due(st, boost, "end"):
+		out.append(_deadline("boost", "gift", GameTime.deadline(boost, "end")))
+	for bid in st.society.get("land_bids", {}):
+		var end := int(st.society.land_bids[bid].end_ms)
+		out.append({"kind":"land_bid", "ref":str(bid), "due_tick":ceili(float(end) / tick_milliseconds), "due_ms":end})
+	for b: Dictionary in st.buildings:
+		if st.for_sale(int(b.parcel_id)):
 			continue
-		for li in (b["lines"] as Array).size():
-			var line: Dictionary = (b["lines"] as Array)[li]
-			if not bool(line.get("running", false)) or (line["queue"] as Array).is_empty():
-				continue
-			var mult: int = a.production_mult(b, li)
-			if mult <= 0:
-				continue
-			var recipe: Dictionary = ProductionRules.order_recipe(rs,b,line.queue[0])
-			var left: int = maxi(ProductionRules.unit_work(recipe) - int(line.get("acc", 0)), 0)
-			var budget: int = maxi(ProductionRules.hour_budget(mult), 1)
-			out.append({"kind": "production_unit", "ref": "b%d:l%d" % [int(b["id"]), li], "due_tick": st.tick + maxi((left + budget - 1) / budget, 1)})
+		if int(b.upgrade_to) > 0:
+			out.append(_deadline("building_upgrade", "b%d" % int(b.id), now + GameTime.work_left(b)))
+			continue
+		var sales := rs.is_sales(rs.building(str(b.type)))
+		for li in b.lines.size():
+			var delay := a.sale_delay(b, li) if sales else a.line_delay(b, li)
+			if delay > 0:
+				out.append(_deadline("sale_unit" if sales else "production_unit", "b%d:l%d" % [int(b.id), li], now + delay))
 	for key in st.parcel_development:
 		var plot := st.plot_state(int(key))
 		if int(plot.upgrade_to) > 0:
-			out.append({"kind":"parcel_upgrade", "ref":"p%s" % key, "due_tick":st.tick + int(plot.upgrade_left)})
+			out.append(_deadline("parcel_upgrade", "p%s" % key, now + GameTime.work_left(plot)))
 		for kind in plot.services:
 			var service: Dictionary = plot.services[kind]
 			if int(service.upgrade_to) > 0:
-				out.append({"kind":"service_upgrade", "ref":"p%s:%s" % [key,kind], "due_tick":st.tick + int(service.upgrade_left)})
-	for l in st.listings:
-		var ld: Dictionary = l
-		if str(ld["seller"]) == "player":
-			out.append({"kind": "listing_expiry", "ref": "l%d" % int(ld["id"]), "due_tick": int(ld["expires"])})
-	for e in st.employees:
-		var tr: Dictionary = (e as Dictionary).get("training", {})
+				out.append(_deadline("service_upgrade", "p%s:%s" % [key,kind], now + GameTime.work_left(service)))
+	for l: Dictionary in st.listings:
+		if str(l.seller) == "player":
+			out.append(_deadline("listing_expiry", "l%d" % int(l.id), GameTime.deadline(l, "expires")))
+	for e: Dictionary in st.employees:
+		var tr: Dictionary = e.get("training", {})
 		if not tr.is_empty():
-			out.append({"kind": "training", "ref": "e%d" % int((e as Dictionary)["id"]), "due_tick": int(tr["end"])})
+			out.append(_deadline("training", "e%d" % int(e.id), GameTime.deadline(tr, "end")))
+	for deal: Dictionary in a._deals():
+		if deal.status == "active":
+			out.append(_deadline("deal", str(deal.id), GameTime.deadline(deal, "next")))
+	return out
+
+
+func _deadline(kind: String, ref: String, elapsed: int) -> Dictionary:
+	var out := {"kind":kind, "ref":ref, "due_tick":(elapsed + GameTime.HOUR_MS - 1) / GameTime.HOUR_MS}
+	if tick_milliseconds == GameTime.HOUR_MS:
+		out.due_ms = elapsed
 	return out
 
 

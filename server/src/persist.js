@@ -94,10 +94,10 @@ async function replaceHolding(c, worldId, hid, rows, tick, expectedVersion) {
  */
 async function guardTrade(c, worldId, trade) {
   const { seller, buyer, listing_id: lid, qty, cost, unit_cents: unit } = trade;
-  const l = await c.query('SELECT qty, unit_cents FROM listings WHERE world_id=$1 AND holding_id=$2 AND id=$3 FOR UPDATE', [worldId, seller, lid]);
+  const l = await c.query('SELECT qty, unit_cents, product FROM listings WHERE world_id=$1 AND holding_id=$2 AND id=$3 FOR UPDATE', [worldId, seller, lid]);
   if (l.rowCount === 0) throw new GuardFailed('listing_gone', 'annonce absente ou déjà vendue');
   if (l.rows[0].qty < qty) throw new GuardFailed('quantity_unavailable', `reste ${l.rows[0].qty}`);
-  if (l.rows[0].unit_cents !== unit || unit * qty !== cost) throw new GuardFailed('price_changed', 'le prix de l\'annonce a changé');
+  if ((trade.product && trade.product !== l.rows[0].product) || l.rows[0].unit_cents !== unit || unit * qty !== cost) throw new GuardFailed('price_changed', 'le prix de l\'annonce a changé');
   const latest = (await c.query("SELECT value FROM admin_versions WHERE world_id=$1 AND category='economy' AND item='world' ORDER BY version DESC LIMIT 1",[worldId])).rows[0]?.value;
   const commission = (bps) => Number((BigInt(cost)*BigInt(bps)+5000n)/10000n);
   const debit = trade.product ? cost + commission(latest?.buyer??fees.buyer_fee_bps) : cost;
@@ -157,7 +157,7 @@ async function guardParcelSale(c, batch, locked, { id, parcel_id: pid }) {
       [worldId, old.leader, id]);
     const hold = prev?.hold;
     if (!hold || !locked.has(old.leader) || hold.version !== old.version || hold.bid !== old.bid ||
-        hold.total !== old.bid + hold.duty || rows[old.leader].extra.society.parcel_escrows?.[id])
+        (hold.total !== old.bid || hold.duty !== undefined || hold.rank !== undefined) || rows[old.leader].extra.society.parcel_escrows?.[id])
       throw new StaleState('réserve périmée');
     if (!sold) checkFlow(old.leader, hold.total);
     else {
@@ -167,7 +167,7 @@ async function guardParcelSale(c, batch, locked, { id, parcel_id: pid }) {
       // identifie le règlement sans gonfler les entrées/sorties de Finance.
       const paid = await c.query(`UPDATE cash_entries SET reason='Acquisition aux enchères',
         details=details || '{"settled":true}'::jsonb
-        WHERE world_id=$1 AND holding_id=$2 AND seq=$3 AND net=$4 AND details->>'sale_id'=$5`,
+        WHERE world_id=$1 AND holding_id=$2 AND seq=$3 AND (net=$4 OR (net+COALESCE((details->>'refunded_extra')::bigint,0)=$4 AND details->>'pricing_migration'='EW-066')) AND details->>'sale_id'=$5`,
         [worldId, old.leader, hold.seq, -hold.total, id]);
       if (!paid.rowCount) throw new Desync('réservation introuvable');
     }
@@ -177,9 +177,8 @@ async function guardParcelSale(c, batch, locked, { id, parcel_id: pid }) {
     const hold = rows[buyer]?.extra.society.parcel_escrows?.[id];
     if (buyer !== command.holdingId || buyer === seller || buyer === old.leader || old.bid !== quote.last_bid_cents ||
         sale.bid !== quote.bid_cents || sale.bid < quote.minimum_cents || sale.count !== old.count + 1 ||
-        hold?.version !== sale.version || hold.bid !== sale.bid || hold.duty !== quote.duty_cents ||
-        hold.total !== sale.bid + hold.duty || locked.get(buyer).cash_cents < hold.total ||
-        rows[buyer].owners.length + 1 !== hold.rank) throw new StaleState('devis de mise modifié');
+        hold?.version !== sale.version || hold.bid !== sale.bid || quote.pricing !== 2 ||
+        hold.total !== sale.bid || 'rank' in hold || 'duty' in hold || locked.get(buyer).cash_cents < hold.total) throw new StaleState('devis de mise modifié');
     checkFlow(buyer, -hold.total);
   }
 }
@@ -195,7 +194,7 @@ export async function commitBatch(pool, batch) {
   const c = await pool.connect();
   try {
     await c.query('BEGIN');
-    const w = (await c.query('SELECT event_seq, last_tick, epoch_ms, tick_ms FROM worlds WHERE id=$1 FOR UPDATE', [worldId])).rows[0];
+    const w = (await c.query('SELECT event_seq, last_tick, COALESCE(clock_epoch_ms,epoch_ms) AS epoch_ms, tick_ms FROM worlds WHERE id=$1 FOR UPDATE', [worldId])).rows[0];
     if (!w) throw new Error('monde inconnu');
     if (batch.hooks?.afterWorldLock) await batch.hooks.afterWorldLock(c);   // points d'injection des tests de concurrence
     const hids = Object.keys(batch.rows).map(Number).sort((a, b) => a - b);   // même ordre de verrouillage partout : pas d'interblocage
@@ -230,21 +229,35 @@ export async function commitBatch(pool, batch) {
       if (batch.fromTick !== w.last_tick) throw new StaleState('rotation de recrutement déjà traitée');
       await c.query(`UPDATE worlds SET junior_hires = '{}' WHERE id=$1`, [worldId]);
     }
-    let expectedAfter = null;
     if (batch.trade) {
-      expectedAfter = await guardTrade(c, worldId, batch.trade);
-      if (batch.trade.product) {
-        const t = batch.trade;
-        await c.query(`INSERT INTO goods_settlements(world_id,account_id,command_id,listing_id,buyer,seller,qty,gross,buyer_fee,seller_fee)
-          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, [worldId,batch.command.accountId,batch.command.commandId,t.listing_id,t.buyer,t.seller,t.qty,t.cost,t.buyer_fee,t.seller_fee]);
+      // Les gardes conditionnelles sont exécutées pour chaque annonce sous les
+      // mêmes verrous. Comparer les soldes finaux seulement après le dernier achat.
+      const {buyer, npc_debit: npcDebit = 0} = batch.trade;
+      const trades = batch.trade.parts ?? [batch.trade];
+      const sellers = new Map();
+      if (!locked.has(buyer) || batch.command.holdingId !== buyer || !Number.isSafeInteger(npcDebit) || npcDebit < 0)
+        throw new Desync('acheteur du devis incohérent');
+      let buyerCash = locked.get(buyer).cash_cents;
+      for (const t of trades) {
+        if (t.buyer !== buyer || buyer === t.seller || !locked.has(t.seller))
+          throw new Desync('vendeur du devis incohérent');
+        const after = await guardTrade(c, worldId, t);
+        buyerCash = after.buyerCash;
+        sellers.set(t.seller, after.sellerCash);
+        if (t.product) {
+          await c.query(`INSERT INTO goods_settlements(world_id,account_id,command_id,listing_id,buyer,seller,qty,gross,buyer_fee,seller_fee)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, [worldId,batch.command.accountId,batch.command.commandId,t.listing_id,t.buyer,t.seller,t.qty,t.cost,t.buyer_fee,t.seller_fee]);
+        }
+        const left = batch.rows[t.seller].listings.find(x => x.id === t.listing_id);
+        if ((left?.qty ?? 0) !== after.listingLeft) throw new Desync('quantité restante de l’annonce');
       }
-      const rb = batch.rows[String(batch.trade.buyer)];
-      const rs = batch.rows[String(batch.trade.seller)];
-      if (!rb || !rs) throw new Desync('lignes de l\'acheteur ou du vendeur absentes');
-      if (rb.holding.cash_cents !== expectedAfter.buyerCash) throw new Desync(`solde acheteur ${rb.holding.cash_cents} ≠ ${expectedAfter.buyerCash}`);
-      if (rs.holding.cash_cents !== expectedAfter.sellerCash) throw new Desync(`solde vendeur ${rs.holding.cash_cents} ≠ ${expectedAfter.sellerCash}`);
-      const left = rs.listings.find((x) => x.id === batch.trade.listing_id);
-      if ((left ? left.qty : 0) !== expectedAfter.listingLeft) throw new Desync('quantité restante de l\'annonce');
+      const net = buyerCash - npcDebit;
+      if (net < 0 || batch.rows[buyer].holding.cash_cents !== net) throw new Desync('solde acheteur incohérent');
+      if (batch.trade.parts && (batch.command.type !== 'BuyMaterials' || locked.get(buyer).cash_cents - net !== batch.trade.total))
+        throw new Desync('total du devis incohérent');
+      for (const [hid, cash] of sellers) {
+        if (batch.rows[hid].holding.cash_cents !== cash) throw new Desync('solde vendeur incohérent');
+      }
     }
     for (const event of batch.events) {
       if (event.type === 'ParcelSalesChanged') await guardParcelSale(c, batch, locked, event.payload);
@@ -257,11 +270,11 @@ export async function commitBatch(pool, batch) {
     // échéances : réécrites pour chaque société écrite
     for (const hid of hids) {
       await c.query('DELETE FROM deadlines WHERE world_id=$1 AND holding_id=$2', [worldId, hid]);
-      const dl = (batch.deadlines?.[String(hid)] || []).map((d) => ({ kind: d.kind, ref: d.ref, due_tick: d.due_tick }));
+      const dl = (batch.deadlines?.[String(hid)] || []).map((d) => ({ kind: d.kind, ref: d.ref, due_tick: d.due_tick, due_ms: d.due_ms }));
       if (dl.length) {
         await c.query(`INSERT INTO deadlines (world_id, holding_id, kind, ref, due_tick, due_at)
-          SELECT $1, $2, x.kind, x.ref, x.due_tick, to_timestamp(($3::bigint + x.due_tick * $4::bigint) / 1000.0)
-            FROM jsonb_to_recordset($5::jsonb) AS x(kind text, ref text, due_tick bigint)`, [worldId, hid, w.epoch_ms, w.tick_ms, JSON.stringify(dl)]);
+          SELECT $1, $2, x.kind, x.ref, x.due_tick, to_timestamp(($3::bigint + COALESCE(x.due_ms,x.due_tick * $4::bigint)) / 1000.0)
+            FROM jsonb_to_recordset($5::jsonb) AS x(kind text, ref text, due_tick bigint, due_ms bigint)`, [worldId, hid, w.epoch_ms, w.tick_ms, JSON.stringify(dl)]);
       }
     }
     // journal d'événements (numéros sans trou, attribués sous le verrou du monde)

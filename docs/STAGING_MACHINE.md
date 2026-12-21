@@ -19,7 +19,7 @@ Le dépôt contient déjà un script qui fait l'essentiel : `server/deploy/stagi
 | `REPO_URL` du dépôt git + droit de lecture | Benoit | si privé : jeton ou clé de déploiement **lecture seule** |
 | `DATABASE_URL` et `DIRECT_URL` (Neon) | fichier `server/deploy/staging/.secrets.env` du projet (ignoré par git) | secrets : ne jamais les committer, ni les afficher dans les journaux |
 | `TUNNEL_TOKEN` Cloudflare | Benoit, Cloudflare › Zero Trust › Networks › Tunnels › « empire-staging » › jeton | secret |
-| Valeur de `TICK_MS` | Benoit | **fixée à la création du monde** : `150000` (règle du jeu, 1 tick = 1 h de jeu = 150 s) ou `3000` pour tester vite. Défaut : `150000` |
+| Valeur de `TICK_MS` | Benoit | `3600000` pour EW-066 après [bascule contrôlée](HORLOGE_EW066.md) |
 
 Côté Cloudflare (fait par Benoit dans son navigateur) : tunnel `empire-staging` avec un *Public hostname* `staging.empworld.fun` → service `HTTP` → `localhost:8080`. Cloudflare crée le CNAME. Prérequis : la zone `empworld.fun` est active dans Cloudflare.
 
@@ -38,7 +38,7 @@ apt-get update && apt-get -y upgrade
 git clone "$REPO_URL" /opt/empire-world            # ou laisser le script cloner
 set -a; . /chemin/vers/.secrets.env; set +a        # DATABASE_URL, DIRECT_URL (lignes « export … »)
 export REPO_URL TUNNEL_TOKEN DOMAIN=staging.empworld.fun
-# Si TICK_MS != 150000 : ne pas utiliser la valeur par défaut, la modifier dans /etc/empire-world/gateway.env AVANT le 1er démarrage
+# Pour un monde existant, lire HORLOGE_EW066.md avant le premier démarrage EW-066.
 bash /opt/empire-world/server/deploy/staging/provision.sh
 ```
 Ce que fait le script (à vérifier, pas à refaire) : paquets (curl, unzip, git, ufw), Node 22 (NodeSource), utilisateur système `empire`, Godot 4.7.2-stable dans `/opt/godot/godot`, clone/`pull` du dépôt dans `/opt/empire-world`, import Godot, `npm ci --omit=dev` dans `server/`, `/etc/empire-world/gateway.env` (chmod 600, propriétaire `empire`), unités `empire-godot` et `empire-gateway` (systemd, `Restart=always`), `cloudflared service install "$TUNNEL_TOKEN"`, pare-feu `ufw` (SSH seulement).
@@ -51,7 +51,7 @@ AUTO_MIGRATE=1
 PG_POOL_MAX=10
 WORLD_CODE=staging
 WORLD_SEED=2026
-TICK_MS=150000
+TICK_MS=3600000
 GODOT_HOST=127.0.0.1
 GODOT_PORT=47001
 GODOT_SPAWN=0
@@ -87,7 +87,7 @@ journalctl -u empire-gateway -n 50 --no-pager                      # 4 migration
 - **Aucun secret** dans le dépôt, les journaux, les messages ou les captures. `gateway.env` en `chmod 600`, propriétaire `empire`.
 - **Aucun port entrant** ouvert, pas de redirection de port sur la box. `ufw` : SSH seulement.
 - Ne **pas modifier le code du jeu ni du serveur** ni les migrations ; seuls les scripts de `server/deploy/staging/` et la configuration de la machine sont du ressort de l'installation. Toute modification de dépôt est proposée à Benoit.
-- Ne pas changer `TICK_MS`, `WORLD_CODE`, `WORLD_SEED` après le premier démarrage sans accord de Benoit (nouveau monde).
+- Conserver `WORLD_CODE` et `WORLD_SEED`. Tout changement du rythme d’un monde existant requiert la migration contrôlée de l’horloge.
 - Idempotent : relancer `provision.sh` doit être sans danger. Ne pas supprimer la base Neon ni ses données.
 - Pas de configuration inventée : en cas de doute (valeur absente, comportement inattendu), s'arrêter et demander à Benoit.
 

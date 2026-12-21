@@ -117,6 +117,27 @@ static func wage_cents_per_day(rs: Ruleset, e: Dictionary) -> int:
 	return rs.scaled(roundi(int(e.get("base_wage",base)) * (100 - percent(e, "", "wage")) / 100.0),"wages")
 
 
+## La trésorerie est déjà nette des réservations. Le recrutement n'affecte
+## pas automatiquement un manager, donc la remise en vigueur reste la même.
+static func payroll(rs: Ruleset, st: GameState) -> Dictionary:
+	var gross := 0
+	var employees := []
+	for e: Dictionary in st.employees:
+		var wage := wage_cents_per_day(rs, e)
+		gross += wage
+		employees.append({"name":str(e.name), "id":int(e.id), "wage":wage})
+	var cut := 0
+	for enterprise: Dictionary in st.enterprises:
+		cut += manager_bonus_permille(rs, st.manager_of(int(enterprise.id)), "wages")
+	cut = mini(300, cut)
+	var total := gross * (1000 - cut) / 1000
+	return {"gross":gross, "total":total, "employees":employees, "cut":cut, "balance":st.cash()-total}
+
+
+static func hiring_delta(rs: Ruleset, roll: Dictionary, person: Dictionary) -> int:
+	return (int(roll.gross)+wage_cents_per_day(rs,person)) * (1000-int(roll.cut))/1000-int(roll.total)
+
+
 static func pool_price_cents(rs: Ruleset, e: Dictionary) -> int:
 	return value_cents(rs, e) * int(rs.employees["pool_markup_permille"]) / 1000
 

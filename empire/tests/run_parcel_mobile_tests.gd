@@ -310,6 +310,8 @@ func _run() -> void:
 	v._scroll.ensure_control_visible(build)
 	await settle()
 	await click(build)
+	check(authority.state.building_on(free_id, 0).is_empty(), "le devis ne lance rien")
+	await click(button_named(game._info_panel, "Confirmer"))
 	var field := authority.state.building_on(free_id, 0)
 	check(field.get("type") == "field_wheat", "première construction par le bouton du jeu")
 	if field.is_empty():

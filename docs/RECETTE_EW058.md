@@ -1,5 +1,7 @@
 # EW-058 · Enchères de parcelles entre joueurs
 
+> Archive de recette. [EW-066](EW066.md) remplace le calcul de la réserve et le contrôle du patrimoine pour les nouvelles reventes. Les montants consignés ici restent ceux de la version EW-058.
+
 Recette locale du 18 décembre 2026 sur la branche `ew-047-interface-v2`, base `3d92530`. Aucune publication, aucune intervention sur le monde actif. Le kit HTML et les preuves de recette restent en dehors du projet Godot. Les captures utilisent des comptes fictifs locaux.
 
 ## Parcours et décisions

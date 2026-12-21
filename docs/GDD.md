@@ -30,7 +30,7 @@ Documents associés : `ECONOMY.md`, `EMPLOYEES.md`, `MAP_AND_LAND.md`, `PROGRESS
 ### Boucle courte (2-10 min)
 Collecter la production → vendre / stocker → relancer les cycles → répondre aux offres et contrats → ajuster salaires/affectations.
 
-### Boucle moyenne (1 jour réel ≈ 24 jours de jeu)
+### Boucle moyenne (1 jour réel = 1 jour de jeu)
 Analyser les marges → acheter ou vendre une parcelle → recruter/former → signer un contrat d'approvisionnement → lever un crédit pour agrandir.
 
 ### Boucle longue (semaines)
@@ -70,7 +70,7 @@ Chaque système est détaillé dans son document. Ici, leur rôle et leurs inter
 - **Règles** : un bâtiment a un niveau, une capacité, des slots d'employés (opérationnels, cadre), une consommation d'énergie, un coût d'entretien.
 - **Interactions** : parcelle (bonus), employés (productivité), économie (recettes), finance (entretien, amortissement), progression (déblocage).
 - **Données** : `BuildingDef` (statique), `BuildingState` (dynamique : niveau, état d'usure, recette active, stocks locaux).
-- **Limites** : nombre de slots plafonné par la surface ; prix des parcelles croissant par rang d'achat (D-29), nombre d'entreprises ≤ nombre de parcelles.
+- **Limites** : nombre de slots plafonné par la surface ; prix du foncier libre croissant par rang d’achat (D-29), reventes entre joueurs au prix adjugé (EW-066), nombre d'entreprises ≤ nombre de parcelles.
 - **Risques d'équilibrage** : bâtiments « obligatoires » écrasant la diversité ; rendement du niveau supérieur trop rentable (pas de rendements décroissants).
 - **Évolutions** : fusions, filiales, améliorations spécialisées, usure et maintenance.
 
@@ -104,22 +104,22 @@ Chaque système est détaillé dans son document. Ici, leur rôle et leurs inter
 
 ### 5.1 Principes
 - Le monde est **persistant et autoritaire côté serveur** : il tourne que les joueurs soient connectés ou non. La « progression hors connexion » est donc naturelle en mode serveur ; elle devient un **rattrapage calculé** uniquement en mode local (prototype, solo).
-- Échelle de départ : **1 heure réelle = 1 jour de jeu** (facteur ×24). Paramètre `time_scale` global (par monde de jeu), modifiable sans redéploiement.
+- Avec EW-066, une heure de jeu dure une heure réelle. Le monde conserve sa date de départ et son calendrier.
 
-### 5.2 Calendrier dérivé (avec ×24)
+### 5.2 Calendrier
+
 | Unité de jeu | Durée réelle |
 |--------------|--------------|
-| 1 heure de jeu | 2 min 30 s |
-| 1 jour de jeu | 1 h |
-| 1 semaine de jeu | 7 h |
-| 1 mois de jeu (30 j) | 30 h |
-| 1 saison (91 j) | ≈ 3,8 jours |
-| 1 année de jeu (365 j) | ≈ 15,2 jours |
+| 1 heure | 60 minutes |
+| 1 jour | 24 heures |
+| 1 semaine | 7 jours |
+| 1 mois de 30 jours | 30 jours |
+| 1 saison | 91 jours |
+| 1 année | 365 jours |
 
-### 5.3 Tick de simulation
-- **Tick de base = 1 heure de jeu** (2 min 30 s réelles à ×24). Toutes les formules sont exprimées « par heure de jeu » et multipliées par un `dt` entier de ticks, jamais en secondes réelles.
-- Les calculs lourds sont étalés : marchés et bourse à des cadences distinctes (voir `TECHNICAL_ARCHITECTURE.md` §7).
-- **[DÉCISION D-02]** Tick = 1 h de jeu. Argument : granularité suffisante pour des cycles de production de 4-24 h, charge serveur raisonnable, et à ×24 un tick toutes les 2,5 min est cohérent avec des sessions mobiles courtes. Alternative : tick = 15 min de jeu (plus fluide mais ×4 de charge).
+### 5.3 Horloge de simulation
+
+L’heure entière cadence le marché et la recharge d’énergie. À minuit, le monde traite les salaires et le renouvellement des offres. Les unités produites, ventes en rayon, échéances de contrat et travaux avancent entre ces bornes. Le [guide de bascule EW-066](HORLOGE_EW066.md) décrit le calcul et la reprise.
 
 ### 5.4 Règlement différé (« lazy settlement »)
 Chaque bâtiment mémorise `last_settled_tick`. À chaque interaction (ouverture, vente, changement de recette), le serveur règle les cycles écoulés par calcul direct. Les marchés, eux, tournent en tick global. Détail : `TECHNICAL_ARCHITECTURE.md` §7.
@@ -219,7 +219,7 @@ Principe : **les définitions (produits, recettes, bâtiments, raretés, courbes
 | ID | Sujet | Proposition | Document |
 |----|-------|-------------|----------|
 | D-01 | Autorité des calculs | Serveur seul autoritaire ; mode local = même interface | TECH |
-| D-02 | Tick de simulation | 1 h de jeu (2 min 30 réelles à ×24) | GDD, TECH |
+| D-02 | Tick de simulation | 1 h réelle avec échéances en millisecondes | GDD, TECH |
 | D-03 | Hors connexion | Pas de plafond temps ; stocks plafonnés, coûts fixes continus, protection de faillite des débutants | GDD |
 | D-04 | Échelle de rareté | **Validée** : S/A/B/C/D/E/F/G/H (9 niveaux, S la plus haute) | MAP |
 | D-05 | Monnaie | Une seule monnaie « de jeu » ; pas de monnaie premium dans le périmètre | ECO |

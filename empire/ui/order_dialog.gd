@@ -95,6 +95,68 @@ func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 
 
+var _revision_note := ""
+var _margin := {}
+var _margin_modal: ScreenModal
+
+
+func _process(_delta: float) -> void:
+	if _cfg_screen and not _submitted and _ctx.has("project_team") and is_instance_valid(_go):
+		var revision := (get_node("/root/DataRegistry").ruleset as Ruleset).recipe_revision
+		if revision != int(_ctx.get("recipe_revision", 0)) and revision != int(_ctx.get("observed_revision",-1)):
+			_ctx.observed_revision = revision
+			_update()
+
+
+func _recipe_summary(it: Dictionary) -> String:
+	var raw: Dictionary = it.raw
+	var n := maxi(1, parsed_qty())
+	var goods := PackedStringArray()
+	for product: Dictionary in ProductionRules.inputs_for(raw, n):
+		goods.append("%d %s" % [product.qty, it.names.get(product.product,product.product)])
+	var duration := duration_mh("production", it, n, 0, _steps())
+	return "%d u./lot · %s · %s · %s énergie" % [ProductionRules.batch_units(raw),
+		", ".join(goods) if not goods.is_empty() else "Aucun intrant",
+		real_text(duration,float(_ctx.tick_s)), str(energy_milli(it,n)/1000.0).replace(".",",")]
+
+
+func _show_margin() -> void:
+	if is_instance_valid(_margin_modal):
+		return
+	_margin_modal = ScreenModal.new()
+	add_child(_margin_modal)
+	_margin_modal.setup("Marge matière", "", "Cours actuels · hors frais et salaires", UiIcon.atlas_texture(UiIcon.Kind.COINS))
+	_margin_modal.set_tabs([], "")
+	_margin_modal.hide_wallet()
+	_margin_modal.hide_status()
+	_margin_modal.closed.connect(_hide_margin)
+	_margin_modal.add_footer_button("Retour à la préparation","primary",_hide_margin)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	UiTheme.touch_scroll(scroll)
+	_margin_modal.body.add_child(scroll)
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = SIZE_EXPAND_FILL
+	scroll.add_child(list)
+	var lines := PackedStringArray()
+	for row: Dictionary in _margin.get("detail", []):
+		lines.append("%s %d %s × %s = %s" % ["+" if row.output else "−",row.qty,_item().names.get(row.product,row.product),Money.amount(row.rate),Money.format_short(row.amount)])
+	lines.append("Marge matière estimée · " + Money.format_short(_margin.margin) if not _margin.is_empty() else "Estimation indisponible")
+	lines.append("Les matières déjà en stock sont valorisées au même cours. Frais et salaires exclus.")
+	for text in lines:
+		var line := ScreenModal.text(text, 18, ScreenModal.TEXT)
+		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		list.add_child(line)
+	_screen_modal.hide()
+
+
+func _hide_margin() -> void:
+	_margin_modal.queue_free()
+	_margin_modal = null
+	_screen_modal.show()
+
+
 var _revision_changed := false
 var _submitted := false
 var _crew: Array = []
@@ -240,6 +302,9 @@ func _build_frame() -> void:
 
 
 func close_dialog() -> void:
+	if is_instance_valid(_margin_modal):
+		_hide_margin()
+		return
 	if is_instance_valid(_crew_modal):
 		_close_crew(false)
 		return
@@ -651,10 +716,18 @@ func _render_screen() -> void:
 	bolt.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	(ec[3] as Control).add_child(bolt)
 	stats.add_child(ec[0])
-	var vc := _stat_card("Valeur estimée", UiIcon.Kind.COINS)
+	var vc := _stat_card("Valeur de sortie ›", UiIcon.Kind.COINS)
 	_value_val = vc[1]
 	_stock_sub = vc[2]
 	stats.add_child(vc[0])
+	var hit := Button.new()
+	hit.name = "MaterialMargin"
+	hit.flat = true
+	hit.tooltip_text = "Marge matière au cours actuel · frais et salaires exclus"
+	hit.accessibility_name = hit.tooltip_text
+	vc[0].add_child(hit)
+	hit.pressed.connect(_show_margin)
+	_stock_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var space2 := Control.new()
 	space2.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	space2.custom_minimum_size.y = ScreenModal.r(8)
@@ -805,16 +878,23 @@ func _refresh_quote(it: Dictionary) -> void:
 	_draft_error = str(quote.get("error", ""))
 	if _draft_error.is_empty():
 		if quote.has("raw"):
+			var previous := ""
 			if int(_ctx.get("recipe_revision",0)) != int(quote.recipe_revision):
+				previous = _recipe_summary(it)
 				_request_key = ""
 				_revision_changed = true
-				_reply_error = "La recette a changé. Vérifiez le nouveau coût avant de confirmer."
+				_reply_error = ""
 			_ctx.recipe_revision = quote.recipe_revision
 			_ctx.launch_team = quote.launch_team
 			it.raw = quote.raw
 			it.batch = ProductionRules.batch_units(quote.raw)
 			it.mult = quote.mult
 			it.names = quote.names
+			it.prices = quote.get("prices", {})
+			if not previous.is_empty():
+				it.unit_mh = quote.unit_mh
+				it.e_cycle_milli = quote.e_cycle_milli
+				_revision_note = "Avant · %s\nMaintenant · %s" % [previous,_recipe_summary(it)]
 		it.unit_mh = quote.unit_mh
 		it.e_cycle_milli = quote.e_cycle_milli
 		it.have = quote.have
@@ -833,15 +913,9 @@ func _update_screen(it: Dictionary, r: Dictionary) -> void:
 	_energy_val.text = str((energy_milli(it, n) + 999) / 1000) if n > 0 else "—"
 	_energy_sub.text = "Disponible : %d/%d" % [avail / 1000, cap_e / 1000] if cap_e > 0 else "Disponible : %d" % (avail / 1000)
 	_energy_val.add_theme_color_override("font_color", ScreenModal.TEXT if n <= 0 or energy_milli(it, n) <= avail else UiTheme.A_WARN)
-	var ref := int(it.get("ref_cents", -1))
-	var outs: Array = (it["raw"] as Dictionary)["outputs"]
-	if ref >= 0 and n > 0 and not outs.is_empty():
-		var got: int = n * int((outs[0] as Dictionary)["qty"]) / ProductionRules.batch_units(it["raw"])
-		_value_val.text = Money.format_short(got * ref)
-	else:
-		_value_val.text = "—"
-	var stock := int(it.get("stock", -1))
-	_stock_sub.text = "Stock actuel : %d u." % stock if stock >= 0 else ""
+	_margin = ProductionRules.material_margin(it.raw, n, it.get("prices",{}))
+	_value_val.text = Money.format_short(_margin.value) if not _margin.is_empty() else "—"
+	_stock_sub.text = "Marge · %s" % Money.format_short(_margin.margin) if not _margin.is_empty() else "Estimation indisponible"
 	for qb in _quick:
 		_quick_style(qb, n == int(qb.get_meta("qty")))
 
@@ -906,7 +980,7 @@ func validate() -> Dictionary:
 	var mh: int = duration_mh(_kind(), it, n, unit, _steps())
 	if mh < 0:
 		return {"ok": false, "msg": "À ce prix, personne n'achète.", "mh": mh}
-	if mh > int(_ctx["max_hours"]) * 1000:
+	if n > _cap_time():
 		return {"ok": false, "msg": "Trop long (max %s) : %d au maximum." % [real_text(int(_ctx["max_hours"]) * 1000, float(_ctx["tick_s"])), _cap_time()], "mh": mh}
 	if _kind() == "production" and energy_milli(it, n) > int(_ctx.get("energy_milli", 0)):
 		var emax: int = max_qty_energy(it, int(_ctx.get("energy_milli", 0)))
@@ -939,9 +1013,12 @@ func _update() -> void:
 			_detail.add_child(_lbl(str(r["msg"]), 20, 11, UiTheme.A_WARN))
 	if not it.is_empty() and parsed_qty() > 0:
 		_fill_detail(it, parsed_qty(), r)
-	_go.disabled = _submitted or not bool(r["ok"])
+	_go.disabled = _submitted or (not _revision_changed and not bool(r["ok"]))
+	_go.text = "Vérifier les changements" if _revision_changed else str(_ctx.go_text)
 	if _cfg_screen and _ctx.has("roster"):
 		var note := _reply_error if not _reply_error.is_empty() else str(r.get("msg", ""))
+		if _revision_changed:
+			note = _revision_note
 		if note.is_empty():
 			_screen_modal.hide_status()
 		else:
@@ -981,9 +1058,14 @@ func _fill_detail(it: Dictionary, n: int, r: Dictionary) -> void:
 func _submit() -> void:
 	if _submitted:
 		return
+	var recognized := _revision_changed
+	var revision := int(_ctx.get("recipe_revision",0))
 	var r: Dictionary = validate()
 	if _revision_changed:
-		_revision_changed = false
+		if recognized and revision == int(_ctx.get("recipe_revision",0)):
+			_revision_changed = false
+			_revision_note = ""
+			_reply_error = ""
 		_update()
 		return
 	if not bool(r["ok"]):

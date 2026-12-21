@@ -379,7 +379,7 @@ func validate() -> Dictionary:
 		var rt: int = int(tgt["base_rate_milli"]) * _speed_pm(pmv) / 1000
 		var cap_mh: int = int(_info.get("max_hours", 24)) * 1000
 		if rt > 0 and int(ceil(float(qty) * 1000000.0 / float(rt))) > cap_mh:
-			return {"ok": false, "msg": "Trop long (max %s) : %d au maximum." % [ProductionRules.real_text(ProductionRules.real_seconds(cap_mh, float(_info.get("tick_s", 150.0)))).replace(".", ","), cap_mh * rt / 1000000]}
+			return {"ok": false, "msg": "Trop long (max %s) : %d au maximum." % [ProductionRules.real_text(ProductionRules.real_seconds(cap_mh, float(_info.get("tick_s", GameTime.SECONDS_PER_GAME_HOUR)))).replace(".", ","), cap_mh * rt / 1000000]}
 	return {"ok": true, "msg": "", "qty": qty, "unit": unit, "target": tgt}
 
 
@@ -409,8 +409,8 @@ func _update() -> void:
 		_total.text = Money.format_short(net)
 		if rate > 0:
 			var mh: int = int(ceil(float(int(r["qty"])) * 1000.0 * 1000.0 / float(rate)))   # millièmes d'heure de jeu pour tout écouler
-			var real_t: String = ProductionRules.real_text(ProductionRules.real_seconds(mh, float(_info.get("tick_s", 150.0)))).replace(".", ",")
-			_flow.text = "≈ %s u. / h de jeu · écoulé en ≈ %s" % [str(snappedf(float(rate) / 1000.0, 0.1)).replace(".", ","), real_t]
+			var real_t: String = ProductionRules.real_text(ProductionRules.real_seconds(mh, float(_info.get("tick_s", GameTime.SECONDS_PER_GAME_HOUR)))).replace(".", ",")
+			_flow.text = "≈ %s u. / h · écoulé en ≈ %s" % [str(snappedf(float(rate) / 1000.0, 0.1)).replace(".", ","), real_t]
 			_flow.add_theme_color_override("font_color", UiTheme.A_SOFT)
 		else:
 			_flow.text = "À ce prix plus personne n'achète : baisse-le pour écouler la quantité."
@@ -498,7 +498,7 @@ func _build_tracking(listings: Array, sales: Array) -> void:
 		v.add_child(_lbl("Vendu %d sur %d · encaissé %s · %s" % [int(d["sold"]), int(d["qty0"]), str(d["earned_text"]), str(d["left_text"])], 19, 11, UiTheme.A_SOFT))
 		v.add_child(_sold_bar(int(d["sold"]), int(d["qty0"])))
 		var rate_m: int = int(d.get("rate_milli", 0))
-		v.add_child(_lbl("≈ %s u. / h de jeu · reste ≈ %s" % [str(snappedf(float(rate_m) / 1000.0, 0.1)).replace(".", ","), ProductionRules.duration_text(int(ceil(float(int(d["qty"])) * 1000000.0 / float(rate_m))))] if rate_m > 0 else "Écoulement nul à ce prix : baisse-le.", 19, 11, UiTheme.A_SOFT if rate_m > 0 else UiTheme.A_WARN))
+		v.add_child(_lbl("≈ %s u. / h · reste ≈ %s" % [str(snappedf(float(rate_m) / 1000.0, 0.1)).replace(".", ","), ProductionRules.duration_text(int(ceil(float(int(d["qty"])) * 1000000.0 / float(rate_m))))] if rate_m > 0 else "Écoulement nul à ce prix : baisse-le.", 19, 11, UiTheme.A_SOFT if rate_m > 0 else UiTheme.A_WARN))
 		var row := HFlowContainer.new()
 		row.add_theme_constant_override("h_separation", UiTheme.sp(6) if comp else 10)
 		v.add_child(row)

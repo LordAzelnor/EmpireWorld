@@ -318,9 +318,11 @@ func _layout() -> void:
 	var area := UiTheme.modal_rect(shell.size)
 	if not area.has_area():
 		return
-	var win := UiTheme.window_size()
+	var win := UiTheme.layout_size()
 	var unit := shell.size.x / maxf(win.x, 1.0)
 	var m := metrics(win)
+	if not UiTheme.phone_layout() and not m.compact:
+		m.merge({"title":UiTheme.PC.title,"tile_icon":UiTheme.PC.icon,"tab_font":UiTheme.PC.text,"tab_h":UiTheme.PC.tab,"close":UiTheme.PC.button}, true)
 	if UiTheme.phone_layout() or m["compact"]:
 		var inset := Vector2(float(m["margin_x"]) * 2.0, float(m["margin_y"]) * 2.0) * unit
 		area = Rect2(area.position + inset * 0.5, (area.size - inset).max(Vector2.ONE))

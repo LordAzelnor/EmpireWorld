@@ -738,6 +738,7 @@ func _sec_building_card() -> void:
 		_from_building_card = true))
 	var maxed := int(b.level) >= int(b.max_level)
 	var upgrade := _abtn("Niveau maximum" if maxed else "Améliorer le bâtiment", "secondary", set_section.bind("building_upgrade"))
+	upgrade.set_meta("tut","upgrade_site")
 	var hammer := UiIcon.make(UiIcon.Kind.HAMMER, UiTheme.sp(19))
 	upgrade.add_child(hammer)
 	hammer.mouse_filter = MOUSE_FILTER_IGNORE
@@ -1422,7 +1423,7 @@ func _open_production_dialog(b: Dictionary, d: Dictionary) -> void:
 	dlg.confirmed.connect(func(id: Variant, qty: int, _unit: int) -> void:
 		_add_recipe = int(id)
 		queue_pressed.emit(li, int(id), qty))
-	var ctx := {"kind": "production", "title": "Lancer la production", "go_text": "Lancer la production", "tick_s": float(_info.get("tick_s", 150.0)),
+	var ctx := {"kind": "production", "title": "Lancer la production", "go_text": "Lancer la production", "tick_s": float(_info.get("tick_s", GameTime.SECONDS_PER_GAME_HOUR)),
 		"max_hours": int(_info.get("max_hours", 24)), "items": items, "select": select, "energy_milli": int(_info.get("energy_now_milli", 0))}
 	if b.has("roster"):
 		ctx["roster"] = b.roster
@@ -1467,7 +1468,7 @@ func _open_sale_dialog(li: int) -> void:
 	_show_dialog(dlg)
 	var pid: int = int(_info["id"])
 	dlg.confirmed.connect(func(id: Variant, qty: int, unit: int) -> void: shelve_pressed.emit(str(id), pid, int(_info.building.building_id), li, qty, unit))
-	dlg.open({"kind": "sale", "title": "Démarrer une vente", "go_text": "Lancer la vente", "tick_s": float(_info.get("tick_s", 150.0)), "max_hours": int(_info.get("max_hours", 24)),
+	dlg.open({"kind": "sale", "title": "Démarrer une vente", "go_text": "Lancer la vente", "tick_s": float(_info.get("tick_s", GameTime.SECONDS_PER_GAME_HOUR)), "max_hours": int(_info.get("max_hours", 24)),
 		"speed_steps": steps, "items": items, "empty_text": "Aucun produit en stock pour cet emplacement."})
 
 
@@ -1475,7 +1476,7 @@ func _open_sale_dialog(li: int) -> void:
 
 func _view_racks(b: Dictionary) -> void:
 	var sellable: Array = _info.get("sellable", [])
-	var tick_s: float = float(_info.get("tick_s", 150.0))
+	var tick_s: float = float(_info.get("tick_s", GameTime.SECONDS_PER_GAME_HOUR))
 	for e in _info["sales_lines"]:
 		var ed: Dictionary = e
 		var li: int = int(ed["index"])
@@ -1762,7 +1763,7 @@ func _construction_list(build: bool) -> void:
 func _build_recipe(parent: Control, item: Dictionary) -> void:
 	var raw: Variant = item.get("recipe")
 	if raw is Dictionary and not raw.is_empty():
-		parent.add_child(ProductPortrait.recipe(raw, "· %d h" % raw.cycle_hours, UiTheme.fs(18, 12)))
+		parent.add_child(ProductPortrait.recipe(raw, "· %s" % GameTime.duration(ProductionRules.cycle_ms(raw)), UiTheme.fs(18, 12)))
 	else:
 		_line(parent, "Vend tes produits finis aux clients PNJ", 18)
 
@@ -1894,7 +1895,7 @@ func _sec_hq() -> void:
 		for rate: String in d.rates:
 			_line(_right, rate, UiTheme.fs(19, 12))
 	elif d.kind == "logistics":
-		_line(_right, "Recharge des bâtiments · %s / h de jeu" % d.regen, UiTheme.fs(20, 13))
+		_line(_right, "Recharge des bâtiments · %s / h" % d.regen, UiTheme.fs(20, 13))
 		_line(_right, "Estimer une vente depuis cette parcelle", UiTheme.fs(20, 13))
 		var qty := SpinBox.new()
 		qty.min_value = 1

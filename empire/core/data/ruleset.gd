@@ -28,6 +28,8 @@ var factors := {}
 var gifts := {}
 var live_effects: Array = []
 var recipe_revision := 0
+var work_materials := {}
+var work_revision := {}
 var land_rules: Dictionary = {}
 
 func scaled(value: int, field: String) -> int:
@@ -81,7 +83,7 @@ static func load_from_dir(dir: String = DEFAULT_DIR) -> Ruleset:
 # --- Temps -----------------------------------------------------------------
 
 func time_scale() -> float:
-	return float(world.get("time_scale", 24.0))
+	return float(world.get("time_scale", 1.0))
 
 
 func tick_game_hours() -> int:
@@ -419,6 +421,27 @@ func upgrade_cost_cents(def: Dictionary, to_level: int) -> int:
 
 
 ## Durée (heures de jeu) des travaux pour passer au niveau `to_level`.
+## EW-066. Les prix et l’énergie ne dépendent pas de cette durée.
+## Une construction de production était instantanée avant toute publication.
+func work_minutes(kind: String, target: int) -> int:
+	var overrides: Dictionary = world.get("work_minutes", {}).get(kind, {})
+	if overrides.has(str(target)):
+		return maxi(0, int(overrides[str(target)]))
+	if kind == "plot":
+		return GameState.Land.hours(target) * 60
+	if not hq_kind(kind).is_empty():
+		return hq_hours(target) * 60
+	return 0 if target == 1 else upgrade_hours(target) * 60
+
+
+func training_minutes() -> int:
+	return maxi(1, int(world.get("training_minutes", EmployeeRules.training_hours(self) * 60)))
+
+
+func listing_hours() -> int:
+	return maxi(1, int(world.get("listing_hours", ListingRules.LISTING_HOURS)))
+
+
 func upgrade_hours(to_level: int) -> int:
 	return _building_table("upgrade_hours", to_level)
 
@@ -466,9 +489,10 @@ func xp_gain(kind: String) -> int:
 
 
 ## XP gagnée pour un montant vendu (centimes).
-func xp_for_sale(revenue_cents: int) -> int:
-	var per: int = int((levels.get("xp", {}) as Dictionary).get("cents_per_xp_sold", 1000))
-	return revenue_cents / maxi(per, 1)
+func xp_for_sale(revenue_cents: int, society: Dictionary = {}) -> int:
+	var rate: Dictionary = levels.get("xp", {})
+	return preload("res://empire/core/game/sale_experience.gd").credit(society, revenue_cents,
+		int(rate.get("sale_xp", 1)), maxi(1, int(rate.get("cents_per_xp_sold", 1000))))
 
 
 ## Textes des déblocages obtenus en atteignant `level`.

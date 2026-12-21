@@ -61,3 +61,21 @@ header .env .dot,header .env svg{flex-shrink:0}
 @media(max-width:600px){
   header .env span{display:-webkit-box;white-space:normal;overflow-wrap:anywhere;line-height:1.2;-webkit-box-orient:vertical;-webkit-line-clamp:2}
 }
+
+.workGrid,.workRow,.levelMap{display:grid;align-items:end;gap:12px;margin:14px 0}
+.workGrid{grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr))}
+.workRow{grid-template-columns:42px minmax(0,1fr) minmax(96px,.32fr) 40px}
+.workRow .fabPic{align-self:center}
+.workRow label,.workGrid label,.ecoGroup label{min-width:0;display:grid;gap:5px}
+.workRow input,.workRow select,.workGrid select,.workGrid input,.ecoGroup input,.ecoGroup select{max-width:100%;width:100%;min-width:0}
+.levelMap{grid-template-columns:repeat(auto-fit,minmax(45px,1fr));gap:5px}
+.levelMap button{border:1px solid var(--line);border-radius:7px;background:#1a3046;color:var(--gold);padding:6px;min-height:44px}
+.levelMap .noUnlock{background:transparent;color:var(--mut)}
+.levelMap button[aria-pressed=true],.levelMap button:hover{border-color:var(--gold)}
+.levelMap small{display:block}
+#workComparison,#xpPreview,#ecoProfit{margin:15px 0;overflow-wrap:anywhere;max-width:100%}
+#workEditor .wrap{gap:10px;margin:10px 0}
+@media(max-width:600px){
+ .workRow{grid-template-columns:minmax(0,1fr) minmax(76px,.45fr) 34px;gap:7px}
+ .workRow .fabPic{display:none}
+}

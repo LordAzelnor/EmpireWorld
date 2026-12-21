@@ -50,7 +50,8 @@ static func grant(a: LocalAuthority, items: Array, reference: String) -> Diction
 				var cap:=EnergyRules.total_cap_milli(rs,st)
 				st.energy_pool=maxi(st.energy_pool,mini(cap,st.energy_pool+n*1000 if gift.kind=="energy" else cap))
 			"boost":
-				st.society.gift_boost={"percent":n,"end":st.tick+int(gift.hours)}
+				st.society.gift_boost={"percent":n}
+				GameTime.schedule(st,st.society.gift_boost,"end",int(gift.hours)*GameTime.HOUR_MS)
 			"pack","person":
 				for i in n:
 					var eid:=EmployeeRules.reserve_id(st.society,st.employees,st.listings)

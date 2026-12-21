@@ -31,6 +31,7 @@ var next_listing_id: int = 1
 var energy_pool: int = 0           # réserve d'énergie commune au joueur, en millièmes d'unité (voir EnergyRules)
 var energy_ready: bool = false     # la réserve a-t-elle été initialisée ? (ensuite, plus de capacité ne crée pas d'énergie)
 var legacy_energy: Dictionary = {} # ancienne énergie par parcelle (migration)
+var phase_ms: int = 0
 var tick: int = 0                  # heures de jeu écoulées (temps autoritaire)
 ## Monde partagé (multijoueur) — jamais sauvegardé ici : fourni par le serveur dans la copie envoyée au client. Vides en solo.
 var world_bids: Dictionary = {}
@@ -265,6 +266,7 @@ func to_dict() -> Dictionary:
 		"stocks": _stocks_out(),
 		"next_building_id": next_building_id,
 		"tick": tick,
+		"phase_ms": phase_ms,
 		"market": market.duplicate(true),
 		"employees": employees.duplicate(true),
 		"hired_candidates": hired_candidates.duplicate(),
@@ -302,12 +304,13 @@ static func from_dict(d: Dictionary, legacy_owner := "") -> GameState:
 		return s
 	for key in d.get("parcel_development", {}):
 		var plot: Dictionary = d.parcel_development[key].duplicate(true)
-		for field in ["level", "upgrade_to", "upgrade_left", "epoch"]:
+		for field in ["level", "upgrade_to", "upgrade_left", "epoch", "work_left_ms", "work_total_ms"]:
 			if plot.has(field):
 				plot[field] = int(plot[field])
 		for task: Dictionary in plot.services.values():
-			for field in ["level", "upgrade_to", "upgrade_left", "slot"]:
-				task[field] = int(task[field])
+			for field in ["level", "upgrade_to", "upgrade_left", "slot", "work_left_ms", "work_total_ms"]:
+				if task.has(field):
+					task[field] = int(task[field])
 		s.parcel_development[str(key)] = plot
 	for key in d.get("plot_stocks", {}):
 		var amounts := {}
@@ -331,6 +334,10 @@ static func from_dict(d: Dictionary, legacy_owner := "") -> GameState:
 		if s.society.has("plot_epoch"):
 			s.society.plot_epoch = int(s.society.plot_epoch)
 		s.society["xp"] = int(s.society.get("xp", 0))
+		if s.society.has("sale_xp_fraction"):
+			var fraction: Dictionary = s.society.sale_xp_fraction
+			for key in ["num","den"]:
+				fraction[key] = fraction[key].map(func(n): return int(n))
 		if soc.has("unseen_recruits"):
 			var receipts := {}
 			for key: String in soc.unseen_recruits:
@@ -366,6 +373,8 @@ static func from_dict(d: Dictionary, legacy_owner := "") -> GameState:
 			var q: Array = []
 			for o in (ln as Dictionary).get("queue", []):
 				q.append({"task_id": str(o.get("task_id", "legacy-%d" % q.size())), "recipe": int((o as Dictionary)["recipe"]), "left": int((o as Dictionary)["left"]), "made": int((o as Dictionary).get("made", 0)), "qty0": int((o as Dictionary).get("qty0", 0))})
+				if o.has("legacy_tick_ms"):
+					q.back().legacy_tick_ms = int(o.legacy_tick_ms)
 				if o.has("recipe_snapshot"):
 					q.back()["recipe_snapshot"] = o.recipe_snapshot.duplicate(true)
 					q.back()["recipe_revision"] = int(o.get("recipe_revision", 0))
@@ -373,6 +382,9 @@ static func from_dict(d: Dictionary, legacy_owner := "") -> GameState:
 					q.back()["cycle_energy_milli"] = int(o.cycle_energy_milli)
 			var line_out: Dictionary = {"queue": q, "acc": int((ln as Dictionary).get("acc", 0)), "running": bool((ln as Dictionary).get("running", false)),
 				"e_paid": int((ln as Dictionary).get("e_paid", 0)), "cyc": int((ln as Dictionary).get("cyc", 0))}
+			for field in ["work_remainder", "work_sub", "legacy_elapsed_ms"]:
+				if ln.has(field):
+					line_out[field] = int(ln[field])
 			if (ln as Dictionary).has("progress"):
 				line_out["legacy_progress"] = int((ln as Dictionary)["progress"])   # sauvegarde v1-v2 : heures écoulées du cycle (converti par la migration v3)
 			if (ln as Dictionary).has("taken"):
@@ -384,6 +396,9 @@ static func from_dict(d: Dictionary, legacy_owner := "") -> GameState:
 			if not sale_in.is_empty():
 				line_out["sale"] = {"product": str(sale_in["product"]), "qty": int(sale_in["qty"]), "left": int(sale_in["left"]), "unit_cents": int(sale_in["unit_cents"]),
 					"acc": int(sale_in.get("acc", 0)), "earned": int(sale_in.get("earned", 0)), "src": _src_from(sale_in.get("src", []))}
+				for field in ["time_remainder", "legacy_tick_ms", "legacy_elapsed_ms", "manager_remainder", "level_remainder"]:
+					if sale_in.has(field):
+						line_out.sale[field] = int(sale_in[field])
 			lines.append(line_out)
 		if lines.is_empty():   # ancienne sauvegarde : une seule ligne en continu
 			lines.append({"queue": [{"recipe": int(bd.get("recipe_idx", 0)), "left": -1, "made": 0, "qty0": 0}], "acc": 0, "legacy_progress": int(bd.get("progress", 0)), "running": bool(bd.get("running", false))})
@@ -391,6 +406,9 @@ static func from_dict(d: Dictionary, legacy_owner := "") -> GameState:
 			"slot": int(bd.get("slot", 0)), "effects": bd.get("effects", {}), "favored": bool(bd.get("favored", false)),
 			"type": str(bd["type"]), "level": int(bd.get("level", 1)), "progress": int(bd.get("progress", 0)), "running": bool(bd.get("running", false)),
 			"lines": lines, "upgrade_to": int(bd.get("upgrade_to", 0)), "upgrade_left": int(bd.get("upgrade_left", 0)), "cycles": int(bd.get("cycles", 0))})
+		for field in ["work_total_ms", "work_left_ms"]:
+			if bd.has(field):
+				s.buildings.back()[field] = int(bd[field])
 		# Un bâtiment existant (travaux payés compris) conserve sa place. Seul son niveau terminé ouvre la suivante.
 
 	var inv: Dictionary = d.get("inventory", {})   # ancienne sauvegarde : inventaire global
@@ -408,6 +426,7 @@ static func from_dict(d: Dictionary, legacy_owner := "") -> GameState:
 			s.stocks[int((e as Dictionary)["id"])] = {}
 	s.next_building_id = int(d.get("next_building_id", s.buildings.size() + 1))
 	s.tick = int(d.get("tick", 0))
+	s.phase_ms = clampi(int(d.get("phase_ms", 0)), 0, GameTime.HOUR_MS - 1)
 	for e in d.get("employees", []):
 		s.employees.append(_employee_from(e, legacy_owner))
 	s.next_listing_id = int(d.get("next_listing_id", 1))
@@ -417,6 +436,8 @@ static func from_dict(d: Dictionary, legacy_owner := "") -> GameState:
 			"product": str(ld.get("product", "")), "qty": int(ld.get("qty", 1)), "unit_cents": int(ld["unit_cents"]), "expires": int(ld.get("expires", s.tick + ListingRules.LISTING_HOURS)),
 			"employee": _employee_from(ld["employee"], legacy_owner) if not (ld.get("employee", {}) as Dictionary).is_empty() else {},
 			"qty0": int(ld.get("qty0", ld.get("qty", 1))), "sold": int(ld.get("sold", 0)), "earned": int(ld.get("earned", 0)), "acc": int(ld.get("acc", 0)), "src": _src_from(ld.get("src", []))})
+		if ld.has("expires_ms"):
+			s.listings.back().expires_ms = int(ld.expires_ms)
 	for h in d.get("hired_candidates", []):
 		s.hired_candidates.append(int(h))
 	s.world_bids = d.get("world_bids", {})
@@ -435,7 +456,7 @@ static func from_dict(d: Dictionary, legacy_owner := "") -> GameState:
 		var fd: Dictionary = fl
 		var is_emp: bool = str(fd.get("kind", "product")) == "employee"
 		s.foreign_listings.append({"id": int(fd["id"]), "kind": "employee" if is_emp else "product", "seller": "other", "holding_id": int(fd.get("holding_id", 0)), "seller_name": str(fd.get("seller_name", "")),
-			"product": str(fd.get("product", "")), "qty": int(fd["qty"]), "unit_cents": int(fd["unit_cents"]), "expires": int(fd.get("expires", 0)), "employee": _employee_from(fd.get("employee", {}), "holding-%d" % int(fd.get("holding_id", 0))) if is_emp else {}})
+			"product": str(fd.get("product", "")), "qty": int(fd["qty"]), "unit_cents": int(fd["unit_cents"]), "expires": int(fd.get("expires", 0)), "expires_ms": GameTime.deadline(fd, "expires"), "employee": _employee_from(fd.get("employee", {}), "holding-%d" % int(fd.get("holding_id", 0))) if is_emp else {}})
 	var mk: Dictionary = d.get("market", {})
 	for k in mk:
 		var hist: Array = []
@@ -456,7 +477,7 @@ static func _src_from(a: Variant) -> Array:
 static func _training_from(t: Dictionary) -> Dictionary:
 	if t.is_empty():
 		return {}
-	return {"skill": str(t["skill"]), "from": int(t["from"]), "to": int(t["to"]), "start": int(t["start"]), "end": int(t["end"]), "cost": int(t.get("cost", 0)),
+	return {"end_ms":GameTime.deadline(t, "end"), "skill": str(t["skill"]), "from": int(t["from"]), "to": int(t["to"]), "start": int(t["start"]), "end": int(t["end"]), "cost": int(t.get("cost", 0)),
 		"assigned": int(t.get("assigned", 0)), "line": int(t.get("line", 0)), "enterprise": int(t.get("enterprise", 0))}
 
 

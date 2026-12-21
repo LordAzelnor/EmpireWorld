@@ -57,12 +57,21 @@ func run() -> void:
 	dlg._set_qty(120)
 	await settle()
 	var energy := a.state.energy_pool
+	await hit(dlg.find_child("MaterialMargin",true,false))
+	check(is_instance_valid(dlg._margin_modal) and dlg._margin.detail.size()==2,"EW066 détail de marge accessible")
+	await snap("ew066-marge-"+format)
+	if is_instance_valid(dlg._margin_modal):
+		await hit(button(dlg._margin_modal,"Retour à la préparation"))
 	var entry := {"item":"bakery:bread","category":"production","version":1,
 		"value":{"inputs":[{"product":"flour","qty":90}],"qty":120,"hours":4}}
 	WorldContent.apply(a._rs,[entry],true)
+	await settle()
+	await snap("ew066-revision-"+format)
+	check(dlg._go.text == "Vérifier les changements" and dlg._revision_note.contains("80") and dlg._revision_note.contains("90") and dlg.parsed_qty() == 120,"EW066 écarts et quantité avant reconnaissance")
 	await hit(dlg._go)
 	check(b.lines[0].queue.is_empty() and a.state.stock("flour")==180 and a.state.energy_pool==energy,"Préparation périmée sans débit")
 	check(is_instance_valid(dlg) and dlg._item().raw.inputs[0].qty==90,"Nouveaux besoins visibles")
+	check(not dlg._revision_changed and dlg._revision_note.is_empty() and dlg._go.text.contains("Lancer"),"EW066 acquittement sans double action")
 	await snap("ew056-confirmation-"+format)
 	dlg._set_qty(121)
 	await settle()

@@ -25,7 +25,7 @@ export function loadConfig(overrides = {}) {
     worldId: int(env.WORLD_ID, 1),
     worldCode: env.WORLD_CODE || 'main',
     worldSeed: int(env.WORLD_SEED, 2026),
-    tickMs: int(env.TICK_MS, 150000),
+    tickMs: int(env.TICK_MS, 3600000),
     godot: {
       host: env.GODOT_HOST || '127.0.0.1',
       port: int(env.GODOT_PORT, 47001),
@@ -47,5 +47,6 @@ export function loadConfig(overrides = {}) {
     ...overrides,
   };
   if (!cfg.databaseUrl) throw new Error('DATABASE_URL manquant (voir server/.env.example)');
+  if (!cfg.godot.testControls && cfg.tickMs !== 3600000) throw Error('EW-066 · TICK_MS=3600000 requis. Vérifier la bascule avant démarrage.');
   return cfg;
 }

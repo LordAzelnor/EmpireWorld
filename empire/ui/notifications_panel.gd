@@ -173,11 +173,13 @@ func _layout() -> void:
 	var area := UiTheme.modal_rect(size)
 	if not area.has_area():
 		return
-	var unit := size.x / maxf(UiTheme.window_size().x, 1.0)
-	var tier := tier_for(UiTheme.window_size())
+	var unit := UiTheme.panel_unit(size)
+	var tier := tier_for(UiTheme.layout_size())
 	if tier != _tier:
 		_tier = tier
 		_m = metrics(tier)
+		if not UiTheme.phone_layout() and tier < 2:
+			_m.merge({"title":UiTheme.PC.title,"tile_icon":UiTheme.PC.icon,"tab_font":UiTheme.PC.text,"tab_h":UiTheme.PC.tab,"button_h":UiTheme.PC.button,"body":UiTheme.PC.text},true)
 		_build()
 	if area == _last_rect and is_equal_approx(unit, _last_unit):
 		return

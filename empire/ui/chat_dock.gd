@@ -37,6 +37,7 @@ var _global_seen := 0
 var _global_last := 0
 var _inbox_error := ""
 var _layout_key := Rect2()
+var _layout_unit := 0.0
 var _layout_canvas := Vector2.ZERO
 var _layout_in := 0.0
 var _unread_total := 0
@@ -374,12 +375,15 @@ func _process(delta: float) -> void:
 		return
 	_layout_in = 0.10
 	var rect := UiTheme.available_rect(size)
-	if rect != _layout_key or size != _layout_canvas:
+	if rect != _layout_key or size != _layout_canvas or _layout_unit != _canvas_units_per_pixel():
+		_layout_unit = _canvas_units_per_pixel()
 		_layout_canvas = size
 		_layout_key = rect
 		_layout(rect)
 
 func _canvas_units_per_pixel() -> float:
+	if not UiTheme.phone_layout() and not UiTheme.narrow_layout() and is_inside_tree():
+		return UiTheme.panel_unit(get_viewport_rect().size)
 	var window := UiTheme.window_size()
 	return 1.0 / maxf(0.1, minf(window.x / 1920.0, window.y / 1080.0))
 

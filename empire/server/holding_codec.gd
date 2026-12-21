@@ -60,6 +60,11 @@ static func to_rows(holding_id: int, st: GameState) -> Dictionary:
 			extra[k] = d[k]
 	extra["society"] = soc
 	extra["npc_listings"] = npc
+	for item: Dictionary in d.listings:
+		if item.seller == "player" and item.has("expires_ms"):
+			if not extra.has("expires_ms"):
+				extra.expires_ms = {}
+			extra.expires_ms[str(int(item.id))] = int(item.expires_ms)
 	return {"cash_entries": st.cash_entries.duplicate(true), "holding_id": holding_id, "holding": holding, "enterprises": enterprises, "stocks": stocks, "owners": owners, "listings": listings, "extra": extra}
 
 
@@ -97,6 +102,9 @@ static func from_rows(rows: Dictionary) -> GameState:
 		listings.append({"id": int(ld["id"]), "kind": str(ld["kind"]), "seller": "player", "seller_name": str(ld.get("seller_name", "")), "product": str(ld.get("product", "")),
 			"qty": int(ld["qty"]), "qty0": int(ld.get("qty0", ld["qty"])), "unit_cents": int(ld["unit_cents"]), "expires": int(ld["expires_tick"]), "sold": int(ld.get("sold", 0)),
 			"earned": int(ld.get("earned_cents", 0)), "acc": int(ld.get("acc", 0)), "src": ld.get("src", []), "employee": ld.get("employee", {})})
+		var key := str(int(ld.id))
+		if extra.get("expires_ms", {}).has(key):
+			listings.back().expires_ms = int(extra.expires_ms[key])
 	listings.append_array(extra.get("npc_listings", []))
 	d["listings"] = listings
 	return GameState.from_dict(d, "holding-%d" % int(rows.get("holding_id", 0)))

@@ -91,6 +91,19 @@ func idle_detail(building_id: int) -> String:
 	return str(_idle[building_id].detail) if _idle.has(building_id) else ""
 
 
+## Même instantané que les pastilles et les notifications, indexé par parcelle.
+func pending_plots() -> Dictionary:
+	var result := {}
+	for alert: Dictionary in _idle.values():
+		var target: Dictionary = alert.target
+		for li in target.lines:
+			var entry := target.duplicate()
+			entry.lines = {li:target.lines[li]}
+			entry.caption = "%s · %s %d · %s" % [target.name, "Rayon" if target.sales else "Ligne", int(li)+1, target.lines[li]]
+			result.get_or_add(int(target.parcel), []).append(entry)
+	return result
+
+
 func sync_idle(snapshot: Dictionary) -> void:
 	var dirty := false
 	for bid in _idle.keys():

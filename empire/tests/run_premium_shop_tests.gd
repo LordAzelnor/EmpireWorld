@@ -140,7 +140,7 @@ func _check_works(game: Node, auth: LocalAuthority) -> void:
 		auth.submit(GameCommand.make("BuildBuilding", {"parcel_id":p.id,"building_id":"field_wheat"}))
 		var building := auth.state.building_on(p.id)
 		building.upgrade_to = 2
-		building.upgrade_left = 23
+		GameTime.begin_work(building, 30) # 30 minutes réelles, deux tranches de 15 minutes.
 		game._open_parcel_view(p.id, 0)
 		game._parcel_view.set_section("building_upgrade")
 		await settle()
@@ -153,10 +153,12 @@ func _check_works(game: Node, auth: LocalAuthority) -> void:
 		check(find_button(game._info_panel, "Confirmer") != null, "devis avant accélération")
 		await snap("acceleration-%dx%d" % [root.size.x,root.size.y])
 		await press(find_button(game._info_panel, "Confirmer"))
-		check(game._info_panel == null and auth.state.empire_tokens == 16 and auth.state.building_on(p.id).upgrade_left == 17, "accélération depuis la parcelle")
+		var left := GameTime.work_left(auth.state.building_on(p.id))
+		check(game._info_panel == null and auth.state.empire_tokens == 16 and left <= 15*GameTime.MINUTE_MS and left > 14*GameTime.MINUTE_MS, "accélération depuis la parcelle")
 		await press(find_button(game._parcel_view, "Accélérer"))
 		await press(find_button(game._info_panel, "Terminer"))
 		await press(find_button(game._info_panel, "Confirmer"))
+		check(auth.state.empire_tokens == 13 and auth.state.building_on(p.id).level == 2, "fin du chantier pour trois Jetons")
 		var bid := int(auth.state.building_on(p.id).id)
 		auth.submit(GameCommand.make("AssignEmployee", {"employee_id":1000000, "building_id":bid}))
 		auth.submit(GameCommand.make("StartProduction", {"parcel_id":p.id, "line":0, "recipe":0, "count":10}))

@@ -11,7 +11,6 @@ var second: int
 
 
 func _initialize() -> void:
-	UiTheme.preview_phone = root.size.y <= 500
 	_run.call_deferred()
 
 
@@ -78,6 +77,7 @@ func _setup_state() -> void:
 
 
 func _run() -> void:
+	UiTheme.preview_phone = root.size.y <= 500
 	var args := OS.get_cmdline_user_args()
 	if args.has("--capture-dir"):
 		output = args[args.find("--capture-dir") + 1]
@@ -97,6 +97,9 @@ func _run() -> void:
 		return
 	await press(game._hud._nav_buttons.companies)
 	var panel: CompaniesPanel = game._panel
+	if not UiTheme.narrow_layout():
+		var frame: Control = panel.get_child(1)
+		check(frame.get_global_rect().size.distance_to(panel.size * .70) < 3.0, "taille de la liste à 70 %")
 	check(is_instance_valid(panel) and panel.tab == "companies", "entrée Entreprises depuis le HUD")
 	var id := int(a.state.owners[field_plot])
 	var company := panel._box.get_node("Company%d" % id)

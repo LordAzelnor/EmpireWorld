@@ -90,7 +90,7 @@ static func preview(rs: Ruleset, st: GameState, pid: int) -> Dictionary:
 		ids.append(int(e.id))
 	ids.sort()
 	var data := lot(st, pid)
-	var seal := [pid, int(st.plot_state(pid).get("epoch",0)), int(st.society.get("sale_seq",0)),
+	var seal := ["resale-v2",pid, int(st.plot_state(pid).get("epoch",0)), int(st.society.get("sale_seq",0)),
 		data, ids, capacity, int(rs.atelier.bid_hours)]
 	return {"pid":pid, "lot":data, "people":people, "used":used, "capacity":capacity,
 		"reason":reason, "quote":JSON.stringify(seal).sha256_text()}
@@ -116,22 +116,17 @@ static func restriction(rs: Ruleset, st: GameState, data: Dictionary) -> String:
 	return ""
 
 
-static func quote(rs: Ruleset, st: GameState, parcel: Dictionary, sale: Dictionary, owned := -1) -> Dictionary:
-	if owned < 0:
-		owned = st.owned_count()
-	var eligibility := AcquisitionRules.eligible(rs, st, parcel, owned)
+static func quote(rs: Ruleset, st: GameState, parcel: Dictionary, sale: Dictionary) -> Dictionary:
+	var eligibility := AcquisitionRules.eligible(rs, st, parcel)
 	var reason := ""
 	if not eligibility.ok:
-		reason = {"family_locked":"Spécialité non débloquée.", "level_too_low":"Rang %s non débloqué." % parcel.rarity,
-			"insufficient_funds":"Référence hors capacité de paiement."}.get(eligibility.reason, "Entreprise requise.")
+		reason = {"family_locked":"Spécialité non débloquée.", "level_too_low":"Rang %s non débloqué." % parcel.rarity}.get(eligibility.reason, "Entreprise requise.")
 	else:
 		reason = restriction(rs, st, sale.lot)
-	var duty := maxi(0, int(eligibility.price) - rs.parcel_price_cents(str(parcel.rarity)))
 	var minimum := int(sale.start) if int(sale.count) == 0 else rs.minimum_bid(parcel, int(sale.bid))
-	return {"rank":owned+1, "duty":duty, "minimum":minimum, "reason":reason}
+	return {"minimum":minimum, "reason":reason}
 
 
 static func bid_payload(sale: Dictionary, q: Dictionary, cents: int) -> Dictionary:
 	return {"parcel_id":int(sale.pid), "sale_id":sale.id, "version":int(sale.version),
-		"last_bid_cents":int(sale.bid), "bid_cents":cents, "rank":int(q.rank),
-		"duty_cents":int(q.duty), "minimum_cents":int(q.minimum)}
+		"last_bid_cents":int(sale.bid), "bid_cents":cents, "pricing":2, "minimum_cents":int(q.minimum)}

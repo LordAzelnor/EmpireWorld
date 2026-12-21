@@ -87,7 +87,7 @@ static func publish(host: WorldHost, hid: int, a: LocalAuthority, pid: int, p: D
 static func reserved(a: LocalAuthority, sale: Dictionary) -> bool:
 	var hold: Dictionary = a.state.society.get("parcel_escrows",{}).get(sale.id,{})
 	return not hold.is_empty() and int(hold.version) == int(sale.version) and int(hold.bid) == int(sale.bid) \
-		and int(hold.total) == int(sale.bid) + int(hold.duty) and int(hold.duty) >= 0
+		and int(hold.total) == int(sale.bid) and not hold.has("duty") and not hold.has("rank")
 
 
 static func refund(a: LocalAuthority, sale: Dictionary, message: String) -> void:
@@ -111,10 +111,10 @@ static func bid(host: WorldHost, hid: int, a: LocalAuthority, sale: Dictionary, 
 	var expected := Rules.bid_payload(sale, q, offer)
 	for key in expected:
 		if p.get(key) != expected[key]:
-			return CommandResult.rejected("bid_changed", "Vérifie le prix et le droit d’expansion.")
-	if offer < int(q.minimum) or offer > Rules.MAX_CENTS - int(q.duty):
+			return CommandResult.rejected("bid_changed", "Le devis a changé. Actualise la vente avant de miser.")
+	if offer < int(q.minimum) or offer > Rules.MAX_CENTS:
 		return CommandResult.rejected("bad_price")
-	var total := offer + int(q.duty)
+	var total := offer
 	if a.state.cash() < total:
 		return CommandResult.rejected("insufficient_funds", "Solde insuffisant.")
 	if int(sale.leader) > 0:
@@ -129,8 +129,8 @@ static func bid(host: WorldHost, hid: int, a: LocalAuthority, sale: Dictionary, 
 	sale.count = int(sale.count) + 1
 	sale.leader = hid
 	sale.bid = offer
-	a.record_cash(-total, "Réservation d’enchère", "Parcelle n° %d" % pid, {"sale_id":sale.id, "gross":offer, "fees":q.duty})
-	var hold := {"total":total, "bid":offer, "rank":q.rank, "duty":q.duty, "version":sale.version,
+	a.record_cash(-total, "Réservation d’enchère", "Parcelle n° %d" % pid, {"sale_id":sale.id, "gross":offer})
+	var hold := {"total":total, "bid":offer, "version":sale.version,
 		"seq":a.state.society.cash_sequence}
 	a.state.society.get_or_add("parcel_escrows",{})[sale.id] = hold
 	a.state.society.get_or_add("parcel_offers",{})[sale.id] = hold.duplicate()
@@ -177,22 +177,18 @@ static func close(host: WorldHost, seller: LocalAuthority, sale: Dictionary, sta
 
 ## Toute panne d'intégrité du séquestre interrompt le lot de ticks. Le monde
 ## reprend au dernier état durable, sans fabriquer de remboursement.
-static func settle(host: WorldHost, ids: Array) -> bool:
+static func settle(host: WorldHost, ids: Array, now := -1) -> bool:
+	if now < 0:
+		now = host.tick * host.tick_milliseconds
 	var due := []
 	for hid in ids:
 		for sale: Dictionary in host.engines[hid].state.society.get("parcel_sales",{}).values():
-			if int(sale.end_ms) <= host.tick * host.tick_milliseconds:
+			if int(sale.end_ms) <= now:
 				due.append(sale)
 	due.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
 		if int(a.end_ms) == int(b.end_ms):
 			return str(a.id).naturalnocasecmp_to(str(b.id)) < 0
 		return int(a.end_ms) < int(b.end_ms))
-	# Même tick : les titres sortants simultanés ne dépendent pas de l'ordre
-	# des écritures. Chaque gain consomme en revanche le rang de l’acquéreur.
-	var counts := {}
-	for sale: Dictionary in due:
-		if int(sale.leader) > 0 and host.engines.has(int(sale.leader)):
-			counts[int(sale.leader)] = host.engines[int(sale.leader)].state.owned_count()
 	for sale: Dictionary in due:
 		var seller: LocalAuthority = host.engines[int(sale.seller)]
 		if int(sale.count) == 0:
@@ -202,19 +198,15 @@ static func settle(host: WorldHost, ids: Array) -> bool:
 		if buyer == null or not reserved(buyer, sale):
 			return false
 		var pid := int(sale.pid)
-		var hold: Dictionary = buyer.state.society.parcel_escrows[sale.id]
-		var q := Rules.quote(host.rs, buyer.state, buyer._parcels[pid], sale, int(counts[int(sale.leader)]))
+		var q := Rules.quote(host.rs, buyer.state, buyer._parcels[pid], sale)
 		var reason := str(q.reason)
 		if not intact(seller.state, sale) or int(host.owners_all.get(pid,{}).get("holding",0)) != int(sale.seller):
 			reason = "Titre ou lot modifié."
-		elif int(q.rank) != int(hold.rank) or int(q.duty) != int(hold.duty):
-			reason = "Rang d’achat ou droit d’expansion modifié."
 		if not reason.is_empty():
 			refund(buyer, sale, "Vente annulée · " + reason)
 			close(host, seller, sale, "cancelled", reason)
 			continue
 		transfer(host.rs, seller.state, buyer, sale)
-		counts[int(sale.leader)] += 1
 		buyer.state.society.parcel_escrows.erase(sale.id)
 		buyer.state.society.parcel_offers[sale.id].settled = true
 		seller.record_cash(int(sale.bid), "Vente de parcelle", "Parcelle n° %d" % pid, {"sale_id":sale.id})

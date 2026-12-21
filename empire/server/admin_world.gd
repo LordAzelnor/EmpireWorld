@@ -1,10 +1,11 @@
 extends RefCounted
+const Economics := preload("res://empire/core/game/economic_content.gd")
 ## Commandes de service séparées du protocole joueur. Le jeton reste provisoire jusqu'au commit PostgreSQL.
 static func baseline(rs: Ruleset) -> Dictionary:
-	return {"production":WorldContent.recipes(rs),"economy":WorldContent.economy(rs),"unlocks":WorldContent.unlocks(rs),
+	return {"works":Economics.work_catalog(rs),"production":WorldContent.recipes(rs),"economy":WorldContent.economy(rs),"unlocks":WorldContent.unlocks(rs),
 		"families":rs.families,"products":rs.products,"buildings":rs.buildings,"shop":rs.premium_offers,
 		"missions":rs.missions,"retention":rs.retention,"traits":EmployeeRules.EFFECTS.data,"employees":rs.employees,
-		"levels":rs.levels,"hq":rs.hq,"rarities":rs.rarities}
+		"levels":rs.levels,"plot_max_level":int(GameState.Land.rules.max_level),"hq":rs.hq,"rarities":rs.rarities}
 
 static func staff(host: WorldHost) -> Dictionary:
 	var employees := []
@@ -25,7 +26,10 @@ static func staff(host: WorldHost) -> Dictionary:
 static func validate(rs: Ruleset, entry: Dictionary) -> String:
 	var data: Dictionary=entry.value
 	match entry.category:
-		"production": return WorldContent.check_recipe(rs,entry.item,data)
+		"production":
+			if str(entry.item).begins_with("work:"):
+				return Economics.work_check(rs,entry.item,data)
+			return WorldContent.check_recipe(rs,entry.item,data)
 		"unlocks": return WorldContent.check_unlocks(rs,data)
 		"economy":
 			if data.size()!=WorldContent.economy(rs).size():
@@ -37,6 +41,7 @@ static func validate(rs: Ruleset, entry: Dictionary) -> String:
 				var fee: bool=key in ["buyer","seller"]
 				if not WorldContent.whole(data.get(key),10000 if fee else 1000000000,0 if fee or key=="capital" else 1):
 					return "Montant invalide · "+str(key)
+			return Economics.validate_economy(rs,data)
 		"shop":
 			if data.currency=="tokens":
 				for item in data.rewards:
@@ -79,6 +84,13 @@ static func preview(host: WorldHost, req: Dictionary) -> Dictionary:
 			return {"ok":false,"error":check.error}
 		result.warnings=check.warnings
 		if entry.category=="production":
+			if str(entry.item).begins_with("work:"):
+				result.before=Economics.work_quote(host.rs,entry.item,host.tick,host.seed_value)
+				result.after=Economics.work_quote(candidate,entry.item,host.tick,host.seed_value)
+				for quote: Dictionary in [result.before,result.after]:
+					if quote.has("error"):
+						return {"ok":false,"error":quote.error}
+				return result
 			var current: Dictionary=WorldContent.recipes(host.rs)[entry.item]
 			var state: GameState
 			if req.has("holding_id"):
@@ -88,11 +100,20 @@ static func preview(host: WorldHost, req: Dictionary) -> Dictionary:
 			for k in ["units","previous"]:
 				if params.has(k) and not WorldContent.whole(params[k],ProductionRules.MAX_ORDER_UNITS,0 if k=="previous" else 1):
 					return {"ok":false,"error":"Quantité de simulation invalide."}
-			result.before=WorldContent.simulation(host.rs,entry.item,params,host.tick_milliseconds,state)
-			result.after=WorldContent.simulation(candidate,entry.item,params,host.tick_milliseconds,state)
-			for sim: Dictionary in [result.before,result.after]:
+			var market: GameState
+			if params.get("current",false):
+				market = state if state != null else GameState.new()
+				if state == null:
+					market.tick = host.tick
+			result.before=WorldContent.simulation(host.rs,entry.item,params,host.tick_milliseconds,state,market,host.seed_value)
+			result.after=WorldContent.simulation(candidate,entry.item,params,host.tick_milliseconds,state,market,host.seed_value)
+			result.batch_before=WorldContent.simulation(host.rs,entry.item,{},host.tick_milliseconds,null,market,host.seed_value)
+			result.batch_after=WorldContent.simulation(candidate,entry.item,{},host.tick_milliseconds,null,market,host.seed_value)
+			for sim: Dictionary in [result.before,result.after,result.batch_before,result.batch_after]:
 				if sim.has("error"):
 					return {"ok":false,"error":sim.error}
+			if result.batch_after.capped:
+				result.warnings.append("Durée effective allongée par le plafond de %d unités par heure." % ProductionRules.MAX_UNITS_PER_TICK)
 			if int(result.after.margin)<0:
 				result.warnings.append("Marge matière négative pour cette quantité.")
 			if not current.inputs.is_empty() and entry.value.inputs.is_empty():
@@ -102,12 +123,38 @@ static func preview(host: WorldHost, req: Dictionary) -> Dictionary:
 				if r.inputs.any(func(i): return i.product==current.out):
 					result.downstream.append(r.name)
 		if entry.category=="economy":
+			result.downstream=Economics.price_impacts(host.rs,candidate)
+			if params.has("recipe"):
+				if not WorldContent.recipes(host.rs).has(params.recipe):
+					return {"ok":false,"error":"Recette inconnue."}
+				result.batch_before=WorldContent.simulation(host.rs,params.recipe,{},host.tick_milliseconds)
+				result.batch_after=WorldContent.simulation(candidate,params.recipe,{},host.tick_milliseconds)
+				for sim: Dictionary in [result.batch_before,result.batch_after]:
+					if sim.has("error"):
+						return {"ok":false,"error":sim.error}
 			var gross:=int(params.get("gross",100000))
 			result.before=TradeRules.settlement(host.rs,gross)
 			result.after=TradeRules.settlement(candidate,gross)
 			if params.has("wheat"):
 				result.before=TradeRules.settlement(host.rs,int(params.wheat)*host.rs.product_price_cents("wheat"))
 				result.after=TradeRules.settlement(candidate,int(params.wheat)*candidate.product_price_cents("wheat"))
+			for pair in [[host.rs,result.before],[candidate,result.after]]:
+				var rs: Ruleset=pair[0]
+				var gross_cents:=int(pair[1].gross)
+				var rate:=int(rs.levels.xp.get("sale_xp",1))
+				var unit:=int(rs.levels.xp.cents_per_xp_sold)
+				var split:=int(params.get("parts",10))
+				var earned:=0
+				var simulation := {}
+				if gross_cents/unit>(9007199254740991-rate)/rate:
+					return {"ok":false,"error":"Aperçu XP hors limites."}
+				for i in split:
+					var tranche:=gross_cents/split+int(i<gross_cents%split)
+					earned+=rs.xp_for_sale(tranche,simulation)
+				pair[1].sale_xp=rs.xp_for_sale(gross_cents)
+				pair[1].split_xp=earned
+				pair[1].fraction=(gross_cents%unit)*rate%unit
+				pair[1].denominator=unit
 	if entry.category in ["adjust","market","grant"]:
 		var a: LocalAuthority=host.engines.get(int(req.get("holding_id",0)))
 		if a==null or not a.state.has_society():

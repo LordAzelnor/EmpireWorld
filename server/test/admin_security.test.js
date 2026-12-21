@@ -110,7 +110,12 @@ test('A01 · installation vierge et migration sur une copie de la version 0018 s
     const copy=fresh(source.href);
     await copy.connect();
     try{
-      assert.deepEqual(await snapshot(copy),before);
+      // L’ajout de l’horloge EW-066 ne doit ni activer la bascule ni changer un champ historique.
+      const after=await snapshot(copy);
+      assert.deepEqual(JSON.parse(after.worlds),{...JSON.parse(before.worlds),clock_epoch_ms:null});
+      delete after.worlds;
+      delete before.worlds;
+      assert.deepEqual(after,before);
       assert.equal((await copy.query('SELECT * FROM admin_members')).rowCount,0);
       assert.equal((await copy.query('SELECT * FROM admin_sessions')).rowCount,0);
     }finally{await copy.end();}

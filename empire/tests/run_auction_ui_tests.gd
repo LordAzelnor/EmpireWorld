@@ -90,9 +90,23 @@ func run() -> void:
 	var pane := market.auctions
 	check(pane.is_visible_in_tree(),"onglet Marché → Enchères")
 	await capture("liste")
+	if mobile:
+		var lots := pane._catalog.get_child(0) as Button
+		check(lots.get_global_rect().size.y > 0 and lots.find_children("*","Label",true,false).any(func(l):return l.text.contains("bât.")), "nombre de bâtiments sur la ligne tactile")
 	if pane._compact:
 		await press(pane._catalog.get_child(0))
 	await capture("offre")
+	var field := pane.find_child("Effect_field_wheat",true,false) as Button
+	await press(field)
+	if is_instance_valid(pane._dialog):
+		var details := ""
+		for l: Label in pane._dialog.find_children("*","Label",true,false):
+			details += l.text
+		check(details.contains("+12 %") and details.contains("Cadence +10 %") and not details.contains("+22 %"), "Fonte Boa · niveau et spécialité distincts sur le champ")
+		await capture("bonus")
+		await press(_button("Fermer"))
+	else:
+		check(false,"ouverture de la fiche du champ")
 	var rect := market.shell.frame.get_global_rect()
 	var view := root.get_visible_rect()
 	check(view.grow(2).encloses(rect),"cadre contenu")
@@ -110,6 +124,7 @@ func run() -> void:
 	f.now += 3000
 	await settle()
 	check(pane._amount.text=="8534,51","brouillon stable")
+	check(pane._total.text == Money.amount(853451), "seule la mise est réservée")
 	await press(pane._submit)
 	await capture("confirmation")
 	await press(_button("Confirmer mon offre"))

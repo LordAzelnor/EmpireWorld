@@ -62,6 +62,7 @@ func _init() -> void:
 			set_mode(key))
 	_header_buttons = shell.tabs
 	_header_buttons.sell.set_meta("tut","market_sell")
+	_header_buttons.buy.set_meta("tut","market_buy")
 	_frame = shell.frame
 	_stack = shell.body
 	shell.metrics_changed.connect(_layout)
@@ -85,8 +86,8 @@ func _size(pc: int, mobile: int) -> int:
 
 func _button(caption: String, fn: Callable, gold := false) -> Button:
 	var b := S.button(caption, fn, "gold" if gold else "action")
-	b.add_theme_font_size_override("font_size", _size(13, 11) * D)
-	b.custom_minimum_size.y = _size(34, 35) * D
+	b.add_theme_font_size_override("font_size", _size(UiTheme.PC.text, 11) * D)
+	b.custom_minimum_size.y = _size(UiTheme.PC.field, 35) * D
 	return b
 
 func _label(caption: String, strong := false) -> Label:
@@ -241,6 +242,7 @@ func _skin_tab(b: Button, active: bool) -> void:
 func _render(reset := false) -> void:
 	update_wallet(int(_info.get("cash",0)),int(_info.get("tokens",0)))
 	shell.select_tab(mode)
+	_tab_products.set_meta("tut", "market_products" if mode == "sell" and tab != "products" else "")
 	shell._body_margin.add_theme_constant_override("margin_bottom",(shell.gap if mode == "auctions" else (4 if shell.phone else 0))*D)
 	regular.visible = mode != "auctions"
 	auctions.visible = not regular.visible

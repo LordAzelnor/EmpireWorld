@@ -26,6 +26,40 @@ func title_text() -> String:
 	return page
 
 
+## Aucun tirage dans l’aperçu. Les rangs sont ceux qu’autorise le moteur
+## pour le lot figé du jour, même si le calendrier vient d’être republié.
+static func describe(rs: Ruleset, items: Array) -> Dictionary:
+	var groups := {}
+	for gift: Dictionary in items:
+		var detail := WorldRewards.summary(rs, [gift])
+		var title := ""
+		match gift.kind:
+			"resource": title = "Produits"
+			"person": title = "Employés"
+			"pack":
+				title = "Packs"
+				var ranks := EmployeeRules.premium_weights(rs, gift.allowed).keys()
+				var n := int(gift.get("qty", 1))
+				var count := "%d recrues" % n if n > 1 else "1 recrue"
+				if ranks.is_empty():
+					detail = "Tirage indisponible"
+				elif ranks.size() == 1:
+					detail = "%s · rang %s garanti" % [count, ranks[0]]
+				else:
+					detail = "%s · tirage parmi les rangs %s" % [count, ", ".join(ranks)]
+			"ducats", "tokens": title = "Monnaies"
+			"xp": title = "Expérience"
+			"energy", "full": title = "Énergie"
+			"boost": title = "Bonus"
+			_: title = "Autres"
+		if not groups.has(title):
+			groups[title] = []
+		groups[title].append(detail)
+	var summary := WorldRewards.summary(rs, items)
+	var line := "%d cadeaux" % items.size() if items.size() > 1 else ("Pack de recrues" if groups.has("Packs") else summary)
+	return {"summary":summary, "line":line, "groups":groups}
+
+
 func update_view(model: Dictionary) -> void:
 	shell.set_wallet(model.cash, model.tokens)
 	if _model == model:
@@ -34,7 +68,16 @@ func update_view(model: Dictionary) -> void:
 	_model = model
 	_draw_page()
 	if first_open and selected >= 0:
-		list.ensure_control_visible.call_deferred(list.get_child(0).get_child(selected))
+		_focus_day()
+
+
+func _focus_day() -> void:
+	var current := list
+	# Attendre la mise en page pour viser l’en-tête, pas la fin d’un grand lot.
+	await get_tree().process_frame
+	if is_instance_valid(current) and list == current and is_inside_tree():
+		var card := current.get_child(0).get_child(selected)
+		current.scroll_vertical = int(card.position.y)
 
 
 func _draw_page() -> void:
@@ -94,20 +137,39 @@ func _rewards() -> void:
 		card.add_theme_stylebox_override("normal", M.box(M.RAISED if selected == i else M.BODY, accent if i == selected else M.LINE, 5, 6, 2))
 		card.pressed.connect(func() -> void:
 			selected = i
-			_draw_page())
-		days.add_child(card)
-		var values := HBoxContainer.new()
-		values.add_theme_constant_override("separation",M.r(14))
-		card.add_child(values)
+			_draw_page()
+			_focus_day())
+		var expanded: bool = selected == i and summary != "" and (d.groups.has("Packs") or d.line != summary)
+		var parent := days
+		if expanded:
+			parent = VBoxContainer.new()
+			parent.add_theme_constant_override("separation", M.r(4))
+			days.add_child(parent)
+		parent.add_child(card)
+		var values := _row(card)
 		values.mouse_filter = MOUSE_FILTER_IGNORE
 		values.set_anchors_and_offsets_preset(PRESET_FULL_RECT, PRESET_MODE_MINSIZE, M.r(6))
 		_label(values, title, 17, accent, "semi", summary=="")
 		_label(values, str(d.label), 15, M.SOFT)
-		if summary!="":
-			var details := _label(values,summary,15,M.TEXT,"regular",true)
-			details.mouse_filter=MOUSE_FILTER_IGNORE
-			details.resized.connect(func() -> void:
-				card.custom_minimum_size.y=maxf(UiTheme.tap(),details.get_minimum_size().y + M.r(16)))
+		if summary != "":
+			var line := _label(values, d.line, 15, M.TEXT, "semi")
+			line.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			var groups: Dictionary = d.groups
+			if expanded:
+				var panel := PanelContainer.new()
+				panel.add_theme_stylebox_override("panel", M.box(M.BODY, M.LINE, 5, 12, 8))
+				parent.add_child(panel)
+				var stack := VBoxContainer.new()
+				stack.add_theme_constant_override("separation", M.r(6))
+				panel.add_child(stack)
+				for category: String in groups:
+					var row := _row(stack)
+					row.mouse_filter = MOUSE_FILTER_IGNORE
+					var heading := _label(row, category, 15, M.GOLD, "semi")
+					heading.custom_minimum_size.x = M.r(110)
+					heading.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+					_label(row, "\n".join(groups[category]), 15, M.TEXT, "regular", true)
 			continue
 		var icon := TextureRect.new()
 		icon.texture = M.DUCAT

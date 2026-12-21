@@ -3,6 +3,10 @@ extends InfoPanel
 ## Liste privée des titres du joueur. Chaque raccourci du HUD ouvre sa propre destination.
 signal parcel_chosen(id: int)
 signal first_requested()
+signal attention_chosen(target: Dictionary)
+var pending := {}
+var _only_pending := false
+var _attention_filter: Button
 
 var owners: Dictionary = {}
 var works: Dictionary = {}
@@ -19,6 +23,16 @@ var _revision := 0
 func _init(energy: bool = false) -> void:
 	super("Énergie" if energy else "Mes parcelles")
 	energy_only = energy
+	if not energy_only:
+		var header := _title.get_parent()
+		_attention_filter = _button("À traiter", "secondary")
+		_attention_filter.name = "AttentionFilter"
+		_attention_filter.custom_minimum_size.x = UiTheme.sp(143) if UiTheme.compact_mode() else 220
+		_attention_filter.pressed.connect(func() -> void:
+			_only_pending = not _only_pending
+			_render())
+		header.add_child(_attention_filter)
+		header.move_child(_attention_filter,1)
 	var parent := _scroll.get_parent()
 	resized.connect(_fit_layout.bind(parent))
 	_fit_layout(parent)
@@ -51,10 +65,11 @@ func _button(caption: String, role: String) -> Button:
 
 
 func context() -> Dictionary:
-	return {"expanded": _expanded.duplicate(), "scroll": _scroll.scroll_vertical}
+	return {"pending": _only_pending, "expanded": _expanded.duplicate(), "scroll": _scroll.scroll_vertical}
 
 
 func restore(saved: Dictionary) -> void:
+	_only_pending = saved.get("pending",false)
 	_expanded = saved.get("expanded", {}).duplicate()
 	_render(int(saved.get("scroll", 0)))
 
@@ -97,7 +112,7 @@ func _set_work_text(row: Button, title: String, jobs: Array) -> void:
 	var job: Dictionary = jobs[0]
 	var detail := "%s · %s" % [job.name, job.action]
 	if int(job.left) >= 0:
-		detail += " · reste %d h de jeu" % int(job.left)
+		detail += " · reste %s" % GameTime.duration(int(job.get("left_ms", int(job.left) * GameTime.HOUR_MS)))
 	var other := jobs.size() - 1
 	if other > 0:
 		detail += " · +%d autre%s chantier%s" % [other, "s" if other > 1 else "", "s" if other > 1 else ""]
@@ -122,6 +137,32 @@ func _group_row(label: String, key: String, count: int, initially_open: bool = f
 	_box.add_child(button)
 
 
+func show_pending(entries: Dictionary) -> void:
+	if pending == entries:
+		return
+	pending = entries
+	if not energy_only:
+		_render(_scroll.scroll_vertical)
+
+
+func _attention() -> void:
+	_attention_filter.text = "Tout afficher" if _only_pending else "À traiter (%d)" % pending.size()
+	_attention_filter.accessibility_name = _attention_filter.text
+	_attention_filter.tooltip_text = _attention_filter.text
+	UiTheme.idle_dot(_attention_filter, "À traiter" if not pending.is_empty() else "")
+	if not _only_pending:
+		return
+	if pending.is_empty():
+		_box.add_child(UiTheme.a_label("Aucune ligne à traiter", UiTheme.fs(22,12)))
+	for pid in pending:
+		for target: Dictionary in pending[pid]:
+			var button := _button("%s · n° %d\n%s" % [target.place,pid,target.caption], "secondary")
+			button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			button.set_meta("idle_line",target)
+			button.pressed.connect(attention_chosen.emit.bind(target))
+			_box.add_child(button)
+
+
 func _render(y: int = 0) -> void:
 	_revision += 1
 	_work_rows.clear()
@@ -129,6 +170,8 @@ func _render(y: int = 0) -> void:
 		_box.remove_child(child)
 		child.queue_free()
 	_energy_label = null
+	if is_instance_valid(_attention_filter):
+		_attention_filter.visible = not owners.is_empty()
 	if energy_only:
 		_energy_label = UiTheme.a_label(_energy_text, UiTheme.fs(24, 13))
 		_energy_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -141,6 +184,11 @@ func _render(y: int = 0) -> void:
 		find_first.pressed.connect(first_requested.emit)
 		_box.add_child(find_first)
 	else:
+		_attention()
+		if _only_pending:
+			if is_inside_tree():
+				_restore_scroll.call_deferred(y,_revision)
+			return
 		if not _work_plots.is_empty():
 			_group_row("En travaux", "works", _work_plots.size(), true)
 			if _expanded.get("works", true):

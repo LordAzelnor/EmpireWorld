@@ -54,7 +54,7 @@ var _snapshot: Dictionary = {}
 var _calc: LocalAuthority                 # simple calculatrice des taux (aucune décision) alimentée par le dernier état validé
 var _tick: int = 0
 var _epoch_ms: float = 0.0
-var _tick_ms: float = 150000.0
+var _tick_ms: float = 3600000.0
 var _offset_s: float = 0.0                # heure du serveur − heure locale (secondes)
 var _queue: Array = []
 var _running: bool = false
@@ -359,8 +359,9 @@ func _deliver(command: GameCommand) -> CommandResult:
 			if st == 200 and j.has("accepted"):
 				if _ws_ready:
 					_set_status("online")
-				var premium := command.type in ["BuyPremiumOffer", "AccelerateTask"]
-				var review := premium and (bool(j.get("replayed", false)) or not bool(j.accepted))
+				# Un refus de devis ou un reçu rejoué peut ne pas avancer le curseur.
+				var priced := command.type in ["BuyPremiumOffer", "AccelerateTask", "BuyMaterials", "BuildBuilding", "UpgradeBuilding", "UpgradeHq"]
+				var review := priced and (bool(j.get("replayed", false)) or not bool(j.accepted))
 				if review or int(j.get("cursor", 0)) > cursor or str(j.get("reason", "")) in ["land_price_changed", "parcel_taken", "bid_changed"]:
 					await _sync(cursor, true)   # l'écran reflète le dernier état validé avant d'annoncer le résultat
 				return _result_from(j)

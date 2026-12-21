@@ -26,6 +26,7 @@ var _summary: Label
 var _catalog: Array
 var _purchases := {}
 var _frame := PanelContainer.new()
+var _initial_unit := 1.0
 var _tabs := HBoxContainer.new()
 var _cards := HBoxContainer.new()
 var _buttons := {}
@@ -55,11 +56,13 @@ func _init(rules: Ruleset) -> void:
 	else:
 		_build_desktop()
 	resized.connect(_layout)
+	tree_entered.connect(func() -> void: get_window().size_changed.connect(_layout, CONNECT_DEFERRED))
 	_scroll.resized.connect(_fit_cards)
 	_show_tab("Packs")
 
 
 func _build_desktop() -> void:
+	_initial_unit = UiTheme.panel_unit((Engine.get_main_loop() as SceneTree).root.get_visible_rect().size)
 	_frame.add_theme_stylebox_override("panel", _trim(WINDOW_FRAME, 34, _desktop_px(16)))
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", _desktop_px(4))
@@ -77,7 +80,7 @@ func _build_desktop() -> void:
 	header.add_child(icon)
 	_title = _label("Boutique", 42, 23)
 	_title.add_theme_font_override("font", SERIF)
-	_title.add_theme_font_size_override("font_size", _desktop_px(28))
+	_title.add_theme_font_size_override("font_size", _desktop_px(UiTheme.PC.title))
 	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_title.size_flags_horizontal = SIZE_EXPAND_FILL
 	header.add_child(_title)
@@ -526,6 +529,8 @@ func _add_offer_phone(offer: Dictionary) -> void:
 
 
 func _layout() -> void:
+	if not size.x > 0:
+		return
 	var narrow := UiTheme.narrow_layout() and UiTheme.window_size().aspect() > 1
 	if narrow != _phone:
 		var focused := get_viewport().gui_get_focus_owner()
@@ -552,7 +557,8 @@ func _layout() -> void:
 			_tabs.get_child(TABS.find(_tab)).grab_focus.call_deferred()
 	var area := UiTheme.modal_rect(size)
 	_frame.position = area.position
-	_frame.size = area.size
+	_frame.scale = Vector2.ONE if _phone else Vector2.ONE * UiTheme.panel_unit(size) / maxf(.01, _initial_unit)
+	_frame.size = area.size / _frame.scale
 	if _phone:
 		_fit_cards()
 		return
@@ -610,9 +616,7 @@ func _face(fill: Color, edge: Color, pad: int) -> StyleBoxFlat:
 
 
 func _desktop_px(value: float) -> int:
-	var window := (Engine.get_main_loop() as SceneTree).root
-	var scale := window.get_visible_rect().size.x / maxf(UiTheme.window_size().x, 1)
-	return maxi(1, roundi(value * scale))
+	return maxi(1, roundi(value * _initial_unit))
 
 
 func _label(caption: String, desktop: int, mobile: int) -> Label:

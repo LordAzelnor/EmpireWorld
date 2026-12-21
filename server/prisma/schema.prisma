@@ -17,6 +17,7 @@ model World {
   code      String   @unique
   seed      BigInt
   epochMs   BigInt   @map("epoch_ms")
+  clockEpochMs BigInt? @map("clock_epoch_ms")
   tickMs    Int      @map("tick_ms")
   lastTick  BigInt   @default(0) @map("last_tick")
   eventSeq  BigInt   @default(0) @map("event_seq")
@@ -249,7 +250,7 @@ model GoodsSettlement {
   gross     BigInt
   buyerFee  BigInt @map("buyer_fee")
   sellerFee BigInt @map("seller_fee")
-  @@id([worldId, accountId, commandId])
+  @@id([worldId, accountId, commandId, seller, listingId])
   @@map("goods_settlements")
 }
 

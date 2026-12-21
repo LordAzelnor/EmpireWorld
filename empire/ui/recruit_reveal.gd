@@ -33,7 +33,7 @@ func _layout() -> void:
 		return
 	if not is_instance_valid(_inside) or size.x <= 0:
 		return
-	var unit := size.x / maxf(UiTheme.window_size().x, 1)
+	var unit := UiTheme.panel_unit(size)
 	var area := UiTheme.safe_rect(size)
 	var room := (area.size / unit - Vector2.ONE * 16).max(Vector2.ONE)
 	panel.scale = Vector2.ONE * unit / D

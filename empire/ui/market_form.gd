@@ -98,7 +98,7 @@ func _layout() -> void:
 		_reflow_pending = true
 		_reflow.call_deferred()
 	_area = UiTheme.available_rect(size)
-	var scale_factor := size.x / maxf(UiTheme.window_size().x,1)
+	var scale_factor := UiTheme.panel_unit(size)
 	var limit := _area.size / scale_factor - Vector2(16,10)
 	_card.scale = Vector2.ONE * scale_factor / D
 	_card.size = Vector2(minf(limit.x,_px(580,570)),minf(limit.y,_target_h)) * D
@@ -201,7 +201,10 @@ func setup_offer(item: Dictionary, info: Dictionary, staff: bool, buy: bool) -> 
 		_body.add_child(panel)
 		var facts := S.col(1)
 		panel.add_child(facts)
-		for pair: Array in [["Spécialité",("Manager · " if int(item.manager_level)>0 else "")+str(item.spec_name)],["Âge","%d ans" % item.age],["Salaire",item.wage_text]]:
+		var facts_rows := [["Spécialité",("Manager · " if int(item.manager_level)>0 else "")+str(item.spec_name)],["Âge","%d ans" % item.age],["Salaire",item.wage_text]]
+		if buy and item.has("wage_delta"):
+			facts_rows.append(["Prochaine paie", "+" + Money.format_short(item.wage_delta)])
+		for pair: Array in facts_rows:
 			var row := S.row(5)
 			facts.add_child(row)
 			var key := _text(pair[0])
@@ -284,6 +287,11 @@ func _set_values(gross: int, fee: String, net: int) -> void:
 		_values[i].text = values[i]
 		_values[i].tooltip_text = values[i]
 
+func _listing_hours() -> int:
+	var registry := get_node_or_null("/root/DataRegistry")
+	return int(registry.ruleset.listing_hours()) if registry and registry.ruleset else ListingRules.LISTING_HOURS
+
+
 func setup(cfg: Dictionary) -> void:
 	_cfg = cfg
 	_mobile = UiTheme.phone_layout() or UiTheme.narrow_layout()
@@ -347,7 +355,7 @@ func _update_quote() -> void:
 	_set_values(gross,"− "+Money.amount(fee),gross-fee)
 	_go.disabled = not good or bool(_cfg.get("full",false))
 	_go.text = str(_cfg.get("confirm","Publier l’annonce"))
-	_hint.text = "Limite d’annonces atteinte." if bool(_cfg.get("full",false)) else "Quantité ou prix hors limites." if not good else "L’annonce réserve le lot pendant %d jours. Tu es payé à chaque achat." % (ListingRules.LISTING_HOURS/24)
+	_hint.text = "Limite d’annonces atteinte." if bool(_cfg.get("full",false)) else "Quantité ou prix hors limites." if not good else "L’annonce réserve le lot pendant %s. Tu es payé à chaque achat." % GameTime.duration(_listing_hours() * GameTime.HOUR_MS)
 
 func _confirm() -> void:
 	if _go.disabled:

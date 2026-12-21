@@ -5,7 +5,7 @@
 //   2. Godot applique en mémoire et renvoie les lignes à écrire + les événements (jeton de transaction)
 //   3. UNE transaction SQL valide (gardes, état, résultat, journal, échéances)  -> succès : confirm ; échec : revert (la mémoire revient au dernier état validé)
 //   4. APRÈS validation seulement : diffusion WSS puis réponse HTTP.
-import { initializeContent, policy, refresh, nextBatch, projectAt } from './admin/schedule.js';
+import { initializeContent, policy, refresh, nextBatch, nextBoundary, projectAt } from './admin/schedule.js';
 import crypto from 'node:crypto';
 import { atlasCount, atlasVersion, installAtlas } from './atlas.js';
 import { commitBatch, recordRejection, findCommand, eventsAfter, loadWorldRows, GuardFailed, StaleState, Desync } from './persist.js';
@@ -50,6 +50,7 @@ export class World {
     this.clients = new Set();
     this.rate = new Map();
     this.tick = 0; this.epochMs = 0; this.tickMs = config.tickMs; this.cursor = 0;
+    this.wakes = new Map(); this.nextWake = Infinity;
     this.timer = null; this.stopped = false; this.recovering = false;
   }
 
@@ -70,12 +71,16 @@ export class World {
 
   /** (Re)charge TOUT le monde depuis la base dans le serveur de jeu : c'est la reprise après redémarrage de l'un ou de l'autre. */
   async reloadAll() {
-    const w = (await this.pool.query('SELECT code, seed, epoch_ms, tick_ms, last_tick, event_seq, junior_hires FROM worlds WHERE id=$1', [this.worldId])).rows[0];
+    const w = (await this.pool.query('SELECT code, seed, COALESCE(clock_epoch_ms,epoch_ms) AS epoch_ms, tick_ms, last_tick, event_seq, junior_hires FROM worlds WHERE id=$1', [this.worldId])).rows[0];
     if (w.code !== this.config.worldCode) throw new Error('WORLD_ID déjà attribué à un autre WORLD_CODE');
+    if (!this.config.godot.testControls && w.tick_ms !== 3600000)
+      throw Error('EW-066 · horloge historique. Arrêt contrôlé et migration ew066-clock requis.');
     this.epochMs = w.epoch_ms; this.tickMs = w.tick_ms; this.tick = w.last_tick; this.cursor = w.event_seq;
     const hello = await this.link.request('hello');
     if (!hello.ok || Number(hello.seed) !== Number(w.seed)) throw new Error(`graine du monde incohérente : base ${w.seed}, serveur de jeu ${hello.seed}`);
     if (hello.protocol !== 2) throw new Error('Version du serveur Godot incompatible avec les parcelles');
+    if (hello.partial_clock !== true || hello.resale_pricing !== 2)
+      throw new Error('EW-066 · moteur Godot sans horloge partielle ou sans les nouveaux devis de revente.');
     if (hello.atlas_version !== atlasVersion || Number(hello.default_parcels) !== atlasCount)
       throw new Error('Version du serveur Godot incompatible avec l’atlas');
     const atlas = await installAtlas(this.pool, this.worldId, async () => {
@@ -83,10 +88,19 @@ export class World {
       if (!check.ok) throw new Error(check.error);
     });
     const { holdings, versions } = await loadWorldRows(this.pool, this.worldId);
+    for (const h of holdings) for (const hold of Object.values(h.extra?.society?.parcel_escrows ?? {})) {
+      if ('duty' in hold || 'rank' in hold || hold.bid !== hold.total)
+        throw new Error('EW-066 · réservations historiques. Vérifier ew066-resales avant le redémarrage.');
+    }
     this.versions = versions;
+    let phase = this.tickMs;
+    for (const h of holdings) if (h.holding.founded) phase = Math.min(phase,h.extra.phase_ms ?? 0);
+    this.ruleCursorMs = this.epochMs + this.tick * this.tickMs + (phase===this.tickMs ? 0 : phase);
     const records=await initializeContent(this);
     const r = await this.link.request('reset', { ...(records.length?{records}:{}), tick: this.tick, tick_ms: this.tickMs, holdings, atlas, junior_hires: w.junior_hires });
     if (!r.ok) throw new Error(`Chargement du monde refusé · société ${r.holding_id ?? '?'} · ${r.detail ?? r.error}`);
+    this.wakes.clear();
+    this.rememberDeadlines(r.deadlines);
     this.atlas = atlas;
     this.log('monde chargé', `tick ${this.tick}, ${holdings.length} société(s)`);
   }
@@ -135,34 +149,77 @@ export class World {
 
   // --- Horloge : le serveur pilote le temps -----------------------------------------------------
 
+  // One wake-up per active holding. Empty seconds do not touch SQL or Godot.
+  // The committed timetable can always be rebuilt by reset, including after a
+  // crash between the SQL commit and Godot's acknowledgement.
+  rememberDeadlines(deadlines = {}) {
+    if (this.tickMs !== 3600000) return; // Old worlds keep their own clock until cutover.
+    for (const [id, rows] of Object.entries(deadlines)) {
+      let at = Infinity;
+      for (const row of rows) if (Number.isSafeInteger(row.due_ms)) at = Math.min(at, row.due_ms);
+      if (at === Infinity) this.wakes.delete(Number(id));
+      else this.wakes.set(Number(id), at);
+    }
+    this.nextWake = Infinity;
+    for (const at of this.wakes.values()) this.nextWake = Math.min(this.nextWake, at);
+  }
+
   async catchUp() {
-    if (this.stopped || this.recovering) return;
-    if (this.currentTick() <= this.tick) return;
-    await this.mutex.run(async () => {
-      for (let guard = 0; guard < 100000; guard++) {
-        const target = this.currentTick();
-        if(this.stopped)return;
-        if(target<=this.tick){
-          if(this.timed)await projectAt(this,this.config.accountNow());
-          return;
+    const now = Date.now();
+    if (this.stopped || this.recovering || (this.currentTick(now) <= this.tick && now - this.epochMs < this.nextWake && now < this.nextBoundaryMs)) return;
+    await this.mutex.run(() => this.advanceLocked(Date.now()));
+  }
+
+  async advanceLocked(now, flushIds = null) {
+    const target = this.currentTick(now);
+    const elapsed = now - this.epochMs;
+    for (let guard = 0; guard < 100000; guard++) {
+      if (this.stopped) return;
+      const realtime = this.tickMs === 3600000;
+      const cut = this.nextBoundaryMs;
+      const split = cut <= now && cut < this.epochMs + (this.tick+1)*this.tickMs;
+      const partial = split || target <= this.tick;
+      if (partial && !split && elapsed < this.nextWake && !flushIds) return;
+      const common = { epoch_ms: this.epochMs, online_since: this.onlineSince() };
+      let out;
+      if (partial) {
+        const ids = new Set(split ? this.versions.keys() : flushIds);
+        const at = split ? cut-this.epochMs : elapsed;
+        if (!split && at >= this.nextWake) {
+          for (const [id, due] of this.wakes) if (due <= at) ids.add(id);
         }
-        const max=await nextBatch(this,target);
-        const out = await this.link.request('advance', { target, max, epoch_ms: this.epochMs, online_since: this.onlineSince() });
-        if (!out.ok) throw new Error(`avance refusée : ${out.error}`);
-        if (out.to === out.from) return;
-        let res;
-        try {
-          res = await commitBatch(this.pool, { worldId: this.worldId, rows: out.rows, versions: this.versions, events: out.events, deadlines: out.deadlines, tick: out.to, fromTick: out.from, lastTick: out.to });
-        } catch (e) {
-          await this.link.request('revert', { token: out.token });
-          throw e;
-        }
-        await this.link.request('confirm', { token: out.token });
-        for (const [h, v] of res.versions) this.versions.set(h, v);
-        this.tick = out.to; this.cursor = res.cursor;
-        await this.broadcast({ journal: res.journal, touched: new Set(Object.keys(out.rows).map(Number)), cursor: res.cursor });
+        if (!ids.size && !split) return;
+        out = await this.link.request('advance_partial', { ...common, elapsed_ms: at, ids:[...ids] });
+      } else {
+        const max = realtime
+          ? Math.min(24,target-this.tick,Math.floor((cut-this.epochMs)/this.tickMs)-this.tick)
+          : await nextBatch(this, target);
+        out = await this.link.request('advance', { ...common, target, max });
       }
-    });
+      if (!out.ok) throw new Error('avance refusée : ' + out.error);
+      if (!out.token) return;
+      let res;
+      try {
+        res = await commitBatch(this.pool, { worldId: this.worldId, rows: out.rows, versions: this.versions, events: out.events, deadlines: out.deadlines, tick: out.to, fromTick: out.from, lastTick: out.to });
+      } catch (e) {
+        await this.link.request('revert', { token: out.token });
+        throw e;
+      }
+      await this.link.request('confirm', { token: out.token });
+      this.rememberDeadlines(out.deadlines);
+      for (const [h, v] of res.versions) this.versions.set(h, v);
+      this.tick = out.to; this.cursor = res.cursor;
+      await this.broadcast({ journal: res.journal, touched: new Set(Object.keys(out.rows).map(Number)), cursor: res.cursor });
+      if (realtime) {
+        this.ruleCursorMs = Math.max(this.ruleCursorMs, split ? cut : (partial ? now : this.epochMs + this.tick*this.tickMs));
+        if (cut<=this.ruleCursorMs) {
+          await projectAt(this,new Date(this.ruleCursorMs));
+          this.nextBoundaryMs = nextBoundary(this,this.ruleCursorMs);
+        }
+      } else if (this.timed && this.tick === target) await projectAt(this, this.config.accountNow());
+      if (partial && !split) return;
+    }
+    throw new Error('Limite de rattrapage atteinte');
   }
 
   // --- Commandes -------------------------------------------------------------------------------
@@ -188,7 +245,11 @@ export class World {
     }
     if (['PublishParcelSale', 'WithdrawParcelSale', 'BidParcelSale'].includes(type)) {
       const fields = type === 'PublishParcelSale' ? ['parcel_id', 'price_cents'] : ['parcel_id', 'version'];
-      if (type === 'BidParcelSale') fields.push('bid_cents', 'rank', 'last_bid_cents', 'minimum_cents', 'duty_cents');
+      if (type === 'BidParcelSale') {
+        if (payload.pricing !== 2 || 'duty_cents' in payload || 'rank' in payload)
+          throw new HttpError(409, 'bid_changed', 'Actualise le devis avec la nouvelle version du jeu.');
+        fields.push('bid_cents', 'last_bid_cents', 'minimum_cents');
+      }
       if (fields.some(k => !Number.isSafeInteger(payload[k]) || payload[k] < 0) ||
           (type === 'PublishParcelSale'
             ? payload.confirmed !== true || typeof payload.quote !== 'string' || !/^[a-f0-9]{64}$/.test(payload.quote)
@@ -209,8 +270,10 @@ export class World {
         if (prev.request_hash !== requestHash) throw new HttpError(409, 'command_conflict', 'ce command_id a déjà servi pour une autre commande');
         return { ...prev.result, command_id: commandId, type: prev.type, replayed: true };
       }
+      const now = Date.now();
+      if (this.tickMs === 3600000) await this.advanceLocked(now);
       if(this.timed)await projectAt(this,this.config.accountNow());
-      const out = await this.link.request('command', { online_since: this.onlineSince(), holding_id: account.holdingId, elapsed_ms: Date.now() - this.epochMs, command: { command_id: commandId, type, payload } });
+      const out = await this.link.request('command', { online_since: this.onlineSince(), holding_id: account.holdingId, elapsed_ms: now - this.epochMs, command: { command_id: commandId, type, payload } });
       if (!out.ok) throw new HttpError(503, 'game_error', out.error || 'erreur du serveur de jeu');
       const result = out.result;
       const cmd = { accountId: account.accountId, commandId, holdingId: account.holdingId, type, requestHash, accepted: result.accepted, reason: result.reason || '', result: { accepted: result.accepted, reason: result.reason || '', detail: result.detail || '', events: result.events, tick: out.tick }, tick: out.tick };
@@ -234,6 +297,7 @@ export class World {
       await this.link.request('confirm', { token: out.token });
       for (const [h, v] of res.versions) this.versions.set(h, v);
       this.cursor = res.cursor;
+      this.rememberDeadlines(out.deadlines);
       if (this.faults?.fire('crash_after_commit', type)) {   // panne simulée : validée en base, rien de diffusé ni de répondu
         if (this.config.onCrash) await this.config.onCrash();
         else process.exit(137);
@@ -307,7 +371,7 @@ export class World {
   }
 
   deadlinesOut(list) {
-    return (list || []).map((d) => ({ kind: d.kind, ref: d.ref, due_tick: d.due_tick, due_at_ms: this.epochMs + d.due_tick * this.tickMs }));
+    return (list || []).map((d) => ({ kind: d.kind, ref: d.ref, due_tick: d.due_tick, due_at_ms: this.epochMs + (d.due_ms ?? d.due_tick * this.tickMs) }));
   }
 
   // --- Diffusion (APRÈS validation) ----------------------------------------------------------------------

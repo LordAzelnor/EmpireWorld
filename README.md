@@ -17,7 +17,7 @@ Le projet contient la structure, les types de base et la chaîne commande → au
 
 1. Installer **Godot 4.3 ou plus récent** (version « Standard », pas .NET) : https://godotengine.org/download
 2. Dans Godot : *Importer* → sélectionner `project.godot`.
-3. Lancer avec F5 : un écran sombre doit afficher « Données : OK », l'échelle de temps (x24, tick = 150 s) et « Autorité locale : OK ».
+3. Lancer avec F5 : un écran sombre doit afficher « Données : OK », l'échelle de temps (×1, tick = 3 600 s) et « Autorité locale : OK ».
 
 ## Tests (headless)
 
@@ -56,7 +56,9 @@ tools/         Générateur de monde, simulateur d'économie (à venir)
 ## Monde et carte
 
 Le monde reprend la géographie réelle : `empire/data/biome_map.json` (terre/mer et biome tous les 0,25°, projection équirectangulaire) est produit par `tools/build_biome_map.py` à partir de Natural Earth (domaine public). Le climat est une approximation (latitude + zones sèches/humides + déserts et massifs réels).
-Le prix du terrain dépend du rang d’achat dans le monde, de la rareté et de la marge supplémentaire des activités favorisées. Le devis de travaux utilise le bâtiment et le niveau choisis. Les trois emplacements du siège accueillent les bâtiments d’entreprise. [Barème, simulation et vérifications](docs/ATELIER_FONCIER.md)
+Pour un terrain sans propriétaire, le prix dépend du rang d’achat dans le monde, de la rareté et de la marge supplémentaire des activités favorisées. Le devis de travaux utilise le bâtiment et le niveau choisis. Les trois emplacements du siège accueillent les bâtiments d’entreprise. [Barème, simulation et vérifications](docs/ATELIER_FONCIER.md)
+
+[EW-066 · Progression, temps réel et mise en service](docs/EW066.md) décrit les nouveaux devis. Dans une revente entre joueurs, seul le montant de la mise est réservé. Les acquisitions de terrains libres gardent le barème foncier.
 
 L’atlas v3 propose 4 200 parcelles dans 32 régions sur six continents. Dans les parties existantes, chaque région retire en priorité les terrains libres pour conserver les propriétés et les enchères à leur emplacement. La parcelle 570 demeure « Fonte Boa · Forêt du nord-ouest », en Amazonie. [Sources, quotas et migration](empire/atlas/Cartographie.md)
 Sur la carte, dézoomé : une bulle par région avec le nombre de parcelles disponibles ; un clic ouvre la région et fait apparaître les parcelles (des ronds).
@@ -79,7 +81,7 @@ godot --headless --path . --script res://tools/world_stats.gd -- --seed 2026 --o
 ## Phase 2 — construction et production
 - Données : `empire/data/buildings.json` (produits + 20 bâtiments ; seuls Champ de blé, Moulin et Boulangerie ont une recette pour l'instant).
 - Commandes : `BuildBuilding {parcel_id, slot, building_id}` (parcelle à toi, emplacement libre, métier débloqué, niveau, fonds) et `SellProduct {product, qty?}` (prix de base fixe en attendant le marché).
-- Temps : l'horloge (1 h de jeu = 150 s réelles) appelle `Authority.advance(h)` ; chaque bâtiment fabrique désormais **unité par unité** (voir « Production et ventes progressives » plus bas) ; avant, il consommait ses intrants au début d'un cycle (4 h) et livrait ses sorties à la fin. Stock commun à la société.
+- Le monde avance en [temps réel](docs/HORLOGE_EW066.md). Chaque bâtiment produit unité par unité, à partir de la date de lancement mesurée en millisecondes. Les heures entières restent les repères du calendrier.
 - Chaîne actuelle : Champ de blé (100 blé / 4 h) → Moulin (100 blé → 80 farine) → Boulangerie (80 farine → 120 pain). Le moulin et la boulangerie exigent une entreprise de Transformation (donc une parcelle de ce métier).
 - Interface : fiche de parcelle (boutons CONSTRUIRE, état de production) et écran Entreprises (bâtiments, entrepôt, VENDRE).
 
@@ -138,7 +140,7 @@ Flux : clic sur une parcelle de la carte → fiche d'information (HUD) → **VOI
 
 ### Lignes de production, postes et files (Phase 2i)
 - Un bâtiment a des **lignes** (`levels.json` → `building.lines` : 1 jusqu'au niv. 3, 2 au niv. 4-6, 3 au niv. 7-9, 4 au niv. 10) et des **postes** d'employés (`staff_slots` : 2 → 8) répartis librement sur ses lignes (`AssignEmployee {employee_id, building_id, line}`).
-- Chaque ligne porte **un seul ordre à la fois** : `StartProduction` (refus : `line_busy`, `no_staff`, `invalid_count`, `unknown_recipe`, `upgrading`, `too_long`), `RemoveOrder {parcel_id, line, index}` pour l'arrêter. Durée d'un ordre plafonnée à `max_order_hours` (sales.json, 24 h de jeu ≈ 1 h réelle par défaut) : au-delà, `too_long`. Plus de production continue (les anciens ordres continus sont arrêtés au chargement d'une sauvegarde). Les intrants de chaque unité sont consommés au démarrage de l'unité, et ceux de l'unité en cours rendus si on arrête l'ordre (voir « Production et ventes progressives »).
+- Chaque ligne porte **un seul ordre à la fois** : `StartProduction` (refus : `line_busy`, `no_staff`, `invalid_count`, `unknown_recipe`, `upgrading`, `too_long`), `RemoveOrder {parcel_id, line, index}` pour l'arrêter. Durée d'un ordre plafonnée à `max_order_hours` (sales.json, 24 h réelles par défaut) : au-delà, `too_long`. Plus de production continue (les anciens ordres continus sont arrêtés au chargement d'une sauvegarde). Les intrants de chaque unité sont consommés au démarrage de l'unité, et ceux de l'unité en cours rendus si on arrête l'ordre (voir « Production et ventes progressives »).
 - Une ligne sans employé est en pause ; plusieurs employés sur une ligne la rendent plus rapide (rendements dégressifs), un par ligne permet plusieurs productions. De nouvelles lignes (vides) apparaissent à la fin des travaux.
 - Captures : `--level N --queue`.
 
@@ -277,7 +279,7 @@ Source de vérité : le prompt « Entrepôts, formation, énergie commune et rec
 
 ## Production et ventes progressives (unité par unité)
 Source de vérité : le prompt « les ressources augmentent au fur et à mesure… ». L'interface affiche et envoie des commandes ; `LocalAuthority` valide, modifie l'état et sauvegarde.
-- **Principe** : une recette décrit un *lot de référence* (`outputs[0].qty` unités en `cycle_hours` h, avec ses intrants et son énergie). Tout est proportionnel au produit (`ProductionRules`, `empire/core/game/production_rules.gd`) : **durée d'une unité = cycle_hours / qty** (blé : 100 en 4 h → 1 unité toutes les 2,4 min de jeu ≈ 1 toutes les 6 s réelles à rendement 1 ; téléphone : 8 en 8 h → 1 par heure de jeu ≈ 150 s réelles ; voiture : 1 en 16 h). Les valeurs viennent de `buildings.json`, aucune durée n'est codée en dur ; ce sont les ordres de grandeur de ton exemple (« 1 blé / 5 s », « 1 téléphone / 30 min »), à ajuster recette par recette si besoin.
+- Chaque recette décrit un lot de référence. Au rendement neutre, 100 blés en 4 h donnent une unité toutes les 144 s. Les durées administrées par recette sont en minutes. L’énergie et les intrants suivent les quantités du lot.
 - **Dès qu'une unité est finie, elle est créditée** dans l'entrepôt de l'entreprise propriétaire (la place est vérifiée unité par unité : entrepôt plein = la ligne attend sans rien prélever ; une unité terminée qui n'a plus de place attend).
 - **Intrants et énergie par unité** : prélevés au démarrage de CHAQUE unité (provenance mémorisée dans `taken`, énergie dans `e_paid`), par parts cumulées arrondies vers le haut : un lot complet coûte exactement la recette (ex. moulin 100 blés → 80 farines : 2, 1, 1, 2… blés). Sous-produits répartis par parts cumulées arrondies vers le bas.
 - **Commandes en quantité** : `StartProduction {parcel_id, line, recipe, count}` — `count` = **nombre d'unités** (≥ 1 ; plafond `MAX_ORDER_UNITS` = 100 000, au-delà `invalid_count`), et durée ≤ `max_order_hours`. Une commande porte `left` (restantes), `made` (faites) et `qty0` (total).

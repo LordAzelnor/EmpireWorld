@@ -42,7 +42,8 @@ async function prepare(w,a,body,map) {
   const old=map.get(keyFor(category,item));
   if(version!==(old?.version??0))conflict();
   const base=await catalogue(w);
-  const prior=shown(old?.value)??reference(base,category,item)??null;
+  const existing=shown(old?.value)??reference(base,category,item)??null;
+  const prior=category==='economy'?{...base.economy,...existing}:existing;
   let source=body.value;
   if(body.restore!=null){
     if(!versioned(category)||!Number.isInteger(body.restore))conflict();
@@ -74,9 +75,13 @@ async function prepare(w,a,body,map) {
   if(!sim.ok)fail(422,'simulation',sim.error);
   if(category==='adjust'&&sim.before!==value.expected)conflict();
   const info={prior,proposed:value,name,before:sim.before??null,after:sim.after??null,downstream:sim.downstream??[],version};
+  if(sim.batch_before){
+    info.batchBefore=sim.batch_before;
+    info.batchAfter=sim.batch_after;
+  }
+  if(['production','economy','unlocks'].includes(category))info.warnings=sim.warnings||[];
   if(category==='production'){
     info.priceVersion=map.get('economy|world')?.version??0;
-    info.warnings=sim.warnings||[];
     if(sim.after?.error)fail(422,'simulation',sim.after.error);
   }
   if(category==='adjust'&&value.compensation){
@@ -130,6 +135,12 @@ async function budget(c,w,actor,amounts){
 // Le monde est déjà sous mutex. Les écritures et le journal utilisent le même client PostgreSQL.
 export async function execute(w,request,reference,save,extraEvents=[]) {
   if(w.recovering||!w.link.up)fail(503,'offline','Monde en reprise.');
+  // Fixer l’instant d’effet avant une publication ou l’octroi d’un bonus.
+  // Les transitions calendaires sont déjà découpées par advanceLocked.
+  if (w.tickMs===3600000 && request.entry && request.entry.category!=='config') {
+    const ids = request.holding_id ? [Number(request.holding_id)] : request.records ? [...w.versions.keys()] : [];
+    if (ids.length) await w.advanceLocked(Date.now(),ids);
+  }
   let out,committed=false;
   try {
     out=await w.link.request('admin_apply',{...request,reference});
@@ -137,8 +148,9 @@ export async function execute(w,request,reference,save,extraEvents=[]) {
     const result=await commitBatch(w.pool,{worldId:w.worldId,rows:out.rows,versions:w.versions,events:[...out.events,...extraEvents],
       deadlines:out.deadlines,tick:out.tick,adminCommit:c=>save(c,out.result),hooks:w.hooks});
     committed=true;
-    const confirmed=await w.link.request('confirm',{token:out.token});
+    const confirmed=await w.link.request('confirm',{token:out.token,refresh_deadlines:!!request.records});
     if(!confirmed.ok)throw Error('confirm');
+    w.rememberDeadlines?.(confirmed.deadlines ?? out.deadlines);
     for(const [h,v] of result.versions) w.versions.set(h,v);
     w.cursor=result.cursor;
     if(request.records)w.ruleSignature=canonical(request.records);

@@ -31,6 +31,7 @@ async function request(path,body){
 }
 function lock(stage='login',secret=''){
   profile=editing=employeeEditor=editorBase=backTo=returnEditor=null;
+  workEdit=null;workRef=null;workDirty=false;ecoChanges={};fabValuation='reference';
   entries=[];staffList=[];fabContext={};fabStocks={};fabChanges={};fabData={};fabCatalog=[];fabDirty=false;fabQuery=fabType=fabGroup='';logFilters={};
   clearTimeout(simTimer);simSeq++;
   loadNo++;me=null;data={};drafts={};if(stage==='login')csrf='';
@@ -119,7 +120,9 @@ const changeNames={...Object.fromEntries(['Dénomination','Niveau minimal','Taux
 function diffCell(k,v,d,category){
   if(v==null||v==='')return '—';
   if(typeof v==='boolean')return v?'Oui':'Non';
-  if(category==='economy')return valEco(ecoKeys.indexOf(k),v/(ecoKeys.indexOf(k)<4?100:1));
+  if(category==='economy')return economicCell(k,v);
+  if(k==='minutes')return durationLabel(v);
+  if(k==='materials')return v.map(x=>num(x.qty)+' × '+esc(dict(data.base?.products)[x.product]||x.product)).join('<br>')||'Ducats seuls';
   if(k==='inputs')return v.map(x=>num(x.qty)+' × '+esc(dict(data.base?.products)[x.product]||x.product)).join('<br>')||'Sans intrant';
   if(k==='items')return '<div class="prizes">'+chips(v,editorBase||data.base||{})+'</div>';
   if(k==='rewards')return esc(descOf({rewards:v}));
@@ -139,20 +142,22 @@ function diff(info,category,item){
   }
   const lines=Object.keys(v).filter(k=>JSON.stringify(v[k])!==JSON.stringify(old?.[k])).map(k=>{
     const rule=category==='unlocks'&&source()==='unlocks'?levelList().find(r=>r.k===k):null;
-    return ['',esc(rule?.n||fieldNames[k]||changeNames[k]||k),diffCell(k,old?.[k],old,category),diffCell(k,v[k],v,category)];
+    return ['',esc(rule?.n||economicName(k,category)||fieldNames[k]||changeNames[k]||k),diffCell(k,old?.[k],old,category),diffCell(k,v[k],v,category)];
   });
   const costs=info.beneficiaries!=null?`<p>${info.beneficiaries} bénéficiaires · ${info.occurrences} envoi(s) · ${moneyD(info.cost.ducats)} · ${num(info.cost.tokens)} JE</p>`:'';
   const tableDiff=lines.length?table(['Paramètre','En vigueur','Proposition'],lines):empty('Valeurs inchangées');
   const at=v.start?'À partir du '+time(v.start):'Dès confirmation de la publication';
   let impact='';
-  if(category==='production'){
+  if(category==='production'&&item.startsWith('work:'))impact=workSummary(info);
+  else if(category==='production'){
     const recipe=data.base?.production?.[item];
-    impact=`<p>${esc(recipe?fabTitle(recipe):item)} · Prix v${info.priceVersion}</p>${warnings(info)}`+
+    impact=profitability(info)+`<p>${esc(recipe?fabTitle(recipe):item)} · Prix v${info.priceVersion}</p>${warnings(info)}`+
       table(['Simulation','En vigueur','Projet'],[['Heures de jeu','duration',n=>num(n/1000,3)],['Temps réel','seconds',n=>num(n,2)+' s'],['Énergie','energy',n=>num(n/1000,3)],['Coût matière','cost',moneyD],['Valeur','value',moneyD],['Marge matière','margin',moneyD]].map(([label,key,format])=>['',label,format(info.before[key]),format(info.after[key])]))+
       (info.downstream?.length?'<p>Utilisé par '+esc(info.downstream.join(', '))+'</p>':'')+
       '<p>Seules les nouvelles commandes utiliseront cette recette. Les commandes en cours et en pause gardent leur version initiale.</p>';
   }
-  if(category==='economy')impact=table(['Vente de référence','Avant','Après'],['gross','debit','credit'].map((k,i)=>['',['Brut','Achat','Vendeur'][i],moneyD(info.before[k]),moneyD(info.after[k])]));
+  if(category==='unlocks')impact=unlockImpact(info);
+  if(category==='economy')impact=profitability(info)+priceImpacts(info)+saleXpTable(info,10)+warnings(info)+table(['Vente de référence','Avant','Après'],['gross','debit','credit'].map((k,i)=>['',['Brut','Achat','Vendeur'][i],moneyD(info.before[k]),moneyD(info.after[k])]));
   if(category==='market')impact='<p>Le reliquat de cette annonce sera restitué au vendeur.</p>'+detail(info.before);
   if(category==='news')impact=panel(v.name,'<p>'+esc(v.body)+'</p>');
   return heading+costs+tableDiff+impact+'<p class="note">'+at+' · '+esc(me.world)+'</p>';

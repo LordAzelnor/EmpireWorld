@@ -1,5 +1,5 @@
 // Recette facultative hors ligne. PostgreSQL temporaire, courriel en mémoire, certificat éphémère.
-// node test/admin_browser.mjs <dossier-de-captures> [--maquette <fichier.html>]
+// node test/admin_browser.mjs <dossier-de-captures> [--economics | --maquette <fichier.html>]
 import {fixture} from './helpers/admin.js';
 import {pathToFileURL} from 'node:url';
 import {freePort,purchaseQuote,assertOk} from './helpers/stack.js';
@@ -18,7 +18,7 @@ const cert=path.join(dir,'cert.pem'),key=path.join(dir,'key.pem');
 let cleanup,server,browser;
 try{
   execFileSync(process.env.OPENSSL_BIN||'openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=localhost','-keyout',key,'-out',cert],{stdio:'ignore',windowsHide:true});
-  const f=await fixture({after:fn=>cleanup=fn},origin);
+  const f=await fixture({after:fn=>cleanup=fn},origin,process.argv.includes('--economics')?3600000:undefined);
   const owner=await f.register('RecetteOwner'),proof=await f.provision(owner.id);
   const client=await f.register('AtelierDuPort');
   const trader=await f.register('ComptoirNord');
@@ -62,7 +62,74 @@ try{
     if(issue)errors.push(name+' '+JSON.stringify(issue));
     await p.screenshot({path:path.join(out,name+'.png'),animations:'disabled'});
   };
-  if(!process.argv.includes('--views'))await workflows();
+  if(process.argv.includes('--economics'))await economicControls();
+  else if(!process.argv.includes('--views'))await workflows();
+  async function economicControls(){
+    fs.mkdirSync(out,{recursive:true});
+    const choose=(k,v)=>p.locator('[name="'+k+'"]').selectOption(String(v));
+    const change=(k,v)=>p.locator('[data-economic="'+k+'"]').fill(String(v));
+    const wait=async selector=>p.locator(selector).first().waitFor();
+    const review=async action=>{
+      await click(action);
+      await wait('dialog [name=reason]');
+      await p.keyboard.press('Escape');
+    };
+    await go(3);
+    await wait('#ecoProfit .fabCap');
+    await change('sale_xp',3);await change('cents_per_xp_sold',20);
+    await wait('#xpPreview table');
+    assert.match(await p.locator('#xpPreview').innerText(),/9/);
+    const center=selector=>p.locator(selector).first().evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+    await center('[data-extra=cents_per_xp_sold]');await capture('xp');
+    await choose('ecoProduct','glass');await change('price:glass','0.99');
+    await choose('ecoProduct','flour');await change('price:flour','1.10');
+    await choose('ecoBuilding','bakery');await change('cost:bakery',3200);
+    await wait('#ecoProfit table');
+    assert.match(await p.locator('#ecoProfit').innerText(),/88,00/);
+    await center('#ecoProfit');await capture('prices');
+    await review('publishEco');
+    console.log('XP et prix vérifiés.');
+    await go(16);
+    await fill('minutes',10);await choose('fabValuation','current');
+    await p.locator('#fabCompare').filter({hasText:'Cours actuels'}).waitFor();
+    assert.match(await p.locator('#fabCompare').innerText(),/12 min/);
+    await center('#fabCompare .fabCap:last-of-type');await capture('margins');
+    await review('fabPublish');
+    await click('tab:1');
+    await wait('#workComparison table');
+    await p.locator('#workEditor summary').click();await click('workModel:0');
+    await wait('#workComparison table');
+    assert.equal(await p.locator('[name=workType]').inputValue(),'datacenter');
+    assert.deepEqual(await p.locator('.workRow select').evaluateAll(nodes=>nodes.map(el=>el.value)),['servers','network']);
+    await click('workCancel');
+    await p.locator('#workEditor summary').click();await click('workModel:1');
+    await wait('#workComparison table');
+    assert.equal(await p.locator('.workRow').count(),5);
+    await fill('workQty0',129);
+    await wait('#workComparison table');
+    await capture('construction');
+    await review('workPublish');
+    await Promise.all([p.waitForResponse(r=>r.url()===origin+'/api/draft'),click('workSave')]);
+    await p.waitForFunction(()=>!busy);
+    await choose('workAction','upgrade');await wait('#workComparison table');
+    await click('workCopy');await wait('#workComparison table');
+    assert.equal(await p.locator('[name=workQty0]').inputValue(),'129');
+    await review('workPublish');
+    await p.setViewportSize({width:844,height:390});
+    await center('[name=workQty1]');await capture('upgrade-mobile');
+    await click('workCancel');
+    await choose('workType','plot');await wait('#workComparison table');
+    assert.equal(await p.locator('[data-a=workAdd]').count(),0);
+    await choose('workType','warehouse');await wait('#workComparison table');
+    await fill('workMinutes',45);await wait('#workComparison table');
+    await review('workPublish');
+    console.log('Production et matériaux vérifiés.');
+    await go(14);await wait('.levelMap');
+    assert.equal(await p.locator('.levelMap button').count(),50);
+    await capture('levels-mobile');
+    await p.setViewportSize({width:1440,height:900});
+    await capture('levels');
+  }
   async function workflows(){
   // Dépasser le seuil historique avant la première modification dans la console.
   f.now+=6*60000;
@@ -102,7 +169,7 @@ try{
   await trader.game.sync();assert.equal(trader.game.stock('wheat'),20);
   assertOk(await offer(),'annonce finale');
   await go(3);await p.locator('[data-eco="1"]').fill('3');
-  await click('ecoHelp');await p.locator('#sale table').waitFor();await select('kind','gross');await btnForSale();
+  await click('ecoHelp');await p.locator('#sale table').nth(1).waitFor();await select('kind','gross');await set('amount',1000);await btnForSale();
   async function btnForSale(){await send('preview');assert.match((await p.locator('#sale').textContent()).replace(/\s/g,''),/970,00/);await p.keyboard.press('Escape');}
   await send('draft',()=>click('saveEco'));await save('commission',()=>click('publishEco'));
   await go(4);await click('create');await set('name','Escouade des rivages');await set('base_price',85);await set('quantity',3);await select('rank','D');await save('offre');
@@ -183,6 +250,7 @@ try{
     }
     await touch.close();
   }
+  if(!process.argv.includes('--economics')){
   await touchControls();
   for(const [width,height] of [[1440,900],[1366,768],[844,390],[390,844]]){
     const folder=width+'x'+height;fs.mkdirSync(path.join(out,folder),{recursive:true});await p.setViewportSize({width,height});
@@ -198,7 +266,7 @@ try{
         // Les cellules dirigeant/vendeur ouvrent la fiche joueur, même dans une autre rubrique.
         if(i===2||i===8)await control.locator('td').first().click();else await control.click();
         await p.locator('dialog[open]').waitFor();
-        if(i===3)await p.locator('#sale table').waitFor();
+        if(i===3)await p.locator('#sale table').nth(1).waitFor();
         if(i===2)await p.locator('dialog button[data-a="plot:0"]').waitFor();
         if(i===8)await p.locator('dialog button[data-a="withdraw:0"]').waitFor();
         if(!forms)await capture(folder+'/modal-'+i,true);
@@ -236,7 +304,10 @@ try{
     if(process.argv.includes('--maquette'))await compareDialogs(browser,out,process.argv[process.argv.indexOf('--maquette')+1]);
     if(fs.existsSync(path.resolve(out,'..','maquette','1440x900','0.png')))await compareViews(browser,out);
   }
-  assert.deepEqual(errors,[]);console.log(process.argv.includes('--forms')?'Parcours de saisie validés':'A20 · 68 vues, modales, clavier, filtres et simulation');
+  }
+  assert.deepEqual(errors,[]);
+  if(process.argv.includes('--economics'))console.log('EW-066 · Écrans de la console');
+  else console.log(process.argv.includes('--forms')?'Parcours de saisie validés':'A20 · 68 vues, modales, clavier, filtres et simulation');
 }finally{
   await browser?.close();
   server?.closeAllConnections();server?.close();
