@@ -575,7 +575,7 @@ func _start() -> void:
 		_refresh_invites()
 	_chat.setup(Authority.current as RemoteAuthority)
 	_setup_guide()
-	_missions_dock = MissionsDock.new()
+	_missions_dock = MissionsDock.new(_hud)
 	add_child(_missions_dock)
 	_missions_dock.action_pressed.connect(_on_mission_action)
 

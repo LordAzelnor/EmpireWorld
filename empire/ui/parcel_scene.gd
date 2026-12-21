@@ -390,8 +390,8 @@ func _view_changed() -> void:
 		var rect: Rect2 = selected.rect
 		_outline.scale = Vector2.ONE * UiTheme.view_size().x / maxf(UiTheme.window_size().x, 1)
 		_outline.position = _origin() + Vector2(rect.get_center().x, rect.position.y) * _scale_factor() - Vector2(0,UiTheme.sp(4))
-	_position_services()
 	_position_work_bars()
+	_position_services()
 	_art.queue_redraw()
 
 
@@ -446,13 +446,18 @@ func _position_work_bars() -> void:
 
 
 func _position_services() -> void:
+	var k := _scale_factor()
+	var origin := _origin()
+	var unit := UiTheme.view_size().x / maxf(UiTheme.window_size().x, 1)
 	for slot in _pads.size():
 		if slot >= _service_labels.size():
 			var button := Button.new()
 			button.pressed.connect(_press_pad.bind(slot))
 			button.add_theme_font_override("font", ScreenModal.POPPINS_MEDIUM)
-			button.add_theme_font_size_override("font_size", UiTheme.fs(18, 12))
-			button.add_theme_stylebox_override("normal", UiTheme.a_box(ScreenModal.CARD, ScreenModal.GOLD_EDGE, 0, 5, 5))
+			var face := UiTheme.a_box(ScreenModal.CARD, ScreenModal.GOLD_EDGE, 0, 5, 6)
+			face.content_margin_top = 2
+			face.content_margin_bottom = 2
+			button.add_theme_stylebox_override("normal", face)
 			add_child(button)
 			_service_labels.append(button)
 		var label := _service_labels[slot]
@@ -461,9 +466,26 @@ func _position_services() -> void:
 		if label.visible:
 			label.text = str(pad.name)
 			label.tooltip_text = "%s · niveau %d" % [pad.name, pad.level]
+			# Même repère que le toit dessiné, indépendamment de l’ordre des services.
+			var model: Rect2 = pad.rect
+			var anchor: Vector2 = pad.center - Vector2(0, float(pad.radius) * 0.32)
+			if pad.tex != null and model.has_area():
+				anchor = Vector2(model.get_center().x, model.position.y)
+			var roof := origin + anchor * k
+			var above := roof.y
+			var bar := _work_bars.get("hq:%d" % slot) as ProgressBar
+			if is_instance_valid(bar) and bar.visible:
+				above = minf(above, bar.position.y)
+			if _inspected_pad == slot and _outline.visible:
+				above = minf(above, _outline.position.y - 11.0 * _outline.scale.y)
+			var font_px := roundi(clampf(13.0 * unit, 13.0, 18.0))
+			if label.get_theme_font_size("font_size") != font_px:
+				label.add_theme_font_size_override("font_size", font_px)
 			label.reset_size()
-			var center: Vector2 = _origin() + pad.center * _scale_factor()
-			label.position = Vector2(maxf(2, center.x - float(pad.radius) * _scale_factor() - label.size.x), center.y - label.size.y * 0.5)
+			var pos := Vector2(roof.x - label.size.x * 0.5, above - 5.0 * unit - label.size.y)
+			# Ne pas coller un libellé au bord quand son bâtiment sort du champ.
+			label.visible = Rect2(Vector2.ZERO, size).encloses(Rect2(pos, label.size))
+			label.position = pos
 	for slot in range(_pads.size(), _service_labels.size()):
 		_service_labels[slot].hide()
 

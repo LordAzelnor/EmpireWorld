@@ -11,6 +11,7 @@ var PANEL_W: float = float(UiTheme.sp(230)) if UiTheme.compact_mode() else 470.0
 var TAB_W: float = float(UiTheme.fs(84, 38))
 var TAB_TOP: float = float(UiTheme.sp(60)) if UiTheme.compact_mode() else 114.0
 
+var _hud: Hud
 var shortcuts := VBoxContainer.new()
 var _gift: Button
 var _other: Button
@@ -22,7 +23,8 @@ var _open: bool = false
 var _last: String = ""
 
 
-func _init() -> void:
+func _init(hud: Hud = null) -> void:
+	_hud = hud
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_panel = PanelContainer.new()
@@ -76,6 +78,8 @@ func _init() -> void:
 
 
 func _ready() -> void:
+	if is_instance_valid(_hud):
+		_hud.status_bar_changed.connect(_layout_shortcuts, CONNECT_DEFERRED)
 	_layout_shortcuts()
 
 
@@ -91,7 +95,10 @@ func _layout_shortcuts() -> void:
 		button.custom_minimum_size = Vector2.ONE * 44 * D
 	shortcuts.scale = Vector2.ONE * unit / D
 	shortcuts.size.x = 44 * D
-	shortcuts.position = Vector2(safe.end.x - 56 * unit, safe.position.y + (61 if UiTheme.narrow_layout() else 76) * unit)
+	var bottom := safe.position.y + (50 if UiTheme.narrow_layout() else 64) * unit
+	if is_instance_valid(_hud):
+		bottom = maxf(safe.position.y, _hud.status_bottom() - global_position.y)
+	shortcuts.position = Vector2(safe.end.x - 56 * unit, bottom + 12 * unit)
 
 
 func _shortcut(caption: String, icon: Texture2D, id: String) -> Button:

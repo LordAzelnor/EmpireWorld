@@ -11,6 +11,7 @@ signal action_pressed(kind: String, parcel_id: int)
 signal purchase_requested(parcel_id: int, price_cents: int, rank: int)
 signal modal_choice(id: String)
 signal card_changed()
+signal status_bar_changed()
 signal energy_pressed()
 signal properties_pressed()
 signal parcel_filter_changed(hidden: Dictionary)   # états de parcelles masqués (« owned », « buyable », « auction », « locked »)
@@ -805,11 +806,15 @@ func _build_top_bar() -> void:
 	var mail := _top_action(UiIcon.Kind.BELL, "Notifications", "notifications")
 	mail.name = "NotificationsButton"
 	_top_resources.add_child(mail)
-	_unread_badge = UiTheme.a_label("", UiTheme.fs(16, 10), Color.WHITE, true)
-	_unread_badge.add_theme_stylebox_override("normal", UiTheme.a_box(UiTheme.RED, UiTheme.RED, 0, 32, 2))
+	_unread_badge = UiTheme.a_label("", UiTheme.fs(14, 10), Color.WHITE, true)
+	var badge_face := UiTheme.a_box(UiTheme.RED, UiTheme.RED, 0, 32, 3)
+	badge_face.content_margin_top = 1
+	badge_face.content_margin_bottom = 1
+	_unread_badge.add_theme_stylebox_override("normal", badge_face)
 	_unread_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	mail.add_child(_unread_badge)
-	_unread_badge.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	mail.resized.connect(_fit_unread_badge)
+	_top_bar.item_rect_changed.connect(status_bar_changed.emit)
 	_unread_badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_unread_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_unread_badge.hide()
@@ -857,6 +862,7 @@ func _fit_status_bar() -> void:
 	_top_bar.offset_right = -margin + row.end.x - safe.end.x
 	_top_bar.offset_top = UiTheme.sp(2) if compact else 0
 	_top_bar.offset_bottom = _top_bar.offset_top + _top_bar.get_combined_minimum_size().y
+	status_bar_changed.emit()
 	queue_redraw()
 
 
@@ -864,16 +870,30 @@ func _fit_status_bar() -> void:
 func set_unread(count: int) -> void:
 	_unread_badge.text = str(count) if count < 100 else "99+"
 	_unread_badge.visible = count > 0
-	var badge_size := _unread_badge.get_combined_minimum_size()
-	badge_size.x = maxf(badge_size.x, badge_size.y)
-	var corner := Vector2(UiTheme.fs(10, 5), -UiTheme.fs(30, 16))
-	_unread_badge.offset_left = corner.x
-	_unread_badge.offset_top = corner.y
-	_unread_badge.offset_right = corner.x + badge_size.x
-	_unread_badge.offset_bottom = corner.y + badge_size.y
+	_fit_unread_badge()
 	var bell: Control = _unread_badge.get_parent() as Control
 	if bell != null:
 		bell.accessibility_name = "Notifications" + (", %d non lues" % count if count > 0 else "")
+
+
+## Le compteur reste dans la cible de la cloche, même avec trois caractères.
+func _fit_unread_badge() -> void:
+	var mail := _unread_badge.get_parent() as Button
+	var icon := mail.get_child(0) as CenterContainer
+	if not _unread_badge.visible:
+		icon.position = Vector2.ZERO
+		return
+	if mail.size.x <= 0 or mail.size.y <= 0:
+		return
+	var unit := minf(mail.size.x, mail.size.y)
+	var badge_size := _unread_badge.get_combined_minimum_size()
+	badge_size.x = maxf(badge_size.x, badge_size.y)
+	var factor := minf(1.0, minf(mail.size.x * 0.62 / badge_size.x, unit * 0.38 / badge_size.y))
+	_unread_badge.size = badge_size
+	_unread_badge.scale = Vector2.ONE * factor
+	var inset := unit * 0.07
+	_unread_badge.position = Vector2(mail.size.x - inset - badge_size.x * factor, inset)
+	icon.position = Vector2(-0.08, 0.09) * unit
 
 
 ## Pastille de notifications non lues sur un bouton du menu du bas (0 = masquée). Conservée quand le menu est reconstruit.
@@ -1153,8 +1173,7 @@ func _draw() -> void:
 	# Les cibles restent dans le HUD sûr. Seul le fond va jusqu'aux bords physiques.
 	var full := get_viewport_rect().size
 	var origin := -global_position
-	var px := full.x / maxf(UiTheme.window_size().x, 1)
-	var top := maxf(_top_bar.get_rect().end.y, (50 if UiTheme.narrow_layout() else clampf(UiTheme.window_size().y * 0.08, 64, 82)) * px)
+	var top := status_bottom() - global_position.y
 	var bottom := _nav_row.position.y
 	draw_rect(Rect2(origin, Vector2(full.x, top - origin.y)), ScreenModal.BAR)
 	draw_rect(Rect2(origin.x, bottom, full.x, origin.y + full.y - bottom), ScreenModal.BAR)
@@ -1275,6 +1294,13 @@ func _fit_map_filter() -> void:
 func _update_filter() -> void:
 	if _parcel_filter != null:
 		_parcel_filter.set_available(not _parcel_mode)
+
+
+## Bord peint du bandeau, dans le même repère que les raccourcis du monde.
+func status_bottom() -> float:
+	var px := get_viewport_rect().size.x / maxf(UiTheme.window_size().x, 1)
+	var height := 50.0 if UiTheme.narrow_layout() else clampf(UiTheme.window_size().y * 0.08, 64, 82)
+	return maxf(top_inset(), global_position.y + height * px)
 
 
 ## Bas du bandeau en coordonnées du viewport, utilisé pour placer le filtre de la carte.
