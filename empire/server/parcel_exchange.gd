@@ -168,7 +168,8 @@ static func close(host: WorldHost, seller: LocalAuthority, sale: Dictionary, sta
 	sale.status = status
 	sale.reason = reason
 	sale.version = int(sale.version) + 1
-	seller.state.society.parcel_sales.erase(str(sale.pid))
+	# Une vente relue après redémarrage porte un numéro flottant : str(4566.0) ne désigne pas la clé "4566".
+	seller.state.society.parcel_sales.erase(str(int(sale.pid)))
 	seller.state.society.get_or_add("sale_history", {})[sale.id] = sale
 	if status != "withdrawn":
 		notice(seller, sale, "Parcelle vendue" if status == "sold" else "Vente terminée", reason)
@@ -182,8 +183,13 @@ static func settle(host: WorldHost, ids: Array, now := -1) -> bool:
 		now = host.tick * host.tick_milliseconds
 	var due := []
 	for hid in ids:
-		for sale: Dictionary in host.engines[hid].state.society.get("parcel_sales",{}).values():
-			if int(sale.end_ms) <= now:
+		var sales: Dictionary = host.engines[hid].state.society.get("parcel_sales",{})
+		for key: String in sales.keys():
+			var sale: Dictionary = sales[key]
+			# Reste d'une clôture antérieure, déjà notifiée et inscrite à l'historique.
+			if str(sale.status) != "open":
+				sales.erase(key)
+			elif int(sale.end_ms) <= now:
 				due.append(sale)
 	due.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
 		if int(a.end_ms) == int(b.end_ms):

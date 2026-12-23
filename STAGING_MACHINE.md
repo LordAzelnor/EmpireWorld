@@ -1,5 +1,7 @@
 # Brief d'installation — machine de staging Empire World (pour Codex / tout agent d'exploitation)
 
+> **Document historique.** Le serveur est depuis le 23/12/2026 sur un portable Ubuntu avec une base PostgreSQL locale, sans Neon. Voir [STAGING.md](docs/STAGING.md).
+
 **Objectif** : transformer une machine Linux physique (Paris) en serveur de jeu `https://staging.empworld.fun`, persistant, qui redémarre seul. Pas besoin de VM : la machine joue le rôle du VPS. Aucune ouverture de port entrant : l'accès public passe par un Cloudflare Tunnel (connexion sortante), l'administration par SSH via Tailscale.
 
 ```
