@@ -45,8 +45,11 @@ attend_sante() {   # <adresse> <révision courte> <secondes>
 }
 revision() { en_empire git -C "$1" rev-parse HEAD; }
 outil() {   # <base> <script> [arguments…] : outils EW-066, sur la base indiquée
-  local url="postgresql://empire@localhost/$1?host=$PGHOST&port=$PGPORT"; shift
-  (cd "$NEUF_OUTILS/server" && en_empire env DATABASE_URL="$url" DIRECT_URL="$url" WORLD_ID="$MONDE_ID" WORLD_CODE="$MONDE_CODE" /usr/bin/node "$@")
+  local url="postgresql://empire@localhost/$1?host=$PGHOST&port=$PGPORT" compte=en_empire
+  # PostgreSQL n'ouvre au compte du jeu que la vraie base. Sur la copie d'essai : administrateur, avec les droits du jeu.
+  if [ "$1" != "$BASE" ]; then url="postgresql://postgres@localhost/$1?host=$PGHOST&port=$PGPORT&options=-c%20role%3Dempire"; compte=en_postgres; fi
+  shift
+  (cd "$NEUF_OUTILS/server" && "$compte" env DATABASE_URL="$url" DIRECT_URL="$url" WORLD_ID="$MONDE_ID" WORLD_CODE="$MONDE_CODE" /usr/bin/node "$@")
 }
 suspend_maj() {
   systemctl disable --now "$MAJ" >/dev/null 2>&1 || true
@@ -146,8 +149,8 @@ fi
 
 copie_base() {   # <base neuve> : sauvegarde complète du jeu, restaurée et comparée
   local f="$DOSSIER/$1.dump"
-  (umask 077; en_postgres "$PG/pg_dump" -Fc -d "$BASE" > "$f")
-  requete -d postgres -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1 OWNER empire" 2>/dev/null
+  (umask 077; en_postgres "$PG/pg_dump" -Fc -d "$BASE" > "$f") || return 1
+  requete -d postgres -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1 OWNER empire" 2>/dev/null || return 1
   en_postgres "$PG/pg_restore" --no-owner --no-privileges --role=empire --single-transaction --exit-on-error -d "$1" < "$f"
 }
 lignes() {
@@ -169,8 +172,8 @@ SQL
 }
 convertit() {   # <base> <coupure UTC> : schéma, réservations, horloge. Tout blocage interrompt.
   local rendu
-  outil "$1" src/migrate.js
-  rendu="$(outil "$1" scripts/ew066-resales.js --apply)"; echo "$rendu"
+  outil "$1" src/migrate.js || return 1
+  rendu="$(outil "$1" scripts/ew066-resales.js --apply)" || return 1; echo "$rendu"
   RESTITUE="$(sed -nE 's/.*refundCents: ([0-9]+).*/\1/p' <<<"$(tr '\n' ' ' <<<"$rendu")")"
   [ -n "$RESTITUE" ] || return 1
   outil "$1" scripts/ew066-clock.js "$2" --dry-run > "$DOSSIER/horloge-$1.json" || { cat "$DOSSIER/horloge-$1.json"; return 1; }
@@ -179,7 +182,7 @@ convertit() {   # <base> <coupure UTC> : schéma, réservations, horloge. Tout b
   [ "$(requete -d "$1" -c 'SELECT tick_ms FROM worlds')" = "$HEURE" ]
 }
 compare() {   # <base convertie> <relevé d'avant> : identique, aux restitutions d'enchères près
-  releve "$1" > "$2.apres"
+  releve "$1" > "$2.apres" || return 1
   local a b; a="$(sed -n 's/^argent|//p' "$2")"; b="$(sed -n 's/^argent|//p' "$2.apres")"
   [ "$b" = $((a + RESTITUE)) ] || { echo "Argent : $a avant, $b après, $RESTITUE restitué." >&2; return 1; }
   diff <(grep -v '^argent' "$2") <(grep -v '^argent' "$2.apres")
