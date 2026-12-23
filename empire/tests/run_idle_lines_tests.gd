@@ -146,7 +146,11 @@ func run() -> void:
 	orchard.lines[0].running = true
 	game._refresh_all()
 	check(idle_row(orchard.id).read and idle_row(orchard.id).target.lines.size() == 1, "reprise partielle sans relance")
-	game._parcel_view.go_back()
+	if UiTheme.preview_phone:
+		game._parcel_view.go_back()
+	else:
+		# Sur ordinateur, la fenêtre d'activité couvre le menu : la fermer avec sa croix.
+		await press(game._parcel_view._screen.close_button)
 	await settle()
 	await press(game._hud._nav_buttons["p:parcels"])
 	await settle()
