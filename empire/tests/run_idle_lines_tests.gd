@@ -88,6 +88,10 @@ func run() -> void:
 	if not is_instance_valid(game._panel):
 		quit(1)
 		return
+	await press(game._panel._box.get_node("AttentionFilter"))
+	var entries: Array = game._panel._box.get_children().filter(func(n): return n.has_meta("idle_line"))
+	check(entries.size() == 1 and entries[0].text.contains("Ligne 1") and entries[0].get_meta("idle_line").id == field.id,"Filtre à traiter depuis le monde, sans emplacement vide ou actif")
+	await press(game._panel._box.get_node("AttentionFilter"))
 	var row: Node = game._panel.find_child("Plot570", true, false)
 	check(dotted(row.find_child("Activity0", true, false)), "champ signalé dans Parcelles")
 	check(not dotted(row.find_child("Activity1", true, false)), "verger en marche sans pastille")
@@ -142,6 +146,21 @@ func run() -> void:
 	orchard.lines[0].running = true
 	game._refresh_all()
 	check(idle_row(orchard.id).read and idle_row(orchard.id).target.lines.size() == 1, "reprise partielle sans relance")
+	if UiTheme.preview_phone:
+		game._parcel_view.go_back()
+	else:
+		# Sur ordinateur, la fenêtre d'activité couvre le menu : la fermer avec sa croix.
+		await press(game._parcel_view._screen.close_button)
+	await settle()
+	await press(game._hud._nav_buttons["p:parcels"])
+	await settle()
+	await press(game._panel._box.get_node("AttentionFilter"))
+	entries = game._panel._box.get_children().filter(func(n): return n.has_meta("idle_line"))
+	check(entries.size() == 1 and entries[0].text.contains("Ligne 2"),"Parcelles depuis le terrain, ligne restante")
+	await snap("a-traiter")
+	if not entries.is_empty():
+		await press(entries[0])
+		check(game._activity_slot == 1 and game._parcel_view.selected_line() == 1, "Filtre vers ligne 2")
 	orchard.level = 1
 	orchard.lines.pop_back()
 	game._close_parcel_view()
@@ -179,6 +198,18 @@ func run() -> void:
 	check(count.visible and dot.visible and not count.get_global_rect().intersects(dot.get_global_rect()), "coexistence avec un compteur historique")
 	center.mark_all_read()
 	check(dotted(company) and not count.visible, "lecture distincte de l’état")
+	var roll := EmployeeRules.payroll(rs,a.state)
+	a.record_cash(roll.total - 1 - a.state.cash(),"Achat de recette","Test")
+	await press(game._hud._nav_buttons.finance)
+	var report: FinanceReport = game._panel.report
+	check(report._payroll.visible and report._payroll.text.contains("suspendue") and report._payroll.text.contains("0,01"), "paie sous-financée à un centime")
+	await snap("prochaine-paie")
+	game._close_panel()
+	game._on_game_event(GameEvent.make("FirstSaleReceived",{},a.state.tick))
+	game._on_notification_activated({"target":{"type":"transactions"}})
+	await settle()
+	check(game._panel.tab=="transactions","premier encaissement vers Transactions")
+	game._close_panel()
 	cmd("ResetGame", {})
 	game._refresh_all()
 	check(not center.has_idle(), "aucune pastille orpheline")

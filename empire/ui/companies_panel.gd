@@ -10,6 +10,8 @@ signal closed()
 signal warehouse_requested(parcel_id: int, slot: int)
 signal locate_pressed(parcel_id: int)
 signal tab_requested(tab: String)
+signal attention_chosen(target: Dictionary)
+var _only_pending := false
 
 var finance: bool
 var tab := ""
@@ -98,7 +100,7 @@ func _build_management() -> void:
 	var serif := FontVariation.new()
 	serif.base_font = ScreenModal.PLAYFAIR
 	serif.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): 650}
-	identity.add_child(S.label("Parcelles", 20, ScreenModal.TEXT, serif))
+	identity.add_child(S.label("Parcelles", 20 if UiTheme.narrow_layout() else UiTheme.PC.title, ScreenModal.TEXT, serif))
 	var tabs := S.panel(ScreenModal.CARD, ScreenModal.LINE, 6, 3, 3)
 	tabs.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	top.add_child(tabs)
@@ -134,6 +136,13 @@ func _build_management() -> void:
 	_body.add_child(_box)
 	var layout := S.layout.bind(self, frame, Vector2(1060, 580))
 	resized.connect(layout)
+	# Le canevas peut conserver la même taille si le ratio reste identique.
+	tree_entered.connect(func() -> void:
+		if not get_window().size_changed.is_connected(layout):
+			get_window().size_changed.connect(layout, CONNECT_DEFERRED))
+	tree_exiting.connect(func() -> void:
+		if get_window().size_changed.is_connected(layout):
+			get_window().size_changed.disconnect(layout))
 	frame.minimum_size_changed.connect(layout, CONNECT_DEFERRED)
 	layout.call()
 	select_tab("companies")
@@ -179,8 +188,9 @@ func refresh(info: Dictionary) -> void:
 	if finance:
 		return
 	_cash_label.text = str(info.get("cash_amount", info.get("cash_text", "")))
-	_token_label.text = Money.grouped(int(info.get("tokens", 0)))
-	var model := {"enterprises": info.get("enterprises", [])}
+	if info.has("tokens"):
+		_token_label.text = Money.grouped(int(info.tokens))
+	var model := {"enterprises": info.get("enterprises", []), "pending": info.get("pending", {}), "filtered": _only_pending}
 	if _info == model:
 		return
 	_info = model.duplicate(true)
@@ -192,6 +202,23 @@ func refresh(info: Dictionary) -> void:
 	for c in _box.get_children():
 		_box.remove_child(c)
 		c.queue_free()
+	var filter := S.button("Toutes les parcelles" if _only_pending else "À traiter (%d)" % model.pending.size(), _toggle_pending)
+	filter.name = "AttentionFilter"
+	S.header_target(filter)
+	_box.add_child(filter)
+	UiTheme.idle_dot(filter, "À traiter" if not model.pending.is_empty() else "", S.D)
+	if _only_pending:
+		if model.pending.is_empty():
+			_box.add_child(S.label("Aucune ligne à traiter", 13, ScreenModal.SOFT))
+		for pid in model.pending:
+			for target: Dictionary in model.pending[pid]:
+				var button := S.button("%s · n° %d\n%s" % [target.place,pid,target.caption], attention_chosen.emit.bind(target))
+				button.custom_minimum_size.y = 48 * S.D
+				button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				button.set_meta("idle_line",target)
+				_box.add_child(button)
+		_company_scroll.set_deferred("scroll_vertical",keep_scroll)
+		return
 	if model.enterprises.is_empty():
 		_box.add_child(S.label("Aucune entreprise.", 12, ScreenModal.SOFT))
 	for e in model.enterprises:
@@ -201,6 +228,13 @@ func refresh(info: Dictionary) -> void:
 		var target := _box.get_node_or_null(focus_path) as Control
 		if target != null:
 			target.grab_focus.call_deferred()
+
+
+func _toggle_pending() -> void:
+	_only_pending = not _only_pending
+	_company_scroll.scroll_vertical = 0
+	refresh(_info.merged({"cash_amount":_cash_label.text}))
+	_box.get_node("AttentionFilter").grab_focus.call_deferred()
 
 
 func focus_company(eid: int) -> void:

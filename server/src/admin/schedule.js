@@ -21,7 +21,7 @@ export async function initializeContent(world) {
       catch(e){if(e.code!=='chat_closed')client.invalidate();}
     }
   };
-  const records=publicRules(world.content,nowOf(world));
+  const records=publicRules(world.content,world.tickMs===3600000 ? new Date(world.ruleCursorMs) : nowOf(world));
   world.ruleSignature=canonical(records);
   return records;
 }
@@ -121,9 +121,28 @@ export async function nextBatch(w,until){
   return count;
 }
 
+// Repérer la prochaine frontière UTC sans parcourir les sociétés. Une
+// mission récurrente peut changer d’occurrence entre deux heures de jeu.
+export function nextBoundary(w, from) {
+  let next = Infinity;
+  if (!w.timed || w.tickMs !== 3600000) return next;
+  for (const {category,value:v} of w.content.values()) {
+    if (!['events','missions','shop'].includes(category) || v.active===false || v.archived) continue;
+    const start = Date.parse(v.start), end = Date.parse(v.end);
+    if (start>from) next = Math.min(next,start);
+    if (end>from) next = Math.min(next,end);
+    if (category==='missions' && ['daily','weekly'].includes(v.repeat) && start<=from && !(end<=from)) {
+      const interval = v.repeat==='daily' ? 86400000 : 604800000;
+      next = Math.min(next,start+(1+Math.floor((from-start)/interval))*interval);
+    }
+  }
+  return next;
+}
+
 export function setContent(w,map){
   w.content=map;
   w.timed=[...map.values()].some(r=>['shop','missions','events'].includes(r.category)&&(r.value.start||r.value.end));
+  w.nextBoundaryMs=nextBoundary(w,w.ruleCursorMs);
 }
 
 async function jobs(w){
@@ -174,6 +193,7 @@ export async function refresh(w){
   try {
     await w.mutex.run(async()=>{
       if(w.stopped||w.recovering)return;
+      if(w.tickMs===3600000 && w.nextBoundaryMs<=Date.now())await w.advanceLocked(Date.now());
       if(w.content.size)await jobs(w);
       if(!w.config.adminOrigin||+nowOf(w)<(w.nextMetric||0))return;
       const hour=Math.floor(+nowOf(w)/3600000)*3600000;

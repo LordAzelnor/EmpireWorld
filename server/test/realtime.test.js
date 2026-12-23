@@ -1,0 +1,186 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createPool } from '../src/db.js';
+import { migrateClock, reanchorHolding } from '../scripts/ew066-clock.js';
+import { fixture } from './helpers/admin.js';
+import { freePort, startDb, startGodot, startNode, pickParcels, Player, setupProducer, purchaseQuote, assertOk } from './helpers/stack.js';
+
+const HOUR = 3600000;
+const old = 150000;
+
+test('EW-066 · rebase uniquement les promesses relatives et signale les échéances inconnues', () => {
+  const phase = HOUR / 2, partial = old / 2, tick = 8427;
+  const shift = (HOUR - old) * tick + phase - partial;
+  const auction = { id:1, end_ms:old * tick + 500000, original_end:old * tick + 480000 };
+  const soc = { cash_since_ms:12345, gift_boost:{ end:tick+1 }, parcel_sales:{1:auction},
+    deals:[{ id:10, status:'active', next:tick+24 }, {id:11,status:'active'}] };
+  const task = {upgrade_to:2,upgrade_left:3};
+  const e = { id:1, training:{ end:tick+2 } };
+  const holding = { id:13, founded:true, extra:{ tick,society:soc, employees:[e], parcel_development:{1:task} } };
+  const listing = { id:1, expires_tick:tick+72 };
+  const report = { dated:0, orders:0, auctions:0, blockers:[] };
+  reanchorHolding(holding,{phase,partial,tick,shift,old},[listing],report);
+  const elapsed = tick * HOUR + phase;
+  assert.equal(auction.end_ms - elapsed, 500000 - partial);
+  assert.equal(auction.end_ms - auction.original_end, 20000);
+  assert.equal(soc.cash_since_ms,12345);
+  assert.equal(soc.gift_boost.end_ms - elapsed, old - partial);
+  assert.equal(soc.deals[0].next_ms - elapsed, 24 * old - partial);
+  assert.equal(task.work_left_ms, 3 * old - partial);
+  assert.equal(e.training.end_ms - elapsed, 2 * old - partial);
+  assert.equal(holding.extra.expires_ms[1] - elapsed, 72 * old - partial);
+  assert.deepEqual(report.blockers,[{holding:13,ref:'contrat 11'}]);
+});
+
+test('EW-066 · une production sans limite prend la nouvelle cadence, une quantité épuisée bloque', () => {
+  const clock = { tick:10, old, partial:old/2, phase:HOUR/2, shift:0 };
+  const convert = queue => {
+    const line = { running:true, queue };
+    const report = { dated:0, orders:0, unlimited:0, auctions:0, blockers:[] };
+    reanchorHolding({ id:2, founded:true, extra:{ tick:10, buildings:[{ id:1, lines:[line] }] } },clock,[],report);
+    return { line, report };
+  };
+  const endless = convert([{ left:-1, made:2613 }]);
+  assert.deepEqual(endless.line,{ running:true, queue:[{ left:-1, made:2613 }] });
+  assert.deepEqual([endless.report.unlimited,endless.report.orders,endless.report.blockers],[1,0,[]]);
+  const mixed = convert([{ left:4 },{ left:-1 }]);
+  assert.equal(mixed.line.queue[0].legacy_tick_ms,old);
+  assert.equal(mixed.line.legacy_elapsed_ms,old/2);
+  assert.ok(!('legacy_tick_ms' in mixed.line.queue[1]));
+  for (const left of [0,-2,1.5]) assert.deepEqual(convert([{ left }]).report.blockers,[{ holding:2, ref:'b1:l0' }]);
+});
+
+test('EW-066 · coupure PostgreSQL, simulation, panne, reprise, échéance réelle sans client et redémarrage', async t => {
+  const db = await startDb();
+  const pool = createPool(db.url,2);
+  let game, svc;
+  t.after(async () => { await svc?.stop(); await game?.stop(); await pool.end(); await db.stop(); });
+  game = await startGodot(await freePort());
+  const [parcel] = await pickParcels(game.port,'agriculture',1);
+  svc = await startNode(db.url,game.port,{tickMs:old});
+  const player = new Player(svc.base,'Chrono');
+  await player.register();
+  await setupProducer(player,'Les Semailles',parcel);
+  await svc.stop();
+  svc = null;
+  await game.stop();
+  game = null;
+  const cutoverMs = Date.now();
+  const original = cutoverMs - old/2;
+  const w = (await pool.query('UPDATE worlds SET epoch_ms=$1 RETURNING id,code,last_tick',[original])).rows[0];
+  assert.equal(w.last_tick,0);
+  await pool.query('UPDATE deadlines SET due_at=to_timestamp(($1::bigint+due_tick*$2::bigint)/1000.0)',[original,old]);
+  const opt = {worldId:w.id,worldCode:w.code,cutoverMs};
+  const inspect = async () => (await pool.query('SELECT w.epoch_ms, w.clock_epoch_ms,w.tick_ms,h.extra,h.version,d.due_at,d.due_tick FROM worlds w JOIN holdings h ON w.id=h.world_id JOIN deadlines d ON h.id=d.holding_id AND h.world_id=d.world_id WHERE d.kind=\'production_unit\'')).rows[0];
+  const before = await inspect();
+  assert.ok(before);
+  const preview = await migrateClock(pool,opt);
+  assert.deepEqual(preview.blockers,[]);
+  assert.equal(preview.phase,HOUR/2);
+  assert.equal(preview.orders,1);
+  assert.deepEqual(await inspect(),before);
+  await assert.rejects(migrateClock(pool,{...opt,apply:true,beforeCommit(){throw Error('interruption');}}),/interruption/);
+  assert.deepEqual(await inspect(),before);
+  const migrated = await migrateClock(pool,{...opt,apply:true});
+  assert.equal(migrated.applied,true);
+  const after = await inspect();
+  assert.equal(after.epoch_ms,original);
+  assert.equal(after.clock_epoch_ms,cutoverMs-HOUR/2);
+  assert.equal(after.tick_ms,HOUR);
+  assert.equal(+after.due_at,+before.due_at);
+  assert.equal(after.extra.phase_ms,HOUR/2);
+  assert.equal((await migrateClock(pool,{...opt,apply:true})).alreadyReal,true);
+  assert.deepEqual(await inspect(),after);
+  async function restart() {
+    await svc?.stop();
+    await game?.stop();
+    game = await startGodot(await freePort());
+    svc = await startNode(db.url,game.port,{tickMs:HOUR});
+    clearInterval(svc.world.timer);
+    clearInterval(svc.world.adminTimer);
+  }
+  await restart();
+  const wake = +after.due_at;
+  const stock = async () => Number((await pool.query("SELECT coalesce(sum(qty),0) AS n FROM stocks WHERE product='wheat'")).rows[0].n);
+  const advance = ms => svc.world.mutex.run(() => svc.world.advanceLocked(ms));
+  assert.equal(svc.world.epochMs+svc.world.nextWake,wake);
+  await advance(wake-1);
+  assert.equal(await stock(),0);
+  await advance(wake);
+  const qty = await stock();
+  assert.ok(qty>0);
+  await restart();
+  await advance(wake);
+  assert.equal(await stock(),qty);
+  assert.ok(svc.world.epochMs+svc.world.nextWake>wake);
+});
+
+test('EW-066 · nouveau monde, premier réveil sous-horaire et progression autonome après arrêt', async t => {
+  const db = await startDb();
+  let game, svc;
+  t.after(async () => { await svc?.stop(); await game?.stop(); await db.stop(); });
+  game = await startGodot(await freePort());
+  const [parcel] = await pickParcels(game.port,'agriculture',1);
+  svc = await startNode(db.url,game.port,{tickMs:HOUR});
+  clearInterval(svc.world.timer);
+  clearInterval(svc.world.adminTimer);
+  const a = new Player(svc.base,'Tempo');
+  await a.register();
+  const anchor = Date.now() - 7*60000;
+  await svc.pool.query('UPDATE worlds SET epoch_ms=$1',[anchor]);
+  svc.world.epochMs = anchor;
+  await setupProducer(a,'Les Moissons',parcel);
+  const wake = svc.world.nextWake;
+  assert.ok(wake>7*60000 && wake<HOUR);
+  const due = (await svc.pool.query("SELECT due_at FROM deadlines WHERE kind='production_unit'")).rows[0];
+  assert.equal(+due.due_at,anchor+wake);
+  await svc.stop();
+  await game.stop();
+  game = await startGodot(await freePort());
+  svc = await startNode(db.url,game.port,{tickMs:HOUR});
+  clearInterval(svc.world.timer);
+  clearInterval(svc.world.adminTimer);
+  const stock = async () => Number((await svc.pool.query("SELECT coalesce(sum(qty),0) AS n FROM stocks WHERE product='wheat'")).rows[0].n);
+  const advance = ms => svc.world.mutex.run(() => svc.world.advanceLocked(anchor+ms));
+  assert.equal(svc.world.nextWake,wake);
+  await advance(wake-1);
+  assert.equal(await stock(),0);
+  await advance(wake);
+  assert.equal(await stock(),1);
+  await advance(wake);
+  assert.equal(await stock(),1);
+  await advance(4*HOUR);
+  assert.ok(await stock()>1);
+  assert.equal(svc.world.tick,4);
+});
+
+test('EW-066 · un événement réel de vingt secondes ne bonifie que sa fenêtre', async t => {
+  const f = await fixture(t,'https://console.test',HOUR);
+  const w = f.svc.world;
+  clearInterval(w.timer);
+  const owner = await f.register('Administrateur');
+  await owner.enroll(await f.provision(owner.id));
+  const {game} = await f.register('Cooperative');
+  const [parcel] = await pickParcels(f.godot.port,'agriculture',1);
+  assertOk(await game.cmd('AcquireParcel',purchaseQuote(parcel)),'parcelle');
+  assertOk(await game.cmd('BuildBuilding',{parcel_id:parcel,building_id:'field_wheat'}),'champ');
+  await game.sync();
+  const building = game.state.buildings[0].id;
+  assertOk(await game.cmd('AssignEmployee',{employee_id:1000000,building_id:building}),'équipe');
+  assertOk(await game.cmd('StartProduction',{parcel_id:parcel,line:0,recipe:0,count:100}),'blé');
+  const normal = w.nextWake;
+  const start = Date.now()+10000, end = start+20000;
+  await owner.publish('events','recolte',{name:'Récolte',family:'agriculture',percent:25,
+    start:new Date(start).toISOString(),end:new Date(end).toISOString()});
+  assert.equal(w.nextBoundaryMs,start);
+  const advance = ms => w.mutex.run(() => w.advanceLocked(ms));
+  await advance(start);
+  assert.equal(w.nextBoundaryMs,end);
+  const boosted = w.nextWake;
+  assert.ok(boosted<normal);
+  await advance(end);
+  assert.ok(w.nextWake>boosted && w.nextWake<normal);
+  // 20 s à +25 %, avec arrondi du multiplicateur en millièmes.
+  assert.ok(Math.abs((normal-w.nextWake)-5000)<100);
+  assert.equal(w.nextBoundaryMs,Infinity);
+});

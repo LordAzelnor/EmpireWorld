@@ -1,5 +1,6 @@
 {
-	"time_scale": 24,
+	"time_scale": 1,
+	"listing_hours": 72,
 	"tick_game_hours": 1,
 	"currency_symbol": "ducat",
 	"min_parcels_per_player": 40,

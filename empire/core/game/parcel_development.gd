@@ -8,8 +8,8 @@ static func fresh() -> Dictionary:
 static func factor(level: int) -> int:
 	return 10000 + (level - 1) * int(rules.productivity_bps_per_level)
 
-static func cost(target: int) -> int:
-	return int(rules.price_factor_cents) * target * (target - 1)
+static func cost(target: int, proposal: Dictionary = {}) -> int:
+	return int(proposal.get("price_factor_cents", rules.price_factor_cents)) * target * (target - 1)
 
 static func hours(target: int) -> int:
 	return int(rules.hours[target])

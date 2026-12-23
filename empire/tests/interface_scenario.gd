@@ -137,8 +137,13 @@ func run() -> void:
 	a.state.society.deals = []
 	var seller := a._new_deal("seller", "Coopérative des Rives", "wheat", 2, 70, "proposed","sim")
 	var buyer := a._new_deal("buyer", "Comptoir du Nord", "wheat", 3, 54, "proposed","sim","weekly")
-	a.state.society.streak = 3
-	a.state.society.last_claim = ""
+	# Figer le bon lot de test même si le contrôle automatique du jour
+	# intervient pendant la capture graphique des contrats.
+	var date: String = game._reward_date()
+	a.state.society.streak = 2
+	a.state.society.last_checkin = Time.get_date_string_from_unix_time(Time.get_unix_time_from_datetime_string(date + "T00:00:00") - 86400)
+	a.state.society.last_claim = a.state.society.last_checkin
+	command("CheckIn", {"date":date})
 	game._refresh_all()
 	game._open_contracts()
 	await settle()

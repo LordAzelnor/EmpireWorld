@@ -1,6 +1,5 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { tmpdir } from 'node:os';
@@ -9,19 +8,20 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { GODOT_BIN, PROJECT, freePort, startDb, startGodot, startNode, pickParcels, purchaseQuote, Player, assertOk, rawQuery, waitFor } from './helpers/stack.js';
 
-const land = JSON.parse(readFileSync(new URL('../../empire/data/foncier_prix.json', import.meta.url)));
+import { migrateResales } from '../scripts/ew066-resales.js';
+import { createPool } from '../src/db.js';
+
 const day = 86400000;
 function publish(st, pid) {
   const b = st.buildings.find(b => b.parcel_id === pid);
-  const seal = [pid, st.parcel_development[pid].epoch, st.society.sale_seq ?? 0,
+  const seal = ['resale-v2', pid, st.parcel_development[pid].epoch, st.society.sale_seq ?? 0,
     { level: 1, pads: [], sites: [[b.type, 0, 1]] }, st.employees.filter(e => e.assigned === b.id).map(e => e.id), 1000, 24];
   return { parcel_id: pid, price_cents: 50000, confirmed: true, quote: createHash('sha256').update(JSON.stringify(seal)).digest('hex') };
 }
 function offer(sale, buyer) {
-  const rank = Object.keys(buyer.state.owners).length + 1;
   return { sale_id: sale.id, version: sale.version, parcel_id: sale.pid, last_bid_cents: sale.bid,
     minimum_cents: sale.bid ? sale.bid * 1.01 : sale.start, bid_cents: sale.bid ? sale.bid * 1.01 : sale.start,
-    rank, duty_cents: Math.max(0, purchaseQuote(sale.pid, rank).price_cents - land.classes[land.base[land.classes[land.plots[sale.pid-1]].grade]].prices[0]) };
+    pricing: 2 };
 }
 
 test('enchères · publications, conflits, séquestres, transferts croisés hors ligne et reprise', async t => {
@@ -56,6 +56,7 @@ test('enchères · publications, conflits, séquestres, transferts croisés hors
   await c.sync();
   const sale = pid => Object.values(c.state.world_sales).find(s=>s.pid===pid);
   const initial = offer(sale(p),c);
+  assert.equal((await c.cmd('BidParcelSale',{...initial,pricing:undefined,rank:1,duty_cents:0})).status,409);
   assert.equal((await c.cmd('BidParcelSale',{...initial,bid_cents:50000.1})).status,400);
   assert.equal((await c.cmd('BidParcelSale',{...initial,bid_cents:Number.MAX_SAFE_INTEGER+1})).status,400);
   assert.equal((await c.cmd('BidParcelSale',{...initial,bid_cents:49999})).accepted,false);
@@ -65,7 +66,7 @@ test('enchères · publications, conflits, séquestres, transferts croisés hors
   assertOk(first,'prix de départ'); assertOk(repeat,'réponse perdue');
   assert.equal([first,repeat].filter(x=>x.replayed).length,1);
   await c.sync();
-  assert.equal(c.cash,cash-initial.bid_cents-initial.duty_cents);
+  assert.equal(c.cash,cash-initial.bid_cents);
   assert.equal((await a.cmd('WithdrawParcelSale',{parcel_id:p,sale_id:initial.sale_id,version:2})).accepted,false);
   const counter = offer(sale(p),b);
   assert.equal(counter.bid_cents,50500);
@@ -87,7 +88,27 @@ test('enchères · publications, conflits, séquestres, transferts croisés hors
   const before = await Promise.all([a,b].map(async x=>{await x.sync();return x.cash;}));
   const state = () => rawQuery(db.url,'SELECT parcel_id,holding_id FROM parcel_owners WHERE world_id=1 ORDER BY parcel_id');
   const titles = await state();
-  await svc.stop(); await game.stop(); await start();
+  await svc.stop(); await game.stop();
+  // Reconstituer la réserve EW-058 et son journal sur cette base éphémère.
+  const pool = createPool(db.url);
+  try {
+    const id = initial.sale_id;
+    const {rows:[buyer]} = await pool.query("SELECT id,extra,cash_cents FROM holdings WHERE world_id=1 AND extra->'society'->'parcel_escrows' ? $1",[id]);
+    const soc = buyer.extra.society;
+    for (const h of [soc.parcel_escrows[id],soc.parcel_offers[id]]) Object.assign(h,{total:h.bid+1000,rank:2,duty:1000});
+    await pool.query('UPDATE holdings SET extra=$2,cash_cents=cash_cents-1000 WHERE world_id=1 AND id=$1',[buyer.id,buyer.extra]);
+    await assert.rejects(migrateResales(pool,1,true),/incohérente/);
+    await pool.query(`UPDATE cash_entries SET net=net-1000,after_cents=after_cents-1000,
+      details=details || '{"fees":1000}'::jsonb WHERE world_id=1 AND holding_id=$1 AND seq=$2`,[buyer.id,soc.parcel_escrows[id].seq]);
+    assert.equal((await migrateResales(pool,1)).refundCents,1000);
+    assert.equal((await migrateResales(pool,1,true)).refundCents,1000);
+    assert.equal((await migrateResales(pool,1,true)).reservations,0);
+    const {rows:[reloaded]} = await pool.query('SELECT cash_cents,extra FROM holdings WHERE world_id=1 AND id=$1',[buyer.id]);
+    assert.equal(reloaded.cash_cents,buyer.cash_cents);
+    assert.equal(reloaded.extra.society.parcel_escrows[id].total,counter.bid_cents);
+    assert.equal(reloaded.extra.society.parcel_escrows[id].duty,undefined);
+  } finally { await pool.end(); }
+  await start();
   for (const x of [a,b,c]) x.base = svc.base;
   await c.sync();
   assert.equal(sale(p).bid,50500);
@@ -170,7 +191,7 @@ test('enchères · courses entre acheteurs et retrait concurrent, diffusion uniq
     assert.equal(b.cash+c.cash,funds);
     assert.deepEqual(c.state.world_sales,{});
   } else {
-    assert.equal(b.cash+c.cash,funds-payload.bid_cents-payload.duty_cents);
+    assert.equal(b.cash+c.cash,funds-payload.bid_cents);
     const entries = await rawQuery(db.url,"SELECT * FROM cash_entries WHERE details->>'sale_id'=$1",[sale.id]);
     assert.equal(entries.length,1);
     assert.equal(c.state.world_sales[sale.id].count,1);

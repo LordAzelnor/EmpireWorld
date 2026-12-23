@@ -68,7 +68,7 @@ func _init(title: String = "", standard_layout: bool = true) -> void:
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	outer.add_child(scroll)
 	_scroll = scroll
-	if not UiTheme.phone_layout() and title not in ["Devis de travaux", "Enchère foncière", "Céder ce terrain nu"]:
+	if not UiTheme.phone_layout() and not (UiTheme.compact_mode() and title in ["Mes parcelles", "Énergie"]) and title not in ["Devis de travaux", "Enchère foncière", "Céder ce terrain nu"]:
 		center.offset_top = 0
 		scroll.custom_minimum_size = Vector2.ZERO
 		scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL

@@ -33,7 +33,7 @@ func _init(caption: String, wallet := false) -> void:
 	bar.add_child(row)
 	if wallet and not UiTheme.phone_layout():
 		row.add_child(S.picture(UiIcon.atlas_texture(UiIcon.Kind.PERSON), 28))
-	var heading := S.label(caption, 22 if UiTheme.phone_layout() else 25, M.TEXT, M.PLAYFAIR)
+	var heading := S.label(caption, 22 if UiTheme.phone_layout() else UiTheme.PC.title, M.TEXT, M.PLAYFAIR)
 	heading.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	S.expand(heading)
 	row.add_child(heading)
@@ -68,7 +68,7 @@ func _layout() -> void:
 	var area := UiTheme.modal_rect(size)
 	if not area.has_area():
 		return
-	var unit := size.x / maxf(UiTheme.window_size().x, 1)
+	var unit := UiTheme.panel_unit(size)
 	if area == _last_rect and is_equal_approx(unit, _last_unit):
 		return
 	_last_rect = area

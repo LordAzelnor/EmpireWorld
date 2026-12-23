@@ -21,6 +21,7 @@ var _detail := S.label("", 12, ScreenModal.GOLD)
 var chart := FinanceChart.new()
 var _status := S.label("", 11, ScreenModal.SOFT)
 var _retry: Button
+var _payroll := S.label("", 13, ScreenModal.TEXT, ScreenModal.POPPINS_MEDIUM, true)
 var _cash := 0
 var _day := ""
 var _loading := false
@@ -52,6 +53,8 @@ func _init() -> void:
 	_variation = _metric("Variation", ScreenModal.GOLD)
 	_period_label = _metrics[1].get_child(0)
 	_peak = _metric("Point haut")
+	_payroll.name = "NextPayroll"
+	add_child(_payroll)
 	var panel := S.panel(Color("#1b2837"), ScreenModal.LINE, 7, 8, 7)
 	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(panel)
@@ -127,6 +130,17 @@ func _retry_history() -> void:
 
 
 func refresh(remote: RemoteAuthority, cash: int, state: GameState = null) -> void:
+	_payroll.visible = state != null and state.has_society()
+	if _payroll.visible:
+		var roll := EmployeeRules.payroll(get_node("/root/DataRegistry").ruleset as Ruleset, state)
+		var minutes := (24 - state.tick % 24) * 60 - state.phase_ms / 60000
+		if remote:
+			minutes = (23 - remote.current_tick() % 24) * 60 + ceili(remote.seconds_to_next_tick() / 60.0)
+		var text := "Prochaine paie estimée · %s dans %d h %02d · Solde après paie %s" % [Money.format_short(roll.total),minutes/60,minutes%60,Money.format_short(roll.balance)]
+		if roll.balance < 0:
+			text += "\nSalaires impayés · équipe suspendue. Approvisionne le compte avant la prochaine paie pour reprendre."
+		_payroll.text = text
+		_payroll.add_theme_color_override("font_color", UiTheme.A_WARN if roll.balance < 0 else ScreenModal.TEXT)
 	_remote = remote
 	_state = state
 	_latest_cash = cash

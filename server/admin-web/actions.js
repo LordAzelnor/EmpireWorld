@@ -15,6 +15,7 @@ async function act(button){
   if(a==='go'||a==='tab'){
     clearTimeout(timeout);$('#toast').textContent='';
     if(fabDirty&&page===16)await fabAction('fabSave');
+    if(workDirty&&page===16&&sub===1)await rememberWork();
     chosenLevel=0;return navigate(a==='tab'?page:i,a==='tab'?i:0);
   }
   if(a==='reload')return navigate(page,sub,true);
@@ -58,6 +59,8 @@ async function act(button){
   if(a==='log')return logDetail(data.rows[i],i);
   if(a==='filters'){$('#moreFilters').hidden=!$('#moreFilters').hidden;return;}
   if(a==='clearFilters'){logFilters={};return navigate(13);}
+  if(a==='pickLevel'){chosenLevel=i;filter=q='';return render();}
+  if(a.startsWith('work'))return workAction(a,i);
   if(a.startsWith('fab'))return fabAction(a,i);
   if(['ecoSection','rollback','discard','saveEco','publishEco','ecoHelp'].includes(a))return economyAction(a,i);
   if(a==='versions')return versions();

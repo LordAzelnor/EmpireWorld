@@ -52,6 +52,7 @@ var _dot: Panel
 var _status: Label
 var _tab_id := ""
 var _last_area := Rect2()
+var _last_display := Vector2.ZERO
 var _body_insets := Vector2i.ZERO
 var _keyboard_open := false
 var _header_bar: PanelContainer
@@ -64,7 +65,7 @@ var _footer_bar: PanelContainer
 static func k() -> float:
 	var w := UiTheme.window_size()
 	if not UiTheme.phone_layout():
-		w = UiTheme.view_size() * 0.70
+		return 1.0
 	return maxf(minf(w.x / (REF_W + 2.0 * MARGIN), w.y / (REF_H + 2.0 * MARGIN)), 0.2)
 
 
@@ -80,7 +81,7 @@ static func rc(px: float) -> int:
 
 ## Taille de texte : proportionnelle à la maquette, mais jamais sous 11 px réels (lisibilité sur téléphone).
 static func fs(px: float) -> int:
-	return _units(maxf(px * k(), 11.0))
+	return _units(maxf(px * k(), 11.0 if UiTheme.phone_layout() else 15.0))
 
 
 static func _units(value: float) -> int:
@@ -204,6 +205,9 @@ func _init() -> void:
 func _layout() -> void:
 	var area := UiTheme.modal_rect(size)
 	_last_area = area
+	_last_display = UiTheme.layout_size()
+	if not area.has_area():
+		return
 	var keyboard := DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD) and DisplayServer.virtual_keyboard_get_height() > 0
 	if keyboard != _keyboard_open:
 		_keyboard_open = keyboard
@@ -218,11 +222,15 @@ func _layout() -> void:
 		_pad.add_theme_constant_override("margin_top", 0 if keyboard else _body_insets.x)
 		_pad.add_theme_constant_override("margin_bottom", 0 if keyboard else _body_insets.y)
 	_panel.position = area.position
-	_panel.size = area.size
+	# La maquette PC est dessinée dans son propre repère. Redimensionner
+	# la fenêtre conserve la saisie et ne reconstruit pas les contrôles.
+	var unit := 1.0 if UiTheme.phone_layout() else UiTheme.panel_unit(size) * .8
+	_panel.scale = Vector2.ONE * unit
+	_panel.size = area.size / unit
 
 
 func _process(_delta: float) -> void:
-	if is_visible_in_tree() and UiTheme.modal_rect(size) != _last_area:
+	if is_visible_in_tree() and (UiTheme.modal_rect(size) != _last_area or UiTheme.layout_size() != _last_display):
 		_layout()
 		var field := get_viewport().gui_get_focus_owner()
 		if field is LineEdit and is_ancestor_of(field):
@@ -278,7 +286,7 @@ func _build_header() -> PanelContainer:
 	var line := HBoxContainer.new()
 	line.add_theme_constant_override("separation", r(10))
 	left.add_child(line)
-	_title = text("", 24, GOLD, "serif")
+	_title = text("", 24 if UiTheme.phone_layout() else UiTheme.PC.title / .8, GOLD, "serif")
 	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	line.add_child(_title)
@@ -360,6 +368,11 @@ func setup(title: String, level_text: String, subtitle: String, icon: Texture2D)
 	_sub.text = subtitle
 	_sub.tooltip_text = subtitle
 	_icon.texture = icon
+
+
+func hide_wallet() -> void:
+	_cash.get_parent().get_parent().hide()
+	_tokens.get_parent().get_parent().hide()
 
 
 func set_wallet(cash_text: String, tokens_text: String) -> void:

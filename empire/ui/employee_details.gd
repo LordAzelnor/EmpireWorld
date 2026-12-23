@@ -52,7 +52,7 @@ func _layout() -> void:
 	var area := UiTheme.modal_rect(size)
 	if not area.has_area():
 		return
-	var unit := size.x / maxf(UiTheme.window_size().x, 1)
+	var unit := UiTheme.panel_unit(size)
 	panel.scale = Vector2.ONE * unit / D
 	panel.size = (area.size / unit).min(Vector2(580, 540)) * D
 	panel.position = area.get_center() - panel.size * panel.scale * 0.5

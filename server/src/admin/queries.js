@@ -26,10 +26,13 @@ export async function saveDraft(w,req){
     permit(author,category,value);
     validKey(category,item);
     if(!versioned(category)||!Number.isInteger(version)||version<0)conflict();
-    if(category==='production'&&!Object.hasOwn((await catalogue(w)).production,item))fail(400,'unknown','Recette inexistante.');
+    if(category==='production'){
+      const model=await catalogue(w);
+      if(!Object.hasOwn(model.production,item)&&!Object.hasOwn(model.works??{},item))fail(400,'unknown','Recette ou chantier inexistant.');
+    }
     const res=await c.query('SELECT max(version) v FROM admin_versions WHERE world_id=$1 AND category=$2 AND item=$3',[w.worldId,category,item]);
     if(value!==null&&(res.rows[0].v??0)!==version)conflict();
-    const contents=category==='production'&&value!==null?await normalize(w,author,new Map(),category,item,value):value;
+    const contents=['production','economy'].includes(category)&&value!==null?await normalize(w,author,await current(c,w.worldId),category,item,value):value;
     const args=[w.worldId,author.id,category,item,version,contents,nowOf(w),changed||null];
     if(value===null){
       const deleted=await c.query('DELETE FROM admin_drafts WHERE world_id=$1 AND author=$2 AND category=$3 AND item=$4 AND version=$5 AND ($6::timestamptz IS NULL OR changed=$6)',[...args.slice(0,5),changed||null]);
@@ -43,17 +46,26 @@ export async function saveDraft(w,req){
     return r.rows[0];
   });
 }
+const priced=(p,v)=>({...p,base_price_cents:v[p.id==='wheat'?'wheat':'price:'+p.id]??p.base_price_cents});
 async function content(w,a,k){
   permit(a,k);
   const b=await catalogue(w), map=await current(w.pool,w.worldId), result={base:{},records:[],versions:[]};
   const all=category=>[...map.values()].filter(r=>r.category===category).map(r=>({...r,value:shown(r.value)}));
   result.records=all(k);
   const refs={
-    production:['production','products','families','buildings'],economy:['economy'],unlocks:['unlocks','families','levels','buildings','rarities'],
+    production:['production','products','families','buildings','works'],economy:['economy','products','buildings','production'],unlocks:['unlocks','families','levels','buildings','rarities','plot_max_level'],
     shop:['shop','traits'],events:['families'],staff:['families','traits','employees'],missions:['missions','products','levels'],
     rewards:['products','levels'],daily:['products','retention'],news:['levels']
   };
   for(const name of refs[k]||[])result.base[name]=b[name];
+  if(k==='economy'){
+    for(const row of result.records)row.value={...b.economy,...row.value};
+    result.base.production=Object.fromEntries(Object.entries(b.production).map(([key,v])=>[key,{...v,...map.get('production|'+key)?.value}]));
+  }
+  if(k==='production'){
+    const active=map.get('economy|world')?.value??b.economy;
+    result.base.products=b.products.map(p=>priced(p,active));
+  }
   if(k==='unlocks')result.base.buildings=b.buildings.map(({id,name,family,unlock_level})=>({id,name,family,unlock_level}));
   if(['daily','rewards','missions'].includes(k)){
     const shop=new Map(b.shop.map(x=>[x.id,x]));
@@ -138,7 +150,7 @@ export async function readSection(w,req){
     requireRight(a,k);
     const base=await catalogue(w),economy=w.content.get('economy|world')?.value??base.economy;
     return {seller:economy.seller,listings:await sql(`SELECT l.*,h.avatar,h.account_id::text account,a.username FROM listings l JOIN holdings h ON h.world_id=l.world_id AND h.id=l.holding_id JOIN accounts a ON a.id=h.account_id WHERE l.world_id=$1 ORDER BY l.expires_tick`),
-      sales:await sql('SELECT * FROM goods_settlements WHERE world_id=$1 ORDER BY listing_id DESC'),products:base.products.map(p=>p.id==='wheat'?{...p,base_price_cents:economy.wheat}:p)};
+      sales:await sql('SELECT * FROM goods_settlements WHERE world_id=$1 ORDER BY listing_id DESC'),products:base.products.map(p=>priced(p,economy))};
   }
   if(k==='team'){
     requireRight(a,k);

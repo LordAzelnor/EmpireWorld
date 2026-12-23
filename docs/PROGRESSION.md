@@ -80,7 +80,7 @@
 Croissance sous-exponentielle : `PE_requis(n) = base × n^p` avec `p ≈ 2` au départ ; ajustée pour que le temps entre niveaux passe de ~2 h (niveau 2) à ~3-5 jours (niveau 40).
 
 ### 4.3 Lien avec le temps accéléré
-À ×24, 1 jour réel = 24 jours de jeu : les cycles de production courts (heures de jeu) donnent des récompenses rapides (minutes réelles), les cycles longs (cultures de 72 h de jeu = 3 h réelles) rythment les sessions. La progression doit **utiliser** ces échelles : actions rapides pour le feedback immédiat, projets longs pour l'engagement.
+Avec EW-066, un jour de jeu dure 24 heures réelles. Un cycle de quatre heures dure quatre heures au rendement neutre. Un cycle de 72 heures dure trois jours.
 
 ---
 

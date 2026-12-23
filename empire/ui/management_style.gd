@@ -13,7 +13,7 @@ static func layout(host: Control, panel: Control, _limit: Vector2) -> void:
 	var area := UiTheme.modal_rect(host.size)
 	if not area.has_area():
 		return
-	var unit := host.size.x / maxf(UiTheme.window_size().x, 1)
+	var unit := UiTheme.panel_unit(host.size)
 	# Sur les très petits écrans, conserver la place des deux colonnes.
 	unit = minf(unit, area.size.x / 550.0)
 	var bounds := area.size / unit

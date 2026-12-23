@@ -1,5 +1,7 @@
 # Administrer Empire World · EW-056 V2
 
+Consulter le [guide propriétaire des réglages économiques EW-066](ADMINISTRATION_EW066.md) pour les XP de vente, durées, prix, matériaux et déblocages.
+
 La console s’ouvre à la racine d’un hôte HTTPS dédié. Elle est désactivée sans origine explicite ou [profil EW-057 du monde actif](EXPLOITATION_EW057.md). Même avec l’hôte configuré, la console et ses API répondent 404 jusqu’à l’initialisation explicite du propriétaire. Le jeu reste accessible. Aucun compte n’acquiert de droits par son nom, son adresse ou sa date de création.
 
 L’adresse **https://127.0.0.1:18443/** a été vérifiée sur une instance locale éphémère avec un certificat approuvé pour ce test. Le test a couvert la fermeture initiale, l’enrôlement, la MFA, la lecture de l’équipe et la déconnexion. Cette instance a été arrêtée. Le test local ne valide pas le raccordement public.

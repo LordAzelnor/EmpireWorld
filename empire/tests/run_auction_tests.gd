@@ -153,16 +153,14 @@ func prices() -> void:
 	check(f.bid(2,570).accepted and sale.end_ms==86400000,"première offre exacte sans prolongation")
 	check(not f.act(3,"BidParcelSale",stale).accepted,"ancien prix")
 	check(not f.withdraw(1,570).accepted and not f.bid(2,570).accepted,"vente engagée")
-	# Calibrage de l’exemple du kit sur le deuxième rang de cet acheteur
-	# dans le seul monde de test. L’autorité calcule et réserve le droit.
 	f.give(3,1,1,0)
-	var parcel: Dictionary = f.host.engines[3]._parcels[570]
-	var schedule: Array = rs.land_class(parcel).prices
-	var original_price: Variant = schedule[1]
-	schedule[1] = rs.parcel_price_cents(str(parcel.rarity)) + 125000
+	var unit := f.payload(3,570)
+	for pid in range(2,41):
+		f.st(3).owners[pid] = f.st(3).company_id()
+	check(f.payload(3,570) == unit, "même offre pour 1 et 40 terrains")
 	var funds := f.st(3).cash()
 	var offer := f.payload(3,570)
-	check(offer.bid_cents==853450 and offer.duty_cents==125000,"exemple minimum et droit illustratif")
+	check(offer.bid_cents==853450 and not offer.has("duty_cents") and not offer.has("rank"),"minimum commun")
 	var region := str(f.host.engines[3]._parcels[570].region)
 	var floors: Dictionary = rs.atelier.regional_bid_min_cents
 	var old: Variant = floors.get(region)
@@ -173,8 +171,7 @@ func prices() -> void:
 	else:
 		floors[region]=old
 	check(f.bid(3,570).accepted and f.st(2).cash()==initial and f.st(2).auction_reserve()==0,"remboursement intégral")
-	check(f.st(3).auction_reserve()==978450 and f.st(3).cash()==funds-978450,"total réellement immobilisé")
-	schedule[1] = original_price
+	check(f.st(3).auction_reserve()==853450 and f.st(3).cash()==funds-853450,"total réellement immobilisé")
 	check(sale.end_ms==87000000,"prolongation")
 	for i in range(37):
 		f.now=int(sale.end_ms)-1
@@ -185,7 +182,7 @@ func prices() -> void:
 	check(not f.bid(3,570).accepted and snapshot()==before,"échéance stricte")
 	f.give(2,2,1,0)
 	f.expire(570)
-	check(f.st(2).cash()==initial and f.st(1).owners.has(570) and sale.status=="cancelled","changement de rang intégralement remboursé")
+	check(f.st(2).cash()==initial-int(sale.bid) and f.st(2).owners.has(570) and sale.status=="sold","patrimoine modifié sans annulation")
 
 
 func transfer() -> void:
@@ -209,7 +206,7 @@ func transfer() -> void:
 	check(not events.any(func(e):return e.type=="ParcelOwnerChanged" and e.payload.holding_id==0),"jamais libre")
 	check(not s.owners.has(570) and b.owners.has(570) and Rules.lot(b,570)==original,"six emplacements et niveaux")
 	check(s.buildings.is_empty() and b.buildings.size()==4 and s.employees.size()==1 and int(s.employees[0].assigned)==0,"personnel et bâtiments")
-	check(s.cash()==balances[0]+offered.bid_cents and b.cash()==balances[1]-offered.bid_cents-offered.duty_cents,"règlement unique")
+	check(s.cash()==balances[0]+offered.bid_cents and b.cash()==balances[1]-offered.bid_cents,"règlement unique")
 	check(b.auction_reserve()==0 and int(b.society.xp)==xp,"ni reliquat ni cadeau")
 	check(goods==[StockRules.totals(s),StockRules.totals(b)] and not s.plot_stocks.has("570"),"produits conservés")
 	StockRules.give_back(rs,s,"wheat",pending)
@@ -228,7 +225,7 @@ func tied() -> void:
 	for pid in [570,1]:
 		check(f.publish(1,pid).accepted and f.bid(2,pid).accepted,"même échéance")
 	var batch := f.expire(570)
-	check(f.st(2).owners.has(570) and f.st(1).owners.has(1) and f.st(2).auction_reserve()==0,"ordre par identité et nouveau rang")
+	check(f.st(2).owners.has(570) and f.st(2).owners.has(1) and f.st(2).auction_reserve()==0,"deux victoires simultanées")
 	check(batch.events.filter(func(e):return e.type=="ParcelAuctionNotice" and e.holding_id==2).size()==2,"une notification par résultat")
 
 

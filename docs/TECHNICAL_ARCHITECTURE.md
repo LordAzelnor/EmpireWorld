@@ -139,7 +139,7 @@ Player (compte) ─► Holding (société : liquidités uniques, notation, nivea
 ## 7. Simulation et temps
 
 ### 7.1 Horloge
-- Le **temps de jeu autoritaire** : `game_tick = floor((server_time − world_epoch) × time_scale / tick_real_seconds)`, avec `time_scale` par monde. À ×24 et tick = 1 h de jeu : un tick toutes les 150 s réelles. **[DÉCISION D-02]**
+- Le temps écoulé depuis l’ancrage du monde détermine le compteur horaire et la fraction en millisecondes. Les échéances intermédiaires sont calculées par société. Voir [EW-066](HORLOGE_EW066.md).
 - Le client **ne simule pas** : il interpole l'affichage (compte à rebours, barres de progression) à partir du dernier état connu.
 - Les définitions utilisent des **heures de jeu** : changer `time_scale` n'oblige pas à rééquilibrer les recettes.
 

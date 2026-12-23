@@ -1,11 +1,13 @@
 class_name WorldContent
 extends RefCounted
+const Economics := preload("res://empire/core/game/economic_content.gd")
 ## Projection du contenu publié. Les brouillons et les identités restent dans la passerelle.
 const FIELDS := ["world", "hq", "levels", "sales", "rarities", "products", "buildings", "premium_offers", "missions", "retention"]
 const FACTORS := ["duration","energy","land","upgrade","wages","xp","storage","boost"]
 
 static func economy(rs: Ruleset) -> Dictionary:
 	var data := {"buyer":rs.sales.buyer_fee_bps,"seller":rs.sales.seller_fee_bps,"capital":rs.starting_cash(),"wheat":rs.product_price_cents("wheat")}
+	data.merge(Economics.economic_defaults(rs))
 	for key in FACTORS:
 		data[key] = 100
 	return data
@@ -35,6 +37,7 @@ static func unlocks(rs: Ruleset) -> Dictionary:
 	result.manager = rs.manager_min_level()
 	for n in range(2,rs.building_max_level()+1):
 		result["upgrade:"+str(n)] = rs.upgrade_min_player_level(n)
+	for n in range(2,rs.hq_max_level()+1):
 		result["hq:"+str(n)] = rs.hq_min_player_level(n)
 	var land := rs.land_rules if not rs.land_rules.is_empty() else DataLoader.load_json("res://empire/data/parcel_development.json")
 	for i in land.activity_levels.size():
@@ -78,7 +81,9 @@ static func check_unlocks(rs: Ruleset, data: Dictionary) -> String:
 		var pair := key.split(":")
 		var group := pair[0]
 		var limit := rs.max_level()
-		if group in ["site","service","lines","staff_slots"]:
+		if group in ["site","service"]:
+			limit = int(GameState.Land.rules.max_level)
+		elif group in ["lines","staff_slots"]:
 			limit = rs.building_max_level()
 		if not whole(data.get(key),limit):
 			return "Seuil invalide · "+key
@@ -96,7 +101,7 @@ static func check_unlocks(rs: Ruleset, data: Dictionary) -> String:
 	return ""
 
 static func check_recipe(rs: Ruleset, key: String, data: Dictionary) -> String:
-	if not recipes(rs).has(key) or not whole(data.get("hours"),1000) or not whole(data.get("qty")) or not data.get("inputs") is Array:
+	if not recipes(rs).has(key) or not whole(data.get("hours"),1000) or not whole(data.get("energy_hours",1),1000) or not whole(data.get("minutes",1),60000) or not whole(data.get("qty")) or not data.get("inputs") is Array:
 		return "Recette inconnue ou valeurs hors limites."
 	var seen := {}
 	for item in data.inputs:
@@ -140,7 +145,7 @@ static func dependencies(rs: Ruleset) -> Dictionary:
 				first = true
 		if not graph.has(r.out):
 			graph[r.out]=[]
-		for input: Dictionary in r.inputs:
+		for input: Dictionary in r.inputs + rs.work_materials.get(r.building+":1",[]):
 			graph[r.out].append(input.product)
 	var changed := true
 	while changed:
@@ -164,7 +169,10 @@ static func dependencies(rs: Ruleset) -> Dictionary:
 		return {"error":"Filière inaccessible · "+" → ".join(names)}
 	if not first:
 		return {"error":"Aucune production autonome accessible au niveau 1 avec le capital initial."}
-	var warnings := []
+	var access := Economics.check_access(rs,all)
+	if access.has("error"):
+		return access
+	var warnings: Array = access.warnings
 	var seen := {}
 	for product in graph:
 		var loop := _cycle(rs,graph,product,[],seen)
@@ -184,18 +192,27 @@ static func apply(rs: Ruleset, records: Array, sync_land := false) -> void:
 	rs.gifts = {}
 	rs.live_effects = []
 	rs.recipe_revision = 0
+	rs.work_materials = {}
+	rs.work_revision = {}
 	var land := DataLoader.load_json("res://empire/data/parcel_development.json")
 	for entry: Dictionary in records:
 		var v: Dictionary = entry.value
 		var key: String = entry.item
 		match entry.category:
+			"works":
+				Economics.apply_work(rs,entry)
 			"production":
+				if key.begins_with("work:"):
+					Economics.apply_work(rs,entry)
+					continue
 				var b := rs.building(key.get_slice(":",0))
 				for r: Dictionary in rs.recipes_of(b):
 					if r.outputs[0].product==key.get_slice(":",1):
 						r.inputs=v.inputs.duplicate(true)
 						r.outputs[0].qty=int(v.qty)
-						r.cycle_hours=int(v.hours)
+						r.cycle_hours=int(v.get("energy_hours",v.hours))
+						if v.has("minutes") or v.has("energy_hours"):
+							r.cycle_minutes=int(v.get("minutes",int(v.hours)*60))
 						r.version=int(entry.version)
 				b.recipe=rs.recipes_of(b)[0]
 				rs.recipe_revision += int(entry.version)
@@ -204,6 +221,7 @@ static func apply(rs: Ruleset, records: Array, sync_land := false) -> void:
 				rs.sales.seller_fee_bps=int(v.seller)
 				rs.world.starting_cash_cents=int(v.capital)
 				rs.product("wheat").base_price_cents=int(v.wheat)
+				Economics.apply_economy(rs,v,int(entry.version))
 				rs.factors=v
 				rs.recipe_revision += int(entry.version)
 			"unlocks":
@@ -257,7 +275,7 @@ static func apply(rs: Ruleset, records: Array, sync_land := false) -> void:
 				r.duration_pct = int(rs.factors.duration)
 				r.energy_pct = int(rs.factors.energy)
 
-static func simulation(rs: Ruleset, key: String, request: Dictionary, tick_ms: int, state: GameState = null) -> Dictionary:
+static func simulation(rs: Ruleset, key: String, request: Dictionary, tick_ms: int, state: GameState = null, market: GameState = null, seed_value := 0) -> Dictionary:
 	var desc: Dictionary=recipes(rs)[key]
 	var site: Dictionary={"type":desc.building}
 	var mult:=1000
@@ -284,17 +302,20 @@ static func simulation(rs: Ruleset, key: String, request: Dictionary, tick_ms: i
 	var available: Dictionary=request.get("stock",{})
 	for item: Dictionary in inputs:
 		item.missing=maxi(0,int(item.qty)-int(available.get(item.product,0)))
-		var price := rs.product_price_cents(item.product)
+		var price := rs.product_price_cents(item.product) if market==null else MarketRules.price_cents(rs,market,seed_value,item.product)
 		if price>0 and int(item.qty)>(Ruleset.MAX_SAFE_CENTS-cost)/price:
 			return {"error":"Coût des intrants hors limites."}
 		cost+=int(item.qty)*price
 	for item: Dictionary in recipe.outputs:
 		var count:=((n+previous)*int(item.qty))/amount-(previous*int(item.qty))/amount
-		var price := rs.product_price_cents(item.product)
+		var price := rs.product_price_cents(item.product) if market==null else MarketRules.price_cents(rs,market,seed_value,item.product)
 		if price>0 and count>(Ruleset.MAX_SAFE_CENTS-value)/price:
 			return {"error":"Valeur des sorties hors limites."}
 		value+=count*price
 	var ms := ProductionRules.duration_milli_hours(recipe, n, mult)
-	return {"inputs":inputs,"cost":cost,"value":value,"margin":value-cost,"duration":ms,
-		"seconds":ProductionRules.real_seconds(ms,tick_ms/1000.0),"cycle":cycle,
+	var work := ProductionRules.work_for(recipe,n,previous)
+	var budget := ProductionRules.effective_budget(recipe,mult)
+	var seconds := work * (tick_ms/1000.0) / budget
+	return {"inputs":inputs,"cost":cost,"value":value,"margin":value-cost,"duration":ms,"building":rs.building(desc.building).cost_cents,
+		"seconds":seconds,"cycle":cycle,"capped":budget<ProductionRules.hour_budget(mult)*3,
 		"energy":ProductionRules.order_energy_milli(cycle,amount,n+previous)-ProductionRules.order_energy_milli(cycle,amount,previous)}

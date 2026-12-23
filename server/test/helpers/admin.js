@@ -5,14 +5,14 @@ import { TOTP } from 'otpauth';
 import { startDb,startGodot,startNode,freePort,Player } from './stack.js';
 import { provision,roles } from '../../src/admin/access.js';
 
-export async function fixture(t,origin='https://console.test'){
+export async function fixture(t,origin='https://console.test',tickMs=150000){
   const db=await startDb(),godot=await startGodot(await freePort()),letters=[];
   const data={db,godot,letters,now:Date.now(),origin,accounts:{}};
   const key=crypto.randomBytes(32).toString('base64');
   godot.child.stderr.on('data',d=>{if(/ERROR|\.gd:/.test(d))console.error(String(d).slice(0,800));});
   data.start=async()=>{
     data.svc=await startNode(db.url,godot.port,{adminOrigin:origin,adminKey:key,adminEnvironment:'Recette locale',
-      accountNow:()=>new Date(data.now),tickMs:150000,mailTransport:{sendMail:async m=>letters.push(m)}});
+      accountNow:()=>new Date(data.now),tickMs,mailTransport:{sendMail:async m=>letters.push(m)}});
     data.svc.server.listeners('request')[0].set('trust proxy','loopback');
     data.svc.world.log=(k,...args)=>{if(k==='administration')console.error(...args);};
     clearInterval(data.svc.world.adminTimer);

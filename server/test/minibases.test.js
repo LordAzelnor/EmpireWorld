@@ -43,7 +43,7 @@ test('Fonte Boa : exploitation mixte, reprise, migration et achat de la 101ᵉ p
   for (const rejection of attempts) {
     assert.equal(rejection.reason,'employee_producing');
     assert.match(rejection.detail,/Fonte Boa.*Verger.*Fruit/i);
-    assert.match(rejection.detail,/h de jeu/);
+    assert.match(rejection.detail,/Environ \d+ h(?: \d+ min)? restantes/);
   }
   const hour = async () => {
     await svc.world.mutex.run(async () => {

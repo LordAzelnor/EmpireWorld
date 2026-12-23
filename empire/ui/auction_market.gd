@@ -100,7 +100,7 @@ func refresh(data: Dictionary) -> void:
 		message = "Le lot a changé · vérifie la vente."
 	if _sale.get("status") == "open" and not newer.is_empty() and not _sale.mine and not _sale.lead and not busy:
 		var updated := Rules.quote(rs,st,parcels[int(newer.pid)],newer)
-		if _q.has("rank") and (updated.rank != _q.rank or updated.duty != _q.duty or updated.minimum != _q.minimum):
+		if _q.has("minimum") and (updated.reason != _q.reason or updated.minimum != _q.minimum):
 			dismiss()
 			message = "Devis modifié · vérifie les montants."
 	if _sale.get("status") == "open" and not busy and int(newer.get("version",-1)) != int(_sale.version):
@@ -349,10 +349,22 @@ func _list(items: Array) -> void:
 		row.add_child(meta)
 		clip(label(meta,str(data.title).get_slice(" · ",0),M.TEXT,_font()+1,M.POPPINS_SEMI))
 		clip(label(meta,"N° %d · Rang %s · Niv. %d" % [item.pid,data.rarity,data.level],SOFT,_font()-1))
+		var prices := meta
+		if _phone:
+			var line := S.row(2)
+			meta.add_child(line)
+			label(line,"%d bât. ·" % data.buildings.size(),SOFT,_font()-1)
+			clip(label(line,data.specialty,SOFT,_font()-1))
+			prices = S.col(1)
+			prices.size_flags_vertical = SIZE_SHRINK_CENTER
+			row.add_child(prices)
 		if item.status != "ready":
-			label(meta,Money.amount(int(item.bid if item.count else item.start)), GOLD,0,M.POPPINS_SEMI)
-		_timer(meta,item,true)
-		for child: Control in meta.get_children():
+			label(prices,Money.amount(int(item.bid if item.count else item.start)), GOLD,0,M.POPPINS_SEMI)
+		_timer(prices,item,true)
+		if _phone:
+			for value: Label in prices.get_children():
+				value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		for child in card.find_children("*","Control",true,false):
 			child.mouse_filter = MOUSE_FILTER_IGNORE
 	if _catalog.get_child_count() == 0:
 		label(_catalog, "Aucun résultat." if query != "" else "Aucune vente dans cette liste.", SOFT,0,M.POPPINS_MEDIUM,true)
@@ -412,7 +424,7 @@ func _column(parent: Control, weight: float, color: Color) -> VBoxContainer:
 func _preview(box: Control, data: Dictionary) -> void:
 	var p: Dictionary = parcels[int(data.id)]
 	var board := Social._board(data)
-	board.custom_minimum_size.y = ((92 if shell.tiny else 99) if _phone else clampf(UiTheme.window_size().y * .227,138,248))*D
+	board.custom_minimum_size.y = ((92 if shell.tiny else 99) if _phone else clampf(UiTheme.layout_size().y * .227,138,248))*D
 	box.add_child(board)
 	var tile := S.panel(Color("#172333e0"),M.GOLD_EDGE,4,4,2)
 	board.add_child(tile)
@@ -422,8 +434,9 @@ func _preview(box: Control, data: Dictionary) -> void:
 	var head := S.row(3)
 	box.add_child(head)
 	clip(label(head,"Bâtiments inclus · %d" % data.buildings.size(),M.TEXT,_font(),M.POPPINS_SEMI))
-	var effects := rs.site_bonus_text(p,p.family).get_slice(" · ",2)
-	label(head,effects.replace("Cadence","Prod."),S.RUN,_font()-1)
+	var rate := GameState.Land.factor(int(data.level)) - 10000
+	var plot_effect := "Parcelle niv. %d · Productivité +%s %%" % [data.level, Money.amount(rate,true)]
+	label(box, plot_effect, GOLD, _font()-1, M.POPPINS_MEDIUM, true)
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation",4*D)
@@ -434,9 +447,20 @@ func _preview(box: Control, data: Dictionary) -> void:
 		var def := rs.building(kind)
 		if def.is_empty():
 			def = rs.hq_kind(kind)
+		var tile_button := Button.new()
+		tile_button.name = "Effect_" + kind
+		tile_button.flat = true
+		tile_button.custom_minimum_size.y = (44 if _phone else 52)*D
+		tile_button.clip_contents = true
+		tile_button.accessibility_name = str(def.name)
+		S.expand(tile_button)
+		grid.add_child(tile_button)
+		var effect := rs.site_bonus_text(p, str(def.get("family", ""))) if def.has("family") else ""
+		var explanation := plot_effect + "\n\n" + (effect if effect != "" else "Aucun bonus de spécialité pour ce bâtiment.")
+		tile_button.pressed.connect(_popup.bind(str(def.name), explanation))
 		var row := S.row(4)
-		S.expand(row)
-		grid.add_child(row)
+		tile_button.add_child(row)
+		row.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 		if not shell.tiny:
 			var texture := AtlasTexture.new()
 			texture.atlas = board._texture("buildings/"+kind)
@@ -445,8 +469,10 @@ func _preview(box: Control, data: Dictionary) -> void:
 		var group := S.col(0)
 		S.expand(group)
 		row.add_child(group)
-		label(group,str(def.name),M.TEXT,_font()-1,M.POPPINS_MEDIUM,true)
+		clip(label(group,str(def.name),M.TEXT,_font()-1,M.POPPINS_MEDIUM))
 		label(group,"Niveau %d" % entry[2],SOFT,_font()-2)
+		for child in tile_button.find_children("*","Control",true,false):
+			child.mouse_filter = MOUSE_FILTER_IGNORE
 	label(box,"Les bâtiments gardent leur niveau. Le personnel et les stocks restent au vendeur.",SOFT,_font()-1,M.POPPINS,true)
 	# Conserver le nom complet et les deux effets même sur une fiche étroite.
 	var details := PackedStringArray([str(data.title), str(data.specialty)])
@@ -549,7 +575,6 @@ func _form(box: Control) -> void:
 		_capacity(box,not split)
 	else:
 		_line(box,"Offre minimale",Money.amount(int(_q.minimum)))
-		_line(box,"Droit d’expansion",Money.amount(int(_q.duty)))
 	_total = _line(box,"Gain au prix de départ" if selling else "Total à réserver","—",true)
 	_left = _line(box,"Solde restant","—") if not selling and not split else null
 	_warning = label(box,"",GOLD,0,M.POPPINS_MEDIUM,true)
@@ -566,7 +591,7 @@ func _form(box: Control) -> void:
 			_line(box,"Offres reçues",str(int(_sale.count)))
 	_amount.text_changed.connect(_validate)
 	_validate(draft)
-	var note := "Le lot sera immobilisé. Retrait possible avant la première offre." if selling else "L’offre et le droit sont bloqués jusqu’à la clôture ou une surenchère."
+	var note := "Le lot sera immobilisé. Retrait possible avant la première offre." if selling else "Seule ta mise est bloquée jusqu’à la clôture ou une surenchère."
 	if not selling and _sale.seen:
 		note = "Offre dépassée · montant intégral remboursé. " + note
 	label(box,note,SOFT,_font()-1,M.POPPINS,true)
@@ -574,7 +599,8 @@ func _form(box: Control) -> void:
 
 func _receipt(box: Control, settled: bool) -> void:
 	var receipt: Dictionary = st.society.parcel_offers[_sale.id]
-	_line(box,"Droit d’expansion",Money.amount(int(receipt.duty)))
+	if settled and int(receipt.get("duty", 0)) > 0:
+		_line(box,"Supplément historique", Money.amount(int(receipt.duty)))
 	_line(box,"Total payé" if settled else "Total réservé",Money.amount(int(receipt.total)),true)
 
 
@@ -595,18 +621,17 @@ func _staff_text() -> String:
 func _validate(t: String) -> void:
 	draft = t
 	var amount := Rules.amount(t)
-	var duty := int(_q.get("duty",0))
-	var valid := amount > 0 and amount <= Rules.MAX_CENTS - duty
+	var valid := amount > 0 and amount <= Rules.MAX_CENTS
 	var reason := ""
 	if not valid:
 		reason = "Montant positif, deux décimales au plus."
 	elif amount < int(_q.get("minimum",1)):
 		reason = "Offre inférieure au minimum."
-	elif is_instance_valid(_left) and amount + duty > st.cash():
+	elif is_instance_valid(_left) and amount > st.cash():
 		reason = "Solde insuffisant."
-	_total.text = Money.amount(amount+duty) if valid else "—"
+	_total.text = Money.amount(amount) if valid else "—"
 	if is_instance_valid(_left):
-		_left.text = Money.amount(st.cash()-amount-duty) if valid else "—"
+		_left.text = Money.amount(st.cash()-amount) if valid else "—"
 	_warning.text = reason
 	_warning.visible = reason != ""
 	_submit.disabled = busy or reason != ""
@@ -627,8 +652,8 @@ func _confirm() -> void:
 		content += "Le personnel restera disponible même sans vente. Le stock reste dans ton entreprise. Le lot sera immobilisé. Retrait impossible dès la première offre."
 		_popup("Publier l’annonce ?",content,"Publier",_send.bind(kind,payload))
 	else:
-		var total := cents + int(_q.duty)
-		content += "Ton offre · %s\nDroit d’expansion · %s\nTotal réservé · %s ducats\nSolde disponible après offre · %s\nTon offre t’engage. Une surenchère libère tes fonds." % [Money.amount(cents),Money.amount(int(_q.duty)),Money.amount(total),Money.amount(st.cash()-total)]
+		var total := cents
+		content += "Ton offre · %s\nTotal réservé · %s ducats\nSolde disponible après offre · %s\nTon offre t’engage. Une surenchère libère tes fonds." % [Money.amount(cents),Money.amount(total),Money.amount(st.cash()-total)]
 		_popup("Confirmer ton offre ?",content,"Confirmer mon offre",_send.bind("BidParcelSale",Rules.bid_payload(_sale,_q,cents)))
 
 
@@ -641,7 +666,7 @@ func rules() -> void:
 	if rs == null:
 		return
 	var cfg := rs.atelier
-	_popup("Règles des enchères","Le vendeur fixe le prix de départ. La vente dure %d h réelles. Sans offre, la parcelle redevient disponible.\n\nPour dépasser une offre, ajoute au moins %s %% ou le minimum régional si celui-ci est supérieur. Une surenchère dans les %d dernières minutes ajoute autant de minutes, jusqu’à %d h supplémentaires.\n\nLe vendeur reçoit ton offre. Ton droit d’expansion est réservé en plus. Si tu es dépassé, tout est remboursé. Un changement de rang d’achat ou de droit à la clôture annule la vente.\n\nLes bâtiments gardent leur niveau. Ni le personnel ni le stock ne changent de propriétaire." % [cfg.bid_hours,Money.amount(int(cfg.bid_increment_bps),true),cfg.bid_extension_minutes,cfg.bid_max_extension_hours])
+	_popup("Règles des enchères","Le vendeur fixe le prix de départ. La vente dure %d h réelles. Sans offre, la parcelle redevient disponible.\n\nPour dépasser une offre, ajoute au moins %s %% ou le minimum régional si celui-ci est supérieur. Une surenchère dans les %d dernières minutes ajoute autant de minutes, jusqu’à %d h supplémentaires.\n\nLe prix est commun à tous les joueurs. Seule la mise est réservée. Si tu es dépassé, elle est remboursée. Le vendeur reçoit le montant de la mise gagnante.\n\nLes bâtiments gardent leur niveau. Ni le personnel ni le stock ne changent de propriétaire." % [cfg.bid_hours,Money.amount(int(cfg.bid_increment_bps),true),cfg.bid_extension_minutes,cfg.bid_max_extension_hours])
 
 
 func _popup(title: String, text: String, action := "", cb := Callable()) -> void:
@@ -674,7 +699,7 @@ func _popup(title: String, text: String, action := "", cb := Callable()) -> void
 func _layout_dialog() -> void:
 	var card: Control = _dialog.get_child(1)
 	var area := UiTheme.available_rect(overlay.size)
-	card.scale = overlay.size / UiTheme.window_size() / D
+	card.scale = overlay.size / UiTheme.layout_size() / D
 	card.size = (area.size / card.scale - Vector2.ONE*10*D).min(Vector2(446,315)*D)
 	card.position = area.get_center()-card.size*card.scale*.5
 

@@ -33,7 +33,10 @@ func geometry(f: Control) -> void:
 	if not UiTheme.phone_layout():
 		var win := Vector2(get_tree().root.size)
 		var physical := get_viewport().get_final_transform() * actual
-		check(physical.position.distance_to(win * 0.15) <= 2 and physical.size.distance_to(win * 0.7) <= 2, "70 % du viewport physique")
+		if UiTheme.narrow_layout():
+			check(physical.position.distance_to(Vector2(8,8)) <= 2 and physical.size.distance_to(win - Vector2(16,16)) <= 2, "marges de la fenêtre étroite")
+		else:
+			check(physical.position.distance_to(win * 0.15) <= 2 and physical.size.distance_to(win * 0.7) <= 2, "70 % du viewport physique")
 	check(actual.position.distance_to(want.position) < 3 and actual.size.distance_to(want.size) < 3, "Dimensions et centrage " + str(actual) + " / " + str(want))
 
 

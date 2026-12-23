@@ -38,7 +38,12 @@ static func is_done(check: String, state: GameState, flags: Dictionary, selected
 					return true
 			return false
 		"sold":
-			return int(state.society.get("sales_total", 0)) > 0 or state.player_listing_count() > 0
+			if state.society.get("product_published", false):
+				return true
+			for listing: Dictionary in state.listings:
+				if listing.get("kind") == "product" and listing.get("seller") == "player":
+					return true
+			return false
 		"level2":
 			for b in state.buildings:
 				if int((b as Dictionary)["level"]) >= 2:

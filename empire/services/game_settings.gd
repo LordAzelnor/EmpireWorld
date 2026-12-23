@@ -71,4 +71,5 @@ func effective_ui_scale() -> float:
 
 
 func apply_ui_scale(window: Window) -> void:
+	UiTheme.desktop_preference = float(get_value("ui_scale"))
 	window.content_scale_factor = effective_ui_scale()

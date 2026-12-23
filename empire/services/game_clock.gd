@@ -5,7 +5,7 @@ extends Node
 
 signal tick_changed(tick: int)
 
-var time_scale: float = 24.0
+var time_scale: float = 1.0
 var tick_game_hours: int = 1
 var world_epoch_unix: float = 0.0
 var tick: int = 0

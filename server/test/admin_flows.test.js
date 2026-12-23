@@ -127,7 +127,8 @@ test('EW-056 • droits et monde persistant',async t=>{
   await t.test('A24 · brouillons indépendants',async()=>{
     await o.post('draft',{category:'production',item:bread,value:change,version:0});
     const v={...base,inputs:[],hours:2,qty:100};
-    const p=await simulate(100,0,v);assert.notEqual(p.cycle,(await simulate(120)).cycle);
+    const p=await simulate(100,0,v),live=await simulate(120);
+    assert.equal(p.cycle,live.cycle);assert.notEqual(p.duration,live.duration);
     const list=await o.get('data/production');assert.equal(list.records.length,0);assert.equal(list.drafts[0].value.inputs[0].qty,90);
     const draft={category:'production',item:bread,version:0};
     let changed=list.drafts[0].changed;

@@ -8,7 +8,7 @@ Environnement persistant servant de « production de test » : mêmes composants
 | Nom de domaine | `empworld.fun`, enregistré chez Infomaniak ; DNS géré par Cloudflare (le CNAME `staging` est créé par le tunnel) |
 | Hébergement | **Portable Ubuntu** (depuis le 23/12/2026, administré en SSH par clé, réseau local ou Tailscale) : `cloudflared` (tunnel sortant) → Caddy `empire-web` `127.0.0.1:8080` → passerelle Node `127.0.0.1:18081` → serveur Godot `127.0.0.1:47001`. Aucun port entrant pour le jeu. L’ancienne machine, **PC IDF**, est arrêtée et verrouillée. |
 | Base | PostgreSQL 18 **local** (`empire-postgresql.service`), base `empire_staging`, socket Unix `/run/empire-postgresql`, port 55453, sans accès réseau ni mot de passe (identité du compte système). L’ancienne base Neon est abandonnée depuis le 20/12/2026 : ses données sont **périmées**, ne pas s’y reconnecter. |
-| Monde | `WORLD_CODE=staging`, graine 2026, `TICK_MS=150000` (fixé à la création du monde) |
+| Monde | `WORLD_CODE=staging`, graine 2026. Vérifier `worlds.tick_ms` sur la cible. EW-066 requiert `TICK_MS=3600000` après [migration de l’horloge](HORLOGE_EW066.md). |
 | Client | `empire/data/online.json` pointe sur le staging ; `--server` / `EMPIRE_SERVER` pour viser une autre pile |
 
 ## Services sur le portable
@@ -23,7 +23,7 @@ Environnement persistant servant de « production de test » : mêmes composants
 | `empire-staging-update.timer` | Mise à jour depuis `main`, toutes les deux minutes |
 | `empire-sauvegarde.timer` | Sauvegarde chiffrée, toutes les heures |
 
-Tous démarrent avec la machine. Contrôle : `systemctl status empire-gateway` et `https://staging.empworld.fun/healthz`. Le tick doit valoir `(heure actuelle en ms − worlds.epoch_ms) / worlds.tick_ms`, arrondi à l’entier inférieur : **`"ok":true` ne prouve pas à lui seul que le monde avance.**
+Tous démarrent avec la machine. Contrôle : `systemctl status empire-gateway` et `https://staging.empworld.fun/healthz`. Le tick doit valoir `(heure actuelle en ms − worlds.epoch_ms) / worlds.tick_ms` (`clock_epoch_ms` à la place de `epoch_ms` depuis EW-066), arrondi à l’entier inférieur : **`"ok":true` ne prouve pas à lui seul que le monde avance.**
 
 ## Sauvegardes
 

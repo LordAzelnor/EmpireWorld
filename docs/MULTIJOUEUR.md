@@ -50,7 +50,7 @@ godot --path . -- --server http://127.0.0.1:8080 --user bruno --password motdepa
 - `--register` crée le compte (à la première fois) ; sans lui, c'est une connexion. Sans `--user/--password`, la session gardée est reprise, sinon l'écran de connexion s'affiche (pseudo + mot de passe, « Se connecter » / « Créer le compte »). Après une première connexion, `godot --path .` suffit (adresse par défaut : `online.json`).
 - `--server URL` peut être remplacé par la variable d'environnement `EMPIRE_SERVER` ; `--solo` lance le mode local de développement. Les outils de test et de capture (`run_ui_tests`, `screenshot`, `tut_tour`) forcent `online_default=false` pour rester hors ligne.
 - Deux développeurs : l'un lance les étapes 1 à 4, l'autre met l'adresse de la machine dans `--server` (ou chacun a sa pile locale). Pour repartir de zéro : supprimer `server/.data/pg`.
-- Pour voir la production et les ventes en quelques secondes : `TICK_MS=3000` dans `.env` (un tick = 1 h de jeu ; 150000 ms en réel). **Fixé à la création du monde** ; changer ensuite nécessite un monde neuf.
+- EW-066 utilise `TICK_MS=3600000`. Les mondes existants requièrent une [bascule contrôlée](HORLOGE_EW066.md). Les horloges accélérées sont réservées aux tests isolés.
 
 Parcours graphique complet à deux comptes (captures dans `$OUT`) : `server/scripts/ui-journey.sh` (voir l'en-tête du script ; `xvfb-run` requis).
 
