@@ -6,30 +6,53 @@ Environnement persistant servant de « production de test » : mêmes composants
 |---|---|
 | Adresse du jeu | `https://staging.empworld.fun` (HTTPS) · `wss://staging.empworld.fun/v1/live` (WSS) |
 | Nom de domaine | `empworld.fun`, enregistré chez Infomaniak ; DNS géré par Cloudflare (le CNAME `staging` est créé par le tunnel) |
-| Hébergement | **PC IDF** (machine Linux physique à Paris, administrée via Tailscale) : `cloudflared` (tunnel sortant) → passerelle Node `127.0.0.1:8080` → serveur Godot `127.0.0.1:47001`. Aucun port entrant. Variante avec VPS public (Caddy) décrite plus bas, non utilisée. |
-| Base | Neon, projet `empire-world-staging` (AWS Frankfurt, PostgreSQL 17), base **dédiée** `empire_staging` (jamais celle de la production réelle). **Créée.** Offre gratuite : la mise en veille après inactivité (~5 min) ne peut pas être désactivée (réservé aux offres payantes) ; la première requête après une veille attend le réveil du calcul (quelques secondes au plus). Le monde reprend normalement, le serveur rattrape les ticks manqués. |
+| Hébergement | **Portable Ubuntu** (depuis le 23/12/2026, administré en SSH par clé, réseau local ou Tailscale) : `cloudflared` (tunnel sortant) → Caddy `empire-web` `127.0.0.1:8080` → passerelle Node `127.0.0.1:18081` → serveur Godot `127.0.0.1:47001`. Aucun port entrant pour le jeu. L’ancienne machine, **PC IDF**, est arrêtée et verrouillée. |
+| Base | PostgreSQL 18 **local** (`empire-postgresql.service`), base `empire_staging`, socket Unix `/run/empire-postgresql`, port 55453, sans accès réseau ni mot de passe (identité du compte système). L’ancienne base Neon est abandonnée depuis le 20/12/2026 : ses données sont **périmées**, ne pas s’y reconnecter. |
 | Monde | `WORLD_CODE=staging`, graine 2026, `TICK_MS=150000` (fixé à la création du monde) |
 | Client | `empire/data/online.json` pointe sur le staging ; `--server` / `EMPIRE_SERVER` pour viser une autre pile |
 
-## État (29/11) : en ligne
-`https://staging.empworld.fun/healthz` répond `{"ok":true,…,"godot":true}` ; `/v1/market` renvoie les annonces de la base Neon. À confirmer : WSS entre deux clients, redémarrage de PC IDF (BIOS « Power On après coupure »), mobile.
+## Services sur le portable
 
-## Mise en place (une fois)
-1. **Neon** : fait. Les deux URL (*pooled* `DATABASE_URL`, *direct* `DIRECT_URL`) sont dans `server/deploy/staging/.secrets.env` (ignoré par git).
-2. **VPS** : créer le serveur, noter l'IP. **Cloudflare** : A `staging` → IP (nuage orange accepté ; sinon « DNS seul »).
-3. Sur le VPS, en root :
-   ```bash
-   source .secrets.env          # exporte DATABASE_URL et DIRECT_URL (à copier sur le VPS, ne pas committer)
-   REPO_URL=<adresse git du dépôt> bash server/deploy/staging/provision.sh
-   ```
-   Le script installe Node, Godot, Caddy, crée l'utilisateur `empire`, écrit `/etc/empire-world/gateway.env` (chmod 600), active les deux services et le pare-feu (22/80/443).
-4. **Contrôle** : `bash server/deploy/staging/check.sh https://staging.empworld.fun` → `STAGING OK`.
-5. **Client** : `godot --path .` ouvre l'écran de connexion sur le staging ; créer deux comptes (PC + mobile).
+| Service | Rôle |
+|---|---|
+| `empire-postgresql` | Base du jeu |
+| `empire-godot` | Monde |
+| `empire-gateway` | Passerelle Node, réglée par `/etc/empire-world/gateway.env` |
+| `empire-web` | Client Web et relais local (Caddy) |
+| `cloudflared` | Tunnel public |
+| `empire-staging-update.timer` | Mise à jour depuis `main`, toutes les deux minutes |
+| `empire-sauvegarde.timer` | Sauvegarde chiffrée, toutes les heures |
+
+Tous démarrent avec la machine. Contrôle : `systemctl status empire-gateway` et `https://staging.empworld.fun/healthz`. Le tick doit valoir `(heure actuelle en ms − worlds.epoch_ms) / worlds.tick_ms`, arrondi à l’entier inférieur : **`"ok":true` ne prouve pas à lui seul que le monde avance.**
+
+## Sauvegardes
+
+- **Portable** : `install-sauvegarde.sh` installe une sauvegarde horaire dans `/var/backups/empire-world/auto`. Chaque fichier contient la base et la configuration, secrets compris, chiffrées avec un certificat public.
+- **PC Windows** : `recupere-sauvegardes.ps1`, lancé par une tâche planifiée toutes les trois heures, copie et vérifie ces fichiers. Il attend `cle-privee.pem` et `serveur.txt` dans `%USERPROFILE%\.empire-world-sauvegardes`.
+- **Conservation** : tout pendant 48 heures, puis une par jour pendant 30 jours. Le PC garde toujours au moins les 48 plus récentes.
+- **La clé privée n’est ni sur le portable ni dans le dépôt.** En garder une copie hors du PC : sans elle, aucune sauvegarde n’est lisible.
+- **Sauvegarde immédiate**, par exemple avant une migration : `sudo systemctl start empire-sauvegarde`.
+
+Pour restaurer (le jeu revient à l’état de la sauvegarde) :
+1. Sur le PC : `recupere-sauvegardes.ps1 -Ouvrir <fichier>`, puis copier `base.dump` sur le portable.
+2. Sur le portable : `sudo bash restaure-sauvegarde.sh base.dump`. La base remplacée est renommée, pas effacée.
+3. Supprimer les copies en clair sur les deux machines.
+
+## Changer de machine
+
+Scripts utilisés le 23/12/2026, dans `server/deploy/staging/` :
+1. `prepare-laptop.sh` : veille, SSH, pare-feu, Tailscale.
+2. `export-pc-idf.sh` sur l’ancienne machine, puis `install-laptop.sh` sur la nouvelle : essai local, sans tunnel ni e-mails.
+3. `bascule-pc-idf.sh` puis `bascule-portable.sh` : arrêt, sauvegarde finale, contrôle et ouverture du tunnel.
+
+Pour un nouveau déménagement, remplacer d’abord le certificat de `export-pc-idf.sh` : sa clé privée était propre à cette bascule. **Ne jamais laisser deux serveurs actifs sur le même monde.**
+
+Retour vers PC IDF : `bascule-portable.sh --arret` sur le portable, restaurer sur PC IDF la base ainsi sauvegardée, puis `bascule-pc-idf.sh --retour`. Sans cette restauration, tout ce qui a été joué depuis la bascule est perdu.
 
 ## Variante : machine non exposée (Tailscale, box) — Cloudflare Tunnel
 Sans port public, `provision.sh` accepte `TUNNEL_TOKEN='…'` : il installe `cloudflared` (connexion sortante vers Cloudflare) au lieu de Caddy ; le pare-feu ne garde que SSH. Dans Cloudflare : Zero Trust › Networks › Tunnels › créer un tunnel « empire-staging » (type Cloudflared), copier le jeton, puis ajouter un *Public hostname* `staging.empworld.fun` → service `HTTP` `localhost:8080` (le CNAME DNS est créé tout seul). WSS passe par le tunnel (ping du jeu toutes les 25 s < délai d'inactivité de 100 s).
 
-## Déployer depuis PC SELM (sans se connecter à la main à PC IDF)
+## Déployer à distance par le compte `deploy` (PC IDF, inactif sur le portable)
 Principe : SSH par clé via Tailscale vers un utilisateur `deploy` qui n'a le droit de lancer **qu'une seule commande** en root (`/usr/local/sbin/empire-deploy` : pull, `npm ci`, redémarrage des services, contrôle). Ce script est hors du dépôt : un `git pull` ne peut pas le modifier.
 1. **PC SELM** (PowerShell, une fois) : `ssh-keygen -t ed25519 -C "PC-SELM"` puis afficher la clé publique : `type $env:USERPROFILE\.ssh\id_ed25519.pub`.
 2. **PC IDF** (une fois, en root, par SSH ou Codex) : `sudo bash /opt/empire-world/server/deploy/staging/setup-remote-deploy.sh 'ssh-ed25519 AAAA… PC-SELM'` (la clé **publique** seulement).
@@ -38,10 +61,10 @@ Sécurité : jamais de mot de passe SSH, pas de commande libre à distance, la c
 
 ## Mises à jour
 
-Sur PC IDF, le minuteur `empire-staging-update.timer` vérifie `origin/main` toutes les deux minutes.
+Sur le portable, le minuteur `empire-staging-update.timer` vérifie `origin/main` toutes les deux minutes.
 Une fusion déclenche l’export Firefox et la mise à jour du serveur. L’export est préparé dans un répertoire temporaire, puis publié sous `/jeu/<commit>/` après vérification du serveur. Actualiser un onglet ou ouvrir un ancien favori charge la version en service. Les fichiers des versions précédentes restent accessibles aux parties déjà ouvertes. Une branche de travail peut ainsi être testée avant sa fusion.
 
-Pour installer ou actualiser le minuteur, lancer en root `bash server/deploy/staging/setup-auto-update.sh /chemin/web_nothreads_release.zip` depuis une copie relue du dépôt. Utiliser le template Web de la version de Godot installée. L’argument est facultatif si le compte `empire` possède déjà le template. La publication Firefox utilise le service `empire-web` et son Caddyfile sur PC IDF.
+Pour installer ou actualiser le minuteur, lancer en root `bash server/deploy/staging/setup-auto-update.sh /chemin/web_nothreads_release.zip` depuis une copie relue du dépôt. Utiliser le template Web de la version de Godot installée. L’argument est facultatif si le compte `empire` possède déjà le template. La publication Firefox utilise le service `empire-web` et son Caddyfile sur le portable.
 
 Consulter le prochain passage avec `systemctl list-timers empire-staging-update.timer` et le résultat avec `journalctl -u empire-staging-update.service -n 50`. Une mise à jour en échec est retentée au passage suivant. Pour suspendre les passages automatiques, utiliser `systemctl disable --now empire-staging-update.timer`.
 
