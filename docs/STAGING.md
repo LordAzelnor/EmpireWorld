@@ -23,7 +23,7 @@ Environnement persistant servant de « production de test » : mêmes composants
 | `empire-staging-update.timer` | Mise à jour depuis `main`, toutes les deux minutes |
 | `empire-sauvegarde.timer` | Sauvegarde chiffrée, toutes les heures |
 
-Tous démarrent avec la machine. Contrôle : `systemctl status empire-gateway` et `https://staging.empworld.fun/healthz`. Le tick doit valoir `(heure actuelle en ms − worlds.epoch_ms) / worlds.tick_ms`, arrondi à l’entier inférieur : **`"ok":true` ne prouve pas à lui seul que le monde avance.**
+Tous démarrent avec la machine. Contrôle : `systemctl status empire-gateway` et `https://staging.empworld.fun/healthz`. Le tick doit valoir `(heure actuelle en ms − worlds.epoch_ms) / worlds.tick_ms` (`clock_epoch_ms` à la place de `epoch_ms` depuis EW-066), arrondi à l’entier inférieur : **`"ok":true` ne prouve pas à lui seul que le monde avance.**
 
 ## Sauvegardes
 
