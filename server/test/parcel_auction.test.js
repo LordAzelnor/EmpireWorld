@@ -103,7 +103,11 @@ test('enchères · publications, conflits, séquestres, transferts croisés hors
   assert.deepEqual(await state(),titles);
   await rawQuery(db.url,'DROP TRIGGER reject_sale ON events');
   await svc.world.catchUp();
+  // Les ventes viennent d'être relues en base : le monde doit continuer d'avancer après leur clôture.
+  svc.world.epochMs -= 3*svc.world.tickMs;
   await svc.world.catchUp();
+  assert.equal(svc.world.tick,svc.world.currentTick());
+  assert.deepEqual((await rawQuery(db.url,"SELECT extra->'society'->'parcel_sales' AS s FROM holdings WHERE extra->'society'->'parcel_sales' <> '{}'")),[]);
   for (const [x,pid,index,paid] of [[a,q,0,50500],[b,p,1,50000]]) {
     await x.sync();
     assert.equal(x.cash,before[index]+paid);

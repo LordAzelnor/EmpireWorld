@@ -43,6 +43,8 @@ func _initialize() -> void:
 	transfer()
 	f = Fixture.new(rs,world,journal)
 	tied()
+	f = Fixture.new(rs,world,journal)
+	reloaded()
 	if journal != null:
 		journal.close()
 	print("EW058 · %d vérifications · %d échecs" % [checks,failures])
@@ -228,3 +230,36 @@ func tied() -> void:
 	var batch := f.expire(570)
 	check(f.st(2).owners.has(570) and f.st(1).owners.has(1) and f.st(2).auction_reserve()==0,"ordre par identité et nouveau rang")
 	check(batch.events.filter(func(e):return e.type=="ParcelAuctionNotice" and e.holding_id==2).size()==2,"une notification par résultat")
+
+
+# Même aller-retour JSON que la passerelle au redémarrage : les entiers reviennent en flottants.
+func restart() -> void:
+	for hid in [1,2,3]:
+		var rows: Dictionary = JSON.parse_string(JSON.stringify(HoldingCodec.to_rows(hid,f.st(hid))))
+		check(f.host.load_holding(rows).is_empty(),"relecture de la société %d" % hid)
+
+
+func sale_events(batch: Dictionary) -> int:
+	return batch.events.filter(func(e: Dictionary) -> bool: return e.type == "ParcelSalesChanged").size()
+
+
+# Une vente relue après redémarrage doit quitter le catalogue à sa clôture, sinon elle est
+# close de nouveau à chaque heure et la passerelle refuse toute avance du monde.
+func reloaded() -> void:
+	f.give(1,570,5,1)
+	f.give(1,571,5,1)
+	check(f.publish(1,570).accepted and f.publish(1,571).accepted and f.bid(2,571).accepted,"ventes avant redémarrage")
+	restart()
+	var closed := f.sale(570).duplicate(true)
+	check(sale_events(f.expire(570)) == 2,"une seule clôture par vente")
+	check(f.st(1).society.parcel_sales.is_empty(),"ventes closes retirées du catalogue")
+	check(f.st(1).society.sale_history[closed.id].status == "unsold" and f.st(1).owners.has(570),"invendu rendu au vendeur")
+	check(f.st(2).owners.has(571) and not f.st(1).owners.has(571),"lot vendu transféré")
+	# Monde déjà bloqué par l'ancienne version : la vente close traîne encore au catalogue.
+	var history: Dictionary = f.st(1).society.sale_history[closed.id]
+	f.st(1).society.parcel_sales["570"] = history.duplicate(true)
+	restart()
+	var batch := f.host.advance_to(f.host.tick+2)
+	f.host.confirm(batch.token)
+	check(sale_events(batch) == 0 and f.st(1).society.parcel_sales.is_empty(),"reste de vente close retiré sans nouvelle clôture")
+	check(int(f.st(1).society.sale_history[closed.id].version) == int(history.version),"historique conservé")
