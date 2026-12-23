@@ -32,6 +32,24 @@ test('EW-066 · rebase uniquement les promesses relatives et signale les échéa
   assert.deepEqual(report.blockers,[{holding:13,ref:'contrat 11'}]);
 });
 
+test('EW-066 · une production sans limite prend la nouvelle cadence, une quantité épuisée bloque', () => {
+  const clock = { tick:10, old, partial:old/2, phase:HOUR/2, shift:0 };
+  const convert = queue => {
+    const line = { running:true, queue };
+    const report = { dated:0, orders:0, unlimited:0, auctions:0, blockers:[] };
+    reanchorHolding({ id:2, founded:true, extra:{ tick:10, buildings:[{ id:1, lines:[line] }] } },clock,[],report);
+    return { line, report };
+  };
+  const endless = convert([{ left:-1, made:2613 }]);
+  assert.deepEqual(endless.line,{ running:true, queue:[{ left:-1, made:2613 }] });
+  assert.deepEqual([endless.report.unlimited,endless.report.orders,endless.report.blockers],[1,0,[]]);
+  const mixed = convert([{ left:4 },{ left:-1 }]);
+  assert.equal(mixed.line.queue[0].legacy_tick_ms,old);
+  assert.equal(mixed.line.legacy_elapsed_ms,old/2);
+  assert.ok(!('legacy_tick_ms' in mixed.line.queue[1]));
+  for (const left of [0,-2,1.5]) assert.deepEqual(convert([{ left }]).report.blockers,[{ holding:2, ref:'b1:l0' }]);
+});
+
 test('EW-066 · coupure PostgreSQL, simulation, panne, reprise, échéance réelle sans client et redémarrage', async t => {
   const db = await startDb();
   const pool = createPool(db.url,2);

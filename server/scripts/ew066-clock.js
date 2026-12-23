@@ -39,11 +39,17 @@ export function reanchorHolding(holding, clock, listings, report) {
     work(b, 'b' + b.id);
     for (const [index, line] of (b.lines || []).entries()) {
       for (const order of line.queue || []) {
+        // Ancienne production sans limite : aucun terme promis. Lui donner la
+        // cadence historique la laisserait produire 24 fois trop vite sans fin.
+        if (order.left === -1) {
+          report.unlimited++;
+          continue;
+        }
         if (!Number.isInteger(order.left) || order.left <= 0) fail('b' + b.id + ':l' + index);
         order.legacy_tick_ms = old;
         report.orders++;
       }
-      if (line.queue?.length && line.running) line.legacy_elapsed_ms = partial;
+      if (line.queue?.[0]?.legacy_tick_ms && line.running) line.legacy_elapsed_ms = partial;
       if (line.sale?.left) {
         line.sale.legacy_tick_ms = old;
         line.sale.legacy_elapsed_ms = partial;
@@ -96,7 +102,7 @@ export async function migrateClock(pool, { worldId, worldCode, cutoverMs, apply 
     const w = (await db.query('SELECT epoch_ms,clock_epoch_ms,last_tick,tick_ms FROM worlds WHERE id=$1 AND code=$2 FOR UPDATE', [worldId,worldCode])).rows[0];
     if (!w) throw Error('Monde introuvable.');
     const { epoch_ms: epoch, last_tick: tick, tick_ms: old } = w;
-    const report = { worldId, worldCode, cutoverMs, tick, old, applied:false, blockers:[], dated:0, orders:0, auctions:0 };
+    const report = { worldId, worldCode, cutoverMs, tick, old, applied:false, blockers:[], dated:0, orders:0, unlimited:0, auctions:0 };
     if (old === HOUR) return { ...report, alreadyReal:true };
     if (old <= 0 || w.clock_epoch_ms !== null) throw Error('Horloge antérieure inconnue.');
     const partial = cutoverMs - epoch - tick * old;
