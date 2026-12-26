@@ -1,6 +1,6 @@
 import express from 'express';
 import { fileURLToPath } from 'node:url';
-import { audit, can, closeRequests, csrfForRequest, digest, fail, identity, publicActor, roles, session, team } from './access.js';
+import { audit, can, closeRequests, csrfForRequest, digest, fail, identity, keepCookie, publicActor, roles, session, team } from './access.js';
 import { preview, publish } from './operations.js';
 import { readSection, saveDraft, exportCsv, dismissReport } from './queries.js';
 import { HttpError } from '../world.js';
@@ -63,6 +63,7 @@ export function attachAdmin(app,w){
   router.use('/api',async(req,res,next)=>{ req.actor=await session(w.pool,w,req);next(); });
   router.get('/api/me',async(req,res)=>{
     const a=req.actor, now=w.config.accountNow();
+    keepCookie(req,res);
     await closeRequests(w.pool,w);
     const requests=await rows(`SELECT r.id,r.author::text,u.username,r.digest,r.created_at,r.expires_at,
       CASE WHEN r.state='pending' AND expires_at<=$3 THEN 'expired' ELSE r.state END state,r.decision,

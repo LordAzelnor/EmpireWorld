@@ -34,13 +34,19 @@ test('EW-056 • droits et monde persistant',async t=>{
     assert.equal(codes.length,10);
     const clone=new Admin(f,o);await clone.login();
     await denied(clone.request('auth/verify',{code:o.code()}));
-    f.now+=16*60000;await denied(o.request('me'));await renew(o);
+    f.now+=16*60000;assert.equal((await o.request('me')).status,200);await renew(o);
   });
   await t.test('A04 · invitations vérifiées et renouvelées',async()=>{
     const first=await f.invite(o,a,'admin',admin);
     await denied(x.request('auth/login',{username:x.name,invitation:first,password:'motdepasse-test'}));
+    const without=await a.request('auth/login',{username:a.name,password:'motdepasse-test'});
+    assert.equal(without.error,'invitation');
     f.now+=day+1;
-    await denied(a.request('auth/login',{username:a.name,invitation:first,password:'motdepasse-test'}));
+    const late=await a.request('auth/login',{username:a.name,invitation:first,password:'motdepasse-test'});
+    assert.equal(late.status,401);assert.match(late.message,/a expiré/);
+    // Sans le bon mot de passe, rien n'est révélé sur l'invitation.
+    const stranger=await a.request('auth/login',{username:a.name,invitation:first,password:'mauvais-mot'});
+    assert.equal(stranger.error,'credentials');
     await renew(o);
     const next=await f.invite(o,a,'admin',{action:'reissue',...admin});
     assert.notEqual(first,next);
