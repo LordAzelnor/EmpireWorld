@@ -155,7 +155,7 @@ export async function readSection(w,req){
   if(k==='team'){
     requireRight(a,k);
     const members=await sql(`SELECT m.account_id::text id,u.username,(SELECT avatar FROM holdings WHERE account_id=m.account_id AND world_id=$1) avatar,m.status,m.role,m.permissions,m.limits,m.approval,m.last_seen,m.expires_at,m.otp IS NOT NULL enrolled,
-      (SELECT count(*) FROM admin_sessions s WHERE s.account_id=m.account_id AND s.world_id=$1 AND s.expires_at>$2 AND s.last_seen>$2::timestamptz-interval '15 minutes' AND stage='active') sessions
+      (SELECT count(*) FROM admin_sessions s WHERE s.account_id=m.account_id AND s.world_id=$1 AND s.expires_at>$2 AND stage='active') sessions
       FROM admin_members m JOIN accounts u ON u.id=m.account_id WHERE world_id=$1 OR world_id IS NULL ORDER BY m.account_id`,[wid,now]);
     return {members,budgets:await sql('SELECT author::text,currency,spent FROM admin_budgets WHERE day=$1 AND author IN (SELECT account_id FROM admin_members WHERE world_id=$2)',[now.toISOString().slice(0,10),wid])};
   }

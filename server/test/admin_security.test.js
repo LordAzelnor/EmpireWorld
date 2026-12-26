@@ -206,21 +206,29 @@ test('EW-056 · révocations, sessions et secours de la console isolée',async t
     assert.equal((await owner.get('me')).actor.id,owner.id);
     assert.equal((await f.sql("SELECT * FROM admin_log WHERE action='owner.recover'")).length,1);
   });
-  await t.test('A03 · inactivité et échéance absolue malgré les actions autorisées',async()=>{
+  await t.test('A03 · session conservée jusqu’à la déconnexion, échéance glissante et accès provisoire',async()=>{
     await expectStatus(owner.request('me',null,{'x-forwarded-proto':'http'}),403);
     await expectStatus(owner.request('me',null,{origin:'https://autre.test'}),403);
     await expectStatus(owner.request('me',null,{'sec-fetch-site':'cross-site'}),403);
-    f.now+=14*60000;await owner.get('me');
-    f.now+=61000;await expectStatus(owner.request('me'),401);
-    await owner.enroll();
-    for(let i=0;i<5;i++){f.now+=600000;await owner.get('data/players');}
-    f.now+=60000;
+    const day=86400000, start=f.now;
+    f.now+=30*day;
+    const before=owner.cookie;
+    await owner.get('me');
+    assert.ok(before===owner.cookie);
+    // Le cookie est renouvelé avec la même session et les mêmes protections.
+    assert.match(owner.setCookie,/^__Host-ew-admin=[^;]+; Max-Age=34560000; Path=\/;.*HttpOnly; Secure; SameSite=Strict/);
+    f.now+=399*day;await owner.get('data/players');
+    f.now+=399*day;await owner.get('me');
+    // Une session abandonnée finit par s'éteindre.
+    f.now+=401*day;await expectStatus(owner.request('me'),401);
+    f.now=start+1500*day;await owner.enroll();
     const cookie=owner.cookie;
     await expectStatus(owner.request('auth/reauth',{password:'motdepasse-test',code:owner.code()}),403);
     await expectStatus(owner.request('auth/verify',{code:owner.code()}),403);
     await owner.publish('news','fin-session',{name:'Information',channel:'notification',body:'Test de fin de session',scope:'account',account:player.id});
     assert.ok(cookie===owner.cookie);
-    f.now+=540000;await expectStatus(owner.request('me'),401);
+    await owner.post('auth/logout',{});
+    owner.cookie=cookie;await expectStatus(owner.request('me'),401);
     await owner.login();
     await expectStatus(owner.request('data/players'),401);
     f.now+=300000;

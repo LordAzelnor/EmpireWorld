@@ -93,6 +93,13 @@ function timeStep(secret,code,now,previous) {
   return step;
 }
 export const cookie='__Host-ew-admin';
+// La session reste ouverte jusqu'à la déconnexion ou la révocation. 400 jours est le plafond
+// des navigateurs pour un cookie : l'échéance est repoussée à chaque utilisation.
+const DAY=86400000, SESSION=400*DAY;
+export function setCookie(res,token,maxAge) {
+  res.cookie(cookie,token,{secure:true,httpOnly:true,sameSite:'strict',path:'/',maxAge});
+}
+export const keepCookie=(req,res)=>setCookie(res,raw(req),SESSION);
 const raw=req=>(req.headers.cookie||'').split(/;\s*/).find(x=>x.startsWith(cookie+'='))?.slice(cookie.length+1)??'';
 const tokenOf=req=>digest(raw(req));
 const csrfFor=token=>digest('csrf:'+token).toString('base64url');
@@ -102,15 +109,17 @@ const accountColumns='m.*,m.account_id::text id,a.username,(SELECT avatar FROM h
 const accountFrom='admin_members m JOIN accounts a ON a.id=m.account_id JOIN account_emails e ON e.account_id=m.account_id AND e.confirmed';
 export async function session(c,world,req,stage='active',lock=false) {
   const now=world.config.accountNow(), hash=tokenOf(req);
-  const {rows:[a]}=await c.query(`SELECT ${accountColumns},s.stage,s.token,s.secret,s.verified_at,s.csrf,s.credential
+  const {rows:[a]}=await c.query(`SELECT ${accountColumns},s.stage,s.token,s.secret,s.verified_at,s.csrf,s.credential,s.expires_at AS session_until
     FROM ${accountFrom} JOIN admin_sessions s ON m.account_id=s.account_id AND m.revision=s.revision
     WHERE s.token=$1 AND s.world_id=$2 AND (m.world_id IS NULL OR m.world_id=$2) AND s.expires_at>$3
-    AND s.last_seen>$3::timestamptz-interval '15 minutes' AND m.status!='revoked' ${lock?'FOR UPDATE OF m,s':''}`,[hash,world.worldId,now]);
-  // Une session active exige la MFA validée à la connexion, jusqu’à son expiration ou sa révocation.
+    AND m.status!='revoked' ${lock?'FOR UPDATE OF m,s':''}`,[hash,world.worldId,now]);
+  // Une session active exige la MFA validée à la connexion, jusqu’à la déconnexion ou la révocation.
   if(!a||!check(a.password_hash+'|'+a.address,a.credential)|| (stage && a.stage!==stage)||
     (a.stage==='active'&&(a.status!=='active'||!a.verified_at))) invalid();
   if(req.method!=='GET'&&!check(req.headers['x-csrf-token'],a.csrf)) denied();
-  // Le rafraîchissement automatique des notifications ne prolonge pas l'accès.
+  if(a.stage==='active'&&a.session_until-now<SESSION-DAY)
+    await c.query('UPDATE admin_sessions SET expires_at=$2 WHERE token=$1',[hash,new Date(+now+SESSION)]);
+  // La lecture de l'état de la console ne compte pas comme une activité du membre.
   if(!(req.method==='GET' && /^\/api\/me\/?(?:\?|$)/i.test(req.originalUrl))) {
     const touched=await c.query('UPDATE admin_sessions SET last_seen=greatest(last_seen,$2) WHERE token=$1',[hash,now]);
     if(!touched.rowCount)invalid();
@@ -123,7 +132,7 @@ export async function session(c,world,req,stage='active',lock=false) {
 async function rotate(c,world,a,stage,secret=null) {
   const now=world.config.accountNow(), token=random(),csrf=csrfFor(token);
   if(a.token) await c.query('DELETE FROM admin_sessions WHERE token=$1',[a.token]);
-  const expires=new Date(+now+(stage==='active'?3600000:300000));
+  const expires=new Date(+now+(stage==='active'?SESSION:300000));
   await c.query(`INSERT INTO admin_sessions(token,account_id,world_id,revision,csrf,stage,created_at,last_seen,expires_at,verified_at,secret,credential)
     VALUES($1,$2,$3,$4,$5,$6,$7,$7,$8,$9,$10,$11)`,[digest(token),a.id,world.worldId,a.revision,digest(csrf),stage,now,expires,
     stage==='active'?now:null,secret,digest(a.password_hash+'|'+a.address)]);
@@ -143,13 +152,16 @@ export async function identity(world,req,res) {
         [b.username.trim().toLowerCase(),world.worldId]);
       await password(a,b.password);
       req.auditAccount=a.id;
-      await c.query(`DELETE FROM admin_sessions WHERE account_id=$1 AND (expires_at<=$2 OR last_seen<=$2::timestamptz-interval '15 minutes')`,[a.id,now]);
+      await c.query(`DELETE FROM admin_sessions WHERE account_id=$1 AND expires_at<=$2`,[a.id,now]);
       // Si la connexion a été interrompue en cours de récupération, exiger un autre code de secours.
       if(a.status==='active'||(a.status==='enroll'&&!a.invite_hash&&a.recovery.length)){
         if(b.decline)invalid();
         return rotate(c,world,a,'mfa');
       }
-      if(typeof b.invitation!=='string'||!check(inviteData(a.id,a.address,b.invitation),a.invite_hash)||+a.expires_at<=+now) invalid();
+      // Le mot de passe est déjà vérifié : dire ce qui bloque l'activation ne renseigne pas un inconnu.
+      if(+a.expires_at<=+now) fail(401,'invitation','Le code de premier accès a expiré. Il faut en créer un nouveau.');
+      if(typeof b.invitation!=='string'||!b.invitation) fail(401,'invitation','Accès pas encore activé. Saisissez le code de premier accès.');
+      if(!check(inviteData(a.id,a.address,b.invitation),a.invite_hash)) invalid();
       if(b.decline===true){
         if(a.role==='owner') denied();
         await c.query("UPDATE admin_members SET status='revoked',invite_hash=NULL,revision=revision+1 WHERE account_id=$1",[a.id]);
@@ -192,7 +204,7 @@ export async function identity(world,req,res) {
     return {...await rotate(c,world,a,'active'),codes};
   });
   const {token,maxAge,...body}=result;
-  res.cookie(cookie,token||'',{secure:true,httpOnly:true,sameSite:'strict',path:'/',maxAge:maxAge??0});
+  setCookie(res,token||'',maxAge??0);
   res.json(body);
 }
 

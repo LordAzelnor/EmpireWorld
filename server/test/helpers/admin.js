@@ -56,7 +56,7 @@ export class Admin{
         res.setEncoding('utf8');
         res.on('data',c=>content+=c).on('end',()=>{
           const data=res.headers['content-type']?.includes('application/json')?JSON.parse(content):{content};
-          if(res.headers['set-cookie'])this.cookie=res.headers['set-cookie'][0].split(';')[0];
+          if(res.headers['set-cookie']){this.setCookie=res.headers['set-cookie'][0];this.cookie=this.setCookie.split(';')[0];}
           if(data.csrf)this.csrf=data.csrf;
           resolve({...data,status:res.statusCode});
         });
