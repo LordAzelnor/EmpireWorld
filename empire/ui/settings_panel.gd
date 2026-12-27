@@ -411,6 +411,8 @@ func _header() -> Control:
 	var face := S.box(BAR_FILL, BAR_EDGE, 0, _m["bar_x"], _m["bar_y"])
 	face.set_border_width_all(0)
 	face.border_width_bottom = D
+	face.corner_radius_top_left = 9 * D
+	face.corner_radius_top_right = 9 * D
 	bar.add_theme_stylebox_override("panel", face)
 	var row := S.row(_m["bar_gap"])
 	bar.add_child(row)
@@ -449,10 +451,9 @@ func _header() -> Control:
 	else:
 		_cash_label = null
 		_tokens_label = null
-	_close = _glyph_button("x", "Fermer les paramètres")
-	_close.name = "Close"
+	_close = UiTheme.close_button(closed.emit, D, _m["close"])
+	_close.accessibility_name = "Fermer les paramètres"
 	_close.set_meta("tut", "modal_close")
-	_close.pressed.connect(closed.emit)
 	right.add_child(_close)
 	return bar
 

@@ -21,18 +21,23 @@ func _init(caption: String, wallet := false) -> void:
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.dismissed.connect(dismissed.emit)
 	add_child(dim)
-	panel = S.panel(M.INK, M.GOLD_EDGE, 8)
+	panel = S.panel(M.INK, M.GOLD_EDGE)
+	var face := UiTheme.window_frame(D)
+	face.set_content_margin_all(D)
+	panel.add_theme_stylebox_override("panel", face)
 	dim.panel = panel
 	panel.clip_contents = true
 	add_child(panel)
 	var column := S.col(0)
 	panel.add_child(column)
 	var bar := S.panel(M.BAR, Color.TRANSPARENT, 0, 10 if UiTheme.phone_layout() else 16, 5 if UiTheme.phone_layout() else 8)
+	var top := bar.get_theme_stylebox("panel") as StyleBoxFlat
+	top.corner_radius_top_left = 9 * D
+	top.corner_radius_top_right = 9 * D
 	column.add_child(bar)
 	var row := S.row(8)
 	bar.add_child(row)
-	if wallet and not UiTheme.phone_layout():
-		row.add_child(S.picture(UiIcon.atlas_texture(UiIcon.Kind.PERSON), 28))
+	row.add_child(UiTheme.icon_tile("people", D, 17 if UiTheme.phone_layout() else UiTheme.PC.icon))
 	var heading := S.label(caption, 22 if UiTheme.phone_layout() else UiTheme.PC.title, M.TEXT, M.PLAYFAIR)
 	heading.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	S.expand(heading)
@@ -40,12 +45,7 @@ func _init(caption: String, wallet := false) -> void:
 	if wallet:
 		_cash = _pill(row, M.DUCAT)
 		_tokens = _pill(row, M.TOKEN)
-	close = action("", dismissed.emit)
-	close.icon = UiIcon.atlas_texture(UiIcon.Kind.CLOSE)
-	close.expand_icon = true
-	close.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	close.add_theme_constant_override("icon_max_width", 18 * D)
-	close.accessibility_name = "Fermer"
+	close = S.close(dismissed.emit)
 	close.tooltip_text = "Fermer"
 	close.set_meta("tut", "panel_close" if wallet else "modal_close")
 	row.add_child(close)

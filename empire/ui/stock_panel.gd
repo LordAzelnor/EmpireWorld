@@ -163,8 +163,8 @@ func _summary() -> void:
 		var left := .125 if phone else .135
 		var width := .48 if phone else .46
 		curves.size = Vector2(w * left, h)
-		art.position = Vector2.ZERO
-		art.size = Vector2(w * left, h)
+		art.position = Vector2(8 * S.D, h * .06)
+		art.size = Vector2(w * left - 20 * S.D, h * .88)
 		usage.size = Vector2(w * width, usage.get_combined_minimum_size().y)
 		usage.position = Vector2(w * left, (h - usage.size.y) * .5)
 		line.position = Vector2(w * (left + width + .04), h * .19)
@@ -201,6 +201,7 @@ func _tools() -> void:
 	_categories.item_selected.connect(func(i: int) -> void:
 		_category = "" if i == 0 else _categories.get_item_text(i)
 		_draw_rows())
+	UiTheme.dress_options(_categories, (font_px - 1) * S.D)
 	_strip.add_child(_categories)
 	_counter = S.label("", maxi(10, font_px - 1), SOFT)
 	S.expand(_counter)

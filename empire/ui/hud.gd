@@ -43,6 +43,7 @@ var _money_label: Label
 var _energy_label: Label
 var _search_slot: Control
 var _parcels_label: Label
+var _modal_layer := CanvasLayer.new()
 var _modal: Control
 var _tokens_label: Label
 var _back_button: Button
@@ -192,6 +193,8 @@ func set_connection(status: String, pending: int) -> void:
 
 func toast(text: String) -> void:
 	_toast_label.text = text
+	_toast.reset_size()
+	_place_toast()
 	_toast.visible = true
 	_toast.modulate.a = 1.0
 	if _toast_tween != null:
@@ -200,6 +203,17 @@ func toast(text: String) -> void:
 	_toast_tween.tween_interval(1.8)
 	_toast_tween.tween_property(_toast, "modulate:a", 0.0, 0.4)
 	_toast_tween.tween_callback(func() -> void: _toast.visible = false)
+
+
+## Sous le filtre sur la carte ; quand une fenêtre est ouverte, sur la barre du haut (PC) ou en bas (téléphone).
+func _place_toast() -> void:
+	var covered := get_tree().get_nodes_in_group(&"modal_backdrops").any(func(dim: Node) -> bool: return (dim as Control).is_visible_in_tree())
+	var top := UiTheme.safe_rect(get_viewport_rect().size).position.y + UiTheme.sp(6)
+	if covered and UiTheme.phone_layout():   # la fenêtre occupe tout l'écran : en bas, ses onglets restent visibles
+		top = UiTheme.safe_rect(get_viewport_rect().size).end.y - _toast.size.y - UiTheme.sp(8)
+	elif not covered:
+		top = (_parcel_filter.button_bottom() if _parcel_filter.visible else status_bottom() + UiTheme.fs(60, 44)) + UiTheme.fs(10, 6)
+	_toast.position = Vector2(roundf((get_viewport_rect().size.x - _toast.size.x) * 0.5), top)
 
 
 func hide_card() -> void:
@@ -224,6 +238,8 @@ func card_side(id: int, right: bool) -> bool:
 
 func _process(_delta: float) -> void:
 	_card.fit(size, top_inset() - global_position.y, nav_top() - global_position.y, _parcel_filter.header_end() - global_position.x)
+	if _toast.visible:
+		_place_toast()
 
 
 ## Fenêtre modale : choices = Array de [id, texte, Color].
@@ -242,16 +258,20 @@ func show_modal(title: String, text: String, choices: Array) -> void:
 	_modal.add_child(center)
 	var card := PanelContainer.new()
 	dim.panel = card
-	card.add_theme_stylebox_override("panel", UiTheme.panel(UiTheme.NAVY, 30))
+	var frame := UiTheme.window_frame(UiTheme.fs(10, 9) / 10.0)
+	frame.set_content_margin_all(UiTheme.fs(30, 16))
+	card.add_theme_stylebox_override("panel", frame)
 	center.add_child(card)
 	var box := VBoxContainer.new()
-	box.custom_minimum_size = Vector2(620, 0)
-	box.add_theme_constant_override("separation", 18)
+	box.custom_minimum_size = Vector2(UiTheme.fs(620, 300), 0)
+	box.add_theme_constant_override("separation", UiTheme.fs(18, 9))
 	card.add_child(box)
-	var t: Label = UiTheme.label(title, 36, UiTheme.GOLD, 8)
+	var t: Label = UiTheme.window_title(title, UiTheme.fs(36, 20))
+	t.add_theme_color_override("font_color", UiTheme.GOLD)
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(t)
-	var m: Label = UiTheme.label(text, 22, UiTheme.TEXT, 4)
+	var m: Label = UiTheme.label(text, UiTheme.fs(20, 13), UiTheme.TEXT, 0)
+	m.add_theme_font_override("font", ScreenModal.POPPINS_MEDIUM)
 	m.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	m.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(m)
@@ -259,16 +279,16 @@ func show_modal(title: String, text: String, choices: Array) -> void:
 		var id: String = str((c as Array)[0])
 		var b := Button.new()
 		b.text = str((c as Array)[1])
-		b.custom_minimum_size = Vector2(0, 68)
+		b.custom_minimum_size = Vector2(0, UiTheme.fs(60, 40))
 		UiTheme.style_button(b, (c as Array)[2], 22)
-		b.add_theme_font_size_override("font_size", 28)
+		b.add_theme_font_size_override("font_size", UiTheme.fs(22, 14))
 		if id == "close":
 			b.set_meta("tut", "modal_close")
 		b.pressed.connect(func() -> void:
 			hide_modal()
 			modal_choice.emit(id))
 		box.add_child(b)
-	add_child(_modal)
+	_modal_layer.add_child(_modal)
 
 
 func hide_modal() -> void:
@@ -521,23 +541,30 @@ func _apply_nav_badge(id: String) -> void:
 		if badge != null:
 			badge.hide()
 		return
+	var tall := roundi((17.0 if UiTheme.narrow_layout() else 21.0) * get_viewport_rect().size.x / maxf(UiTheme.window_size().x, 1))
 	if badge == null:
-		badge = UiTheme.a_label("", UiTheme.fs(19, 12), Color.WHITE, true)
+		badge = UiTheme.a_label("", roundi(tall * 0.62), Color.WHITE, true)
 		badge.name = "NavBadge"
-		badge.add_theme_stylebox_override("normal", UiTheme.a_box(UiTheme.RED, UiTheme.A_BG, 0, 32, 5))
+		var pill := StyleBoxFlat.new()
+		pill.bg_color = Color("#d9534f")
+		pill.set_corner_radius_all(64)
+		pill.content_margin_left = tall * 0.28
+		pill.content_margin_right = tall * 0.28
+		badge.add_theme_stylebox_override("normal", pill)
 		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		b.add_child(badge)
-		badge.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-		badge.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-		badge.offset_top = -6.0
-		badge.offset_right = 6.0
-	# Conserver le compteur de l’historique à côté du témoin d’état.
-	if company:
-		badge.offset_right = -UiTheme.sp(17) if _company_idle else 6.0
-		badge.offset_left = badge.offset_right
 	badge.text = str(count) if count < 100 else "99+"
 	badge.show()
+	# Pastille entière dans le coin du bouton ; à côté du témoin d'arrêt quand il y en a un.
+	var wide := maxf(tall, badge.get_combined_minimum_size().x)
+	var right := -tall * (1.15 if company and _company_idle else 0.3)
+	badge.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	badge.offset_right = right
+	badge.offset_left = right - wide
+	badge.offset_top = tall * 0.25
+	badge.offset_bottom = badge.offset_top + tall
 
 
 func _resource_button(id: String, caption: String, target: String, content: Control, action: Callable) -> Button:
@@ -631,7 +658,8 @@ func set_nav(items: Array, active: String = "") -> void:
 		for spec in items:
 			var tw: float = UiTheme.bold_font().get_string_size(str((spec as Array)[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, UiTheme.fs(18, 9)).x
 			nav_w = maxf(nav_w, tw + 28.0)
-	if not _parcel_mode:
+	var world_face := not _parcel_mode or not UiTheme.compact_mode()   # sur PC, la parcelle garde la barre du monde
+	if world_face:
 		var safe_width := _nav_width / maxf(px, .001)
 		nav_w = (safe_width - 16) * (.16 if UiTheme.narrow_layout() else .12) * px
 		_nav_row.add_theme_constant_override("separation", 0)
@@ -642,7 +670,7 @@ func set_nav(items: Array, active: String = "") -> void:
 		var id: String = str((spec as Array)[0])
 		var b := Button.new()
 		b.custom_minimum_size = Vector2(nav_w, (53 if UiTheme.narrow_layout() else clampf(UiTheme.window_size().y * 0.082, 64, 84)) * px)
-		if not _parcel_mode:
+		if world_face:
 			b.custom_minimum_size.y = (54 if UiTheme.narrow_layout() else clampf(UiTheme.window_size().y * .085, 56, 90)) * px
 		UiTheme.style_button(b, UiTheme.NAVY_LIGHT)
 		_nav_face(b, id == _base_nav)
@@ -651,10 +679,10 @@ func set_nav(items: Array, active: String = "") -> void:
 		col.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 8)
 		col.offset_bottom -= 6.0
 		col.alignment = BoxContainer.ALIGNMENT_CENTER
-		col.add_theme_constant_override("separation", 2)
+		col.add_theme_constant_override("separation", 2 if col.vertical else roundi(8 * px))
 		col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var icon: Control
-		if _parcel_mode and NAV_ART.has(id):
+		if not world_face and NAV_ART.has(id):
 			var illustration := TextureRect.new()
 			illustration.texture = nav_texture(id)
 			illustration.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -664,13 +692,13 @@ func set_nav(items: Array, active: String = "") -> void:
 			icon = illustration
 		else:
 			var kind: UiIcon.Kind = (spec as Array)[2]
-			if landscape and id in ["p:upgrade", "p:zone", "p:build"]:
+			if id in ["p:upgrade", "p:zone", "p:build"]:
 				kind = UiIcon.Kind.PICKAXE
 			icon = UiIcon.make(kind, UiTheme.sp(18) if landscape else UiTheme.fs(36,22))
-		if not _parcel_mode:
+		if world_face:
 			icon.custom_minimum_size = Vector2.ONE * (19 if UiTheme.narrow_layout() else clampf(UiTheme.window_size().x*.016, 21, 28)) * px
 		icon.name = "NavigationIcon"
-		icon.modulate = ScreenModal.GOLD if not _parcel_mode and id == _base_nav else Color.WHITE
+		icon.modulate = ScreenModal.GOLD if world_face and id == _base_nav else Color.WHITE
 		icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		col.add_child(icon)
 		var name_label: Label = UiTheme.label(str((spec as Array)[1]), UiTheme.fs(18,9), UiTheme.A_ACTION if id == _base_nav else UiTheme.A_TEXT, 4)
@@ -679,7 +707,7 @@ func set_nav(items: Array, active: String = "") -> void:
 		if landscape:
 			name_label.add_theme_font_size_override("font_size", UiTheme.sp(12))
 			name_label.add_theme_constant_override("outline_size", 0)
-		if not _parcel_mode:
+		if world_face:
 			name_label.add_theme_font_override("font", ScreenModal.POPPINS_MEDIUM)
 			name_label.add_theme_font_size_override("font_size", roundi(px * (11 if UiTheme.narrow_layout() else clampf(UiTheme.window_size().x*.0096, 13, 17))))
 			name_label.add_theme_constant_override("outline_size", 0)
@@ -702,7 +730,7 @@ func highlight_nav(id: String = "") -> void:
 		var button: Button = _nav_buttons[key]
 		_nav_face(button, key == active)
 		var icon := button.find_child("NavigationIcon", true, false) as Control
-		if not _parcel_mode and icon:
+		if icon and (not _parcel_mode or not UiTheme.compact_mode()):
 			icon.modulate = ScreenModal.GOLD if key == active else Color.WHITE
 		var caption := button.find_child("Caption", true, false) as Label
 		caption.add_theme_color_override("font_color", UiTheme.A_ACTION if key == active else UiTheme.A_TEXT)
@@ -964,17 +992,31 @@ func _place_server_chip() -> void:
 
 
 func _build_toast() -> void:
+	var layer := CanvasLayer.new()   # au-dessus des fenêtres : la réponse à une action se lit toujours
+	add_child(_modal_layer)
+	_modal_layer.layer = 40
+	layer.name = "ToastLayer"
+	layer.layer = 60
+	add_child(layer)
 	_toast = PanelContainer.new()
-	_toast.add_theme_stylebox_override("panel", UiTheme.panel(UiTheme.NAVY_DARK, 22))
-	_toast_label = UiTheme.label("", 22)
+	_toast.name = "Toast"
+	var face := UiTheme.map_panel(UiTheme.fs(10, 6) / 10.0)
+	face.border_color = Color("#8b7a51")
+	face.content_margin_left = UiTheme.fs(24, 14)
+	face.content_margin_right = UiTheme.fs(24, 14)
+	face.content_margin_top = UiTheme.fs(12, 7)
+	face.content_margin_bottom = UiTheme.fs(12, 7)
+	_toast.add_theme_stylebox_override("panel", face)
+	_toast_label = UiTheme.label("", UiTheme.fs(20, 13))
+	_toast_label.add_theme_font_override("font", ScreenModal.POPPINS_MEDIUM)
+	_toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_toast.add_child(_toast_label)
 	_toast.anchor_left = 0.5
 	_toast.anchor_right = 0.5
 	_toast.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_toast.offset_top = 130.0
 	_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_toast.visible = false
-	add_child(_toast)
+	layer.add_child(_toast)
 
 
 func _build_connection_banner() -> void:
@@ -994,7 +1036,7 @@ func _build_connection_banner() -> void:
 
 ## Même Boutique que le compteur premium du bandeau.
 func _build_shop_tab() -> void:
-	var square := UiTheme.phone_layout() and UiTheme.window_size().aspect() > 1
+	var square := UiTheme.compact_mode()
 	var w: float = UiTheme.sp(68) if square else UiTheme.fs(164, 60)
 	var h: float = w if square else UiTheme.fs(68, 58)
 	_shop_tab = Button.new()

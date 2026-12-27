@@ -99,7 +99,7 @@ func _run() -> void:
 	var panel: CompaniesPanel = game._panel
 	if not UiTheme.narrow_layout():
 		var frame: Control = panel.get_child(1)
-		check(frame.get_global_rect().size.distance_to(panel.size * .70) < 3.0, "taille de la liste à 70 %")
+		check(frame.get_global_rect().size.distance_to(panel.size * UiTheme.WINDOW_SHARE) < 3.0, "taille de la liste à 80 %")
 	check(is_instance_valid(panel) and panel.tab == "companies", "entrée Entreprises depuis le HUD")
 	var id := int(a.state.owners[field_plot])
 	var company := panel._box.get_node("Company%d" % id)
@@ -112,7 +112,7 @@ func _run() -> void:
 	check(panel._cash_label.text == Money.amount(a.state.cash()), "solde de la partie")
 	await snap("entreprises")
 	await press(panel._tabs.employees)
-	check(game._panel == panel and not panel._wallet.visible, "même modale et solde masqué sur Employés")
+	check(game._panel == panel and panel._wallet.visible != UiTheme.narrow_layout(), "même modale, solde affiché sur PC et masqué sur téléphone")
 	await snap("employes")
 	await _employees(panel)
 	await _destinations(id)

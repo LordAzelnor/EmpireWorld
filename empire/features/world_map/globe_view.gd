@@ -332,7 +332,32 @@ func _place_labels() -> void:
 		label.position = Vector2(at.x, at.y) + NUDGE.get(names[i], Vector2.ZERO) - label.size * 0.5
 		if UiTheme.compact_mode():   # téléphone : ni sous le filtre, ni sous le message
 			label.position.y = clampf(label.position.y, _label_top, maxf(_label_top, _hint.position.y - label.size.y - UiTheme.sp(4)))
+		elif _hint.visible and Rect2(label.position, label.size).intersects(_hint.get_rect().grow(6)):
+			label.position.y = _hint.position.y - label.size.y - 6
 		label.light(i == _highlight)
+	_spread_labels()
+
+
+## Deux étiquettes voisines ne se recouvrent pas : la seconde glisse du côté où le recouvrement est le plus faible.
+func _spread_labels() -> void:
+	var gap := UiTheme.sp(3)
+	var placed: Array[Rect2] = []
+	for i in _labels.size():
+		var label := _labels[i]
+		if not label.visible:
+			continue
+		var area := Rect2(label.position, label.size)
+		for other: Rect2 in placed:
+			var over := area.grow(gap).intersection(other)
+			if over.size.x <= 0.0 or over.size.y <= 0.0:
+				continue
+			var away := area.get_center() - other.get_center()
+			if over.size.x < over.size.y:
+				area.position.x += over.size.x * (1.0 if away.x >= 0.0 else -1.0)
+			else:
+				area.position.y += over.size.y * (1.0 if away.y >= 0.0 else -1.0)
+		label.position = area.position
+		placed.append(area)
 
 
 ## `top` : bas du bouton de filtre ; `bottom` : haut de la barre du bas, au-dessus de laquelle se place le message.

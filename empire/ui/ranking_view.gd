@@ -349,7 +349,7 @@ func _draw() -> void:
 			b.accessibility_name = pair[2]
 			b.disabled = int(pair[1]) < 0 or int(pair[1]) > _last_page()
 	if _profile_data.is_empty():
-		right.add_child(V.text("Choisissez une société." if not rows.is_empty() else "Aucun joueur classé.",12,14,M.SOFT))
+		right.add_child(V.text("Choisis une société." if not rows.is_empty() else "Aucun joueur classé.",12,14,M.SOFT))
 	else:
 		_draw_profile()
 	scroll.set_deferred("scroll_vertical",offset)

@@ -96,11 +96,8 @@ func _build_management() -> void:
 	var identity := S.row(7)
 	S.expand(identity)
 	top.add_child(identity)
-	identity.add_child(UiIcon.make(UiIcon.Kind.PIN, 18 * S.D))
-	var serif := FontVariation.new()
-	serif.base_font = ScreenModal.PLAYFAIR
-	serif.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): 650}
-	identity.add_child(S.label("Parcelles", 20 if UiTheme.narrow_layout() else UiTheme.PC.title, ScreenModal.TEXT, serif))
+	identity.add_child(UiTheme.icon_tile("pin", S.D, 17 if UiTheme.narrow_layout() else UiTheme.PC.icon))
+	identity.add_child(S.label("Parcelles", 20 if UiTheme.narrow_layout() else UiTheme.PC.title, ScreenModal.TEXT, ScreenModal.PLAYFAIR))
 	var tabs := S.panel(ScreenModal.CARD, ScreenModal.LINE, 6, 3, 3)
 	tabs.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	top.add_child(tabs)
@@ -118,16 +115,9 @@ func _build_management() -> void:
 	top.add_child(spacer)
 	_wallet = S.row(5)
 	top.add_child(_wallet)
-	_wallet.add_child(S.picture(ScreenModal.DUCAT, 20))
-	_cash_label = S.label("", 14, ScreenModal.GOLD, ScreenModal.POPPINS_SEMI)
-	_wallet.add_child(_cash_label)
-	_wallet.add_child(S.picture(ScreenModal.TOKEN, 16))
-	_token_label = S.label("", 12, ScreenModal.GOLD, ScreenModal.POPPINS_SEMI)
-	_wallet.add_child(_token_label)
-	var close := S.button("×", closed.emit)
-	close.add_theme_font_size_override("font_size", 20 * S.D)
-	close.accessibility_name = "Fermer"
-	S.header_target(close)
+	_cash_label = _coin_chip(ScreenModal.DUCAT)
+	_token_label = _coin_chip(ScreenModal.TOKEN)
+	var close := S.close(closed.emit)
 	close.set_meta("tut", "panel_close")
 	top.add_child(close)
 	_company_scroll = _management_scroll(stack, _body)
@@ -146,6 +136,19 @@ func _build_management() -> void:
 	frame.minimum_size_changed.connect(layout, CONNECT_DEFERRED)
 	layout.call()
 	select_tab("companies")
+
+
+func _coin_chip(texture: Texture2D) -> Label:
+	var chip := S.panel(Color("#1f2c3b"), Color("#425165"), 6, 7, 0)
+	chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_wallet.add_child(chip)
+	var pair := S.row(5)
+	chip.add_child(pair)
+	pair.add_child(S.picture(texture, 17))
+	var value := S.label("0", 12, ScreenModal.TEXT, ScreenModal.POPPINS_MEDIUM)
+	pair.add_child(value)
+	return value
+
 
 func _management_scroll(stack: Node, content: Control) -> ScrollContainer:
 	var sc := S.scroll()
@@ -170,7 +173,7 @@ func select_tab(id: String) -> void:
 			S.skin(_tabs[key], "selected_tab" if key == id else "tab")
 			S.header_target(_tabs[key])
 			(_tabs[key] as Button).set_pressed_no_signal(key == id)
-		_wallet.visible = id == "companies" and not UiTheme.narrow_layout()
+		_wallet.visible = not UiTheme.narrow_layout()
 		_company_scroll.visible = id == "companies"
 		if _staff_scroll != null:
 			_staff_scroll.visible = id == "employees"

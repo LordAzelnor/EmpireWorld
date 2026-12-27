@@ -229,6 +229,8 @@ func _header() -> Control:
 	var face := S.box(M.BAR, M.LINE, 0, _m["bar_x"], _m["bar_y"])
 	face.set_border_width_all(0)
 	face.border_width_bottom = D
+	face.corner_radius_top_left = _m["radius"] * D
+	face.corner_radius_top_right = _m["radius"] * D
 	bar.add_theme_stylebox_override("panel", face)
 	var row := S.row(_m["bar_gap"])
 	bar.add_child(row)
@@ -255,10 +257,9 @@ func _header() -> Control:
 	row.add_child(_spacer())
 	_mark = _mark_button()
 	row.add_child(_mark)
-	_close = _glyph_button("x", "Fermer les notifications")
-	_close.name = "Close"
+	_close = UiTheme.close_button(close_dialog, D, _m["button_h"])
+	_close.accessibility_name = "Fermer les notifications"
 	_close.set_meta("tut", "modal_close")
-	_close.pressed.connect(close_dialog)
 	row.add_child(_close)
 	return bar
 

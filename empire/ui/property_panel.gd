@@ -27,30 +27,19 @@ func _init(energy: bool = false) -> void:
 		var header := _title.get_parent()
 		_attention_filter = _button("À traiter", "secondary")
 		_attention_filter.name = "AttentionFilter"
-		_attention_filter.custom_minimum_size.x = UiTheme.sp(143) if UiTheme.compact_mode() else 220
+		_attention_filter.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_attention_filter.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		_attention_filter.custom_minimum_size.x = UiTheme.sp(130) if UiTheme.compact_mode() else 200
 		_attention_filter.pressed.connect(func() -> void:
 			_only_pending = not _only_pending
 			_render())
 		header.add_child(_attention_filter)
-		header.move_child(_attention_filter,1)
-	var parent := _scroll.get_parent()
-	resized.connect(_fit_layout.bind(parent))
-	_fit_layout(parent)
-	_render()
-
-
-func _fit_layout(outer: Control) -> void:
-	if UiTheme.compact_mode():
-		var window := UiTheme.window_size()
-		# En paysage, garder les rangées entièrement à droite de la languette du tchat.
-		if window.x >= window.y:
-			outer.custom_minimum_size.x = UiTheme.sp(clampf(window.x - 156, 210, 660))
-		else:
-			outer.custom_minimum_size.x = UiTheme.modal_w(900)
-		_scroll.custom_minimum_size.y = UiTheme.sp(clampf(window.y - 190, 88, 215))
+		header.move_child(_attention_filter, header.get_child_count() - 2)
+		body_width = 720
+		min_body = 0 if UiTheme.compact_mode() else 300   # la liste garde sa hauteur quand un groupe s'ouvre
 	else:
-		outer.custom_minimum_size.x = 900
-		_scroll.custom_minimum_size.y = UiTheme.modal_h(520, 215)
+		body_width = 420
+	_render()
 
 
 func _button(caption: String, role: String) -> Button:
@@ -60,7 +49,7 @@ func _button(caption: String, role: String) -> Button:
 	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	button.tooltip_text = caption
-	UiTheme.atlas_button(button, role, UiTheme.tap(), UiTheme.fs(22, 12))
+	UiTheme.atlas_button(button, role, UiTheme.tap(), UiTheme.fs(19, 12))
 	return button
 
 
@@ -153,7 +142,7 @@ func _attention() -> void:
 	if not _only_pending:
 		return
 	if pending.is_empty():
-		_box.add_child(UiTheme.a_label("Aucune ligne à traiter", UiTheme.fs(22,12)))
+		_box.add_child(UiTheme.a_label("Aucune ligne à traiter", UiTheme.fs(19, 13)))
 	for pid in pending:
 		for target: Dictionary in pending[pid]:
 			var button := _button("%s · n° %d\n%s" % [target.place,pid,target.caption], "secondary")
@@ -173,14 +162,15 @@ func _render(y: int = 0) -> void:
 	if is_instance_valid(_attention_filter):
 		_attention_filter.visible = not owners.is_empty()
 	if energy_only:
-		_energy_label = UiTheme.a_label(_energy_text, UiTheme.fs(24, 13))
+		_energy_label = UiTheme.a_label(_energy_text, UiTheme.fs(19, 13))
 		_energy_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_box.add_child(_energy_label)
 	elif owners.is_empty():
-		var empty := UiTheme.a_label("Tu ne possèdes pas encore de parcelle", UiTheme.fs(24, 13))
+		var empty := UiTheme.a_label("Tu ne possèdes pas encore de parcelle", UiTheme.fs(19, 13))
 		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_box.add_child(empty)
 		var find_first := _button("Trouver ma première parcelle", "primary")
+		find_first.alignment = HORIZONTAL_ALIGNMENT_CENTER
 		find_first.pressed.connect(first_requested.emit)
 		_box.add_child(find_first)
 	else:
@@ -201,16 +191,20 @@ func _render(y: int = 0) -> void:
 		continents.sort()
 		for continent: String in continents:
 			var group: Dictionary = _groups[continent]
+			if not _expanded.has(continent):   # un seul groupe : ouvert d'office
+				_expanded[continent] = continents.size() == 1
 			_group_row(continent, continent, group.total)
-			if not _expanded.get(continent, false):
+			if not _expanded[continent]:
 				continue
 			var families: Array = group.families.keys()
 			families.sort()
 			for family: String in families:
 				var key := continent + "/" + family
 				var plots: Array = group.families[family]
+				if not _expanded.has(key):
+					_expanded[key] = families.size() == 1
 				_group_row("   " + family, key, plots.size())
-				if _expanded.get(key, false):
+				if _expanded[key]:
 					for plot: Dictionary in plots:
 						_parcel_row(plot)
 	if is_inside_tree():

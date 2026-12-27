@@ -111,7 +111,7 @@ func run() -> void:
 	var view := root.get_visible_rect()
 	check(view.grow(2).encloses(rect),"cadre contenu")
 	if not mobile:
-		check((view.size*.7-rect.size).length()<4 and (view.get_center()-rect.get_center()).length()<4,"modale 70 % centrée")
+		check((view.size*UiTheme.WINDOW_SHARE-rect.size).length()<4 and (view.get_center()-rect.get_center()).length()<4,"modale 80 % centrée")
 	check(is_instance_valid(pane._amount),"saisie disponible")
 	if not is_instance_valid(pane._amount):
 		quit(1)

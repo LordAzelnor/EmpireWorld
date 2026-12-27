@@ -454,10 +454,22 @@ func _process(_dt: float) -> void:
 	# Une fiche ouverte laisse la place aux raccourcis et au tchat sur grand écran, pas sur téléphone.
 	_missions_dock.set_shown(world_view and not (UiTheme.compact_mode() and _hud.is_card_open()) and not is_instance_valid(_reward_view))
 	_globe.covered = not world_view
+	_search.visible = not _modal_over_search()
 	_globe.fit_between(_hud.parcel_filter().button_bottom(), _hud.nav_top())
 	# Sur téléphone, la mini-carte se place à côté de la languette du tchat ou de la fiche.
 	_map.fit_between(_hud.parcel_filter().button_bottom(), _hud.nav_top(), maxf(_chat.tab_end(), _hud.map_left()) if UiTheme.compact_mode() else 0.0, _hud.map_right())
 	_chat.set_map_context(_map_only_view(true, not UiTheme.compact_mode()))
+
+
+## La recherche s'efface sous une fenêtre qui prend l'écran ; elle reste au-dessus des grandes fenêtres de bureau, hors de leur cadre.
+func _modal_over_search() -> bool:
+	for scrim: Control in get_tree().get_nodes_in_group(&"modal_scrims"):
+		if scrim.is_visible_in_tree():
+			return true
+	for dim: ModalBackdrop in get_tree().get_nodes_in_group(&"modal_backdrops"):
+		if dim.is_visible_in_tree() and not _search.is_ancestor_of(dim) and is_instance_valid(dim.panel):
+			return true
+	return false
 
 
 # --- Globe et continents ----------------------------------------------------------------------
@@ -2261,7 +2273,7 @@ func _open_boost(target: Dictionary, mode: String = "", notice: String = "") -> 
 	panel.closed.connect(_close_info)
 	var form := panel.form_card("Commande de production" if target.kind == "production" else "Chantier")
 	if notice != "":
-		form.add_child(UiTheme.a_label(notice, UiTheme.fs(26, 13), UiTheme.GOLD))
+		_form_text(form, notice).add_theme_color_override("font_color", UiTheme.GOLD)
 	var st := _state()
 	var tick_ms := roundi(GameClock.tick_real_seconds() * 1000)
 	var phase_ms := GameClock.tick_phase_ms(st.tick)
@@ -2272,7 +2284,7 @@ func _open_boost(target: Dictionary, mode: String = "", notice: String = "") -> 
 		var q := sim.project_boost(target, option, phase_ms, [])
 		if q.has("error"):
 			if option == "short" and q.error != "no_time_gain":
-				form.add_child(UiTheme.a_label(_reason_text(q.error), UiTheme.fs(22, 12)))
+				_form_text(form, _reason_text(q.error))
 				return
 			continue
 		if option == "short" and q.finished:
@@ -2303,7 +2315,7 @@ func _open_boost(target: Dictionary, mode: String = "", notice: String = "") -> 
 				rows.append(_reason_text(q.blocked_by))
 			rows.append("Coût · %d jetons" % q.price)
 			rows.append(("Solde après achat · %d jetons" % q.after_tokens) if q.after_tokens >= 0 else "Solde de jetons insuffisant.")
-			form.add_child(UiTheme.a_label("\n".join(rows), UiTheme.fs(22, 12)))
+			_form_text(form, "\n".join(rows))
 			var confirm := _form_button(form, "Confirmer", func() -> void:
 				if _boost_pending or _info_panel != panel:
 					return
@@ -2322,7 +2334,7 @@ func _open_boost(target: Dictionary, mode: String = "", notice: String = "") -> 
 	if mode != "" and not choices.is_empty():
 		_open_boost(target, "", "Le devis a changé.")
 	elif choices.is_empty():
-		form.add_child(UiTheme.a_label("Aucun gain réalisable.", UiTheme.fs(22, 12)))
+		_form_text(form, "Aucun gain réalisable.")
 
 
 func _open_settings() -> void:
@@ -2672,7 +2684,7 @@ func _claim_gift() -> void:
 func _show_recruit_result(key: String, employees: Array, shop: bool) -> void:
 	if not key.is_empty() and is_instance_valid(_reward_view) and not _reward_view.is_queued_for_deletion() and _reward_view.receipt_id == key:
 		return
-	var dialog := _new_reward("Votre nouvelle recrue" if employees.size() == 1 else "Vos nouvelles recrues")
+	var dialog := _new_reward("Ta nouvelle recrue" if employees.size() == 1 else "Tes nouvelles recrues")
 	dialog.reveal(DataRegistry.ruleset, key, employees, shop)
 	dialog.consulted.connect(func(roster: bool) -> void:
 		dialog.wait_for_reply(true)
@@ -2927,16 +2939,30 @@ func _land_form(title: String, pid: int) -> VBoxContainer:
 func _form_button(form: VBoxContainer, title: String, callback: Callable) -> Button:
 	var btn := Button.new()
 	btn.text = title
-	UiTheme.atlas_button(btn, "primary", UiTheme.tap(), UiTheme.fs(24,14))
+	UiTheme.atlas_button(btn, "primary", UiTheme.tap(), UiTheme.fs(20, 14))
+	btn.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	btn.pressed.connect(callback)
 	form.add_child(btn)
 	return btn
 
 
+func _dress_amount(box: SpinBox) -> void:
+	box.custom_minimum_size.y = maxf(UiTheme.tap(), UiTheme.fs(46, 40))
+	UiTheme.dress_spin(box, UiTheme.fs(20, 14))
+
+
+func _form_text(form: VBoxContainer, text: String) -> Label:
+	var label := UiTheme.label(text, UiTheme.fs(19, 13), UiTheme.TEXT, 0)
+	label.add_theme_font_override("font", ScreenModal.POPPINS_MEDIUM)
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	form.add_child(label)
+	return label
+
+
 func _offer_cession(pid: int) -> void:
 	var price: int = DataRegistry.ruleset.parcel_price_cents(str(_parcels_by_id[pid].rarity))
 	var form := _land_form("Céder ce terrain nu", pid)
-	form.add_child(UiTheme.label("Montant crédité · " + Money.format(price), 24))
+	_form_text(form, "Montant crédité · " + Money.format(price))
 	_form_button(form, "Confirmer la cession", func() -> void:
 		_close_info()
 		_send("CedeParcel", {"parcel_id":pid,"price_cents":price}, "Terrain cédé"))
@@ -2951,34 +2977,34 @@ func _open_land_bid(pid: int) -> void:
 	var active: Dictionary = st.world_bids.get(str(pid), st.society.get("land_bids",{}).get(str(pid),{}))
 	var form := _land_form("Enchère foncière",pid)
 	if reference < 0:
-		form.add_child(UiTheme.label("Hors capacité de paiement",24))
+		_form_text(form, "Hors capacité de paiement")
 		return
 	var rank := st.owned_count()+1
 	var duty := maxi(0,reference-reserve)
-	form.add_child(UiTheme.label("Rang %d · Réserve %s · Droit d’expansion %s" % [rank,Money.format(reserve),Money.format(duty)],24))
+	_form_text(form, "Rang %d · Réserve %s · Droit d’expansion %s" % [rank,Money.format(reserve),Money.format(duty)])
 	var current := int(active.get("bid", 0))
 	var own_escrow := int(st.society.get("land_bids", {}).get(str(pid), {}).get("total", 0))
-	form.add_child(UiTheme.label("Mise en cours · " + Money.format(current) if current > 0 else "Première mise", 24))
+	_form_text(form, "Mise en cours · " + Money.format(current) if current > 0 else "Première mise")
 	if not active.is_empty():
 		var elapsed := _auction_time()
 		var remaining := maxi(0, ceili(float(int(active.end_ms) - elapsed) / 60000))
-		form.add_child(UiTheme.label("Clôture dans environ %d h %02d min réelles" % [remaining / 60, remaining % 60], 24))
-	form.add_child(UiTheme.label("Ta mise en ducats",24))
+		_form_text(form, "Clôture dans environ %d h %02d min réelles" % [remaining / 60, remaining % 60])
+	_form_text(form, "Ta mise en ducats")
 	var offer := SpinBox.new()
 	offer.step = 0.01
 	offer.min_value = rs.minimum_bid(plot, current)/100.0
 	offer.editable = not UiTheme.compact_mode()
 	offer.max_value = (Ruleset.MAX_SAFE_CENTS-duty)/100.0
 	offer.value = offer.min_value
+	_dress_amount(offer)
 	form.add_child(offer)
-	var total := UiTheme.label("",24)
-	form.add_child(total)
+	var total := _form_text(form, "")
 	var refresh := func(amount: float) -> void:
 		var commitment := Money.from_units(amount) + duty
 		total.text = "Total réservé · %s\nLiquidités après engagement · %s" % [Money.format(commitment), Money.format(st.cash() + own_escrow - commitment)]
 	offer.value_changed.connect(refresh)
 	refresh.call(offer.value)
-	form.add_child(UiTheme.label("Une surenchère ou un changement de rang à la clôture libère tes fonds.",20))
+	_form_text(form, "Une surenchère ou un changement de rang à la clôture libère tes fonds.")
 	_form_button(form,"Confirmer la mise",func() -> void:
 		var bid := Money.from_units(offer.value)
 		_close_info()
@@ -3020,16 +3046,20 @@ func _open_land_project(pid: int, preview: String = "") -> void:
 			choice.set_item_metadata(choice.item_count - 1, def.id)
 			if def.id == selected_kind:
 				choice.select(choice.item_count - 1)
+	for option: OptionButton in [group, choice]:
+		option.custom_minimum_size.y = maxf(UiTheme.tap(), UiTheme.fs(46, 40))
+		option.clip_text = true
+		option.fit_to_longest_item = false
+		UiTheme.dress_options(option, UiTheme.fs(19, 13))
 	fill_choices.call(group.selected)
 	form.add_child(choice)
-	form.add_child(UiTheme.label("Niveau visé", 24))
+	_form_text(form, "Niveau visé")
 	var level := SpinBox.new()
 	level.min_value = 1
 	level.step = 1
+	_dress_amount(level)
 	form.add_child(level)
-	var detail := UiTheme.label("",24)
-	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	form.add_child(detail)
+	var detail := _form_text(form, "")
 	var render := func() -> void:
 		if choice.selected < 0:
 			detail.text = "Aucun bâtiment dans cette catégorie."
@@ -3405,8 +3435,7 @@ func _close_panel() -> void:
 func _refresh_management(st: GameState) -> void:
 	if not is_instance_valid(_panel):
 		return
-	if _panel.finance:
-		_panel.update_wallet(st.cash(), st.empire_tokens)
+	_panel.update_wallet(st.cash(), st.empire_tokens)
 	match _panel.tab:
 		"evolution":
 			_panel.report.refresh(Authority.current as RemoteAuthority, st.cash(), st)

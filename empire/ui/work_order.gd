@@ -24,8 +24,6 @@ func open(game: Node, args: Dictionary) -> void:
 	_actions = HBoxContainer.new()
 	_actions.add_theme_constant_override("separation", UiTheme.sp(6))
 	_panel._scroll.get_parent().add_child(_actions)
-	var scroll := _panel._scroll
-	scroll.custom_minimum_size.y = maxf(0, scroll.custom_minimum_size.y - UiTheme.tap() - 14)
 	_review()
 
 
@@ -36,7 +34,8 @@ func _valid() -> bool:
 
 
 func _label(parent: Control, message: String, color := UiTheme.TEXT) -> void:
-	var label := UiTheme.label(message, UiTheme.fs(22, 12), color)
+	var label := UiTheme.label(message, UiTheme.fs(19, 13), color)
+	label.add_theme_font_override("font", ScreenModal.POPPINS_MEDIUM)
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	parent.add_child(label)
@@ -52,7 +51,8 @@ func _button(title: String, action: Callable, target := "") -> void:
 	button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.size_flags_stretch_ratio = 2.5 if primary else 1.0
-	UiTheme.atlas_button(button, "primary" if primary else "secondary", UiTheme.tap(), UiTheme.fs(24,14))
+	UiTheme.atlas_button(button, "primary" if primary else "secondary", UiTheme.tap(), UiTheme.fs(20, 14))
+	button.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	# Une seconde pression du même double-clic ne doit pas confirmer
 	# l’étape qui vient de remplacer le devis à cet emplacement.
 	button.gui_input.connect(func(event: InputEvent) -> void:
@@ -72,11 +72,11 @@ func _new_form(name: String) -> VBoxContainer:
 
 func _reason(code: String) -> String:
 	match code:
-		"materials_missing": return "Stock modifié. Vérifiez les quantités manquantes."
-		"warehouse_full": return "Stock plein. Libérez assez de place pour tout le devis."
+		"materials_missing": return "Stock modifié. Vérifie les quantités manquantes."
+		"warehouse_full": return "Stock plein. Libère assez de place pour tout le devis."
 		"insufficient_funds": return "Solde insuffisant pour les achats et le chantier."
-		"quantity_unavailable", "listing_gone": return "Offre insuffisante ou retirée. Actualisez le devis."
-		"quote_changed", "invalid_price", "price_changed": return "Le devis a changé. Vérifiez les nouvelles conditions."
+		"quantity_unavailable", "listing_gone": return "Offre insuffisante ou retirée. Actualise le devis."
+		"quote_changed", "invalid_price", "price_changed": return "Le devis a changé. Vérifie les nouvelles conditions."
 		"invalid_materials": return "Cette liste de matériaux est invalide."
 		_: return _game._reason_text(code)
 
@@ -85,7 +85,7 @@ func _changes(form: VBoxContainer, q: Dictionary) -> void:
 	if _last.is_empty():
 		return
 	if q.stamp != _last.stamp:
-		_label(form, "Travaux modifiés · vérifiez le nouveau devis.", UiTheme.ORANGE)
+		_label(form, "Travaux modifiés · vérifie le nouveau devis.", UiTheme.ORANGE)
 		if _last.cost != q.cost:
 			_label(form, "Coût · %s → %s" % [Money.format(_last.cost), Money.format(q.cost)])
 		if _last.minutes != q.minutes:
@@ -199,7 +199,7 @@ func _done(result: CommandResult, action: String) -> void:
 		return
 	if action == "BuyMaterials":
 		_last = {}
-		_review("Achats terminés. Les matériaux restent en stock si vous fermez cette fenêtre.")
+		_review("Achats terminés. Les matériaux restent en stock si tu fermes cette fenêtre.")
 		return
 	_game._close_info()
 	_game._hud.toast("Bâtiment construit !" if int(_last.minutes) == 0 else "Chantier lancé")

@@ -738,7 +738,7 @@ func _btn(text: String, color: Color, w: float, h: float, cb: Callable, fs: int 
 
 func _card(color: Color = UiTheme.NAVY_DARK) -> PanelContainer:
 	var card := PanelContainer.new()
-	card.add_theme_stylebox_override("panel", UiTheme.box(color, 20, 5, UiTheme.OUTLINE, false))
+	card.add_theme_stylebox_override("panel", UiTheme.a_box(Color("#263446") if color == UiTheme.NAVY_DARK else color, UiTheme.A_BORDER, 0, UiTheme.sp(8), UiTheme.sp(8) if _compact else 14))
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	return card
 
@@ -1101,11 +1101,18 @@ func _line_tile(b: Dictionary, d: Dictionary, k: int) -> Control:
 	if idle:
 		var recipes: Array = b["recipes"]
 		var heading: String = str((recipes[0] as Dictionary)["short"]) if recipes.size() == 1 else str(b.name)
+		var products: Array = []
+		for recipe: Dictionary in recipes:
+			for output: Dictionary in recipe.get("outputs", []):
+				if products.size() < 4 and not products.has(str(output.id)):
+					products.append(str(output.id))
+		_tile_pictures(v, products, 110)
 		v.add_child(_tile_text(heading, 19, ScreenModal.TEXT))
 		var ready := (d["staff"] as Array).is_empty()
 		v.add_child(_tile_text("Aucun employé affecté" if ready else "Prête à être lancée", 13, UiTheme.A_WARN if ready else ScreenModal.SOFT, "medium"))
 	else:
 		var cur: Dictionary = queue[0]
+		_tile_pictures(v, [str(cur.get("product_id", ""))], 150)
 		v.add_child(_tile_text(str(cur["product"]), 19, ScreenModal.TEXT))
 		v.add_child(_tile_text("%d / %d" % [int(cur["made"]), int(cur["total"])] if int(cur["total"]) > 0 else str(cur["count_text"]), 13, ScreenModal.SOFT, "medium"))
 		var bar := _bar(clampf(float(d["order_ratio"]), 0.0, 1.0), ScreenModal.GOLD if state == "running" else UiTheme.A_LOCKED, float(ScreenModal.r(6)))
@@ -1137,6 +1144,32 @@ func _line_tile(b: Dictionary, d: Dictionary, k: int) -> Control:
 		foot.add_child(key)
 		foot.add_child(ScreenModal.text(bonus, 14, ScreenModal.GOLD, "semi"))
 	return tile
+
+
+## Portraits des produits au-dessus du nom ; absents sur téléphone, où la carte est basse.
+func _tile_pictures(parent: Control, products: Array, side: float) -> void:
+	if UiTheme.narrow_layout():
+		return
+	var row := HBoxContainer.new()
+	row.name = "ProductPictures"
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", ScreenModal.r(10))
+	parent.add_child(row)
+	for product: String in products:
+		var art := ParcelArtCatalog.texture(product)
+		if art == null:
+			continue
+		var frame := PanelContainer.new()
+		frame.add_theme_stylebox_override("panel", ScreenModal.box(Color("#e1e1dc"), ScreenModal.LINE, 10.0, 10.0, 10.0))
+		frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var picture := TextureRect.new()
+		picture.texture = art
+		picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		picture.custom_minimum_size = Vector2.ONE * ScreenModal.r(side)
+		picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		frame.add_child(picture)
+		row.add_child(frame)
 
 
 ## Carte d'une ligne pas encore débloquée : fond creusé, cadenas, niveau de déblocage.
@@ -1521,7 +1554,7 @@ func _sec_team(b: Dictionary) -> void:
 			h.add_child(EmployeePortrait.make(p, 72))
 		h.add_child(v)
 		var eid: int = int(p.id)
-		var release := _btn("Libérer", UiTheme.ORANGE, 140, 48, func() -> void: unassign_pressed.emit(eid), 19)
+		var release := _btn("Libérer", UiTheme.NAVY_LIGHT, 140, 48, func() -> void: unassign_pressed.emit(eid), 19)
 		var inline_action := narrow and n_lines == 1
 		var line: Container
 		if narrow:
@@ -1550,7 +1583,7 @@ func _sec_team(b: Dictionary) -> void:
 			col.add_child(release)
 		_right.add_child(card)
 	if free_posts > 0:
-		var empty: PanelContainer = _card(Color(0.1, 0.16, 0.3))
+		var empty: PanelContainer = _card(Color("#2c3b52"))
 		_line(empty, "%d poste%s libre%s : choisis un employé ci-dessous (et sa ligne)." % [free_posts, "s" if free_posts > 1 else "", "s" if free_posts > 1 else ""], 20)
 		_right.add_child(empty)
 	_line(_right, "Tous les employés sur une même ligne la rendent plus rapide (rendements dégressifs) ; un par ligne permet de lancer plusieurs productions. Plus de niveaux = plus de postes et de lignes.", 16)

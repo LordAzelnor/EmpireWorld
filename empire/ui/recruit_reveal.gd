@@ -60,8 +60,8 @@ func offer(mission: Dictionary) -> void:
 	desc.alignment = BoxContainer.ALIGNMENT_CENTER
 	S.expand(desc)
 	row.add_child(desc)
-	desc.add_child(S.label("Un employé rejoint votre empire", 20, M.GOLD, M.PLAYFAIR, true))
-	desc.add_child(S.label("Votre premier bâtiment est construit." if mission.condition == "has_building" else str(mission.text), 13, M.TEXT, M.POPPINS, true))
+	desc.add_child(S.label("Un employé rejoint ton empire", 20, M.GOLD, M.PLAYFAIR, true))
+	desc.add_child(S.label("Ton premier bâtiment est construit." if mission.condition == "has_building" else str(mission.text), 13, M.TEXT, M.POPPINS, true))
 	desc.add_child(S.label("1 employé offert · Rangs " + " / ".join(mission.reward.employee.rarities), 12, M.SOFT, M.POPPINS, true))
 	notice = S.label("Son identité et ses compétences seront révélées à l’ouverture.", 12, M.SOFT, M.POPPINS, true)
 	copy.add_child(notice)
@@ -136,7 +136,7 @@ func reveal(rs: Ruleset, key: String, recruits: Array, from_shop: bool) -> void:
 	center.add_child(glow)
 	var packet := _packet(accent, false)
 	center.add_child(packet)
-	var hint := S.label("Votre recrue se dévoile…" if employees.size() == 1 else "Vos recrues se dévoilent…", 12, M.SOFT)
+	var hint := S.label("Ta recrue se dévoile…" if employees.size() == 1 else "Tes recrues se dévoilent…", 12, M.SOFT)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_stage.add_child(hint)
 	hint.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
@@ -227,7 +227,7 @@ func show_results() -> void:
 	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.add_child(center)
 	var row := GridContainer.new()
-	var width := UiTheme.window_size().x * (1.0 if UiTheme.phone_layout() else 0.7)
+	var width := UiTheme.window_size().x * (1.0 if UiTheme.phone_layout() else UiTheme.WINDOW_SHARE)
 	row.columns = clampi(int((width-28)/168),1,maxi(1,employees.size()))
 	row.add_theme_constant_override("h_separation",6*D)
 	row.add_theme_constant_override("v_separation",6*D)
@@ -249,8 +249,8 @@ func show_results() -> void:
 func _card(e: Dictionary) -> PanelContainer:
 	var color: Color = WorldMapView.RARITY_COLORS.get(str(e.rarity), M.GOLD)
 	var card := S.panel(M.BAR, color, 7, 8, 7)
-	var space := UiTheme.window_size().x * (1.0 if UiTheme.phone_layout() else 0.7)
-	card.custom_minimum_size.x = clampf((space - 28) / employees.size() - 8, 100, 213) * D
+	var space := UiTheme.window_size().x * (1.0 if UiTheme.phone_layout() else UiTheme.WINDOW_SHARE)
+	card.custom_minimum_size.x = clampf((space - 28) / employees.size() - 8, 100, 213 if UiTheme.narrow_layout() else 270) * D
 	var v := S.col(2)
 	card.add_child(v)
 	var short_layout := UiTheme.window_size().y <= 370
@@ -258,7 +258,7 @@ func _card(e: Dictionary) -> PanelContainer:
 	v.add_child(identity)
 	var details := S.col(1)
 	S.expand(details)
-	var portrait_size := 44 if short_layout else (54 if UiTheme.narrow_layout() else 68)
+	var portrait_size := 44 if short_layout else (54 if UiTheme.narrow_layout() else 96)
 	var person := {"portrait": EmployeeRules.portrait_index(_rules, e), "rarity_color": color, "rarity": e.rarity, "person": e}
 	var portrait := EmployeePortrait.make(person, portrait_size * D)
 	portrait.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -275,8 +275,9 @@ func _card(e: Dictionary) -> PanelContainer:
 	for family: String in EmployeeRules.FAMILIES:
 		var line := S.row(3)
 		v.add_child(line)
-		line.add_child(S.label(_rules.family_name(family), 10, M.SOFT, M.POPPINS, true))
-		line.add_child(S.label(str(int(e.skills[family])), 11, color, M.POPPINS_SEMI))
+		var ample := not UiTheme.narrow_layout()
+		line.add_child(S.label(_rules.family_name(family), 13 if ample else 10, M.SOFT, M.POPPINS, true))
+		line.add_child(S.label(str(int(e.skills[family])), 14 if ample else 11, color, M.POPPINS_SEMI))
 	return card
 
 

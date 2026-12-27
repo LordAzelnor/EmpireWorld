@@ -13,7 +13,7 @@ func _init(caption: String) -> void:
 	super("", false)
 	page = caption
 	add_child(shell)
-	shell.setup(page, "", "", null)
+	shell.setup(page, "", "", preload("res://empire/ui/daily_calendar.svg"))
 	shell._title.add_theme_font_size_override("font_size", M.fs(31))
 	shell._title.add_theme_color_override("font_color", M.TEXT)
 	shell.set_tabs([], "")
@@ -122,7 +122,7 @@ func _make_list() -> VBoxContainer:
 
 func _rewards() -> void:
 	var top := _row(shell.body)
-	_label(top, "Série de %d jours" % _model.streak, 17, M.GOLD, "semi", true)
+	_label(top, "Série de %d jour%s" % [_model.streak, "s" if int(_model.streak) > 1 else ""], 17, M.GOLD, "semi", true)
 	var days := _make_list()
 	if selected < 0 or selected >= _model.days.size():
 		selected = _model.current
@@ -133,8 +133,8 @@ func _rewards() -> void:
 		var title := str(d.get("day","Jour %d" % (i+1)))
 		var summary := str(d.get("summary",""))
 		card.accessibility_name = "%s · %s · %s" % [title, summary if summary!="" else d.cash,d.label]
-		card.custom_minimum_size.y = maxf(UiTheme.tap(), M.r(44))
-		card.add_theme_stylebox_override("normal", M.box(M.RAISED if selected == i else M.BODY, accent if i == selected else M.LINE, 5, 6, 2))
+		card.custom_minimum_size.y = maxf(UiTheme.tap(), M.r(58))
+		card.add_theme_stylebox_override("normal", M.box(M.RAISED if selected == i else M.BAR, accent if i == selected else M.LINE, 8, 14, 2))
 		card.pressed.connect(func() -> void:
 			selected = i
 			_draw_page()
@@ -148,7 +148,9 @@ func _rewards() -> void:
 		parent.add_child(card)
 		var values := _row(card)
 		values.mouse_filter = MOUSE_FILTER_IGNORE
-		values.set_anchors_and_offsets_preset(PRESET_FULL_RECT, PRESET_MODE_MINSIZE, M.r(6))
+		values.set_anchors_and_offsets_preset(PRESET_FULL_RECT, PRESET_MODE_MINSIZE, 0)
+		values.offset_left = M.r(16)
+		values.offset_right = -M.r(16)
 		_label(values, title, 17, accent, "semi", summary=="")
 		_label(values, str(d.label), 15, M.SOFT)
 		if summary != "":
@@ -176,7 +178,7 @@ func _rewards() -> void:
 		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		icon.mouse_filter = MOUSE_FILTER_IGNORE
-		icon.custom_minimum_size.x = M.r(21)
+		icon.custom_minimum_size.x = M.r(24)
 		values.add_child(icon)
 		_label(values, "%s · +%d XP%s" % [d.cash, d.xp, " · Énergie pleine" if d.energy else ""], 16, M.TEXT)
 

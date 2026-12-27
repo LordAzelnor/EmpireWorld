@@ -73,6 +73,7 @@ static func heading(parent: Control, employee: Dictionary, prefix: String = "", 
 		row.add_child(action)
 		content = identity
 	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", UiTheme.sp(8))
 	content.add_child(head)
 	head.add_child(make(employee, UiTheme.sp(27)))
 	var title := UiTheme.a_label(prefix + str(employee.name), UiTheme.sp(14), UiTheme.A_TEXT, true)
@@ -80,6 +81,7 @@ static func heading(parent: Control, employee: Dictionary, prefix: String = "", 
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(link(title, employee))
 	var badges := HFlowContainer.new()
+	badges.add_theme_constant_override("h_separation", UiTheme.sp(5))
 	content.add_child(badges)
 	badges.add_child(UiTheme.chip(str(employee.spec_name), employee.spec_color, UiTheme.sp(11)))
 	return badges

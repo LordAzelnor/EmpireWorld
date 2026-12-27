@@ -137,21 +137,23 @@ func _employee_row(e: Dictionary) -> Control:
 
 ## Même cadre et même échelle que la modale principale. Les choix peuvent
 ## défiler sans déplacer le titre ou les commandes de confirmation.
-func _dialog(layer: Control, title: String, on_close: Callable, limit: Vector2) -> VBoxContainer:
+func _dialog(layer: Control, title: String, picture: String, on_close: Callable) -> VBoxContainer:
 	layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	overlay_host.add_child(layer)
 	var dim := ModalBackdrop.new()
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.dismissed.connect(on_close)
 	layer.add_child(dim)
-	var frame := S.panel(ScreenModal.BODY, ScreenModal.GOLD_EDGE, 8, 1, 1)
+	var frame := PanelContainer.new()
+	var face := UiTheme.window_frame(S.D)
+	face.set_content_margin_all(S.D)
+	frame.add_theme_stylebox_override("panel", face)
 	dim.panel = frame
 	layer.add_child(frame)
 	var stack := S.col(0)
 	frame.add_child(stack)
-	var bar := S.panel(ScreenModal.BAR, Color.TRANSPARENT, 6, 12, 8)
-	stack.add_child(bar)
-	bar.add_child(S.label(title, 19, ScreenModal.TEXT, ScreenModal.PLAYFAIR, true))
+	var phone := UiTheme.phone_layout() or UiTheme.compact_mode()
+	stack.add_child(UiTheme.window_header(title, picture, S.D, phone, on_close))
 	var sc := S.scroll()
 	sc.name = "DialogScroll"
 	stack.add_child(sc)
@@ -167,17 +169,34 @@ func _dialog(layer: Control, title: String, on_close: Callable, limit: Vector2) 
 	row.alignment = BoxContainer.ALIGNMENT_END
 	footer.add_child(row)
 	row.add_child(S.button("Annuler", on_close))
-	var layout := S.layout.bind(layer, frame, limit)
+	var layout := _fit_dialog.bind(layer, frame, sc, pad)
 	layer.resized.connect(layout)
 	frame.minimum_size_changed.connect(layout, CONNECT_DEFERRED)
+	pad.minimum_size_changed.connect(layout, CONNECT_DEFERRED)
 	layout.call()
 	return body
+
+
+## La fenêtre épouse son contenu, sans dépasser la place d'une fenêtre ordinaire.
+func _fit_dialog(layer: Control, frame: PanelContainer, scroll: ScrollContainer, content: Control) -> void:
+	if not is_instance_valid(layer) or not is_instance_valid(frame):
+		return
+	var area := UiTheme.modal_rect(layer.size)
+	if not area.has_area():
+		return
+	var unit := minf(UiTheme.panel_unit(layer.size), area.size.x / 550.0)
+	var room := area.size / unit * S.D
+	var others := frame.get_combined_minimum_size().y - scroll.get_combined_minimum_size().y
+	var wanted := Vector2(minf(720 * S.D, room.x), clampf(others + content.get_combined_minimum_size().y, minf(240 * S.D, room.y), room.y))
+	frame.scale = Vector2.ONE * unit / S.D
+	frame.size = wanted
+	frame.position = area.get_center() - wanted * frame.scale * 0.5
 
 
 func show_picker(title: String, choices: Array) -> void:
 	hide_picker()
 	_picker = Control.new()
-	var body := _dialog(_picker, title, hide_picker, Vector2(510, mini(420, 115 + choices.size() * 40)))
+	var body := _dialog(_picker, title, "people", hide_picker)
 	for c: Array in choices:
 		var option := S.button(str(c[1]), _choose.bind(str(c[0])))
 		option.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -224,7 +243,7 @@ func _render_training() -> void:
 	hide_training(false)
 	_training = Control.new()
 	_training.name = "TrainingSheet"
-	var v := _dialog(_training, "Former %s" % _train_info.name, hide_training, Vector2(640, 430))
+	var v := _dialog(_training, "Former %s" % _train_info.name, "training", hide_training)
 	v.add_child(S.label("Choisis une compétence. Elle gagne +1 à la fin de la formation. Niveau de formation actuel · %d." % _train_info.level, 13, ScreenModal.SOFT, ScreenModal.POPPINS, true))
 	var grid := GridContainer.new()
 	grid.columns = 2

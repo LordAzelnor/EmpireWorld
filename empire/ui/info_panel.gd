@@ -11,9 +11,19 @@ const RankingView := preload("res://empire/ui/ranking_view.gd")
 
 var ranking: RankingView
 
+## Pictogramme de l'en-tête selon le titre ; un bâtiment par défaut.
+const TITLE_ICONS := {"Mes parcelles": "pin", "Énergie": "bolt", "Accélérer": "clock", "Devis de travaux": "pick", "Confirmer les travaux": "pick",
+	"Enchère foncière": "coin", "Céder ce terrain nu": "coin", "Profil": "people"}
+
+var body_width := 620.0   # largeur du contenu, en pixels d'écran
+var min_body := 0.0       # hauteur minimale du contenu, en pixels d'écran
+
 var _box: VBoxContainer
 var _title: Label
 var _scroll: ScrollContainer
+var _outer: VBoxContainer
+var _head: HBoxContainer
+var _card_frame: PanelContainer
 
 
 func _init(title: String = "", standard_layout: bool = true) -> void:
@@ -34,53 +44,58 @@ func _init(title: String = "", standard_layout: bool = true) -> void:
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	center.offset_top = UiTheme.modal_top()   # téléphone : sous la barre du haut
 	add_child(center)
-	var card := PanelContainer.new()
-	dim.panel = card
-	card.add_theme_stylebox_override("panel", UiTheme.panel(UiTheme.NAVY, 30))
-	center.add_child(card)
+	var unit := UiTheme.panel_unit(UiTheme.view_size())
+	var phone := UiTheme.phone_layout() or UiTheme.compact_mode()
+	_card_frame = PanelContainer.new()
+	dim.panel = _card_frame
+	var frame := UiTheme.window_frame(unit)
+	frame.set_content_margin_all(maxi(1, roundi(unit)))
+	_card_frame.add_theme_stylebox_override("panel", frame)
+	center.add_child(_card_frame)
+	var stack := VBoxContainer.new()
+	stack.add_theme_constant_override("separation", 0)
+	_card_frame.add_child(stack)
+	var bar := UiTheme.window_header(title, TITLE_ICONS.get(title, "building"), unit, phone, closed.emit)
+	stack.add_child(bar)
+	_head = bar.get_child(0)
+	_title = _head.get_node("Title")
+	var inset := MarginContainer.new()
+	inset.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	for side: String in ["left", "right", "top", "bottom"]:
+		inset.add_theme_constant_override("margin_" + side, roundi((10 if phone else UiTheme.PC.padding) * unit))
+	stack.add_child(inset)
 	var outer := VBoxContainer.new()
-	outer.custom_minimum_size = Vector2(UiTheme.modal_w(900), 0)
-	if title in ["Devis de travaux", "Enchère foncière", "Céder ce terrain nu"]:
-		resized.connect(_size_ranking.bind(outer))
-		_size_ranking(outer)
-	outer.add_theme_constant_override("separation", 14)
-	card.add_child(outer)
-	var top := HBoxContainer.new()
-	outer.add_child(top)
-	_title = UiTheme.label(title, 38, UiTheme.GOLD, 8)
-	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	top.add_child(_title)
-	var close := Button.new()
-	close.custom_minimum_size = Vector2(64, 64)
-	UiTheme.style_button(close, UiTheme.RED, 20)
-	var x: UiIcon = UiIcon.make(UiIcon.Kind.CLOSE, 36)
-	x.position = Vector2(14, 12)
-	close.add_child(x)
-	close.set_meta("tut", "panel_close")
-	close.pressed.connect(func() -> void: closed.emit())
-	top.add_child(close)
+	outer.add_theme_constant_override("separation", roundi(8 * unit))
+	inset.add_child(outer)
+	_outer = outer
 	var scroll := ScrollContainer.new()
 	UiTheme.touch_scroll(scroll)
-	scroll.custom_minimum_size = Vector2(0, UiTheme.modal_h(520, 215))
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	outer.add_child(scroll)
 	_scroll = scroll
-	if not UiTheme.phone_layout() and not (UiTheme.compact_mode() and title in ["Mes parcelles", "Énergie"]) and title not in ["Devis de travaux", "Enchère foncière", "Céder ce terrain nu"]:
-		center.offset_top = 0
-		scroll.custom_minimum_size = Vector2.ZERO
-		scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		outer.custom_minimum_size = Vector2.ZERO
-		var fit := func() -> void: card.custom_minimum_size = UiTheme.modal_rect(size).size
-		resized.connect(fit)
-		fit.call_deferred()
 	_box = VBoxContainer.new()
 	_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_box.add_theme_constant_override("separation", 12)
+	_box.add_theme_constant_override("separation", roundi(8 * unit))
 	scroll.add_child(_box)
-	UiTheme.mobile_fit(card)   # téléphone en paysage : texte lisible, boutons au format du doigt (sans effet sur grand écran)
+	UiTheme.mobile_fit(inset)   # téléphone en paysage : texte lisible, boutons au format du doigt (sans effet sur grand écran)
+	_box.minimum_size_changed.connect(fit, CONNECT_DEFERRED)
+	outer.minimum_size_changed.connect(fit, CONNECT_DEFERRED)
+	resized.connect(fit)
+	fit.call_deferred()
+
+
+## La fenêtre suit son contenu, entre `min_body` et la place disponible ; au-delà, le contenu défile.
+func fit() -> void:
+	if not is_instance_valid(_card_frame) or size.x < 1:
+		return
+	var room := UiTheme.modal_rect(size)
+	var unit := UiTheme.panel_unit(size)
+	var others := _card_frame.get_combined_minimum_size().y - _scroll.custom_minimum_size.y
+	var tallest := maxf(room.size.y - others, 60 * unit)
+	_scroll.custom_minimum_size.y = clampf(_box.get_combined_minimum_size().y, minf(min_body * unit, tallest), tallest)
+	_outer.custom_minimum_size.x = minf(body_width * unit, room.size.x - 2 * (UiTheme.PC.padding + 1) * unit)
 
 
 func _initials(company: String) -> String:
@@ -90,13 +105,6 @@ func _initials(company: String) -> String:
 		if letters.length() >= 2:
 			break
 	return letters
-
-
-func _size_ranking(outer: Control) -> void:
-	if UiTheme.compact_mode():
-		outer.custom_minimum_size.x = UiTheme.sp(minf(660.0, UiTheme.window_size().x * 0.84))
-	else:
-		outer.custom_minimum_size.x = 900.0
 
 
 func form_card(title: String) -> VBoxContainer:
@@ -115,14 +123,16 @@ func _clear() -> void:
 
 func _card(title: String) -> VBoxContainer:
 	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", UiTheme.box(UiTheme.NAVY_DARK, 22, 5, UiTheme.OUTLINE, false))
+	p.add_theme_stylebox_override("panel", UiTheme.a_box(Color("#263446"), UiTheme.A_BORDER, 0, UiTheme.sp(8), UiTheme.sp(12) if UiTheme.compact_mode() else 18))
 	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_box.add_child(p)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 8)
 	p.add_child(v)
 	if title != "":
-		v.add_child(UiTheme.label(title, 26, UiTheme.GOLD, 5))
+		var heading := UiTheme.label(title, UiTheme.fs(21, 13), UiTheme.GOLD, 0)
+		heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		v.add_child(heading)
 	return v
 
 
@@ -178,7 +188,6 @@ func show_sections(sections: Array) -> void:
 			bar.add_theme_stylebox_override("fill", fg)
 			v.add_child(bar)
 		if sd.has("timeline"):
-			_scroll.custom_minimum_size.y = UiTheme.modal_h(680, 215)
 			_add_timeline(v, sd["timeline"])
 		for r in sd.get("rows", []):
 			var row := HBoxContainer.new()

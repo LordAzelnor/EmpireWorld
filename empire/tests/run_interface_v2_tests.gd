@@ -45,7 +45,7 @@ func _run() -> void:
 	var narrow := root.size.x <= 1020 or root.size.y <= 600
 	check(UiTheme.narrow_layout() == narrow, "seuil de disposition dans la fenêtre utile")
 	var area := UiTheme.modal_rect(Vector2(root.size))
-	var expected := Vector2(root.size) - Vector2(16, 16) if narrow else Vector2(root.size) * 0.7
+	var expected := Vector2(root.size) - Vector2(16, 16) if narrow else Vector2(root.size) * UiTheme.WINDOW_SHARE
 	check(area.size.distance_to(expected) < 1 and area.get_center().distance_to(Vector2(root.size) / 2) < 1, "géométrie de la fenêtre centrée")
 	var auth := root.get_node("Authority")
 	auth.online_default = false

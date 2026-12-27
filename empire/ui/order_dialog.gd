@@ -489,14 +489,14 @@ func _info_badge() -> Control:
 ## Pastille de choix rapide (×10, ×50, Max, produits) : contour discret, dorée quand elle est active.
 func _quick_style(b: Button, on: bool) -> void:
 	var face := ScreenModal.box(ScreenModal.RAISED if on else ScreenModal.BODY, ScreenModal.GOLD if on else ScreenModal.LINE, 8.0, 12.0, 0.0)
-	for state: String in ["normal", "hover", "pressed", "focus"]:
+	for state: String in ["normal", "hover", "pressed", "focus", "disabled"]:
 		b.add_theme_stylebox_override(state, face)
 	var ink := ScreenModal.GOLD if on else ScreenModal.SOFT
 	b.add_theme_color_override("font_color", ink)
 	b.add_theme_color_override("font_hover_color", ScreenModal.GOLD)
 	b.add_theme_color_override("font_pressed_color", ScreenModal.GOLD)
 	b.add_theme_color_override("font_focus_color", ink)
-	b.add_theme_color_override("font_disabled_color", UiTheme.A_LOCKED)
+	b.add_theme_color_override("font_disabled_color", Color(ScreenModal.SOFT, 0.5))
 
 
 func _quick_button(text: String, cb: Callable, width_px: float = 52.0) -> Button:
@@ -621,7 +621,7 @@ func _render_screen() -> void:
 	art.name = "RecipePortrait"
 	art.texture = ParcelArtCatalog.texture(pid)
 	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED if UiTheme.narrow_layout() else TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	art_frame.add_child(art)
 	var pdata: Dictionary = (get_node("/root/DataRegistry").ruleset as Ruleset).product(pid)   # accès par le chemin : les outils lancés en --script compilent ce fichier avant les autoloads
 	var name_l := ScreenModal.text(str(it["name"]), 34, ScreenModal.TEXT, "serif")
@@ -832,6 +832,7 @@ func _build_crew() -> void:
 		_family = "" if i == 0 else str(EmployeeRules.FAMILIES[i - 1])
 		_build_crew())
 	families.custom_minimum_size.y = UiTheme.tap()
+	UiTheme.dress_options(families, ScreenModal.fs(14))
 	filters.add_child(families)
 	for card: Dictionary in _ctx.roster:
 		var e: Dictionary = card.person

@@ -69,7 +69,7 @@ func _init() -> void:
 	pad.add_child(_content)
 	if not UiTheme.phone_layout():
 		var footer := S.panel(M.BODY, M.LINE, 0, 15, 5)
-		footer.add_child(S.label("Votre profil évolue avec votre compagnie.", 11, M.SOFT))
+		footer.add_child(S.label("Ton profil évolue avec ta compagnie.", 11, M.SOFT))
 		right.add_child(footer)
 	frame.resized.connect(_size_identity)
 	_size_identity()
@@ -193,7 +193,7 @@ func _heading(parent: Control, caption: String) -> void:
 
 
 func _empire() -> void:
-	_heading(_content, "Votre empire en chiffres")
+	_heading(_content, "Ton empire en chiffres")
 	var e: Dictionary = _model.empire
 	var entries := [
 		["Entreprises", e.companies, UiIcon.Kind.FACTORY], ["Parcelles", e.parcels, UiIcon.Kind.MAP],
@@ -227,7 +227,7 @@ func _empire() -> void:
 		v.add_child(S.label(item[0], 11, M.SOFT, M.POPPINS, true))
 		if staff:
 			v.add_child(Frame.progress(e.employees, e.capacity))
-	_content.add_child(S.label("Les niveaux cumulés correspondent à la somme des niveaux de vos bâtiments.", 11, M.SOFT, M.POPPINS, true))
+	_content.add_child(S.label("Les niveaux cumulés correspondent à la somme des niveaux de tes bâtiments.", 11, M.SOFT, M.POPPINS, true))
 
 
 func _economy() -> void:
@@ -269,7 +269,6 @@ func _unlocks() -> void:
 	var menu := options.get_popup()
 	menu.add_theme_font_override("font", M.POPPINS)
 	menu.add_theme_font_size_override("font_size", 12 * D)
-	menu.add_theme_constant_override("v_separation", 32 * D)
 	menu.add_theme_stylebox_override("panel", S.box(M.BAR, M.LINE, 5, 6, 2))
 	menu.add_theme_stylebox_override("hover", S.box(M.RAISED, M.GOLD_EDGE, 4))
 	menu.add_theme_color_override("font_color", M.TEXT)
@@ -279,6 +278,8 @@ func _unlocks() -> void:
 		options.add_theme_stylebox_override(style, S.box(M.BAR, M.LINE, 5, 8))
 	for name_text: String in ["À venir", "Tous les paliers", "Atteints"]:
 		options.add_item(name_text)
+	UiTheme.dress_options(options, 12 * D)
+	menu.add_theme_constant_override("v_separation", 32 * D)
 	options.select(filter)
 	options.accessibility_name = "Filtrer les déblocages"
 	row.add_child(options)
@@ -348,7 +349,7 @@ func show_step(step: Dictionary) -> void:
 	sc.add_child(pad)
 	var list := S.col(8)
 	pad.add_child(list)
-	list.add_child(S.label("Ce palier sera accessible en atteignant ce niveau." if step.state == "todo" else "Palier atteint par votre compagnie.", 13, M.SOFT, M.POPPINS, true))
+	list.add_child(S.label("Ce palier sera accessible en atteignant ce niveau." if step.state == "todo" else "Palier atteint par ta compagnie.", 13, M.SOFT, M.POPPINS, true))
 	for item: String in step.items:
 		list.add_child(S.label(item, 15, M.TEXT, M.POPPINS, true))
 	detail.dismissed.connect(close_top)

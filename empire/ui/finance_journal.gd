@@ -139,6 +139,7 @@ func _field(parent: Control, labels: Array, values: Array, key: String) -> void:
 	opt.add_theme_font_size_override("font_size", _shell.font_px * S.D)
 	opt.item_selected.connect(func(i: int) -> void: _filter(key, values[i]))
 	opt.custom_minimum_size.x = ((135 if key == "mode" else 112) if _shell.phone and not _shell.tiny else (148 if key == "mode" else 120)) * S.D
+	UiTheme.dress_options(opt, _shell.font_px * S.D)
 	opt.accessibility_name = "Période" if key == "days" else "Mode de transaction"
 	parent.add_child(opt)
 
@@ -408,7 +409,7 @@ func _show_popup(tx: Dictionary) -> void:
 	_shell.add_child(dim)
 	_popup = dim
 	dim.dismissed.connect(close_detail)
-	var frame := S.panel(M.BODY, M.GOLD_EDGE, 8, 1, 1)
+	var frame := S.panel(M.BODY, M.GOLD_EDGE, 10, 1, 1)
 	dim.panel = frame
 	dim.add_child(frame)
 	frame.scale = _shell.frame.scale
@@ -425,9 +426,7 @@ func _show_popup(tx: Dictionary) -> void:
 	var title := S.label("Détail de la transaction",18,M.TEXT,M.PLAYFAIR)
 	S.expand(title)
 	header.add_child(title)
-	var close := _button("×", close_detail)
-	close.custom_minimum_size = Vector2(40,37)*S.D
-	close.accessibility_name = "Fermer"
+	var close := S.close(close_detail)
 	header.add_child(close)
 	var body := S.panel(M.CARD, Color.TRANSPARENT,0,12,8)
 	body.size_flags_vertical = SIZE_EXPAND_FILL

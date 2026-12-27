@@ -65,7 +65,18 @@ static func expand(c: Control, ratio: float = 1.0) -> void:
 	c.size_flags_stretch_ratio = ratio
 
 
+## Sur téléphone, aucun texte sous 12 pixels.
+static func readable(px: int) -> int:
+	return maxi(px, 12) if UiTheme.phone_layout() or UiTheme.compact_mode() else px
+
+
+## Croix commune des fenêtres, au format du doigt sur téléphone.
+static func close(action: Callable) -> Button:
+	return UiTheme.close_button(action, D, 42 if UiTheme.phone_layout() else UiTheme.PC.button)
+
+
 static func label(value: String, px: int = 12, color: Color = M.TEXT, font: Font = M.POPPINS, wrap: bool = false) -> Label:
+	px = readable(px)
 	var l := Label.new()
 	l.text = value
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -106,6 +117,7 @@ static func button(value: String, cb: Callable, role: String = "action") -> Butt
 	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	b.add_theme_font_override("font", M.POPPINS_MEDIUM)
 	b.add_theme_font_size_override("font_size", 12 * D)
+	b.add_theme_constant_override("h_separation", 6 * D)
 	skin(b, role)
 	return b
 
@@ -118,7 +130,7 @@ static func skin(b: Button, role: String) -> void:
 	match role:
 		"compact":
 			pad = 6
-			b.add_theme_font_size_override("font_size", 11 * D)
+			b.add_theme_font_size_override("font_size", readable(11) * D)
 		"gold":
 			fill = M.GOLD
 			edge = M.GOLD_EDGE
@@ -135,18 +147,36 @@ static func skin(b: Button, role: String) -> void:
 			fill = Color("#3a3b36")
 			edge = M.GOLD_EDGE
 			ink = M.GOLD
-	b.custom_minimum_size.y = (25 if role.ends_with("filter") or role == "compact" else 30) * D
+	b.custom_minimum_size.y = (40 if UiTheme.phone_layout() else 25 if role.ends_with("filter") or role == "compact" else 30) * D
 	for state: String in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+		if role in ["gold", "action", "compact"]:
+			b.add_theme_stylebox_override(state, button_box("locked" if state == "disabled" else "primary" if role == "gold" else "secondary", state, pad))
+			continue
 		var color := fill
 		match state:
 			"hover": color = fill.lightened(0.08)
-			"pressed", "hover_pressed": color = fill if role == "gold" else fill.darkened(0.1)
+			"pressed", "hover_pressed": color = fill.darkened(0.1)
 			"disabled": color = M.BAR
-		b.add_theme_stylebox_override(state, box(color, edge, 4, pad, 2))
-	b.add_theme_stylebox_override("focus", box(Color.TRANSPARENT, M.GOLD, 4, pad, 2))
+		var face := box(color, edge, 6, pad, 2)
+		if role == "selected_tab":   # onglet choisi : fond relevé, souligné d'or
+			face.set_border_width_all(0)
+			face.border_width_bottom = 2 * D
+			face.border_color = M.GOLD
+		b.add_theme_stylebox_override(state, face)
+	b.add_theme_stylebox_override("focus", box(Color.TRANSPARENT, M.GOLD, 6, pad, 2))
 	for state: String in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
 		b.add_theme_color_override(state, ink)
 	b.add_theme_color_override("font_disabled_color", M.SOFT.darkened(0.25))
+
+
+## Façade commune des boutons, à l'échelle des écrans de gestion.
+static func button_box(role: String, state: String, pad: int = 8) -> StyleBoxFlat:
+	var face := UiTheme.button_face(role, state, D)
+	face.content_margin_left = pad * D
+	face.content_margin_right = pad * D
+	face.content_margin_top = 2 * D
+	face.content_margin_bottom = 2 * D + face.border_width_bottom * 0.5
+	return face
 
 
 ## La zone tactile englobe la face visible et sa marge verticale.
@@ -167,10 +197,10 @@ static func scroll() -> ScrollContainer:
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	sc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	var bar := sc.get_v_scroll_bar()
-	bar.custom_minimum_size.x = 4 * D
-	bar.add_theme_stylebox_override("scroll", box(M.CARD, Color.TRANSPARENT, 2, 2))
+	bar.custom_minimum_size.x = 5 * D
+	bar.add_theme_stylebox_override("scroll", UiTheme.scroll_face(false, false, D * 0.5))
 	for key in ["grabber", "grabber_highlight", "grabber_pressed"]:
-		bar.add_theme_stylebox_override(key, box(SEAM, Color.TRANSPARENT, 2, 2))
+		bar.add_theme_stylebox_override(key, UiTheme.scroll_face(true, key != "grabber", D * 0.5))
 	return sc
 
 
@@ -197,7 +227,7 @@ static func cells(parent: Control, left: Control, actions: Control) -> void:
 	var face: StyleBoxFlat = second.get_theme_stylebox("panel")
 	face.set_border_width_all(0)
 	face.border_width_left = D
-	expand(second)
+	expand(second, 1.3 if UiTheme.phone_layout() else 1.0)
 	h.add_child(second)
 	second.add_child(actions)
 
