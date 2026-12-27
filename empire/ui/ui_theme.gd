@@ -177,6 +177,19 @@ static func a_panel(fill: Color = A_PANEL) -> StyleBoxFlat:
 	return s
 
 
+## Panneau des vues du monde (maquette EW-068) : fond, filet, coins et ombre.
+static func map_panel(unit: float = 1.0) -> StyleBoxFlat:
+	var face := StyleBoxFlat.new()
+	face.bg_color = Color("#1e2937")
+	face.border_color = Color("#3b4a5c")
+	face.set_border_width_all(1)
+	face.set_corner_radius_all(roundi(10 * unit))
+	face.shadow_color = Color(0, 0, 0, 0.18)
+	face.shadow_size = roundi(18 * unit)
+	face.shadow_offset = Vector2(0, 12 * unit)
+	return face
+
+
 ## role : "primary" (action pleine), "secondary" (contour discret), "locked" (verrouillé, cause lisible).
 static func atlas_button(b: Button, role: String = "primary", min_h: float = 44.0, font_size: int = 22) -> void:
 	b.custom_minimum_size.y = maxf(b.custom_minimum_size.y, min_h)

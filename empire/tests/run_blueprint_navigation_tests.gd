@@ -42,13 +42,25 @@ func tap(point: Vector2) -> void:
 	await settle()
 
 
+## Attend la fin du fondu, de l’arrivée sur le continent et de l’élan.
 func rest() -> void:
 	var deadline := Time.get_ticks_msec() + 4000
-	while map._anim and Time.get_ticks_msec() < deadline:
+	while Time.get_ticks_msec() < deadline:
+		var fading: bool = game._veil_tween != null and game._veil_tween.is_running()
+		if not fading and (map._frame == null or map._entry >= 1.0 and map._velocity == Vector2.ZERO):
+			break
 		await process_frame
-	check(not map._anim, "fin du cadrage %s, caméra %s vers %s, zoom %.2f vers %.2f" % [
-		map.continent, map._camera, map._target_camera, map._zoom, map._target_zoom])
+	check(map._frame == null or map._entry >= 1.0, "fin de l’arrivée sur " + map.continent)
 	await settle()
+
+
+## Bouton de la fiche ouverte sur la carte.
+func action_button(action: String) -> Button:
+	for button: Button in game._hud._card.find_children("*", "Button", true, false):
+		if button.get_meta("atlas_action", "") == action:
+			return button
+	check(false, "bouton « %s » de la fiche" % action)
+	return null
 
 
 func screen_for(point: Vector2) -> Vector2:
@@ -139,9 +151,8 @@ func navigation() -> void:
 		check(strip.is_visible_in_tree() and name == filter._continent_title.text, "titre continental " + name)
 		if name.is_empty():
 			return
-		var area: Rect2 = map.continents.bounds[name].grow(3.0)
-		var z := clampf(minf(map.size.x / area.size.x, map.size.y / area.size.y), map._fit_zoom, map.MAX_ZOOM)
-		check(is_equal_approx(map._target_zoom, z) and map._camera.distance_to(map._bounded_camera(area.get_center(), z)) < 0.1, "cadrage des parcelles " + name)
+		check(map._scale().is_equal_approx(map.continents.frames[name].scale * map._unit), "échelle fixe " + name)
+		check(map._view.is_equal_approx(map._frame.clamp_view(map._view, map._limits)) and not map._shown.is_empty(), "parcelles visibles à l’arrivée " + name)
 		check(not visited.has(name) and saved == filter.hidden(), "continent unique et filtre conservé")
 		visited[name] = true
 		if name in ["Europe", "Océanie"]:
@@ -150,81 +161,53 @@ func navigation() -> void:
 		await rest()
 	check(visited.size() == 6 and map.continent == "Afrique" and a.state.owners.is_empty(), "six continents sans propriété")
 	await press(prev)
+	await rest()
+	check(map.continent == "Océanie", "flèche précédente")
 	await press(next)
 	await rest()
-	check(map.continent == "Afrique" and map._open_region == -1 and selections == 0, "flèches rapides sans sélection sous le bandeau")
+	check(map.continent == "Afrique" and selections == 0, "flèches sans sélection sous le bandeau")
 	var title_center := filter._continent_title.get_global_rect().get_center()
-	var cam_before := map._camera
+	var before := map._view
 	await _finger(0, title_center, true)
 	await _drag(0, title_center, title_center + Vector2(70, 30))
 	await _finger(0, title_center + Vector2(70, 30), false)
-	check(not map._camera.is_equal_approx(cam_before) and selections == 0, "le titre laisse glisser la carte")
+	check(not map._view.is_equal_approx(before) and selections == 0, "le titre laisse glisser la carte")
 	var members := 0
-	var split := {}
+	var region_of := {}
 	for name: String in map.continents.names:
-		for group: Dictionary in map.continents.regions[name].values():
-			members += group.members.size()
-			split[group.index] = int(split.get(group.index, 0)) + 1
-			for i: int in group.members:
-				if map._index.parcels[i].continent != name:
-					check(false, "appartenance continentale individuelle")
-	check(members == ParcelAtlas.COUNT and split.size() == 32 and split.values().max() == 1, "chaque région appartient à un seul continent")
-	await press(next)
-	await press(next)
+		members += map.continents.frames[name].members.size()
+		for i in map.continents.frames[name].members:
+			check(map._index.parcels[i].continent == name, "appartenance continentale individuelle")
+			region_of.get_or_add(int(map._index.parcels[i].region), {})[name] = true
+	check(members == ParcelAtlas.COUNT and region_of.size() == 32 and region_of.values().all(func(names: Dictionary) -> bool: return names.size() == 1), "chaque région appartient à un seul continent")
 	await rest()
+	for i in 2:
+		await press(next)
+		await rest()
 	check(map.continent == "Amérique du Sud", "arrivée en Amérique du Sud")
 	var start := map.size * Vector2(0.31,0.65)
 	var end := start + Vector2(55,24)
-	var cam := map._camera
+	var cam := map._view
 	await _finger(0,start,true)
 	await _drag(0,start,end)
 	await _finger(0,end,false)
-	check(not cam.is_equal_approx(map._camera), "glisser sur le continent")
-	var zoom := map._zoom
+	check(not cam.is_equal_approx(map._view), "glisser sur le continent")
+	await rest()
+	var scale := map._scale()
 	await _finger(0,start,true)
 	await _finger(1,end,true)
 	await _drag(1,end,end+Vector2(12,0))
 	await _finger(1,end+Vector2(12,0),false)
 	await _finger(0,start,false)
-	check(map._zoom > zoom, "pincement à l’arrivée")
+	check(map._scale() == scale, "deux doigts ne changent pas l’échelle")
 	var plot: Dictionary = a._parcels[570]
-	var group: Dictionary = map.continents.regions["Amérique du Sud"][int(plot.region)]
-	var target := screen_for(Vector2(group.cx, group.cy))
-	# Amener la pastille dans une zone libre si le HUD, le cartouche ou le filtre la recouvre.
-	var safe_zone := Rect2(map.size * Vector2(0.20, 0.48), map.size * Vector2(0.56, 0.27))
-	if not safe_zone.has_point(target) or filter._button.get_global_rect().has_point(target):
-		var slide := start + safe_zone.get_center() - target
-		await _finger(0, start, true)
-		await _drag(0, start, slide)
-		await _finger(0, slide, false)
-		target = screen_for(Vector2(group.cx, group.cy))
-	await tap(target)
-	await rest()
-	check(map._open_region == int(plot.region), "toucher la pastille Amazonie à %s, région ouverte %d" % [target, map._open_region])
 	check(a.submit(GameCommand.make("AcquireParcel",{"parcel_id":570, "rank":1, "price_cents":a._rs.purchase_price(plot,0)})).accepted,"première acquisition")
 	check(a.submit(GameCommand.make("BuildBuilding",{"parcel_id":570, "slot":0, "building_id":"orchard"})).accepted,"verger")
-	var index := map._index.parcels.find_custom(func(p: Dictionary) -> bool: return int(p.id) == 570)
-	var displayed: Dictionary = map._index.parcels[index]
-	var plot_point := Vector2(displayed.x, displayed.y)
-	var plot_screen := screen_for(plot_point)
-	if strip.get_global_rect().has_point(plot_screen) or filter._button.get_global_rect().has_point(plot_screen):
-		var move_from := map.size * Vector2(0.24, 0.57)
-		var move_to := move_from + map.size * Vector2(0.4, 0.63) - plot_screen
-		await _finger(0, move_from, true)
-		await _drag(0, move_from, move_to)
-		await _finger(0, move_to, false)
-	await tap(screen_for(plot_point))
+	map.show_continent("Amérique du Sud")   # l’arrivée se fait sur la première parcelle du joueur
+	await rest()
+	await tap(screen_for(map._points[map._ranks[570]]))
 	check(game._selected_parcel == 570, "toucher Fonte Boa")
-	if game._hud._card_box == null:
-		check(false, "fiche de la parcelle visible")
-		return
-	var button: Button
-	for b: Button in game._hud._card_box.find_children("*","Button",true,false):
-		if b.get_meta("atlas_action","") == "open":
-			button = b
-	if button != null:
-		await create_timer(0.3).timeout
-		await press(button)
+	await press(action_button("open"))
 	check(game._parcel_view_id == 570,"ouvrir la parcelle bâtie")
 	if game._parcel_view != null:
 		var scene: ParcelScene = game._parcel_view._scene
@@ -237,7 +220,7 @@ func navigation() -> void:
 	await press(game._hud._nav_buttons.map)
 	await create_timer(0.8).timeout   # fondu vers le globe
 	await rest()
-	check(map.continent.is_empty() and map._open_region < 0 and not strip.is_visible_in_tree(),"retour Monde")
+	check(map.continent.is_empty() and not strip.is_visible_in_tree(),"retour Monde")
 	check(filter.hidden() == saved,"filtres après le retour")
 
 
@@ -257,7 +240,7 @@ func start_game() -> void:
 	a.submit(GameCommand.make("ResetGame",{}))
 	a.submit(GameCommand.make("FoundSociety",{"name":"Atelier du Nord","family":"agriculture"}))
 	map = game._map
-	map.parcel_selected.connect(func(_plot): selections += 1)
+	map.parcel_selected.connect(func(_plot: Dictionary) -> void: selections += 1)
 	await settle()
 
 

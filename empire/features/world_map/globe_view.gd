@@ -6,16 +6,7 @@ extends Control
 
 signal continent_chosen(title: String)
 
-const MATERIAL_SHADER := preload("res://empire/features/world_map/globe/globe.gdshader")
-const MASK := preload("res://empire/features/world_map/globe/cont.png")
-const TEXTURES := {
-	"geo_map": preload("res://empire/features/world_map/globe/geo.webp"),
-	"base_map": preload("res://empire/features/world_map/globe/base.webp"),
-	"veg_map": preload("res://empire/features/world_map/globe/veg.webp"),
-	"misc_map": preload("res://empire/features/world_map/globe/misc.webp"),
-	"continent_map": MASK,
-}
-const HALF_HEIGHT := 540.0
+const HALF_HEIGHT := WorldSurface.HALF_HEIGHT
 const FOCAL := 2.4
 const DISTANCE := 3.35
 const NEAREST := 3.1
@@ -28,8 +19,6 @@ const SOUTH := -55.0
 const NORTH := 62.0
 const IDLE_DEGREES := 0.02      # par image à 60 images/s
 const DRAG_THRESHOLD := 8.0
-const MOVING_SCALE := 0.6       # définition pendant un mouvement, pleine 180 ms après l'arrêt
-const SETTLE_SECONDS := 0.18
 const SLOW_FRAME := 0.045
 const FIRST_CONTINENT := "Europe"
 const NUDGE := {"Europe": Vector2(0, -26), "Afrique": Vector2(0, 18)}
@@ -96,10 +85,7 @@ var _hint := PanelContainer.new()
 var _hint_label: Label
 var _label_top := 0.0
 var _mask: Image
-var _canvas := SubViewport.new()
-var _world := ColorRect.new()
-var _material := ShaderMaterial.new()
-var _picture := TextureRect.new()
+var _surface := WorldSurface.new()
 var _lon := 12.0
 var _lat := 20.0
 var _distance := DISTANCE
@@ -113,13 +99,8 @@ var _velocity := Vector2.ZERO              # degrés par image à 60 images/s
 var _touches := {}
 var _pinch := 0.0
 var _fly := {}
-var _drawn := []
-var _still := 0.0
-var _sharp := false
 var _slow := false
 var _slow_frames := 0
-@onready var _settings := get_node("/root/GameSettings")
-var _system_still := OS.has_feature("web") and bool(JavaScriptBridge.eval("window.matchMedia('(prefers-reduced-motion: reduce)').matches"))
 
 
 func _init() -> void:
@@ -127,23 +108,9 @@ func _init() -> void:
 	mouse_filter = MOUSE_FILTER_STOP
 	mouse_default_cursor_shape = CURSOR_DRAG
 	clip_contents = true
-	_material.shader = MATERIAL_SHADER
-	for key: String in TEXTURES:
-		_material.set_shader_parameter(key, TEXTURES[key])
-	_material.set_shader_parameter("focal", FOCAL)
-	_canvas.disable_3d = true
-	_canvas.render_target_update_mode = SubViewport.UPDATE_DISABLED
-	add_child(_canvas)
-	_world.material = _material
-	_canvas.add_child(_world)
-	_picture.texture = _canvas.get_texture()
-	_picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_picture.texture_filter = TEXTURE_FILTER_LINEAR
-	_picture.mouse_filter = MOUSE_FILTER_IGNORE
-	_picture.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
-	add_child(_picture)
+	add_child(_surface)
 	_build_hint()
-	_mask = MASK.get_image()
+	_mask = WorldSurface.TEXTURES.continent_map.get_image()
 
 
 func _build_hint() -> void:
@@ -192,7 +159,7 @@ func set_counts(free: Dictionary, mine: Dictionary) -> void:
 		if int(mine.get(names[i], 0)) > 0:
 			text += " · %d à toi" % int(mine[names[i]])
 		_labels[i].write(names[i], text, unit)
-	_drawn = []
+	_surface.refresh()
 
 
 ## Vue d'arrivée dans le monde : face à l'Europe, en rotation lente.
@@ -203,7 +170,7 @@ func restart() -> void:
 	_distance = DISTANCE
 	_fly = {}
 	_velocity = Vector2.ZERO
-	_idle = not _reduced_motion()
+	_idle = not _surface.reduced_motion()
 	_leave()
 
 
@@ -222,7 +189,7 @@ func return_from(title: String) -> void:
 func _leave() -> void:
 	_busy = false
 	_highlight = -1
-	_drawn = []
+	_surface.refresh()
 
 
 func open(i: int) -> void:
@@ -231,7 +198,7 @@ func open(i: int) -> void:
 	_busy = true
 	_light(i)
 	_fly_to(_centers[i], FLY_DISTANCE)
-	await get_tree().create_timer(0.01 if _reduced_motion() else LEAVE_SECONDS).timeout
+	await get_tree().create_timer(0.01 if _surface.reduced_motion() else LEAVE_SECONDS).timeout
 	if _busy and is_visible_in_tree():
 		continent_chosen.emit(names[i])
 	else:
@@ -243,7 +210,7 @@ func _fly_to(target: Vector2, distance: float) -> void:
 	_velocity = Vector2.ZERO
 	_fly = {"lon": _lon, "lat": _lat, "distance": _distance, "turn": wrapf(target.x - _lon, -180.0, 180.0),
 		"to_lat": clampf(target.y, SOUTH, NORTH), "to_distance": distance, "time": 0.0,
-		"length": 0.001 if _reduced_motion() else FLY_SECONDS}
+		"length": 0.001 if _surface.reduced_motion() else FLY_SECONDS}
 
 
 static func direction(lon: float, lat: float) -> Vector3:
@@ -296,10 +263,6 @@ func _light(i: int) -> void:
 	_highlight = i
 
 
-func _reduced_motion() -> bool:
-	return _system_still or bool(_settings.get_value("reduced_motion"))
-
-
 func zoom_by(factor: float) -> void:
 	if _fly.is_empty():
 		_distance = clampf(_distance * factor, NEAREST, FARTHEST)
@@ -348,44 +311,13 @@ func _turning() -> bool:
 	return _idle and not _pressed and _highlight < 0 and _fly.is_empty()
 
 
-## Une image du globe n'est calculée que s'il a bougé : au repos, il ne coûte rien.
 func _render(delta: float) -> void:
-	var pixels := _pixels_per_unit()
-	var state := [_lon, _lat, _distance, _highlight, size, pixels]
-	if state != _drawn:
-		_drawn = state
-		_still = 0.0
-		_sharp = false
-		if _turning():
-			_slow_frames = _slow_frames + 1 if delta > SLOW_FRAME else 0
-			_slow = _slow or _slow_frames >= 8
-		_draw_world(pixels * (MOVING_SCALE if _slow or not _turning() else 1.0))
-		return
-	_still += delta
-	if not _sharp and _still > SETTLE_SECONDS:
-		_sharp = true
-		_draw_world(pixels)
-
-
-## Pixels rendus par unité de conception, avec les plafonds de la maquette (densité 2, ×1,35).
-func _pixels_per_unit() -> float:
-	var density := UiTheme.pixel_ratio()
-	return minf(get_window().get_final_transform().get_scale().x * minf(density, 2.0) / density, 1.35)
-
-
-func _draw_world(pixels: float) -> void:
-	var target := Vector2i((size * pixels).round()).maxi(2)
-	if _canvas.size != target:
-		_canvas.size = target
-	_world.size = target
-	_material.set_shader_parameter("resolution", Vector2(target))
-	_material.set_shader_parameter("half_height", HALF_HEIGHT * target.y / size.y)
-	_material.set_shader_parameter("distance_to_center", _distance)
-	_material.set_shader_parameter("longitude", deg_to_rad(_lon))
-	_material.set_shader_parameter("latitude", deg_to_rad(_lat))
-	_material.set_shader_parameter("clouds", clampf(_distance - 2.1, 0.0, 1.0))
-	_material.set_shader_parameter("highlight", float(_highlight + 1))
-	_canvas.render_target_update_mode = SubViewport.UPDATE_ONCE
+	var turning := _turning()
+	if turning and not covered:
+		_slow_frames = _slow_frames + 1 if delta > SLOW_FRAME else 0
+		_slow = _slow or _slow_frames >= 8
+	_surface.render({"focal": FOCAL, "distance_to_center": _distance, "longitude": deg_to_rad(_lon), "latitude": deg_to_rad(_lat),
+		"clouds": clampf(_distance - 2.1, 0.0, 1.0), "highlight": float(_highlight + 1)}, delta, _slow or not turning)
 
 
 func _place_labels() -> void:
@@ -404,15 +336,7 @@ func fit_between(top: float, bottom: float) -> void:
 	_label_top = top + UiTheme.sp(4)
 	var unit := UiTheme.fs(20, 13) / 20.0
 	if _hint.size.y != roundf(54.0 * unit):
-		var face := StyleBoxFlat.new()
-		face.bg_color = Color("#1e2937")
-		face.border_color = Color("#3b4a5c")
-		face.set_border_width_all(1)
-		face.set_corner_radius_all(roundi(10 * unit))
-		face.shadow_color = Color(0, 0, 0, 0.18)
-		face.shadow_size = roundi(18 * unit)
-		face.shadow_offset = Vector2(0, 12 * unit)
-		_hint.add_theme_stylebox_override("panel", face)
+		_hint.add_theme_stylebox_override("panel", UiTheme.map_panel(unit))
 		_hint_label.add_theme_font_size_override("font_size", roundi(20 * unit))
 		_hint.size = Vector2(520, 54) * unit
 	_hint.position = Vector2((size.x - _hint.size.x) * 0.5, bottom - 20.0 - _hint.size.y).round()

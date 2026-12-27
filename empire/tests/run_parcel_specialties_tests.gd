@@ -115,18 +115,7 @@ func run() -> void:
 		check(info.bonuses == PackedStringArray(["Rang H · Extraction · Rendement +2 %"]), "effet avant achat")
 		check(info.adapted.all(func(d: Dictionary) -> bool: return d.family == "Extraction"), "seule la spécialité est mise en avant")
 		check(info.others.any(func(d: Dictionary) -> bool: return d.id == "field_wheat"), "champ autorisé dans les autres activités")
-		var card: Control = game._hud._card
-		for frame in 4:
-			await process_frame
-		if UiTheme.compact_mode() and UiTheme.window_size().aspect() > 1:
-			for button: Button in card.find_children("*", "Button", true, false):
-				if button.text.begins_with("Détails du terrain"):
-					button.pressed.emit()
-					break
-			await process_frame
-		var scroll: ScrollContainer = game._hud._terrain_scroll
-		check(card.find_children("*", "Label", true, false).any(func(l: Label) -> bool:
-			return l.text == caption and l.is_visible_in_tree() and (UiTheme.compact_mode() or scroll.get_global_rect().encloses(l.get_global_rect()))), "recommandation accessible dans la fiche")
+		check(game._hud._card.find_children("*", "Label", true, false).any(func(l: Label) -> bool: return l.text == rs.family_name(str(plot.family))), "type sur la fiche de la carte")
 		if level == 2 and "--capture" in OS.get_cmdline_user_args():
 			await create_timer(0.5).timeout
 			await RenderingServer.frame_post_draw

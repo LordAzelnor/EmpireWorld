@@ -183,7 +183,7 @@ cd server && npm run migrate
 | PostgreSQL temporaire, passerelles Node et Godot | Envoi au destinataire déconnecté, lecture après reconnexion, redémarrage, idempotence, limites, confidentialité du direct et du rattrapage. Deux mondes sur la même base isolent leur tchat global. |
 | Carte en 1920 × 1080 et 844 × 390 | Butées ouest et est à trois zooms, lancer diagonal, retour inverse, redimensionnement, animation et sélection de la parcelle la plus à l’est. Pour 120 mouvements consécutifs en butée ouest, le signal de dessin de la carte est passé de 120 à 0 dans les deux formats. |
 
-Pour reproduire la comparaison du dessin, lancer `godot --headless --path . --script res://empire/tests/run_map_bounds_tests.gd`. Le même script avec `-- --bench` mesure également la version précédente.
+Cette mesure portait sur l’ancienne carte. Depuis EW-068, `run_map_bounds_tests.gd` contrôle les butées et le dessin réutilisé de la carte d’un continent.
 
 ### Saisie sur le Web mobile
 

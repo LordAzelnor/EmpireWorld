@@ -6,6 +6,7 @@ extends Control
 
 signal changed(filters: Dictionary)
 signal continent_step(direction: int)
+signal opened()
 
 ## [id d'état (celui de la carte), libellé, couleur du repère] — mêmes couleurs que la légende de la carte.
 const STATES: Array = [
@@ -453,6 +454,11 @@ func button_bottom() -> float:
 	return _button.get_global_rect().end.y
 
 
+## Bord droit du sélecteur de continent, en coordonnées du viewport.
+func header_end() -> float:
+	return _continent_row.get_global_rect().end.x
+
+
 func is_open() -> bool:
 	return _panel.visible
 
@@ -464,6 +470,7 @@ func toggle() -> void:
 		_panel.show()
 		_place()
 		_catcher.show()
+		opened.emit()
 
 
 func open_tab(tab: String) -> void:

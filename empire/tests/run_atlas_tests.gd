@@ -6,6 +6,13 @@ func check(ok: bool, label: String) -> void:
 		failures.append(label)
 		printerr(label)
 
+func _inside(ink: AtlasInk, pid: int, point: Vector2) -> bool:
+	var inside := false
+	for ring: PackedVector2Array in ink.rings(pid):
+		if Geometry2D.is_point_in_polygon(point, ring):
+			inside = not inside
+	return inside
+
 func _initialize() -> void:
 	_run.call_deferred()
 
@@ -27,12 +34,11 @@ func _run() -> void:
 	var names := DataLoader.load_json(ParcelAtlas.ROOT + "noms.json")
 	var shapes := DataLoader.load_json(ParcelAtlas.ROOT + "parcelles.json")
 	var ink: AtlasInk = game._map._ink
-	check(ink != null and ink.chunks_to_load() == 0 and ink._geometry == null, "atlas intégral en mémoire avant le premier zoom")
+	check(ink != null and ink.chunks_to_load() == 0 and ink._geometry == null, "atlas intégral en mémoire avant la première carte")
 	var geometry := FileAccess.open_compressed(ParcelAtlas.ROOT + "geometrie.bin", FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
 	geometry.seek(geometry.get_32())
 	var header: Dictionary = geometry.get_var()
-	for file: String in ["parcelles.json", "tuiles.json", "fills.json", "fills.bin"]:
-		check(header.sources.get(file) == FileAccess.get_sha256(ParcelAtlas.ROOT + file), "géométrie précalculée à jour pour " + file)
+	check(header.sources["parcelles.json"] == FileAccess.get_sha256(ParcelAtlas.ROOT + "parcelles.json"), "limites précalculées à jour")
 	var biomes := BiomeMap.load_default()
 	for i in world.parcels.size():
 		var plot: Dictionary = world.parcels[i]
@@ -44,7 +50,7 @@ func _run() -> void:
 		check(plot.name != "" and names.has(str(plot.id)) and shapes.has(str(plot.id)), "données de la parcelle %d" % plot.id)
 		var point := Vector2(plot.x, plot.y)
 		check(plot.biome > 0 and plot.biome == biomes.biome_at(point.x, -point.y), "terrain réel %d" % plot.id)
-		check(ink.cell_at(point, world.parcels, PackedInt32Array([i])) == i, "cadastre au point de sélection %d" % plot.id)
+		check(_inside(ink, plot.id, point), "cadastre au point de sélection %d" % plot.id)
 	check(ids.size() == 4200 and names.size() == 5250 and shapes.size() == 5250 and world.regions.size() == 32, "compte atlas client")
 	var reserve := DataLoader.load_json(ParcelAtlas.ROOT + "retrait.json")
 	for region: Dictionary in world.regions:
@@ -57,14 +63,14 @@ func _run() -> void:
 			mixed.append(world.regions[region].id)
 	check(mixed.is_empty(), "chaque région ne contient que des parcelles de son continent " + str(mixed))
 	# Terres auparavant peu couvertes, dans le repère du planisphère (latitude inversée).
-	var map: WorldMapView = game._map
 	for sample: Array in [[Vector2(-42, -74), "Amérique du Nord"], [Vector2(47, 19), "Afrique"],
 			[Vector2(-174, -66), "Asie"], [Vector2(-8, -53), "Europe"],
 			[Vector2(-68, 54), "Amérique du Sud"], [Vector2(-155.5, -19.5), "Océanie"]]:
-		var parcel := map._atlas_plot_at(sample[0])
-		check(parcel.get("continent") == sample[1], "continent du cadastre à %s" % sample[0])
-		check(map._region_at_focus(Vector2(-1000, -1000), sample[0]) == int(parcel.get("region", -2)),
-				"zoom vers la région cadastrale à %s" % sample[0])
+		var nearest: Dictionary = p
+		for plot: Dictionary in world.parcels:
+			if sample[0].distance_to(Vector2(plot.x, plot.y)) < sample[0].distance_to(Vector2(nearest.x, nearest.y)):
+				nearest = plot
+		check(nearest.continent == sample[1], "continent des parcelles proches de %s" % sample[0])
 	check(p.continent == "Amérique du Sud" and p.family == "agriculture", "classement géographique de Fonte Boa")
 	check(p.id == 570 and p.name == "Fonte Boa · Forêt du nord-ouest" and world.regions[p.region].id == "amazonie", "jointure Fonte Boa")
 	var rs: Ruleset = root.get_node("DataRegistry").ruleset
@@ -72,9 +78,6 @@ func _run() -> void:
 	var retired_id := int(world.retired[0])
 	var absent: Array = SearchRules.run(rs, engine.state, index, [], str(retired_id)).groups.parcels.items
 	check(absent.is_empty() and not engine._parcels.has(retired_id), "terrain retiré absent du jeu")
-	var former := ParcelAtlas.historical_plot(retired_id)
-	var focus := Vector2(former.x, former.y)
-	check(map._region_at_focus(Vector2(-1000, -1000), focus) == former.region, "navigation depuis un terrain retiré")
 	for query in ["570", "fonte boa", "Amazonie", "1", str(world.parcels.back().id)]:
 		var results: Array = SearchRules.run(rs, engine.state, index, [], query).groups.parcels.items
 		check(not results.is_empty(), "recherche " + query)

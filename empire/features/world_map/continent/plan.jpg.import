@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://hk6kt2cbdhsv"
-path="res://.godot/imported/atlas_relief.svg-9fc3b660bdee26338dd85027d27e7242.ctex"
+uid="uid://thxxei66lckw"
+path="res://.godot/imported/plan.jpg-7434e8d98a62cfae40a6b2498beda564.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://empire/features/world_map/atlas_relief.svg"
-dest_files=["res://.godot/imported/atlas_relief.svg-9fc3b660bdee26338dd85027d27e7242.ctex"]
+source_file="res://empire/features/world_map/continent/plan.jpg"
+dest_files=["res://.godot/imported/plan.jpg-7434e8d98a62cfae40a6b2498beda564.ctex"]
 
 [params]
 
@@ -38,6 +38,3 @@ process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
 detect_3d/compress_to=1
-svg/scale=1.0
-editor/scale_with_editor_scale=false
-editor/convert_colors_with_editor_theme=false

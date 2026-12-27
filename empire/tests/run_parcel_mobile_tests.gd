@@ -159,29 +159,16 @@ func check_preview(pid: int, expected: String) -> void:
 	game._on_parcel_selected(authority._parcels[pid])
 	await create_timer(0.35).timeout
 	var hud = game._hud
-	var preview := hud._terrain_scroll as ParcelLandscape.PreviewScroll
-	var plot: Dictionary = authority._parcels[pid]
-	var expected_art := ParcelLandscape.for_parcel(pid, int(plot.biome))
-	check(expected_art != null and preview != null and preview.landscape == expected_art, "paysage du biome dans le fond de l’aperçu")
-	var rect: Rect2 = hud._card.get_global_rect()
-	check(rect.size.x <= hud.size.x * 0.36, "aperçu compact n° %d" % pid)
-	check(rect.end.y <= hud._nav_row.global_position.y, "aperçu au-dessus du menu")
+	var card: Control = hud._card
+	var rect := card.get_global_rect()
+	check(rect.position.y >= hud.top_inset() and rect.end.y <= hud._nav_row.global_position.y, "fiche entre les deux barres n° %d" % pid)
 	var filter: ParcelFilter = hud.parcel_filter()
 	for control: Control in [filter._continent_row, filter._button]:
 		check(not rect.intersects(control.get_global_rect()), "sélecteur et filtre entièrement accessibles")
-	for b: Button in hud._card_box.find_children("*", "Button", true, false):
+	for b: Button in card.find_children("*", "Button", true, false):
 		if b.get_meta("atlas_action", "") == expected:
-			check(preview.get_global_rect().end.y <= b.global_position.y, "la photo s’arrête au-dessus des actions")
 			check(b.is_visible_in_tree() and rect.encloses(b.get_global_rect()), "action de la carte " + expected)
-			var toggle := button_named(hud._card_box, "Détails du terrain ›")
-			if toggle:
-				await click(toggle)
-				var fixed := b.get_global_rect()
-				hud._terrain_scroll.scroll_vertical = 250
-				await settle()
-				check(hud._terrain_scroll.scroll_vertical > 0 and b.get_global_rect().is_equal_approx(fixed), "action fixe durant le défilement")
-			else:
-				check(false, "accès aux détails du terrain")
+			check(b.size.y >= UiTheme.tap() - 1.0, "cible tactile de l’action " + expected)
 			return
 	check(false, "action attendue " + expected)
 
@@ -222,16 +209,17 @@ func _run() -> void:
 			check(game._chat._open, "languette de tchat distincte")
 			game._chat.close_top()
 			await create_timer(0.3).timeout
-		var initial_zoom: float = game._map._zoom
+		var globe: GlobeView = game._globe
+		var initial: float = globe._distance
 		var wheel := InputEventMouseButton.new()
-		wheel.position = game._map.size / 2.0
+		wheel.position = globe.size / 2.0
 		wheel.button_index = MOUSE_BUTTON_WHEEL_UP
 		wheel.pressed = true
-		game._map._gui_input(wheel)
-		check(game._map._zoom > initial_zoom, "zoom avant à la molette")
+		globe._gui_input(wheel)
+		check(globe._distance < initial, "zoom avant à la molette sur le globe")
 		wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
-		game._map._gui_input(wheel)
-		check(is_equal_approx(game._map._zoom, initial_zoom), "zoom arrière à la molette")
+		globe._gui_input(wheel)
+		check(is_equal_approx(globe._distance, initial), "zoom arrière à la molette sur le globe")
 		game._map.go_home()
 		await settle()
 	var locked_id := 1645

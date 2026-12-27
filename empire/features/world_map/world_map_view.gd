@@ -1,16 +1,13 @@
 class_name WorldMapView
 extends Control
-## Carte du monde réel (continents colorés par biome). Dézoomé : une bulle par région avec le
-## nombre de parcelles disponibles. Zoomer sur une région ou toucher sa bulle révèle ses parcelles.
-## Le HUD (barres, boutons, fiches) est dans empire/ui/hud.gd.
-## La vue ne modifie aucun état de jeu : elle émet seulement des signaux.
+## Carte à plat d'un continent (maquette EW-068) : échelle fixe, déplaçable, sans zoom ni vue de région.
+## La vue dessine les états fournis par main.gd et ne connaît aucune règle du jeu.
+## Mesures de la maquette, dans son cadre de 1920×1080 ; `_unit` les agrandit sur téléphone.
+## Coordonnées : x = longitude, y = −latitude, en degrés.
 
-signal region_opened(region: Dictionary)
-signal region_closed()
-signal continent_changed(continent: String)
+signal continent_changed(title: String)
 signal parcel_selected(parcel: Dictionary)
 signal empty_tapped()
-signal parcel_zoomed(parcel: Dictionary)   # zoom assez proche : on entre dans la vue parcelle
 
 const FAMILY_COLORS: Dictionary = {
 	"agriculture": Color("#6fae4f"),
@@ -26,7 +23,6 @@ const RARITY_COLORS: Dictionary = {
 	"C": Color("#2fd1b0"), "D": Color("#8edb4b"), "E": Color("#f29a3c"),
 	"F": Color("#e2553f"), "G": Color("#a9876a"), "H": Color("#8d98a5"),
 }
-const NAMES_ZOOM: float = 150.0   # les noms de parcelles n'apparaissent qu'au zoom maximal (juste avant l'ouverture de la vue parcelle)
 static var _badge_boxes: Dictionary = {}
 
 
@@ -47,1061 +43,767 @@ static func rarity_box(rarity: String, dim: float) -> StyleBoxFlat:
 	_badge_boxes[key] = sb
 	return sb
 
-## Calque de dessin : le contenu est peint par la vue (painter), dans cet ordre de superposition :
-## mer (la vue), terres (shader), détails (lacs, décors, fleuves, côtes), surcouche (parcelles).
+
+## Planche de tools/bake_map_markers.js : quatre cases par ligne, puis les neuf rangs, en double définition.
+const MARKERS := preload("res://empire/features/world_map/continent/reperes.webp")
+const DENSITY := 2.0
+const CELL := Rect2(-66, -60, 132, 112)   # autour de la parcelle
+const RANK_CELL := 28.0
+const RANK_AT := Vector2(3, 5)
+const RANKS := "SABCDEFGH"
+enum Mark {FREE, AUCTION, LOCKED, MINE, LAND, MINE_FLAG, SHADOW, CLOTH, POLE, HOT}
+
+const PLAN := preload("res://empire/features/world_map/continent/plan.jpg")
+const CONTOURS := preload("res://empire/features/world_map/continent/contours.gdshader")
+const LEGEND := [["#4fbf3f", "Libre"], ["#b45cff", "Enchère"], ["#ffc93c", "À toi"], ["#8d98a5", "Niveau requis"]]
+const GOLD := Color("#ffc93c")
+const HOT := Color("#ffd687")
+const DARK := Color("#2b2118")
+const ENTRY_SECONDS := 0.65
+const ENTRY_SCALE := 0.62
+const DRAG_THRESHOLD := 8.0
+const TOUCH_REACH := 60.0
+const KEY_STEP := 120.0
+const MARGIN := 240.0          # débord dessiné autour de l'écran : la carte glisse sans être redessinée
+const NAME_OUTLINE := 12.0     # Godot compte quatre fois l'épaisseur visible : 3 unités autour des lettres
+const OVERHANG := 90.0         # un repère peut dépasser de l'écran
+const ART_LIMIT := 96          # images de bâtiments gardées d'un continent à l'autre
+const ART_BUDGET_USEC := 4000
+
 class Layer extends Node2D:
 	var painter: Callable
 
 	func _draw() -> void:
-		if painter.is_valid():
-			painter.call(self)
+		painter.call(self)
 
+## Limites des parcelles d'une région, en un seul maillage.
+class Border:
+	var item := MeshInstance2D.new()
+	var anchor := Vector2.ZERO
+	var bounds := Rect2()      # relatif à `anchor`
+	var arrays := []
+	var slices := {}           # rang de la parcelle -> triangles
+	var complete := false
 
-class RegionBubble extends Node2D:
-	var region_name := ""
-	var count := -1
-	var radius := 0.0
-	var hot := false
-	var label_visible := false
-	var pie: Array = []
-
-	func configure(region: Dictionary, slices: Array, hovered: bool, show_label: bool) -> void:
-		show_label = show_label or hovered
-		if count == int(region.available_count) and hot == hovered and label_visible == show_label and is_same(pie, slices):
-			return
-		region_name = region.name
-		count = int(region.available_count)
-		radius = WorldMapView._bubble_radius(region)
-		hot = hovered
-		label_visible = show_label
-		pie = slices
-		queue_redraw()
-
-
-class ParcelMarker extends Node2D:
-	var radius := 0.0
-	var status := ""
-
-	func place(center: Vector2, screen_radius: float, state: String) -> void:
-		position = center
-		var drawing_radius := clampf(14.0 + snappedf(screen_radius - 14.0, 3.0), 14.0, 28.0)
-		if drawing_radius != radius or state != status:
-			radius = drawing_radius
-			status = state
-			queue_redraw()
-		scale = Vector2.ONE * (screen_radius / drawing_radius)
-
-
-const RIVER_WIDTH: Dictionary = {1: 3.4, 2: 2.8, 3: 2.3, 4: 1.9, 5: 1.5, 6: 1.2}
-const MAX_ZOOM: float = 260.0
-const ENTER_ZOOM: float = 210.0          # au-delà, la parcelle sous le centre s'ouvre en vue détaillée
-const REGION_ENTER_RATIO: float = 0.8   # fraction du zoom qui cadre toute la région
-const REGION_EXIT_RATIO: float = 0.6    # évite les bascules répétées lors d'un petit mouvement inverse
-const DRAG_THRESHOLD: float = 10.0
-const DOUBLE_TAP_MS: int = 350
-
-var _index: WorldIndex = WorldIndex.new()
-var _rules: Ruleset
-var _region_bounds: Array[Rect2] = []
-const OCEAN_SHADER := preload("res://empire/features/world_map/atlas_ocean.gdshader")
-const LAND_SHADER := preload("res://empire/features/world_map/atlas_land.gdshader")
-const OVERVIEW := preload("res://empire/atlas/monde.webp")
-var _ocean := ShaderMaterial.new()
-var _ink: AtlasInk
-var _plots_by_id := {}
-var _retired_by_id := {}
-var _land_layer: Layer
-var _land_view := Rect2()
-var _land_zoom := 0.0
-var _land_region := -1
-var _land_continent := ""
-var _land_selection := -1
-var _land_settle := Timer.new()
-var _bubble_layer := Node2D.new()
-var _marker_layer := Node2D.new()
-var _markers := {}
-var _ov: Layer
-var _map_rect: Rect2 = Rect2(-180, -84, 360, 144)   # en unités carte (x = lon, y = -lat)
-var _camera: Vector2 = Vector2.ZERO
-var _zoom: float = 4.0
-var _min_zoom: float = 2.0
-var _fit_zoom: float = 3.0
-var _fitted: bool = false
-var _pressed: bool = false
-var _dragging: bool = false
-var _press_pos: Vector2 = Vector2.ZERO
-var _touches: Dictionary = {}        # index du doigt -> position
-var _pinching: bool = false
-var _pinch_dist: float = 0.0
-var _pinch_mid: Vector2 = Vector2.ZERO
-# Un bord peut décaler le terrain sous le pointeur entre deux crans du même geste.
-var _zoom_pointer := Vector2.INF
-var _zoom_world := Vector2.ZERO
-var _zoom_region := -1
-var _zoom_time := 0
-var _fling: Vector2 = Vector2.ZERO   # inertie du déplacement (px/s)
-var _last_velocity: Vector2 = Vector2.ZERO
-var _last_tap_ms: int = 0
-var _last_tap_pos: Vector2 = Vector2(-999, -999)
-var continents: MapContinents
 var continent := ""
-var continent_parcels := false  # Après une flèche depuis les parcelles, afficher tout le continent au même niveau de détail.
-var _count_ids: Dictionary = {}
-var _count_excludes := true
-var _open_region: int = -1
-var _selected: int = -1
-var _auto_latched: bool = false
-var _hover_parcel: int = -1
-var _hover_bubble: int = -1
-var _owned: Dictionary = {}
-var _pies: Dictionary = {}   # région -> [[couleur, part], …] : répartition des parcelles par métier
-var _status: Dictionary = {}   # id de parcelle -> "buyable" | "auction" | "locked"
-var _filters: Dictionary = {}   # filtre du HUD : {"state": {…}, "family": {…}, "rarity": {…}} (seuls les éléments masqués y figurent)
-var _anim: bool = false
-var _anim_last_ms := 0
-var _anim_elapsed := 0.0
-var _anim_from_camera := Vector2.ZERO
-var _anim_from_zoom := 1.0
-var _target_camera: Vector2 = Vector2.ZERO
-var _target_zoom: float = 4.0
+var continents: MapContinents
+var describe: Callable = Callable()        # parcelle -> texte de l'infobulle
+var keys_allowed: Callable = Callable()    # vrai quand aucune fenêtre n'a la main
+var _index := WorldIndex.new()
+var _ink: AtlasInk
+var _points := PackedVector2Array()
+var _ranks := {}                           # identifiant -> rang dans _index.parcels
+var _north_to_south := PackedInt32Array()
+var _borders: Array[Border] = []
+var _states := {}                          # identifiant -> owned, taken, buyable, auction, player_auction, locked
+var _lands := {}                           # identifiant -> {"art": image du bâtiment, "flag": couleur}
+var _filters := {}
+var _masked := PackedByteArray()           # rang -> 1 si le filtre cache la parcelle
+var _frame: MapContinents.Frame
+var _limits := Rect2()                     # centres de vue permis à cette taille d'écran
+var _near := PackedInt32Array()            # parcelles qui peuvent paraître sur ce continent, du nord au sud
+var _view := Vector2.ZERO                  # centre de l'écran
+var _anchor := Vector2.ZERO                # centre lors du dernier dessin des repères
+var _laid_scale := Vector2.ZERO
+var _stale := true
+var _shown: Array = []                     # [rang, position par rapport à _anchor]
+var _entry := 1.0
+var _velocity := Vector2.ZERO              # unités par image à 60 images/s
+var _pressed := false
+var _dragging := false
+var _press := Vector2.ZERO
+var _touches := {}
+var _hovered := -1
+var _selected := -1
+var _art := {}
+var _wanted := {}
+var _unit := 1.0
+var _name_top := 230.0
+var _name_bottom := 960.0
+var _surface := WorldSurface.new()
+var _board := Node2D.new()
+var _fills := Layer.new()
+var _lines := Node2D.new()
+var _hot := Layer.new()
+var _plots := Layer.new()
+var _names := Layer.new()
+var _mini := Panel.new()
+var _mini_view := Control.new()
+var _legend := PanelContainer.new()
+var _tip := PanelContainer.new()
+var _tip_name: Label
+var _tip_text: Label
 
 
-func _ready() -> void:
+func _init() -> void:
+	name = "Continent"
+	mouse_filter = MOUSE_FILTER_STOP
+	mouse_default_cursor_shape = CURSOR_DRAG
 	clip_contents = true
-	mouse_filter = Control.MOUSE_FILTER_STOP
-	set_process(false)
-	_ocean.shader = OCEAN_SHADER
-	material = _ocean
-	_land_layer = _make_layer(_paint_land)
-	var land := ShaderMaterial.new()
-	land.shader = LAND_SHADER
-	_land_layer.material = land
-	_land_settle.one_shot = true
-	_land_settle.wait_time = 0.14
-	_land_settle.timeout.connect(_settle_land)
-	add_child(_land_settle)
-	add_child(_bubble_layer)
-	add_child(_marker_layer)
-	_ov = _make_layer(_paint_overlay)
+	add_child(_surface)
+	add_child(_board)
+	for pair: Array in [[_fills, _paint_fills], [_lines, null], [_hot, _paint_hot], [_plots, _paint_plots]]:
+		if pair[1] != null:
+			pair[0].painter = pair[1]
+		_board.add_child(pair[0])
+	_plots.texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_names.painter = _paint_names
+	add_child(_names)
+	_build_mini()
+	_legend.name = "MapLegend"
+	_legend.mouse_filter = MOUSE_FILTER_IGNORE
+	add_child(_legend)
+	_build_tip()
 
 
-func _make_layer(painter: Callable) -> Layer:
-	var l := Layer.new()
-	l.painter = painter
-	add_child(l)
-	return l
+func _build_mini() -> void:
+	_mini.name = "MiniMap"
+	_mini.mouse_filter = MOUSE_FILTER_STOP
+	_mini.mouse_default_cursor_shape = CURSOR_POINTING_HAND
+	_mini.gui_input.connect(_mini_input)
+	add_child(_mini)
+	_mini_view.mouse_filter = MOUSE_FILTER_IGNORE
+	_mini_view.clip_contents = true
+	_mini_view.texture_repeat = TEXTURE_REPEAT_ENABLED
+	_mini_view.draw.connect(_paint_mini)
+	_mini.add_child(_mini_view)
+	_mini_view.set_anchors_and_offsets_preset(PRESET_FULL_RECT, PRESET_MODE_MINSIZE, 1)
 
 
-func set_world(world: Dictionary, rs: Ruleset, prepared_ink: AtlasInk = null) -> void:
-	if prepared_ink != null:
-		_ink = prepared_ink
-	_land_view = Rect2()
-	for marker: ParcelMarker in _markers.values():
-		marker.hide()
-		marker.queue_free()
-	_markers.clear()
-	_plots_by_id.clear()
-	_retired_by_id.clear()
-	for pid in world.get("retired", []):
-		_retired_by_id[int(pid)] = ParcelAtlas.historical_plot(int(pid))
-	var display := world.duplicate(false)
-	display.parcels = []
-	for original: Dictionary in world.parcels:
-		var plot := original.duplicate()
-		plot.x = plot.get("display_x", plot.x)
-		plot.y = plot.get("display_y", plot.y)
-		display.parcels.append(plot)
-		_plots_by_id[int(plot.id)] = plot
-	_index = WorldIndex.from_world(display)
-	for child in _bubble_layer.get_children():
-		_bubble_layer.remove_child(child)
-		child.queue_free()
-	for region in _index.regions:
-		var bubble := RegionBubble.new()
-		bubble.hide()
-		bubble.draw.connect(_draw_bubble.bind(bubble))
-		_bubble_layer.add_child(bubble)
+func _build_tip() -> void:
+	_tip.name = "PlotTip"
+	_tip.mouse_filter = MOUSE_FILTER_IGNORE
+	_tip.hide()
+	add_child(_tip)
+	var lines := VBoxContainer.new()
+	lines.mouse_filter = MOUSE_FILTER_IGNORE
+	lines.add_theme_constant_override("separation", -1)
+	_tip.add_child(lines)
+	_tip_name = UiTheme.label("", 18, Color("#e9f1ff"), 0)
+	_tip_name.add_theme_font_override("font", UiTheme.bold_font())
+	_tip_text = UiTheme.label("", 18, Color("#e9f1ff"), 0)
+	_tip_text.add_theme_font_override("font", ScreenModal.POPPINS_MEDIUM)
+	lines.add_child(_tip_name)
+	lines.add_child(_tip_text)
+	var face := UiTheme.map_panel()
+	face.content_margin_left = 15
+	face.content_margin_right = 15
+	face.content_margin_top = 8
+	face.content_margin_bottom = 8
+	_tip.add_theme_stylebox_override("panel", face)
+
+
+# --- Données -----------------------------------------------------------------------------------
+
+func set_world(world: Dictionary, ink: AtlasInk) -> void:
+	_ink = ink
+	_index = WorldIndex.from_world(world)
 	continents = MapContinents.new(_index)
-	_count_ids = {}
-	_count_excludes = true
-	_set_continent("")
-	_pies.clear()
-	_rules = rs
-	_region_bounds.clear()
-	for i in _index.regions.size():
-		_region_bounds.append(_index.region_bounds(i))
-	for groups: Dictionary in continents.regions.values():
-		for group: Dictionary in groups.values():
-			_region_bounds[group.index] = group.bounds
-	_selected = -1
-	_open_region = -1
-	_fitted = false
-	_try_fit()
-	queue_redraw()
+	_points.clear()
+	_ranks.clear()
+	var order := PackedInt64Array()
+	for i in _index.parcels.size():
+		var plot: Dictionary = _index.parcels[i]
+		_points.append(Vector2(plot.x, plot.y))
+		_ranks[int(plot.id)] = i
+		order.append((roundi((plot.y + 90.0) * 1e6) << 16) | i)
+	order.sort()
+	_north_to_south.clear()
+	for key in order:
+		_north_to_south.append(key & 0xffff)
+	for border in _borders:
+		border.item.queue_free()
+	_borders.clear()
+	for region: Dictionary in _index.regions:
+		_borders.append(_border(region))
 
 
-func _bounded_camera(point: Vector2, zoom: float) -> Vector2:
-	if zoom <= 0.0 or not _map_rect.has_area():
-		return point
-	var center := _map_rect.get_center()
-	var travel := ((_map_rect.size - size / zoom) * 0.5).max(Vector2.ZERO)
-	return point.clamp(center - travel, center + travel)
+func _border(region: Dictionary) -> Border:
+	var border := Border.new()
+	border.anchor = Vector2(region.cx, region.cy)
+	_ink.trace(region, _index.parcels, _index.by_region.get(int(region.index), PackedInt32Array()))
+	var outline := _ink.outline(int(region.index))
+	border.arrays = outline.arrays
+	border.slices = outline.slices
+	border.bounds = outline.bounds
+	border.item.mesh = ArrayMesh.new()
+	border.item.material = ShaderMaterial.new()
+	border.item.material.shader = CONTOURS
+	_lines.add_child(border.item)
+	return border
 
 
-func _pan(pixels: Vector2) -> void:
-	_zoom_pointer = Vector2.INF
-	var next := _bounded_camera(_camera - pixels / _zoom, _zoom)
-	var beyond := _bounded_camera(next - pixels.sign(), _zoom)
-	for axis in [Vector2.AXIS_X, Vector2.AXIS_Y]:
-		if pixels[axis] != 0.0 and next[axis] == beyond[axis]:
-			_fling[axis] = 0.0
-			_last_velocity[axis] = 0.0
-	if next != _camera:
-		_camera = next
-		queue_redraw()
-
-
-func fit_to_world(animated: bool = false) -> void:
-	close_region(false)
-	continent_parcels = false
-	_set_continent("")
-	_zoom_pointer = Vector2.INF
-	if size.x < 10.0 or size.y < 10.0:
+## `states` : état de chaque parcelle. `lands` : bâtiment et drapeau des parcelles possédées.
+func set_plots(states: Dictionary, lands: Dictionary) -> void:
+	if states == _states and lands == _lands:
 		return
-	var z: float = minf(size.x / _map_rect.size.x, size.y / _map_rect.size.y)
-	_fit_zoom = z
-	_min_zoom = z
-	_fitted = true
-	var center: Vector2 = _map_rect.get_center()
-	if animated:
-		_animate_to(center, z)
-	else:
-		_camera = _bounded_camera(center, z)
-		_zoom = z
-		_anim = false
-	queue_redraw()
+	_states = states
+	_lands = lands
+	_apply_filter()
 
 
-func _set_continent(name: String) -> void:
-	if continent == name:
-		return
-	continent = name
-	_selected = -1
-	_hover_parcel = -1
-	_hover_bubble = -1
-	_pies.clear()
-	_update_continent_counts()
-	continent_changed.emit(name)
-	queue_redraw()
-
-
-func show_continent(name: String, with_parcels: bool = false, animated: bool = true) -> void:
-	if continents == null or not continents.bounds.has(name):
-		return
-	close_region(false)
-	continent_parcels = with_parcels
-	_auto_latched = with_parcels
-	_set_continent(name)
-	var area: Rect2 = continents.bounds[name].grow(3.0)
-	var zoom := clampf(minf(size.x / area.size.x, size.y / area.size.y), _fit_zoom, MAX_ZOOM)
-	var center := area.get_center()
-	if with_parcels:
-		# Continuer à l’échelle des parcelles, sur une terre même si le centre géométrique est en mer.
-		zoom = maxf(zoom, _target_zoom if _anim else _zoom)
-		var plot := continents.nearest_plot(center, -1, name)
-		center = Vector2(plot.x, plot.y)
-	if animated:
-		_animate_to(center, zoom)
-	else:
-		_zoom = zoom
-		_camera = _bounded_camera(center, zoom)
-		_target_zoom = _zoom
-		_target_camera = _camera
-		_anim = false
-		queue_redraw()
-
-
-func step_continent(direction: int) -> void:
-	if continent != "":
-		var i := continents.names.find(continent)
-		show_continent(continents.names[posmod(i + direction, continents.names.size())], parcels_visible())
-
-
-func set_counted_parcels(ids: Dictionary, excludes: bool) -> void:
-	_count_ids = ids
-	_count_excludes = excludes
-	_update_continent_counts()
-
-
-func _update_continent_counts() -> void:
-	if continent.is_empty():
-		return
-	for group: Dictionary in continents.regions[continent].values():
-		var count := 0
-		for i: int in group.members:
-			if _count_ids.has(int(_index.parcels[i].id)) != _count_excludes:
-				count += 1
-		group.available_count = count
-
-
-func _bubble_regions() -> Array:
-	return _index.regions if continent.is_empty() else continents.regions[continent].values()
-
-
-func _region_fit_zoom(index: int) -> float:
-	var extent: Vector2 = _region_bounds[index].grow(3.0).size
-	return clampf(minf(size.x / extent.x, size.y / extent.y), _fit_zoom, MAX_ZOOM)
-
-
-func parcels_visible() -> bool:
-	return _open_region >= 0 or continent_parcels
-
-
-func shows_parcel(plot: Dictionary) -> bool:
-	if continent_parcels:
-		return plot.get("continent", "") == continent
-	return _open_region >= 0 and int(plot.region) == _open_region
-
-
-func _parcel_indices() -> PackedInt32Array:
-	if continent_parcels:
-		return continents.members[continent]
-	return _index.by_region.get(_open_region, PackedInt32Array())
-
-
-func _show_region(index: int, name: String) -> void:
-	continent_parcels = false
-	_set_continent(name)
-	_open_region = index
-	_selected = -1
-	_hover_parcel = -1
-	_hover_bubble = -1
-	_auto_latched = false
-	queue_redraw()
-	region_opened.emit(_index.regions[index])
-
-
-func open_region(index: int, animated: bool = true, focus: Vector2 = Vector2.INF) -> void:
-	_zoom_pointer = Vector2.INF
-	if index < 0 or index >= _index.regions.size():
-		return
-	var area := _region_bounds[index]
-	var name := continent
-	if name.is_empty() or not continents.regions[name].has(index):
-		var region: Dictionary = _index.regions[index]
-		if focus == Vector2.INF:
-			focus = Vector2(region.cx, region.cy)
-		name = continents.continent_at(focus, index)
-	if name != "":
-		area = continents.regions[name][index].bounds
-	var center := area.get_center()
-	var extent := area.grow(3.0).size
-	var z := clampf(minf(size.x / extent.x, size.y / extent.y), _fit_zoom, MAX_ZOOM)
-	if animated:
-		_animate_to(center, z)
-	else:
-		_camera = _bounded_camera(center, z)
-		_zoom = z
-		_anim = false
-	_show_region(index, name)
-
-
-func close_region(recenter: bool = true) -> void:
-	if _open_region < 0:
-		return
-	_open_region = -1
-	_selected = -1
-	_hover_parcel = -1
-	if recenter:
-		fit_to_world(true)
-	region_closed.emit()
-	queue_redraw()
-
-
-func _region_at_focus(screen_pos: Vector2, world_pos: Vector2) -> int:
-	if _index == null:
-		return -1
-	var bubble: int = -1 if parcels_visible() else _bubble_at(screen_pos)
-	if bubble >= 0:
-		return bubble
-	if not BiomeMap.load_default().is_land(world_pos.x, -world_pos.y):
-		return -1
-	if not continents.names.is_empty():
-		var plot := _atlas_plot_at(world_pos)
-		return int(plot.get("region", -1))
-	var index: int = WorldGenerator.region_for_block(_rules, world_pos.x, -world_pos.y)
-	return index if _index.by_region.has(index) else -1
-
-
-func _atlas_plot_at(point: Vector2) -> Dictionary:
-	var nearby := _index.parcel_at(point, 4.0)
-	var ink := _detail_ink()
-	if nearby >= 0 and ink.contains_point(_index.parcels[nearby].id, point):
-		return _index.parcels[nearby]
-	# Frontières continentales, îles et coupure du méridien : le contour fait foi.
-	var retired := {}
-	for pid: int in ink.plots_near(point):
-		if ink.contains_point(pid, point):
-			if _plots_by_id.has(pid):
-				return _plots_by_id[pid]
-			if retired.is_empty():
-				retired = _retired_by_id.get(pid, {})
-	return retired
-
-
-func zoom_by(factor: float, around: Vector2 = Vector2(-1, -1), previous: Vector2 = Vector2(-1, -1)) -> void:
-	if around.x < 0.0:
-		around = size / 2.0
-	if previous == Vector2(-1, -1):
-		previous = around
-	var now := Time.get_ticks_msec()
-	if previous.distance_squared_to(_zoom_pointer) > 1.0 or now - _zoom_time > 600:
-		_zoom_world = _screen_to_world(previous)
-		_zoom_region = _region_at_focus(previous, _zoom_world)
-	_zoom_pointer = around
-	_zoom_time = now
-	var previous_zoom := _zoom
-	_zoom = clampf(_zoom * factor, _min_zoom, MAX_ZOOM)
-	if _zoom == previous_zoom:
-		_pan(around - previous)
-		return
-	_camera = _bounded_camera(_zoom_world - (around - size / 2.0) / _zoom, _zoom)
-	_anim = false
-	if _open_region < 0 and factor > 1.0 and _zoom_region >= 0 and _zoom >= _region_fit_zoom(_zoom_region) * REGION_ENTER_RATIO:
-		_show_region(_zoom_region, continents.continent_at(_zoom_world, _zoom_region))
-	elif factor < 1.0 and _open_region >= 0 and _zoom <= maxf(_min_zoom, _region_fit_zoom(_open_region) * REGION_EXIT_RATIO):
-		close_region(false)
-	if _open_region < 0:
-		if _zoom <= _fit_zoom * 1.05:
-			continent_parcels = false
-			_set_continent("")
-		elif continent.is_empty() and _zoom_region >= 0 and _zoom >= _fit_zoom * 1.25:
-			_set_continent(continents.continent_at(_zoom_world, _zoom_region))
-	queue_redraw()
-
-
-## Parcelles possédées par le joueur (id -> id d'entreprise), affichées avec un liseré doré.
-func set_owned(owned: Dictionary) -> void:
-	_owned = owned
-	queue_redraw()
-
-
-## État d'acquisition des parcelles de la région ouverte (pour les distinguer d'un coup d'œil).
-func set_status(status: Dictionary) -> void:
-	_status = status
-	queue_redraw()
-
-
-## Filtre de la vue région : une parcelle disparaît (ni dessinée, ni touchable) si son état ("owned", "buyable", "auction",
-## "locked") ou sa rareté est masqué, ou si tous ses types (famille, et seconde famille s'il y en a une) le sont.
-## La parcelle sélectionnée reste visible.
 func set_filter(filters: Dictionary) -> void:
 	_filters = filters
-	_pies.clear()   # le camembert des bulles suit le filtre (type, rareté)
-	if _hover_parcel >= 0 and _is_hidden(_hover_parcel):
-		_hover_parcel = -1
-	queue_redraw()
+	_apply_filter()
 
 
-func _is_hidden(index: int) -> bool:
-	if _filters.is_empty() or index == _selected:
+func _apply_filter() -> void:
+	var masked := PackedByteArray()
+	masked.resize(_points.size())
+	if _filters.values().any(func(group: Dictionary) -> bool: return not group.is_empty()):
+		for i in masked.size():
+			masked[i] = int(_is_hidden(i))
+	if masked != _masked:
+		_masked = masked
+		for border in _borders:
+			border.complete = false
+	if _hovered >= 0 and _masked[_hovered] == 1:
+		_hover(-1)
+	_stale = true
+
+
+func _state(i: int) -> String:
+	return _states.get(int(_index.parcels[i].id), "locked")
+
+
+## Pour le filtre, une parcelle occupée est « Verrouillé » et une vente entre joueurs est une enchère.
+## La parcelle dont la fiche est ouverte reste visible, même trouvée par la recherche.
+func _is_hidden(i: int) -> bool:
+	if i == _selected:
 		return false
-	var d: Dictionary = _index.parcels[index]
-	var pid: int = int(d["id"])
-	var key := "owned" if _owned.has(pid) else str(_status.get(pid, ""))
-	return ParcelFilter.hides(_filters, "auction" if key == "player_auction" else key, str(d["rarity"]), str(d["family"]), str(d.get("family2", "")))
+	var plot: Dictionary = _index.parcels[i]
+	var state := _state(i)
+	state = {"taken": "locked", "player_auction": "auction"}.get(state, state)
+	return ParcelFilter.hides(_filters, state, str(plot.rarity), str(plot.family), str(plot.family2))
 
 
-## La recherche manipule le numéro persistant. Le dessin et les outils de cadrage utilisent un indice.
-func focus_parcel_by_id(pid: int) -> void:
-	var index := _index.parcels.find_custom(func(plot: Dictionary) -> bool: return int(plot.id) == pid)
-	focus_parcel(index)
+# --- Navigation --------------------------------------------------------------------------------
+
+func neighbour(direction: int) -> String:
+	var names := continents.names
+	return names[posmod(names.find(continent) + direction, names.size())]
 
 
-## Centre la carte sur une parcelle (indice), ouvre sa région, la sélectionne et émet le signal.
-func focus_parcel(index: int, zoom: float = 90.0) -> void:
-	_zoom_pointer = Vector2.INF
-	if index < 0 or index >= _index.parcels.size():
-		return
-	var d: Dictionary = _index.parcels[index]
-	var name := str(d.get("continent", ""))
-	if _open_region != int(d.region) or name != continent:
-		_show_region(int(d.region), name)
-	_zoom = clampf(zoom, _fit_zoom, MAX_ZOOM)
-	_camera = _bounded_camera(Vector2(d["x"], d["y"]), _zoom)
-	_fling = Vector2.ZERO
-	_anim = false
-	_selected = index
-	queue_redraw()
-	parcel_selected.emit(d)
+## Ouvre un continent sur `focus` (rang d'une parcelle), sinon sur une parcelle du joueur ou la plus centrale accessible.
+func show_continent(title: String, focus: int = -1) -> void:
+	continent = title
+	_frame = continents.frames[title]
+	_view = _points[focus if focus >= 0 else _arrival()]
+	_entry = 1.0 if _surface.reduced_motion() else 0.0
+	_velocity = Vector2.ZERO
+	_pressed = false
+	_dragging = false
+	_selected = -1
+	_hover(-1)
+	_set_limits()
+	_stale = true
+	continent_changed.emit(title)
 
 
-func _animate_to(cam: Vector2, zoom: float) -> void:
-	_zoom_pointer = Vector2.INF
-	_fling = Vector2.ZERO
-	_anim_last_ms = Time.get_ticks_msec()
-	_anim_elapsed = 0.0
-	_anim_from_camera = _camera
-	_anim_from_zoom = _zoom
-	_target_camera = _bounded_camera(cam, zoom)
-	_target_zoom = zoom
-	_anim = true
-	set_process(true)
+func go_home() -> void:
+	continent = ""
+	_frame = null
+	_selected = -1
+	_hover(-1)
+	continent_changed.emit("")
 
+
+func focus_parcel_by_id(id: int) -> void:
+	var i: int = _ranks.get(id, -1)
+	if i >= 0:
+		show_continent(str(_index.parcels[i].continent), i)
+		_select(i)
+
+
+## Rouvre la fiche d'une parcelle sans déplacer la carte.
+func reselect(id: int) -> void:
+	_select(_ranks[id])
+
+
+## Vrai si la parcelle est dans la moitié gauche de l'écran : sa fiche s'ouvre alors à droite.
+func is_left(id: int) -> bool:
+	return _frame == null or _world_to_screen(_points[_ranks[id]]).x < size.x * 0.5
+
+
+func deselect() -> void:
+	if _selected >= 0:
+		_selected = -1
+		_apply_filter()
+		_refresh_hot()
+
+
+func _select(i: int) -> void:
+	_selected = i
+	_apply_filter()
+	_refresh_hot()
+	parcel_selected.emit(_index.parcels[i])
+
+
+func _arrival() -> int:
+	var best := _frame.members[0]
+	var open := false
+	var shortest := INF
+	for i in _frame.members:
+		var state := _state(i)
+		if state == "owned":
+			return i
+		var free := state == "buyable" or state == "auction"
+		if open and not free:
+			continue
+		var gap := _points[i] - _frame.middle
+		var distance := Vector2(wrapf(gap.x, -180.0, 180.0) * _frame.scale.x * MapContinents.FLATTEN / _frame.scale.y, gap.y).length()
+		if free and not open or distance < shortest:
+			open = free
+			shortest = distance
+			best = i
+	return best
+
+
+func _set_limits() -> void:
+	var edge := Vector2(size.x * 0.5 - 60.0 * _unit, 0)
+	var room := Rect2(-edge.x, _name_top + 30.0 * _unit - size.y * 0.5, edge.x * 2.0, _name_bottom - _name_top - 60.0 * _unit)
+	_limits = _frame.reachable(Rect2(room.position / (_frame.scale * _unit), room.size / (_frame.scale * _unit)))
+	_view = _frame.clamp_view(_view, _limits)
+	_find_near()
+
+
+func _find_near() -> void:
+	var middle := Vector2(_frame.center.x, 0) + _limits.get_center()
+	var reach := _limits.size * 0.5 + (size * 0.5 / ENTRY_SCALE + Vector2.ONE * (MARGIN + OVERHANG) * _unit) / (_frame.scale * _unit)
+	_near.clear()
+	for i in _north_to_south:
+		var gap := _points[i] - middle
+		if absf(gap.y) < reach.y and absf(wrapf(gap.x, -180.0, 180.0)) < reach.x:
+			_near.append(i)
+
+
+## Unités de l'écran par degré.
+func _scale() -> Vector2:
+	return _frame.scale * _unit * lerpf(ENTRY_SCALE, 1.0, 1.0 - pow(1.0 - _entry, 3.0))
+
+
+func _between(from: Vector2, to: Vector2) -> Vector2:
+	return Vector2(wrapf(to.x - from.x, -180.0, 180.0), to.y - from.y)
+
+
+func _pan(units: Vector2) -> void:
+	_view = _frame.clamp_view(_view - units / _scale(), _limits)
+
+
+func _world_to_screen(point: Vector2) -> Vector2:
+	return size * 0.5 + _between(_view, point) * _scale()
+
+
+## Rang de la parcelle touchée, ou -1.
+func _parcel_at_screen(at: Vector2) -> int:
+	var best := -1
+	var shortest := TOUCH_REACH * _unit
+	for entry: Array in _shown:
+		var gap := _world_to_screen(_points[entry[0]]) - at
+		var distance := Vector2(gap.x, gap.y * 1.25).length()
+		if distance < shortest:
+			shortest = distance
+			best = entry[0]
+	return best
+
+
+# --- Dessin ------------------------------------------------------------------------------------
 
 func _process(delta: float) -> void:
-	if _fling.length() > 25.0 and not _pressed and not _pinching:
-		_pan(_fling * delta)
-		_fling *= exp(-4.5 * delta)
-	else:
-		_fling = Vector2.ZERO
-	if not _anim:
-		if _fling == Vector2.ZERO:
-			set_process(false)
+	if _frame == null or not is_visible_in_tree():
 		return
-	# Le chargement du cadastre peut coûter une image lors du premier passage.
-	# Le temps réel borne la durée du trajet même sur une grande étendue continentale.
-	var now := Time.get_ticks_msec()
-	_anim_elapsed += maxf(delta, (now - _anim_last_ms) / 1000.0)
-	_anim_last_ms = now
-	var progress := minf(_anim_elapsed / 0.8, 1.0)
-	var w := 1.0 - pow(1.0 - progress, 3.0)
-	_camera = _anim_from_camera.lerp(_target_camera, w)
-	_zoom = exp(lerpf(log(_anim_from_zoom), log(_target_zoom), w))
-	_camera = _bounded_camera(_camera, _zoom)
-	if progress >= 1.0:
-		_camera = _target_camera
-		_zoom = _target_zoom
-		_anim = false
-		set_process(false)
-	queue_redraw()
+	if _entry < 1.0:
+		_entry = minf(_entry + delta / ENTRY_SECONDS, 1.0)
+	elif _velocity != Vector2.ZERO and not _pressed:
+		# Somme des pas de la maquette (×0,9 par image à 60 images/s), quelle que soit la cadence.
+		var kept := pow(0.9, delta * 60.0)
+		_pan(_velocity * (1.0 - kept) / (1.0 - 0.9))
+		_velocity *= kept
+		if absf(_velocity.x) + absf(_velocity.y) < 0.3 * _unit:
+			_velocity = Vector2.ZERO
+	_load_art()
+	_place()
+	var units := _scale() * 180.0 / PI
+	_surface.render({"flat_map": true, "map_center": Vector2(deg_to_rad(_view.x), deg_to_rad(-_view.y)), "map_scale": units}, delta, true)
 
 
-func _try_fit() -> void:
-	if not _fitted:
-		fit_to_world()
+func _place() -> void:
+	var offset := _between(_view, _anchor) * _scale()
+	if _stale or _laid_scale != _scale() or maxf(absf(offset.x), absf(offset.y)) > MARGIN * _unit:
+		_lay_out()
+		offset = Vector2.ZERO
+	var at := _whole(size * 0.5 + offset)
+	if _board.position != at:
+		_board.position = at
+		_names.queue_redraw()
+		_mini_view.queue_redraw()
+
+
+func _whole(at: Vector2) -> Vector2:
+	var pixels := get_window().get_final_transform().get_scale().x
+	return (at * pixels).round() / pixels
+
+
+func _lay_out() -> void:
+	_stale = false
+	_anchor = _view
+	_laid_scale = _scale()
+	var area := Rect2(size * -0.5, size).grow((MARGIN + OVERHANG) * _unit)
+	var mine := []
+	_shown.clear()
+	for i in _near:
+		if _masked[i] == 1:
+			continue
+		var at := _between(_anchor, _points[i]) * _laid_scale
+		if area.has_point(at):
+			(mine if _state(i) == "owned" else _shown).append([i, _whole(at)])
+	_shown.append_array(mine)   # les parcelles du joueur passent devant
+	_place_borders(area)
+	_forget_art()
+	for layer: Layer in [_fills, _plots, _hot, _names]:
+		layer.queue_redraw()
+	_mini_view.queue_redraw()
+
+
+func _place_borders(area: Rect2) -> void:
+	for border in _borders:
+		var at := _between(_anchor, border.anchor) * _laid_scale
+		var box := Rect2(at + border.bounds.position * _laid_scale, border.bounds.size * _laid_scale).grow(4.0 * _unit)
+		border.item.visible = area.intersects(box)
+		if not border.item.visible:
+			continue
+		if not border.complete:
+			_trace(border)
+		border.item.position = at
+		border.item.material.set_shader_parameter("scale", _laid_scale)
+		border.item.material.set_shader_parameter("unit", _unit)
+		# Le maillage est en degrés : Godot ne peut pas en déduire la place à l'écran.
+		RenderingServer.canvas_item_set_custom_rect(border.item.get_canvas_item(), true, Rect2(box.position - at, box.size))
+
+
+func _trace(border: Border) -> void:
+	border.complete = true
+	var triangles := PackedInt32Array()
+	for i: int in border.slices:
+		if _masked[i] == 0:
+			triangles.append_array(border.slices[i])
+	border.item.mesh.clear_surfaces()
+	if not triangles.is_empty():
+		border.arrays[Mesh.ARRAY_INDEX] = triangles
+		border.item.mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, border.arrays, [], {}, Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+
+
+func _refresh_hot() -> void:
+	_hot.queue_redraw()
+	_plots.queue_redraw()
+
+
+func _paint_fills(layer: Layer) -> void:
+	for k in range(_shown.size() - 1, -1, -1):
+		if _state(_shown[k][0]) != "owned":
+			return
+		_fill(layer, _shown[k][0], Color(1.0, 201 / 255.0, 60 / 255.0, 0.2))
+
+
+func _paint_hot(layer: Layer) -> void:
+	var i := _hovered if _hovered >= 0 else _selected
+	if i < 0:
+		return
+	_fill(layer, i, Color(1, 1, 1, 0.2))
+	for ring in _outline(i):
+		layer.draw_polyline(ring, HOT, 3.0 * _unit, true)
+
+
+func _outline(i: int) -> Array[PackedVector2Array]:
+	var place := Transform2D(Vector2(_laid_scale.x, 0), Vector2(0, _laid_scale.y),
+		(_between(_anchor, _points[i]) - _points[i]) * _laid_scale)
+	var rings: Array[PackedVector2Array] = []
+	for ring: PackedVector2Array in _ink.rings(int(_index.parcels[i].id)):
+		rings.append(place * ring)
+	return rings
+
+
+func _fill(layer: Layer, i: int, color: Color) -> void:
+	for ring in _outline(i):
+		ring.remove_at(ring.size() - 1)
+		# Quelques limites se touchent elles-mêmes : un léger décalage les sépare.
+		var parts := [ring] if not Geometry2D.triangulate_polygon(ring).is_empty() else Geometry2D.offset_polygon(ring, -0.2)
+		for part: PackedVector2Array in parts:
+			if not Geometry2D.triangulate_polygon(part).is_empty():
+				layer.draw_colored_polygon(part, color)
+
+
+func _paint_plots(layer: Layer) -> void:
+	for entry: Array in _shown:
+		var i: int = entry[0]
+		var at: Vector2 = entry[1]
+		var state := _state(i)
+		match state:
+			"owned":
+				_mark(layer, Mark.MINE, at)
+				_building(layer, i, at, 106.0)
+				_mark(layer, Mark.MINE_FLAG, at)
+			"taken":
+				_mark(layer, Mark.SHADOW, at)
+				_building(layer, i, at, 88.0)
+				_mark(layer, Mark.CLOTH, at, _lands.get(int(_index.parcels[i].id), {}).get("flag", Color.WHITE))
+				_mark(layer, Mark.POLE, at)
+			"locked":
+				_mark(layer, Mark.LOCKED, at)
+			_:
+				_mark(layer, Mark.FREE if state == "buyable" else Mark.AUCTION, at)
+				var rank := RANKS.find(str(_index.parcels[i].rarity))
+				var source := Rect2(rank * RANK_CELL, CELL.size.y * 3.0, RANK_CELL, RANK_CELL)
+				layer.draw_texture_rect_region(MARKERS, Rect2(at + RANK_AT * _unit, source.size * _unit), Rect2(source.position * DENSITY, source.size * DENSITY))
+		if i == _hovered or i == _selected:
+			_mark(layer, Mark.HOT, at)
+
+
+func _mark(layer: Layer, mark: Mark, at: Vector2, tint: Color = Color.WHITE) -> void:
+	var column := mark % 4
+	var line := (mark - column) >> 2
+	layer.draw_texture_rect_region(MARKERS, Rect2(at + CELL.position * _unit, CELL.size * _unit),
+		Rect2(Vector2(column, line) * CELL.size * DENSITY, CELL.size * DENSITY), tint)
+
+
+## Le premier bâtiment de la parcelle, ou la terre nue. L'image paraît dès qu'elle est chargée.
+func _building(layer: Layer, i: int, at: Vector2, width: float) -> void:
+	var path := str(_lands.get(int(_index.parcels[i].id), {}).get("art", ""))
+	if path.is_empty():
+		_mark(layer, Mark.LAND, at)
+		return
+	var picture: Texture2D = _art.get(path)
+	if picture == null:
+		_wanted[path] = true
+		return
+	var box := Vector2(width, width * picture.get_height() / picture.get_width()) * _unit
+	layer.draw_texture_rect(picture, Rect2(at + Vector2(-box.x * 0.5, 26.0 * _unit - box.y), box), false)
+
+
+func _load_art() -> void:
+	if _wanted.is_empty():
+		return
+	var deadline := Time.get_ticks_usec() + ART_BUDGET_USEC
+	for path: String in _wanted.keys():
+		_wanted.erase(path)
+		var picture: Texture2D = load(path) if ResourceLoader.exists(path) else null
+		if picture != null:
+			_art[path] = picture
+		if Time.get_ticks_usec() >= deadline:
+			break
+	_plots.queue_redraw()
+
+
+func _forget_art() -> void:
+	_wanted.clear()
+	if _art.size() <= ART_LIMIT:
+		return
+	var used := {}
+	for entry: Array in _shown:
+		var path := str(_lands.get(int(_index.parcels[entry[0]].id), {}).get("art", ""))
+		if _art.has(path):
+			used[path] = _art[path]
+	_art = used
+
+
+func _paint_names(layer: Layer) -> void:
+	if _frame == null:
+		return
+	var font := UiTheme.bold_font()
+	var px := roundi(27 * _unit)
+	for region: Dictionary in _index.regions:
+		var at := _world_to_screen(Vector2(region.cx, region.cy)) - Vector2(0, 48) * _unit
+		if at.x < -200 * _unit or at.x > size.x + 200 * _unit or at.y < _name_top or at.y > _name_bottom:
+			continue
+		var title := str(region.name).to_upper()
+		var wide := font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+		var start := _whole(at + Vector2(-wide * 0.5, 0.25 * px))
+		layer.draw_string_outline(font, start, title, HORIZONTAL_ALIGNMENT_LEFT, -1, px, roundi(NAME_OUTLINE * _unit), Color(10 / 255.0, 18 / 255.0, 38 / 255.0, 0.75))
+		layer.draw_string(font, start, title, HORIZONTAL_ALIGNMENT_LEFT, -1, px, Color(1.0, 244 / 255.0, 214 / 255.0, 0.92))
+
+
+# --- Mini-carte et légende -----------------------------------------------------------------------
+
+func _paint_mini() -> void:
+	if _frame == null:
+		return
+	var box := _mini_view.size
+	var ratio := box / MapContinents.MINI_SIZE
+	var corners := Rect2(Vector2.ZERO, box)
+	# Le plan couvre 360° sur 180° : la zone vue se déduit du centre et de l'échelle.
+	var seen := MapContinents.MINI_SIZE / _frame.mini
+	var from := Vector2((_frame.middle.x - seen.x * 0.5 + 180.0) / 360.0, (_frame.middle.y - seen.y * 0.5 + 90.0) / 180.0)
+	var span := Vector2(seen.x / 360.0, seen.y / 180.0)
+	var shape := _rounded(corners, 9.0 * _unit)
+	var uvs := PackedVector2Array()
+	for point in shape:
+		uvs.append(from + point / box * span)
+	_mini_view.draw_polygon(shape, PackedColorArray([Color.WHITE]), uvs, PLAN)
+	for i in _frame.members:
+		if _state(i) == "owned":
+			var at := (MapContinents.MINI_SIZE * 0.5 + _between(_frame.middle, _points[i]) * _frame.mini) * ratio
+			_mini_view.draw_circle(at, 6.0 * ratio.x, DARK, true, -1.0, true)
+			_mini_view.draw_circle(at, 4.0 * ratio.x, GOLD, true, -1.0, true)
+	var window := Vector2(size.x, _name_bottom + 30.0 * _unit - 82.0 * size.y / 1080.0) / _scale() * _frame.mini
+	var middle := MapContinents.MINI_SIZE * 0.5 + _between(_frame.middle, _view) * _frame.mini
+	_mini_view.draw_rect(Rect2((middle - window * 0.5) * ratio, window * ratio), Color.WHITE, false, 2.0 * ratio.x)
+
+
+func _rounded(box: Rect2, radius: float) -> PackedVector2Array:
+	var points := PackedVector2Array()
+	var inner := box.grow(-radius)
+	var corners := [inner.position, Vector2(inner.end.x, inner.position.y), inner.end, Vector2(inner.position.x, inner.end.y)]
+	for k in 4:
+		for step in 7:
+			points.append(corners[k] + Vector2.from_angle(PI + (k + step / 6.0) * PI / 2.0) * radius)
+	return points
+
+
+func _mini_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and _frame != null:
+		var at: Vector2 = event.position / _mini.size * MapContinents.MINI_SIZE - MapContinents.MINI_SIZE * 0.5
+		_view = _frame.clamp_view(_frame.middle + at / _frame.mini, _limits)
+		_velocity = Vector2.ZERO
+		_mini.accept_event()
+
+
+## `top` : bas du filtre ; `bottom` : haut de la barre du bas ; `left`, `right` : place libre dans les coins du bas.
+func fit_between(top: float, bottom: float, left: float, right: float) -> void:
+	var unit := UiTheme.fs(15, 9) / 15.0
+	if unit != _unit or _legend.get_child_count() == 0:
+		_unit = unit
+		_stale = true
+		_dress()
+		_name_top = INF
+	if _name_top != top + 8.0 * _unit or _name_bottom != bottom - 30.0 * _unit:
+		_name_top = top + 8.0 * _unit
+		_name_bottom = bottom - 30.0 * _unit
+		if _frame != null:
+			_set_limits()
+	_mini.position = Vector2(left + 18.0, bottom - 15.0 - _mini.size.y).round()
+	_legend.position = Vector2(right - 22.0 - _legend.size.x, bottom - 14.0 - _legend.size.y).round()
+
+
+func _dress() -> void:
+	var compact := UiTheme.compact_mode()
+	_mini.size = MapContinents.MINI_SIZE * (1.0 if not compact else UiTheme.sp(124) / MapContinents.MINI_SIZE.x)
+	_mini.add_theme_stylebox_override("panel", UiTheme.map_panel())
+	for child in _legend.get_children():
+		child.free()
+	_legend.add_theme_stylebox_override("panel", UiTheme.map_panel(_unit))
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.mouse_filter = MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", roundi(18 * _unit * (0.6 if compact else 1.0)))
+	_legend.add_child(row)
+	for item: Array in LEGEND:
+		var pair := HBoxContainer.new()
+		pair.mouse_filter = MOUSE_FILTER_IGNORE
+		pair.add_theme_constant_override("separation", roundi(7 * _unit))
+		var dot := Panel.new()
+		dot.mouse_filter = MOUSE_FILTER_IGNORE
+		dot.custom_minimum_size = Vector2.ONE * 14.0 * _unit
+		dot.size_flags_vertical = SIZE_SHRINK_CENTER
+		var disc := StyleBoxFlat.new()
+		disc.bg_color = Color(item[0])
+		disc.set_corner_radius_all(ceili(7 * _unit))
+		dot.add_theme_stylebox_override("panel", disc)
+		pair.add_child(dot)
+		pair.add_child(UiTheme.label(item[1], roundi(16 * _unit), Color("#e9f1ff"), 0))
+		row.add_child(pair)
+	_legend.custom_minimum_size = Vector2(490, 58) if not compact else Vector2(0, 34) * _unit
+	_legend.size = Vector2(row.get_combined_minimum_size().x + 24.0 * _unit, 0) if compact else Vector2.ZERO
+
+
+# --- Gestes --------------------------------------------------------------------------------------
+
+func _hover(i: int, at: Vector2 = Vector2.ZERO) -> void:
+	if i != _hovered:
+		_hovered = i
+		_refresh_hot()
+		mouse_default_cursor_shape = CURSOR_DRAG if i < 0 else CURSOR_POINTING_HAND
+		if i >= 0:
+			_tip_name.text = str(_index.parcels[i].name)
+			_tip_text.text = describe.call(_index.parcels[i]) if describe.is_valid() else ""
+			_tip.reset_size()
+	_tip.visible = i >= 0
+	if i >= 0:
+		_tip.position = Vector2(minf(at.x + 20.0, size.x - _tip.size.x - 10.0), at.y + 22.0).round()
+
+
+func _gui_input(event: InputEvent) -> void:
+	if _frame == null:
+		return
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			_touches[event.index] = true
+		else:
+			_touches.erase(event.index)
+		if _touches.size() > 1:   # à deux doigts, rien : l'échelle est fixe
+			_pressed = false
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			_pressed = true
+			_dragging = false
+			_press = event.position
+			_velocity = Vector2.ZERO
+		else:
+			_release_at(event.position)
+	elif event is InputEventMouseMotion:
+		_move_to(event)
+
+
+func _move_to(event: InputEventMouseMotion) -> void:
+	if _pressed:
+		if not _dragging and event.position.distance_to(_press) > maxf(DRAG_THRESHOLD, UiTheme.sp(6)):
+			_dragging = true
+			_tip.hide()
+			mouse_default_cursor_shape = CURSOR_DRAG
+		if _dragging:
+			_entry = 1.0
+			_velocity = event.relative
+			_pan(_velocity)
+	elif event.device != InputEvent.DEVICE_ID_EMULATION:
+		_hover(_parcel_at_screen(event.position), event.position)
+
+
+func _release_at(at: Vector2) -> void:
+	var tapped := _pressed and not _dragging
+	_pressed = false
+	_dragging = false
+	if not tapped:
+		return
+	var i := _parcel_at_screen(at)
+	_tip.hide()
+	if i >= 0:
+		_select(i)
+	else:
+		empty_tapped.emit()
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not event.pressed or _frame == null or not is_visible_in_tree() or keys_allowed.is_valid() and not keys_allowed.call():
+		return
+	var step := Vector2.ZERO
+	match (event as InputEventKey).keycode:
+		KEY_LEFT: step.x = 1
+		KEY_RIGHT: step.x = -1
+		KEY_UP: step.y = 1
+		KEY_DOWN: step.y = -1
+	if step != Vector2.ZERO:
+		_pan(step * KEY_STEP * _unit)
+		get_viewport().set_input_as_handled()
 
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_RESIZED:
-		_zoom_pointer = Vector2.INF
-		_try_fit()
-		_camera = _bounded_camera(_camera, _zoom)
-		_target_camera = _bounded_camera(_target_camera, _target_zoom)
-		queue_redraw()
-
-
-func _screen_to_world(p: Vector2) -> Vector2:
-	return _camera + (p - size / 2.0) / _zoom
-
-
-func _world_to_screen(w: Vector2) -> Vector2:
-	return (w - _camera) * _zoom + size / 2.0
-
-
-static func _bubble_radius(region: Dictionary) -> float:
-	return clampf(14.0 + sqrt(float(int(region["available_count"]))) * 1.1, 17.0, 38.0)
-
-
-## Répartition (fixe) des parcelles de la région par métier, dans l'ordre des métiers.
-func _pie_of(region_index: int) -> Array:
-	if _pies.has(region_index):
-		return _pies[region_index]
-	var counts: Dictionary = {}
-	var total: int = 0
-	var members: PackedInt32Array = _index.by_region[region_index] if continent.is_empty() else continents.regions[continent][region_index].members
-	for i in members:
-		var pd: Dictionary = _index.parcels[i]
-		if ParcelFilter.hides(_filters, "", str(pd["rarity"]), str(pd["family"]), str(pd.get("family2", ""))):
-			continue   # type / rareté masqués : ces parcelles ne comptent plus dans le camembert
-		var fam: String = str((_index.parcels[i] as Dictionary)["family"])
-		counts[fam] = int(counts.get(fam, 0)) + 1
-		total += 1
-	var out: Array = []
-	var keys: Array = counts.keys()
-	keys.sort()
-	for k in keys:
-		out.append([FAMILY_COLORS.get(k, Color.GRAY), float(counts[k]) / float(maxi(total, 1))])
-	_pies[region_index] = out
-	return out
-
-
-func _draw_pie(layer: CanvasItem, c: Vector2, r: float, slices: Array) -> void:
-	var a0: float = -PI / 2.0
-	for s in slices:
-		var frac: float = float((s as Array)[1])
-		var a1: float = a0 + TAU * frac
-		var steps: int = maxi(3, int(ceil(frac * 36.0)))
-		var pts := PackedVector2Array([c])
-		for k in steps + 1:
-			var a: float = lerpf(a0, a1, float(k) / float(steps))
-			pts.append(c + Vector2(cos(a), sin(a)) * r)
-		layer.draw_colored_polygon(pts, (s as Array)[0])
-		a0 = a1
-
-
-
-
-
-func _bubble_at(screen_pos: Vector2) -> int:
-	var regions := _bubble_regions()
-	for i in range(regions.size() - 1, -1, -1):
-		var r: Dictionary = regions[i]
-		if int(r["available_count"]) <= 0:
-			continue
-		var c: Vector2 = _world_to_screen(Vector2(float(r["cx"]), float(r["cy"])))
-		if c.distance_to(screen_pos) <= _bubble_radius(r) + 14.0:
-			return int(r.index)
-	return -1
-
-
-func _parcel_radius_px() -> float:
-	return clampf(_zoom * 0.36, 14.0, 28.0)
-
-
-func _parcel_at_screen(pos: Vector2) -> int:
-	var found: int = _parcel_at_screen_any(pos)
-	return -1 if found >= 0 and _is_hidden(found) else found
-
-
-func _parcel_at_screen_any(pos: Vector2) -> int:
-	var reach: float = (_parcel_radius_px() + 16.0) / _zoom
-	var point := _screen_to_world(pos)
-	var marker := _index.parcel_at(point, reach, _open_region, continent if continent_parcels else "")
-	if marker >= 0 or not parcels_visible() or _zoom < 14:
-		return marker
-	return _detail_ink().cell_at(point, _index.parcels, _parcel_indices())
-
-
-func _touch_input(event: InputEvent) -> void:
-	if event is InputEventScreenTouch:
-		var st := event as InputEventScreenTouch
-		if st.pressed:
-			_zoom_pointer = Vector2.INF
-			_touches[st.index] = st.position
-			_fling = Vector2.ZERO
-		else:
-			_touches.erase(st.index)
-		if _touches.size() >= 2:
-			var pts: Array = _touches.values()
-			_pinching = true
-			_pressed = false
-			_dragging = false
-			_pinch_dist = (pts[0] as Vector2).distance_to(pts[1])
-			_pinch_mid = ((pts[0] as Vector2) + (pts[1] as Vector2)) / 2.0
-		elif _touches.is_empty():
-			_pinching = false
-	elif event is InputEventScreenDrag:
-		var sd := event as InputEventScreenDrag
-		if not _touches.has(sd.index):
-			return
-		_touches[sd.index] = sd.position
-		if _pinching and _touches.size() >= 2:
-			var pts2: Array = _touches.values()
-			var a: Vector2 = pts2[0]
-			var b: Vector2 = pts2[1]
-			var d: float = a.distance_to(b)
-			var mid: Vector2 = (a + b) / 2.0
-			if _pinch_dist > 1.0:
-				zoom_by(d / _pinch_dist, mid, _pinch_mid)
-			else:
-				_pan(mid - _pinch_mid)
-			_pinch_dist = d
-			_pinch_mid = mid
-			_anim = false
-
-
-func _gui_input(event: InputEvent) -> void:
-	if event is InputEventScreenTouch or event is InputEventScreenDrag:
-		_touch_input(event)
-		return
-	if _pinching and (event is InputEventMouseButton or event is InputEventMouseMotion):
-		return   # le pincement est géré par les événements tactiles
-	if event is InputEventMouseButton:
-		var mb := event as InputEventMouseButton
-		if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
-			zoom_by(1.15, mb.position)
-		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
-			zoom_by(1.0 / 1.15, mb.position)
-		elif mb.button_index == MOUSE_BUTTON_LEFT:
-			if mb.pressed:
-				_pressed = true
-				_last_velocity = Vector2.ZERO
-				_fling = Vector2.ZERO
-				_dragging = false
-				_press_pos = mb.position
-			else:
-				if _pressed and not _dragging:
-					_click_at(mb.position)
-				elif _dragging and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) == false and _last_velocity.length() > 250.0:
-					_fling = _last_velocity
-					set_process(true)
-				_pressed = false
-				_dragging = false
-		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
-			go_home()
-	elif event is InputEventMouseMotion:
-		var mm := event as InputEventMouseMotion
-		if _pressed:
-			if not _dragging and mm.position.distance_to(_press_pos) > DRAG_THRESHOLD:
-				_dragging = true
-			if _dragging:
-				_last_velocity = mm.velocity
-				_pan(mm.relative)
-				_anim = false
-		else:
-			_update_hover(mm.position)
-	elif event is InputEventMagnifyGesture:
-		var mg := event as InputEventMagnifyGesture
-		zoom_by(mg.factor, mg.position)
-
-
-func _update_hover(pos: Vector2) -> void:
-	var old_parcel: int = _hover_parcel
-	var old_bubble: int = _hover_bubble
-	if not parcels_visible():
-		_hover_bubble = _bubble_at(pos)
-		_hover_parcel = -1
-	else:
-		_hover_bubble = -1
-		_hover_parcel = _parcel_at_screen(pos)
-	if old_parcel != _hover_parcel or old_bubble != _hover_bubble:
-		queue_redraw()
-
-
-func _click_at(pos: Vector2) -> void:
-	if not parcels_visible():
-		var b: int = _bubble_at(pos)
-		if b >= 0:
-			open_region(b, true, _screen_to_world(pos))
-		elif continent.is_empty():
-			var point := _screen_to_world(pos)
-			if BiomeMap.load_default().is_land(point.x, -point.y):
-				show_continent(str(_atlas_plot_at(point).get("continent", "")))
-		return
-	var i: int = _parcel_at_screen(pos)
-	if i < 0:   # double appui dans le vide : zoom avant
-		var now: int = Time.get_ticks_msec()
-		if now - _last_tap_ms < DOUBLE_TAP_MS and pos.distance_to(_last_tap_pos) < 50.0:
-			_animate_to(_screen_to_world(pos), clampf(_zoom * 2.2, _min_zoom, MAX_ZOOM))
-			_last_tap_ms = 0
-			return
-		_last_tap_ms = now
-		_last_tap_pos = pos
-	if i >= 0:
-		_set_continent(str(_index.parcels[i].get("continent", "")))
-		_selected = i
-		queue_redraw()
-		parcel_selected.emit(_index.parcels[i])
-	else:
-		_selected = -1
-		queue_redraw()
-		empty_tapped.emit()
-
-
-## Retour au monde (ferme la région ouverte, ou recentre la carte).
-func go_home() -> void:
-	if _open_region >= 0:
-		close_region()
-	else:
-		fit_to_world(true)
-
-
-## Zoom très proche sur une parcelle : ouvre sa vue détaillée (une seule fois jusqu'à ce qu'on dézoome).
-func _check_auto_enter() -> void:
-	if _anim or not parcels_visible() or _index == null:
-		return
-	if _zoom < ENTER_ZOOM * 0.7:
-		_auto_latched = false
-		return
-	if _auto_latched or _zoom < ENTER_ZOOM:
-		return
-	var i: int = _index.parcel_at(_camera, (_parcel_radius_px() * 2.0) / _zoom, _open_region, continent if continent_parcels else "")
-	if i >= 0:
-		_auto_latched = true
-		parcel_zoomed.emit(_index.parcels[i])
-
-
-func _draw() -> void:
-	_check_auto_enter.call_deferred()
-	_ocean.set_shader_parameter("northwest", _screen_to_world(Vector2.ZERO))
-	_ocean.set_shader_parameter("extent", size / _zoom)
-	_ocean.set_shader_parameter("grid_degrees", 15.0 if _zoom < 14 else pow(2.0, floorf(log(92.0 / _zoom) / log(2.0))))
-	_ocean.set_shader_parameter("overview", _zoom < 14.0)
-	draw_texture_rect(OVERVIEW, Rect2(Vector2.ZERO, size), false)
-	if _land_layer:
-		_update_land_layer()
-		_ov.queue_redraw()
-
-
-func _detail_ink() -> AtlasInk:
-	if _ink == null:
-		_ink = AtlasInk.new()
-	return _ink
-
-
-func _update_land_layer() -> void:
-	_land_layer.visible = _zoom >= 14.0 and not _index.regions.is_empty()
-	if not _land_layer.visible:
-		_land_settle.stop()
-		return
-	# Les tracés restent en coordonnées du monde. Godot déplace le calque entre deux préparations.
-	_land_layer.position = size / 2.0 - _camera * _zoom
-	_land_layer.scale = Vector2.ONE * _zoom
-	var view := Rect2(_screen_to_world(Vector2.ZERO), size / _zoom)
-	var group := continent if continent_parcels else ""
-	var new_scale := _zoom > _land_zoom * 1.3 or _zoom < _land_zoom / 1.3
-	var new_boundaries := _land_region != _open_region or _land_continent != group or _land_selection != _selected
-	if new_scale or new_boundaries or not _land_view.encloses(view):
-		_land_region = _open_region
-		_land_continent = group
-		_land_selection = _selected
-		_land_zoom = _zoom
-		_land_view = Rect2(view.position - view.size * 0.12, view.size * 1.24)
-		_land_layer.queue_redraw()
-	if not is_equal_approx(_land_zoom, _zoom):
-		_land_settle.start()
-
-func _settle_land() -> void:
-	if _land_layer.visible and not is_equal_approx(_land_zoom, _zoom):
-		_land_zoom = _zoom
-		_land_layer.queue_redraw()
-
-func _paint_land(l: Layer) -> void:
-	if not _land_view.has_area():
-		return
-	var ink := _detail_ink()
-	ink.paint(l, _land_view, _land_zoom)
-	if parcels_visible():
-		ink.boundaries(l, _index.parcels, _parcel_indices(), _land_view, _land_zoom, _selected)
-
-
-## Surcouche : bulles de régions et parcelles.
-func _paint_overlay(_l: Layer) -> void:
-	_marker_layer.visible = parcels_visible()
-	_bubble_layer.visible = not _marker_layer.visible
-	if _index.regions.is_empty():
-		return
-	var font: Font = ThemeDB.fallback_font
-	if not parcels_visible():
-		_draw_bubbles()
-	else:
-		_draw_parcels(font)
-
-
-func _draw_bubbles() -> void:
-	var groups: Dictionary = {} if continent.is_empty() else continents.regions[continent]
-	for i in _index.regions.size():
-		var bubble := _bubble_layer.get_child(i) as RegionBubble
-		var region: Dictionary = _index.regions[i] if continent.is_empty() else groups.get(i, {})
-		if region.is_empty() or int(region.available_count) <= 0:
-			bubble.hide()
-			continue
-		var center := _world_to_screen(Vector2(region.cx, region.cy))
-		bubble.visible = Rect2(Vector2.ZERO, size).grow(60.0).has_point(center)
-		if bubble.visible:
-			bubble.position = center
-			bubble.configure(region, _pie_of(i), i == _hover_bubble, _zoom >= 11.0)
-
-
-func _draw_bubble(bubble: RegionBubble) -> void:
-	var c := Vector2.ZERO
-	var rad := bubble.radius
-	var hot := bubble.hot
-	var count := bubble.count
-	var rr: float = rad + (3.0 if hot else 0.0)
-	bubble.draw_circle(c + Vector2(0, 4), rr + 2.0, Color(0, 0, 0, 0.35))
-	bubble.draw_colored_polygon(PackedVector2Array([c + Vector2(-rr * 0.5, rr * 0.7), c + Vector2(rr * 0.5, rr * 0.7), c + Vector2(0, rr + 11.0)]), Color("#0a1226"))
-	bubble.draw_circle(c, rr + 3.0, Color("#0a1226"))
-	bubble.draw_circle(c, rr, Color("#16315a"))
-	var pie := bubble.pie
-	if pie.is_empty():
-		bubble.draw_circle(c, rr, Color("#21457d") if hot else Color("#16315a"))
-	else:
-		_draw_pie(bubble, c, rr, pie)
-	if hot:
-		bubble.draw_arc(c, rr + 1.0, 0.0, TAU, 28, Color(1, 1, 1, 0.9), 3.0, true)
-	bubble.draw_arc(c, rr - 1.0, PI * 1.1, PI * 1.9, 20, Color(1, 1, 1, 0.25), 3.0, true)
-	var txt: String = str(count)
-	var fs: int = 22 if count < 1000 else 17
-	var bf: Font = UiTheme.bold_font()
-	var tp: Vector2 = c + Vector2(-rad, fs * 0.36)
-	bubble.draw_string_outline(bf, tp, txt, HORIZONTAL_ALIGNMENT_CENTER, rad * 2.0, fs, 6, Color("#0a1226"))
-	bubble.draw_string(bf, tp, txt, HORIZONTAL_ALIGNMENT_CENTER, rad * 2.0, fs, Color.WHITE)
-	if bubble.label_visible:
-		var name_text := bubble.region_name
-		bubble.draw_string_outline(UiTheme.bold_font(), c + Vector2(-90, rad + 18), name_text, HORIZONTAL_ALIGNMENT_CENTER, 180, 15, 5, Color("#0a1226"))
-		bubble.draw_string(UiTheme.bold_font(), c + Vector2(-90, rad + 18), name_text, HORIZONTAL_ALIGNMENT_CENTER, 180, 15, Color.WHITE)
-
-
-func _draw_parcels(font: Font) -> void:
-	var top_left: Vector2 = _screen_to_world(Vector2.ZERO)
-	var bottom_right: Vector2 = _screen_to_world(size)
-	var margin: float = 40.0 / _zoom
-	var view_rect := Rect2(top_left - Vector2(margin, margin), (bottom_right - top_left) + Vector2(margin, margin) * 2.0)
-	var rad: float = _parcel_radius_px()
-	var list := _parcel_indices()
-	var visible_markers := {}
-	for i in list:
-		var plot: Dictionary = _index.parcels[i]
-		var point := Vector2(plot.x, plot.y)
-		if not view_rect.has_point(point) or _is_hidden(i):
-			continue
-		var marker: ParcelMarker = _markers.get(i)
-		if marker == null:
-			marker = ParcelMarker.new()
-			marker.draw.connect(_draw_parcel_marker.bind(marker, plot))
-			_marker_layer.add_child(marker)
-		var pid := int(plot.id)
-		var state := "owned" if _owned.has(pid) else str(_status.get(pid, ""))
-		if _status.get(pid) == "player_auction":
-			state = "player_auction"
-		marker.place(_world_to_screen(point), rad, state)
-		if marker.get_index() != visible_markers.size():
-			_marker_layer.move_child(marker, visible_markers.size())
-		visible_markers[i] = marker
-	for i in _markers:
-		if not visible_markers.has(i):
-			_markers[i].hide()
-			_markers[i].queue_free()
-	_markers = visible_markers
-	if _zoom >= NAMES_ZOOM:
-		_draw_names(list, font, rad)
-	if _hover_parcel >= 0 and _hover_parcel != _selected:
-		_ring(_hover_parcel, rad + 9.0, Color(1, 1, 1, 0.7), 2.0)
-	if _selected >= 0:
-		_ring(_selected, rad + 10.0, Color.WHITE, 3.5)
-
-
-## Les libellés proches restent en pixels écran et laissent de la place au repère sélectionné.
-func _draw_names(indices: PackedInt32Array, font: Font, radius: float) -> void:
-	var occupied: Array[Rect2] = []
-	var viewport := Rect2(Vector2.ZERO, size)
-	var font_size := UiTheme.fs(16, 11)
-	for index in indices:
-		if index == _selected or index == _hover_parcel or _is_hidden(index):
-			continue
-		var plot: Dictionary = _index.parcels[index]
-		if not plot.has("name"):
-			continue
-		var center := _world_to_screen(Vector2(plot.x, plot.y)) + Vector2.DOWN * (radius + 4)
-		if not viewport.has_point(center):
-			continue
-		var text := str(plot.name)
-		var extent := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
-		var box := Rect2(center - Vector2(extent.x * 0.5, 0), extent).grow(2)
-		if occupied.any(func(other: Rect2) -> bool: return other.intersects(box)):
-			continue
-		occupied.append(box)
-		var baseline := box.position + Vector2(2, font.get_ascent(font_size))
-		_ov.draw_string_outline(font, baseline, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 3, Color("#f3ead4"))
-		_ov.draw_string(font, baseline, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, UiTheme.NAVY_DARK)
-
-
-func _draw_parcel_marker(layer: ParcelMarker, d: Dictionary) -> void:
-	var c := Vector2.ZERO
-	var rad := layer.radius
-	var state := layer.status
-	var rarity := str(d.rarity)
-	var bold := UiTheme.bold_font()
-	var dim: float = 0.42 if state == "locked" else 1.0
-	var col1: Color = FAMILY_COLORS.get(d["family"], Color.GRAY)
-	col1.a = dim
-	layer.draw_circle(c + Vector2(0, 2.0), rad + 1.0, Color(0, 0, 0, 0.4 * dim))
-	# Halo d'état : achetable (vert), enchère (orange), à toi (or).
-	match state:
-		"owned":
-			layer.draw_circle(c, rad + 7.0, Color(UiTheme.GOLD, 0.4))
-			layer.draw_arc(c, rad + 5.0, 0.0, TAU, 36, UiTheme.GOLD, 4.0, true)
-		"buyable":
-			layer.draw_circle(c, rad + 7.0, Color(UiTheme.GREEN, 0.35))
-			layer.draw_arc(c, rad + 5.0, 0.0, TAU, 36, UiTheme.GREEN, 3.5, true)
-		"player_auction":
-			layer.draw_arc(c, rad + 5.0, 0.0, TAU, 36, UiTheme.ORANGE, 3.0, true)
-			layer.draw_arc(c, rad + 9.0, 0.0, TAU, 36, UiTheme.GOLD if _owned.has(int(d.id)) else Color("#81dbcf"), 2.0, true)
-		"auction":
-			layer.draw_arc(c, rad + 5.0, 0.0, TAU, 36, UiTheme.ORANGE, 3.0, true)
-	layer.draw_circle(c, rad, col1)
-	if str(d["family2"]) != "":
-		var col2: Color = FAMILY_COLORS.get(d["family2"], Color.GRAY)
-		col2.a = dim
-		var half := PackedVector2Array()
-		for k in 17:
-			var a: float = -PI / 2.0 + PI * float(k) / 16.0
-			half.append(c + Vector2(cos(a), sin(a)) * rad)
-		layer.draw_colored_polygon(half, col2)
-		layer.draw_line(c + Vector2(0, -rad), c + Vector2(0, rad), Color("#0a1226", dim), 2.0)
-		if rad >= 12.0:
-			_draw_glyph(layer, str(d["family"]), c + Vector2(-rad * 0.45, 0), rad * 0.34, dim)
-			_draw_glyph(layer, str(d["family2"]), c + Vector2(rad * 0.45, 0), rad * 0.34, dim)
-	elif rad >= 10.0:
-		_draw_glyph(layer, str(d["family"]), c, rad * 0.55, dim)
-	layer.draw_arc(c, rad + 1.5, 0.0, TAU, 28, Color("#0a1226", 0.85 * dim), 2.5, true)
-	var ring_w: float = 3.5 if rarity in ["S", "A", "B"] else 2.0
-	layer.draw_arc(c, rad, 0.0, TAU, 28, Color(RARITY_COLORS[rarity], dim), ring_w, true)
-	# Badge de rareté (coin bas-droit) : carré arrondi coloré, lettre blanche cernée de sombre.
-	if rad >= 9.0:
-		var bdim: float = maxf(dim, 0.92)   # même sur une parcelle verrouillée, la rareté reste lisible
-		var br: float = maxf(8.5, rad * 0.5)
-		var bp: Vector2 = c + Vector2(rad * 0.78, rad * 0.78)
-		layer.draw_style_box(rarity_box(rarity, bdim), Rect2(bp - Vector2(br, br), Vector2(br, br) * 2.0))
-		var letter_size: int = int(br * 1.3)
-		var letter_pos: Vector2 = bp + Vector2(-br, br * 0.42)
-		layer.draw_string_outline(bold, letter_pos, rarity, HORIZONTAL_ALIGNMENT_CENTER, br * 2.0, letter_size, 4, Color("#0a1226", bdim))
-		layer.draw_string(bold, letter_pos, rarity, HORIZONTAL_ALIGNMENT_CENTER, br * 2.0, letter_size, Color(1, 1, 1, bdim))
-
-
-## Pictogramme du métier (blanc, contour sombre), centré sur c, d'échelle s.
-func _draw_glyph(layer: CanvasItem, family: String, c: Vector2, s: float, alpha: float) -> void:
-	var fill := Color(1, 1, 1, alpha)
-	var line := Color("#0a1226", alpha)
-	match family:
-		"agriculture":
-			var pts := PackedVector2Array()
-			for k in 16:
-				var a: float = TAU * float(k) / 16.0
-				var v := Vector2(cos(a) * 1.0, sin(a) * 0.5).rotated(-PI / 4.0)
-				pts.append(c + v * s)
-			_glyph_poly(layer, pts, fill, line)
-		"extraction":
-			_glyph_poly(layer, _pts(c, s, [[-1, 0.8], [-0.2, -0.8], [0.3, 0.0], [0.6, -0.4], [1, 0.8]]), fill, line)
-		"transformation":
-			_glyph_poly(layer, _pts(c, s, [[-0.3, -0.9], [0.3, -0.9], [0.3, -0.2], [0.9, 0.8], [-0.9, 0.8], [-0.3, -0.2]]), fill, line)
-		"manufacturing":
-			for k in 8:
-				var a: float = TAU * float(k) / 8.0
-				layer.draw_circle(c + Vector2(cos(a), sin(a)) * s * 0.85, s * 0.26, fill)
-			layer.draw_circle(c, s * 0.7, fill)
-			layer.draw_circle(c, s * 0.28, line)
-		"commerce":
-			_glyph_poly(layer, _pts(c, s, [[-1, -0.1], [0, -0.95], [1, -0.1]]), fill, line)
-			_glyph_poly(layer, _pts(c, s, [[-0.7, -0.1], [0.7, -0.1], [0.7, 0.85], [-0.7, 0.85]]), fill, line)
-		_:
-			_glyph_poly(layer, _pts(c, s, [[-0.75, -0.75], [0.75, -0.75], [0.75, 0.75], [-0.75, 0.75]]), fill, line)
-			layer.draw_rect(Rect2(c - Vector2(s, s) * 0.3, Vector2(s, s) * 0.6), line)
-
-
-func _pts(c: Vector2, s: float, raw: Array) -> PackedVector2Array:
-	var v := PackedVector2Array()
-	for p in raw:
-		v.append(c + Vector2(float((p as Array)[0]), float((p as Array)[1])) * s)
-	return v
-
-
-func _glyph_poly(layer: CanvasItem, pts: PackedVector2Array, fill: Color, line: Color) -> void:
-	layer.draw_colored_polygon(pts, fill)
-	var o: PackedVector2Array = pts.duplicate()
-	o.append(pts[0])
-	layer.draw_polyline(o, line, 1.5, true)
-
-
-func _ring(index: int, radius: float, color: Color, width: float) -> void:
-	var d: Dictionary = _index.parcels[index]
-	var c: Vector2 = _world_to_screen(Vector2(float(d["x"]), float(d["y"])))
-	_ov.draw_arc(c, radius, 0.0, TAU, 32, color, width, true)
-	var label := ParcelAtlas.title(d)
-	var font := UiTheme.bold_font()
-	var label_width := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x
-	var pos := Vector2(clampf(c.x - label_width * 0.5, 6, maxf(6, size.x - label_width - 6)), c.y - radius - 7)
-	_ov.draw_string_outline(font, pos, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 19, 5, UiTheme.NAVY_DARK)
-	_ov.draw_string(font, pos, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 19, UiTheme.TEXT)
+		_stale = true
+		if _frame != null:
+			_set_limits()
+	elif what == NOTIFICATION_MOUSE_EXIT_SELF and not _pressed:
+		_hover(-1)
+	elif what == NOTIFICATION_VISIBILITY_CHANGED and not is_visible_in_tree():
+		_pressed = false
+		_touches.clear()
+	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_touches.clear()

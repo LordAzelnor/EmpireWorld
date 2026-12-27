@@ -41,7 +41,7 @@ func _run() -> void:
 		var clicked := false
 		for button: Node in game._hud.find_children("*", "Button", true, false):
 			if button.get_meta("atlas_action", "") == "acquire" and button.is_visible_in_tree() and not button.is_queued_for_deletion():
-				check(button.tooltip_text.ends_with(Money.format_short(expected)), "montant du bouton de la fiche")
+				check(game._hud._card.find_children("*", "Label", true, false).any(func(label: Label) -> bool: return label.text == Money.grouped(roundi(expected / 100.0)) + " ducats"), "prix de la fiche")
 				button.pressed.emit()
 				clicked = true
 				break
