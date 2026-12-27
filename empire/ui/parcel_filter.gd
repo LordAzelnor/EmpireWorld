@@ -449,6 +449,10 @@ func _size_filter_button() -> void:
 	_button.offset_right = width * 0.5
 
 
+func button_bottom() -> float:
+	return _button.get_global_rect().end.y
+
+
 func is_open() -> bool:
 	return _panel.visible
 

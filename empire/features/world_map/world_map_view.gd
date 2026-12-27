@@ -295,7 +295,7 @@ func _set_continent(name: String) -> void:
 	queue_redraw()
 
 
-func show_continent(name: String, with_parcels: bool = false) -> void:
+func show_continent(name: String, with_parcels: bool = false, animated: bool = true) -> void:
 	if continents == null or not continents.bounds.has(name):
 		return
 	close_region(false)
@@ -310,7 +310,15 @@ func show_continent(name: String, with_parcels: bool = false) -> void:
 		zoom = maxf(zoom, _target_zoom if _anim else _zoom)
 		var plot := continents.nearest_plot(center, -1, name)
 		center = Vector2(plot.x, plot.y)
-	_animate_to(center, zoom)
+	if animated:
+		_animate_to(center, zoom)
+	else:
+		_zoom = zoom
+		_camera = _bounded_camera(center, zoom)
+		_target_zoom = _zoom
+		_target_camera = _camera
+		_anim = false
+		queue_redraw()
 
 
 func step_continent(direction: int) -> void:

@@ -22,7 +22,12 @@ var is_ready: bool = false
 
 var _world: Dictionary = {}
 var _parcels_by_id: Dictionary = {}
+var _plots_by_continent: Dictionary = {}   # nombre total de parcelles, pour les étiquettes du globe
 var _map: WorldMapView
+var _globe: GlobeView
+var _last_continent := ""
+var _veil: ColorRect   # fondu entre le globe, un continent et une parcelle
+var _veil_tween: Tween
 var _chat: ChatDock
 var _hud: Hud
 var _loading: WorldLoadingScreen
@@ -391,7 +396,7 @@ func _go_back() -> bool:
 		_hud.hide_card()
 		return true
 	if _open_region_index >= 0 or (_map != null and _map.continent != ""):
-		_map.go_home()
+		_go_globe()
 		return true
 	return false
 
@@ -428,7 +433,74 @@ func _process(_dt: float) -> void:
 		and not (_panel != null and is_instance_valid(_panel)) and not (_info_panel != null and is_instance_valid(_info_panel)) \
 		and not (_market_panel != null and is_instance_valid(_market_panel)) and not (_emp_panel != null and is_instance_valid(_emp_panel))
 	_missions_dock.set_shown(world_view and not _hud.is_card_open() and not is_instance_valid(_reward_view))
+	_globe.covered = not world_view
+	_globe.fit_between(_hud.parcel_filter().button_bottom(), _hud.nav_top())
 	_chat.set_map_context(_map_only_view(true))
+
+
+# --- Globe et continents ----------------------------------------------------------------------
+
+## Le globe tient la place du monde entier ; la carte à plat n'est affichée que sur un continent.
+func _show_world_level(continent: String) -> void:
+	var on_globe := continent.is_empty()
+	_map.visible = not on_globe
+	if on_globe and not _globe.visible:
+		_globe.show()
+		_globe.return_from(_last_continent)
+	elif not on_globe:
+		_globe.hide()
+		_last_continent = continent
+
+
+func _open_continent(title: String) -> void:
+	_fade(_map.show_continent.bind(title, false, false))
+
+
+func _go_globe() -> void:
+	if _globe.visible:
+		_map.go_home()
+	else:
+		_fade(_map.go_home)
+
+
+func _build_veil() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 34   # au-dessus de la recherche (30) et du tchat (32), sous les fenêtres
+	add_child(layer)
+	_veil = ColorRect.new()
+	_veil.name = "Veil"
+	_veil.color = Color("#050a10")
+	_veil.modulate.a = 0.0
+	_veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(_veil)
+
+
+## Fondu au noir de 0,32 s, changement de vue, puis retour de l'image (transition « ease » de la maquette).
+func _fade(change: Callable) -> void:
+	if _veil_tween != null and _veil_tween.is_running():
+		return
+	if bool(GameSettings.get_value("reduced_motion")) or DisplayServer.get_name() == "headless":
+		change.call()
+		return
+	_veil_tween = create_tween()
+	_veil_tween.tween_method(_shade_veil.bind(true), 0.0, 1.0, 0.32)
+	_veil_tween.tween_callback(change)
+	_veil_tween.tween_method(_shade_veil.bind(false), 0.0, 1.0, 0.32)
+
+
+func _shade_veil(progress: float, to_black: bool) -> void:
+	# Courbe cubique (0,25 ; 0,1 ; 0,25 ; 1) : chercher u tel que x(u) = progress, puis lire y(u).
+	var low := 0.0
+	var high := 1.0
+	for i in 12:
+		var u := (low + high) * 0.5
+		if bezier_interpolate(0.0, 0.25, 0.25, 1.0, u) < progress:
+			low = u
+		else:
+			high = u
+	var eased := bezier_interpolate(0.0, 0.1, 1.0, 1.0, low)
+	_veil.modulate.a = eased if to_black else 1.0 - eased
 
 
 ## Vrai quand seule la carte est à l'écran (monde ou région, quel que soit le zoom) : aucun onglet, fiche, fenêtre ni popup ouvert.
@@ -511,6 +583,8 @@ func _start() -> void:
 	for p in _world["parcels"]:
 		var d: Dictionary = p
 		_parcels_by_id[int(d["id"])] = d
+		var continent := str(d.get("continent", ""))
+		_plots_by_continent[continent] = int(_plots_by_continent.get(continent, 0)) + 1
 
 	if not _graphics_error.is_empty():
 		_show_load_error(_graphics_error)
@@ -532,9 +606,16 @@ func _start() -> void:
 	_loading.set_progress(total - 2, total)
 	_map = WorldMapView.new()
 	_map.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_map.hide()   # le monde s'ouvre sur le globe
 	add_child(_map)
+	_globe = GlobeView.new()
+	_globe.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_globe.keys_allowed = _map_only_view
+	_globe.continent_chosen.connect(_open_continent)
+	add_child(_globe)
 	_hud = Hud.new()
 	add_child(_hud)
+	_build_veil()
 	if Authority.is_remote:
 		var remote: RemoteAuthority = Authority.current as RemoteAuthority
 		remote.session_lost.connect(_on_session_lost)
@@ -591,6 +672,7 @@ func _start() -> void:
 
 	_hud.parcel_filter().continent_step.connect(_map.step_continent)
 	_map.continent_changed.connect(func(title: String) -> void:
+		_show_world_level(title)
 		_refresh_continent_header(_state())
 		if _map.continent_parcels or title.is_empty():
 			_selected_parcel = -1
@@ -615,12 +697,13 @@ func _start() -> void:
 	for fam in DataRegistry.ruleset.families:
 		family_options.append([str((fam as Dictionary)["id"]), str((fam as Dictionary)["name"]), WorldMapView.FAMILY_COLORS.get(str((fam as Dictionary)["id"]), Color.GRAY)])
 	_hud.parcel_filter().set_families(family_options)
-	_hud.back_pressed.connect(_map.go_home)
+	_hud.back_pressed.connect(_go_globe)
 	_hud.nav_pressed.connect(_on_nav_pressed)
 	_hud.action_pressed.connect(_on_action_pressed)
 	_hud.purchase_requested.connect(_buy_parcel)
 	_hud.modal_choice.connect(_on_modal_choice)
 	_hud.card_changed.connect(func() -> void: _refresh_tutorial(_state()))
+	_globe.set_world(_world)
 	_map.set_world(_world, rs, _startup_ink)
 	_startup_ink = null
 	for event_type in WORLD_EVENTS:
@@ -1183,7 +1266,17 @@ func _update_region_counts(st: GameState) -> void:
 	for t in _parcel_filters:
 		filtered = filtered or not (_parcel_filters[t] as Dictionary).is_empty()
 	var counts: Dictionary = {}
+	var free := {}
+	var mine := {}
+	for pid in st.owners:
+		var owned_in := str(_parcels_by_id.get(int(pid), {}).get("continent", ""))
+		mine[owned_in] = int(mine.get(owned_in, 0)) + 1
 	if not filtered:
+		free = _plots_by_continent.duplicate()
+		for pid in taken_all:
+			var taken_in := str(_parcels_by_id[int(pid)].get("continent", ""))
+			free[taken_in] = int(free.get(taken_in, 0)) - 1
+		_globe.set_counts(free, mine)
 		_map.set_counted_parcels(taken_all, true)
 		_hud.parcel_filter().show_empty_results(false)
 		for pid in taken_all:
@@ -1205,10 +1298,12 @@ func _update_region_counts(st: GameState) -> void:
 		if ParcelFilter.hides(_parcel_filters, state, str(d["rarity"]), str(d["family"]), str(d["family2"])):
 			continue
 		available_ids[int(d.id)] = true
+		free[d.get("continent", "")] = int(free.get(d.get("continent", ""), 0)) + 1
 		if _map.continent_parcels and d.get("continent", "") == _map.continent:
 			continent_has_result = true
 		var ri: int = int(d["region"])
 		counts[ri] = int(counts.get(ri, 0)) + 1
+	_globe.set_counts(free, mine)
 	_map.set_counted_parcels(available_ids, false)
 	for r in _world["regions"]:
 		var region: Dictionary = r
@@ -1640,7 +1735,7 @@ func _on_nav_pressed(id: String) -> void:
 	match id:
 		"map":
 			_hud.hide_card()
-			_map.go_home()
+			_go_globe()
 		"my_parcels":
 			_open_properties()
 		"my_stocks", "stocks":
@@ -4376,6 +4471,9 @@ func _close_parcel_view(back_to_sheet: bool = false) -> void:
 		_open_properties(property_context)
 		return
 	if back_to_sheet and pid >= 0 and _parcels_by_id.has(pid):
+		if _globe.visible:   # parcelle ouverte depuis une liste : la fiche se lit sur la carte de son continent
+			_map.focus_parcel_by_id(pid)
+			return
 		_hud.set_back_visible(_open_region_index >= 0 or not _map.continent.is_empty())
 		_selected_parcel = pid
 		_on_parcel_selected(_parcels_by_id[pid])

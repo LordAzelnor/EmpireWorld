@@ -47,7 +47,10 @@ func _map_zoom(scene: Node, tag: String) -> void:
 		if r["id"] == "russie_ouest":
 			region = r
 			break
-	var world := Vector2(region["cx"], region["cy"])
+	map.show_continent("Europe", false, false)   # le monde est un globe (EW-068) : la molette s'exerce sur le continent
+	var bubble: Dictionary = map.continents.regions["Europe"][int(region["index"])]
+	var world := Vector2(bubble["cx"], bubble["cy"])
+	map._camera = map._bounded_camera(world, map._zoom)   # au milieu, hors de la fiche de région
 	var anchor: Vector2 = map._world_to_screen(world)
 	var window_pos: Vector2 = root.get_final_transform() * (map.get_global_transform_with_canvas() * anchor)
 	for step in 32:

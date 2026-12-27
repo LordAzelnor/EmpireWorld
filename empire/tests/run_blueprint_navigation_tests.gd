@@ -56,17 +56,15 @@ func screen_for(point: Vector2) -> Vector2:
 
 
 func open_from_world() -> void:
-	# Toucher une côte africaine en dehors d’une pastille, comme sur une carte neuve.
-	for plot: Dictionary in map._index.parcels:
-		if plot.get("continent") != "Afrique":
-			continue
-		var point := Vector2(plot.x, plot.y)
-		var screen := screen_for(point)
-		if screen.y > map.size.y * 0.45 and screen.y < map.size.y * 0.74 and map._bubble_at(screen) < 0 and BiomeMap.load_default().is_land(point.x, -point.y):
-			await tap(screen)
-			if not map.continent.is_empty():
-				break
-	check(map.continent == "Afrique", "entrée continentale depuis la terre sur la carte mondiale")
+	# Le monde est un globe (EW-068) : toucher l’Afrique y conduit.
+	var globe: GlobeView = game._globe
+	globe._idle = false
+	globe._lon = 22.9
+	globe._lat = 18.0
+	var point := Vector2(globe.to_screen(Vector2(22.0, 8.0)).x, globe.to_screen(Vector2(22.0, 8.0)).y)
+	await tap(globe.get_global_transform_with_canvas() * point)
+	await create_timer(GlobeView.LEAVE_SECONDS + 0.8).timeout
+	check(map.continent == "Afrique" and map.visible and not globe.visible, "entrée continentale depuis le globe")
 	await rest()
 
 
@@ -237,6 +235,7 @@ func navigation() -> void:
 		await press(game._parcel_view._screen.close_button)
 		await press(game._hud._nav_buttons["p:back"])
 	await press(game._hud._nav_buttons.map)
+	await create_timer(0.8).timeout   # fondu vers le globe
 	await rest()
 	check(map.continent.is_empty() and map._open_region < 0 and not strip.is_visible_in_tree(),"retour Monde")
 	check(filter.hidden() == saved,"filtres après le retour")
@@ -263,6 +262,8 @@ func start_game() -> void:
 
 
 func run() -> void:
+	if DisplayServer.get_name() == "headless":
+		root.size = Vector2i(844, 390)
 	await start_game()
 	await views()
 	a.state.society.level = 25

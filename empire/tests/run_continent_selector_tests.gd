@@ -74,6 +74,8 @@ func run() -> void:
 		check(a.submit(GameCommand.make("AcquireParcel", {"parcel_id":pid, "rank":a.state.owned_count() + 1, "price_cents":quote.price})).accepted, "acquisition du terrain témoin")
 	game._refresh_all()
 	check(not strip.visible, "monde initial dégagé")
+	# Le monde est un globe (EW-068) : la molette, la pastille et le pincement s’exercent une fois sur le continent.
+	await open_from_world()
 	for i in 36:
 		wheel(MOUSE_BUTTON_WHEEL_UP)
 		if map.parcels_visible():
@@ -88,9 +90,11 @@ func run() -> void:
 	for item: Dictionary in map._index.regions:
 		if item.id == "afrique_est":
 			region = item
-	var marker := screen_for(Vector2(region.cx, region.cy))
+	await open_from_world()
+	var bubble: Dictionary = map.continents.regions["Afrique"][int(region.index)]
+	var marker := screen_for(Vector2(bubble.cx, bubble.cy))
 	await tap(marker)
-	check(map._open_region == int(region.index), "pastille régionale depuis Monde")
+	check(map._open_region == int(region.index), "pastille régionale du continent")
 	check_header("Afrique", "3 parcelles · 1 entreprise")
 	await rest()
 	await snap("01-region")
@@ -140,7 +144,8 @@ func run() -> void:
 	await return_to_world()
 
 	# Deux doigts sur la terre ouvrent les parcelles sans commande ni recherche directe.
-	var mid := screen_for(Vector2(region.cx, region.cy))
+	await open_from_world()
+	var mid := screen_for(Vector2(bubble.cx, bubble.cy))
 	# Android doit livrer les déplacements même si le milieu des deux doigts reste fixe.
 	check(bool(ProjectSettings.get_setting("input_devices/pointing/android/disable_scroll_deadzone")), "pincement symétrique Android")
 	var spread := Vector2(26, 0)
@@ -155,7 +160,7 @@ func run() -> void:
 			break
 	await _finger(1, mid + spread, false)
 	await _finger(0, mid - spread, false)
-	check(map._open_region == int(region.index), "pincement depuis Monde")
+	check(map._open_region == int(region.index), "pincement sur le continent")
 	check_header("Afrique", "1 parcelle · 1 entreprise")
 
 	# Chaque région ne contient que les parcelles d’un continent : la sélection suit le continent de la parcelle.

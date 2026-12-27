@@ -1308,6 +1308,11 @@ func top_inset() -> float:
 	return _top_bar.get_global_rect().end.y
 
 
+## Haut de la barre du bas, en coordonnées du viewport.
+func nav_top() -> float:
+	return _nav_row.get_global_rect().position.y
+
+
 func parcel_filter() -> ParcelFilter:
 	return _parcel_filter
 

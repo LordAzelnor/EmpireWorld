@@ -118,6 +118,10 @@ godot --headless --path . --script res://tools/world_stats.gd -- --seed 2026 --o
   - **Stock** : produits de la société (ceux produits/consommés ici en premier) avec mise en vente à prix libre.
 - La fiche de parcelle de la carte ne sert plus que d'aperçu.
 
+## EW-068 — Le monde en globe
+
+« Monde » affiche un globe (`GlobeView`, `empire/features/world_map/globe_view.gd`), à la place de la carte du monde. Toucher un continent y descend, puis un fondu ouvre sa carte (`WorldMapView`) ; « Monde » et Retour ramènent au globe. Chaque étiquette donne les parcelles libres (selon le filtre) et celles du joueur. Shader : `globe/globe.gdshader`, commun à `mobile` et `gl_compatibility`. Gestes, qualité adaptative, mesures, comparaison avec la maquette : [docs/EW-068.md](docs/EW-068.md). Tests : `run_globe_tests.gd`.
+
 ## Phase 2g — Interaction avec une parcelle (carte → fiche → vue détaillée)
 
 Flux : clic sur une parcelle de la carte → fiche d'information (HUD) → **VOIR LA PARCELLE** → vue détaillée interactive → **Carte** (retour : la carte n'a jamais été modifiée, la fiche se rouvre sur la même parcelle).
@@ -242,7 +246,7 @@ Appliquée à tout le jeu via `empire/ui/ui_theme.gd` (palette sombre vert-bleu,
 - **Production** (`parcel_view.gd`) : une carte par ligne (Libre / En production · % / En pause · cause), bouton « Démarrer une production » → modale (`order_dialog.gd`).
 - **Tests d'interface** : `godot --headless --path . --script res://empire/tests/run_ui_tests.gd` (clic réel au centre de « Acquérir » aux deux résolutions, un seul débit, états verrouillé / possédé, quatre états de production).
 - **Captures** : `tools/screenshot.gd --size 844x390` (à lancer avec `--resolution 844x390`). Dossier `captures/` ignoré par Godot (`.gdignore`), donc hors export.
-- Les ronds de région de la carte du monde sont des camemberts : parts proportionnelles aux métiers de toutes les parcelles de la région (couleurs métier).
+- Les ronds de région de la carte d'un continent sont des camemberts : parts proportionnelles aux métiers de toutes les parcelles de la région (couleurs métier).
 
 ## Contrats : récurrence et ressources
 - À l'envoi, le joueur choisit la récurrence : **ponctuel** (une livraison puis contrat terminé), **tous les jours** (24 h) ou **chaque semaine** (168 h).
