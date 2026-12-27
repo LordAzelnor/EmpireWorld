@@ -107,15 +107,7 @@ godot --headless --path . --script res://tools/world_stats.gd -- --seed 2026 --o
 - **Filtres par catégorie** : le marché (matières premières et employés) et l'écran Employés ont une barre de filtre « TOUTES / Agriculture / Extraction / … » (`FilterBar`). Un employé relève de la catégorie de son métier (spécialité) ; une matière de la famille du bâtiment qui la fabrique (`Ruleset.product_family`). Le marché propose aussi un tri : catégorie, prix croissant, prix décroissant.
 
 ## Phase 2f — écran de la parcelle et améliorations
-- Une parcelle possédée s'ouvre dans un **écran dédié qui remplace la carte** (`ParcelView`, bouton « GÉRER LA PARCELLE » de la fiche). La barre du haut (profil, argent, temps) reste, et le **menu du bas change** selon le contexte (`Hud.set_nav`) :
-  - terrain libre : Construire · Marché · Carte ;
-  - bâtiment construit : Aperçu · Améliorer · Employés · Stock · Marché · Carte (« Carte » ramène à la carte monde).
-- À gauche : le terrain (couleur du biome, bâtiment qui grandit avec son niveau, fumée et anneau de progression), l'état et la progression. À droite, la section choisie :
-  - **Construire** : bâtiments constructibles (recette, coût, niveau requis) ;
-  - **Aperçu** : recette, rendement réel, équipe, prochaine amélioration ;
-  - **Améliorer** (`UpgradeBuilding`) : 3 niveaux, production ×1 / ×1,25 / ×1,5, coût ×1,2 puis ×2,5 le prix du bâtiment, niveau 3 réservé aux sociétés de niveau ≥ 5 (+30 XP) ;
-  - **Employés** : 2 postes, liste des employés disponibles triée par rendement dans ce bâtiment (★ spécialiste, filtre par catégorie), affecter / libérer ;
-  - **Stock** : produits de la société (ceux produits/consommés ici en premier) avec mise en vente à prix libre.
+- Une parcelle s'ouvre dans un **écran dédié qui remplace la carte** (`ParcelView`). La barre du haut reste et le menu du bas change (`Hud.set_nav`). Depuis EW-068, cet écran est un bourg avec des fiches : voir « EW-068 — Le monde en globe ».
 - La fiche de parcelle de la carte ne sert plus que d'aperçu.
 
 ## EW-068 — Le monde en globe
@@ -124,15 +116,17 @@ godot --headless --path . --script res://tools/world_stats.gd -- --seed 2026 --o
 
 La carte d’un continent est à plat, à échelle fixe, et se déplace au doigt, à la souris ou au clavier. Elle montre les contours des parcelles, les noms des régions, une mini-carte et une légende. Toucher une parcelle ouvre sa fiche (`PlotSheet`, `empire/ui/plot_sheet.gd`) avec son prix et ce que le joueur peut y faire.
 
+Une parcelle s’ouvre comme un bourg (`ParcelView`) : terrain et bâtiments au centre, région floutée derrière, une étiquette par emplacement. Toucher un bâtiment ou un emplacement ouvre sa fiche ; toucher le titre donne le terrain, les statistiques, le devis et la vente. Les flèches passent d’une parcelle à l’autre, « ‹ Continent » ramène à la carte.
+
 Gestes, états, mesures, comparaison avec la maquette et tests : [docs/EW-068.md](docs/EW-068.md).
 
 ## Phase 2g — Interaction avec une parcelle (carte → fiche → vue détaillée)
 
-Flux : clic sur une parcelle de la carte → fiche d'information (HUD) → **VOIR LA PARCELLE** → vue détaillée interactive → **Carte** (retour : la carte n'a jamais été modifiée, la fiche se rouvre sur la même parcelle).
+Flux : clic sur une parcelle de la carte → fiche d'information (HUD) → **VOIR LA PARCELLE** → vue détaillée interactive → **Carte** (retour au continent de la parcelle).
 
 - Fiche (`Hud.show_parcel`, contenu fourni par `main._plot_sheet`) : région, terrain, type, rang, propriétaire, prix et boutons selon l’état de la parcelle.
-- Vue détaillée (`ParcelView`) : terrain cliquable (survol + sélection) avec bâtiment, 2 postes d'employés, stock, jauge d'activité, zone libre ; badges d'alerte (!) et d'amélioration possible (▲). Chaque élément ouvre dans le panneau de droite ses infos/actions via les systèmes existants (construction, amélioration, affectation, stock). Parcelle libre : consultation + achat.
-- Captures : `--select PID` (fiche), `--parcel-view PID --section overview|activity|emp:0|stock|…`, `--back`.
+- Vue détaillée (`ParcelView`) : le bourg et ses fiches (EW-068). Terrain libre ou occupé : consultation, achat ou enchère depuis le titre.
+- Captures : `--select PID` (fiche), `--parcel-view PID --section building_card|production|team|upgrade|stats|details…`, `--back`.
 
 ## Phase 2h — Vue parcelle « terrain + entreprise » (remplace la carte du monde)
 

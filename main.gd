@@ -391,7 +391,7 @@ func _go_back() -> bool:
 		if not _return_stack.is_empty():
 			_return_from_shelf()
 			return true
-		_close_parcel_view(true)
+		_leave_parcel()
 		return true
 	if _hud != null and _hud.is_card_open():
 		_hud.hide_card()
@@ -443,6 +443,23 @@ func _process(_dt: float) -> void:
 
 
 # --- Globe et continents ----------------------------------------------------------------------
+
+## Retour au continent de la parcelle, centré sur les terrains du joueur comme à l'arrivée depuis le globe.
+func _leave_parcel() -> void:
+	_fade(_close_parcel_view.bind(true))
+
+
+## « Monde » : la parcelle laisse la place au globe, qui recule au-dessus de son continent.
+func _parcel_to_globe() -> void:
+	var title := str(_parcels_by_id[_parcel_view_id].continent)
+	_fade(func() -> void:
+		_close_parcel_view()
+		_last_continent = title
+		if _globe.visible:
+			_globe.return_from(title)
+		else:
+			_map.go_home())
+
 
 ## Le globe tient la place du monde entier ; la carte à plat n'est affichée que sur un continent.
 func _show_world_level(continent: String) -> void:
@@ -512,7 +529,7 @@ func _shade_veil(progress: float, to_black: bool) -> void:
 ## Vrai quand seule la carte est à l'écran (globe ou continent) : aucun onglet, fiche, fenêtre ni popup ouvert.
 ## La languette du tchat n'apparaît que dans ce cas ; les flèches du clavier déplacent aussi la carte à côté d'une fiche.
 func _map_only_view(include_terrain := false, beside_sheet := false) -> bool:
-	if is_instance_valid(_parcel_view) and (not include_terrain or _parcel_view.screen_visible() or (_parcel_view.mobile_landscape() and _parcel_view._sheet_open)):
+	if is_instance_valid(_parcel_view) and (not include_terrain or _parcel_view.screen_visible() or (UiTheme.compact_mode() and _parcel_view.is_open())):
 		return false
 	for node: Variant in [_reward_view, _stocks, _panel, _info_panel, _market_panel, _emp_panel, _sale_overlay, _price_dialog, _notif_panel]:
 		if is_instance_valid(node):   # variante : une fenêtre déjà libérée ne doit pas être typée en Node
@@ -1234,12 +1251,6 @@ func _blocked_text(code: String, required_level: int) -> String:
 	return "Indisponible"
 
 
-func _biome_color(index: int) -> Color:
-	var palette: PackedColorArray = DataRegistry.ruleset.biome_palette()
-	var c: Color = palette[index] if index >= 0 and index < palette.size() else UiTheme.GREY
-	return c.darkened(0.15)
-
-
 func _family_color(id: String) -> Color:
 	return WorldMapView.FAMILY_COLORS.get(id, UiTheme.GREY)
 
@@ -1425,6 +1436,27 @@ func _parcel_blocked_text(rs: Ruleset, parcel: Dictionary, reason: String) -> St
 	return _blocked_text(reason, rs.min_level_for_rarity(parcel.rarity))
 
 
+## Ce que produit un bâtiment, toutes recettes confondues.
+func _building_products(rs: Ruleset, def: Dictionary) -> String:
+	var names := PackedStringArray()
+	for recipe: Dictionary in rs.recipes_of(def):
+		for output: Dictionary in recipe.outputs:
+			var name := rs.product_name(str(output.product))
+			if not name in names:
+				names.append(name)
+	return "Vend tes produits finis aux clients PNJ" if names.is_empty() else ", ".join(names)
+
+
+## Matières et durée d'un cycle de la première recette.
+func _building_recipe(rs: Ruleset, def: Dictionary) -> String:
+	if def.get("recipe") == null:
+		return rs.family_name(str(def.family))
+	var inputs := PackedStringArray()
+	for input: Dictionary in def.recipe.inputs:
+		inputs.append("%d %s" % [input.qty, rs.product_name(str(input.product))])
+	return "%s · %s" % ["Sans matière première" if inputs.is_empty() else ", ".join(inputs), GameTime.duration(ProductionRules.cycle_ms(def.recipe))]
+
+
 func _parcel_construction_info(rs: Ruleset, st: GameState, parcel: Dictionary) -> Dictionary:
 	var catalogue := rs.parcel_catalogue(parcel, st.level())
 	var recommendation: Dictionary = catalogue.recommended
@@ -1437,10 +1469,11 @@ func _parcel_construction_info(rs: Ruleset, st: GameState, parcel: Dictionary) -
 		var rows := []
 		for def: Dictionary in catalogue[group]:
 			var required := rs.building_required_level(def)
-			rows.append({"id": def.id, "name": def.name, "family": rs.family_name(def.family), "level": required,
+			var bonus := " · ".join(rs.site_bonus_text(parcel, def.family).split(" · ").slice(2)).to_lower()   # sans le rang ni la spécialité
+			rows.append({"id": def.id, "name": def.name, "level": required,
 				"level_ok": st.level() >= required, "affordable": st.cash() >= int(def.cost_cents),
-				"cost_text": Money.format_short(int(def.cost_cents)), "bonus_text": rs.site_bonus_text(parcel, def.family),
-				"recipe": def.recipe})
+				"price_text": Money.grouped(roundi(int(def.cost_cents) / 100.0)) + " d",
+				"products": _building_products(rs, def), "detail": _building_recipe(rs, def) + ("" if bonus == "" else " · " + bonus)})
 		info[group] = rows
 	return info
 
@@ -1623,9 +1656,10 @@ func _open_properties(saved: Dictionary = {}, energy: bool = false) -> void:
 			_on_action_pressed("auction",pid)
 			return
 		var restore := panel.context()
-		_close_all_screens()
-		_open_parcel_view(pid)
-		_return_to_properties = restore)
+		_fade(func() -> void:
+			_close_all_screens()
+			_open_parcel_view(pid)
+			_return_to_properties = restore))
 	_refresh_properties(_state())
 	panel.restore(saved)
 
@@ -1762,7 +1796,7 @@ func _on_nav_pressed(id: String) -> void:
 	if id.begins_with("p:"):
 		var sec: String = id.substr(2)
 		if sec == "back":
-			_close_parcel_view(true)
+			_parcel_to_globe()
 		elif sec == "parcels":
 			_open_panel("companies")
 		elif sec == "market":
@@ -2771,7 +2805,7 @@ func _on_action_pressed(kind: String, parcel_id: int) -> void:
 		_buy_parcel(parcel_id, DataRegistry.ruleset.purchase_price(_parcels_by_id[parcel_id], st.owned_count()), st.owned_count() + 1)
 		return
 	if kind == "view" or kind == "open":
-		_open_parcel_view(parcel_id)
+		_fade(_open_parcel_view.bind(parcel_id))
 
 
 func _land_form(title: String, pid: int) -> VBoxContainer:
@@ -3061,8 +3095,8 @@ func _hq_info(rs: Ruleset, st: GameState, pid: int) -> Array:
 		out.append({"enterprise_id": st.company_id(), "upgrade_to": task.get("upgrade_to", 0), "kind": kind, "name": kd.name, "short": HQ_SHORT[kind], "level": lvl, "max": rs.hq_max_level(),
 			"desc": "Service local · %s · n° %d" % [_parcels_by_id[pid].name, pid], "placed": not task.is_empty(), "parcel_id": pid, "slot": task.get("slot", -1),
 			"bonus_now": _hq_bonus_text(rs, kind, lvl, land_level), "bonus_next": "" if maxed else _hq_bonus_text(rs, kind, to, land_level), "levels": levels,
-			"cost_text": "" if maxed else Money.format_short(cost), "hours_text": "" if maxed else GameTime.duration(rs.work_minutes(kind, to) * GameTime.MINUTE_MS),
-			"can": note.is_empty(), "note": note, "building": busy,
+			"price_text": "" if maxed else _ducats(cost), "short_price": Money.grouped(roundi(cost / 100.0)) + " d", "hours_text": "" if maxed else GameTime.duration(rs.work_minutes(kind, to) * GameTime.MINUTE_MS),
+			"open": land_level >= required or not task.is_empty(), "short_of": "" if note == "Fonds insuffisants" else note, "required": required, "can": note.is_empty(), "note": note, "building": busy,
 			"ratio": GameTime.work_ratio(task, rs.work_minutes(kind, int(task.upgrade_to))) if busy else 0.0, "label": "Construire" if task.is_empty() else "Améliorer"})
 		var entry: Dictionary = out.back()
 		if kind == "management":
@@ -3596,9 +3630,9 @@ func _parcel_view_info(st: GameState, pid: int, slot: int = 0) -> Dictionary:
 		"id": pid, "title": ParcelAtlas.title(parcel), "place_name": parcel.get("name", ParcelAtlas.title(parcel)),
 		"coords": _coords_text(parcel), "region": str((regions[int(parcel["region"])] as Dictionary)["name"]),
 		"enterprise_family": rs.family_name(owner_family) if eid >= 0 else "",
-		"biome": rs.biome_name(int(parcel["biome"])), "biome_color": _biome_color(int(parcel["biome"])),
-		"family": rs.family_name(str(parcel["family"])), "family_color": _family_color(str(parcel["family"])),
-		"family2": rs.family_name(str(parcel["family2"])) if str(parcel["family2"]) != "" else "", "family2_color": _family_color(str(parcel["family2"])),
+		"biome": rs.biome_name(int(parcel["biome"])),
+		"family": rs.family_name(str(parcel["family"])),
+		"family2": rs.family_name(str(parcel["family2"])) if str(parcel["family2"]) != "" else "",
 		"rarity": rarity, "rarity_color": WorldMapView.RARITY_COLORS.get(rarity, UiTheme.GREY),
 		"owner_text": str(st.enterprise(eid).get("name", "?")), "filters": _family_filters(), "built": false, "bonuses": _parcel_bonuses(rs, parcel), "pool": [],
 		"can_auction":Authority.is_remote and (not st.building_on(pid).is_empty() or not st.plot_state(pid).services.is_empty()), "owned": eid >= 0, "foreign_owner": st.taken_by_other(pid), "has_activity": not st.building_on(pid).is_empty(), "rows": _parcel_sheet_rows(rs, st, parcel), "rank":st.owned_count()+1, "price": rs.purchase_price(parcel, st.owned_count()), "price_text": _land_price_text(rs.purchase_price(parcel, st.owned_count())),
@@ -3611,7 +3645,16 @@ func _parcel_view_info(st: GameState, pid: int, slot: int = 0) -> Dictionary:
 	_sale_status(st, pid, info)
 	info["activity_slot"] = slot
 
+	info["continent"] = str(parcel.continent)
+	info["longitude"] = float(parcel.x)
+	info["latitude"] = -float(parcel.y)
+	info["neighbours"] = eid >= 0 and st.owners.size() > 1
 	info["sites"] = _activity_sites(rs, st, pid)
+	if eid < 0:
+		# La fiche de la carte, sans « Voir la parcelle ».
+		info["offer"] = _plot_sheet(st, parcel).filter(func(block: Array) -> bool: return block.slice(2, 3) != ["view"])
+	if info.foreign_owner:
+		info.merge(preload("res://empire/ui/social_parcels.gd").layout(rs, st.world_owners[pid].get("display", {})), true)
 	var hq_list := _hq_info(rs, st, pid) if eid >= 0 else []
 	info["hq_list"] = hq_list
 	info["card_lines"] = []
@@ -3647,7 +3690,8 @@ func _parcel_view_info(st: GameState, pid: int, slot: int = 0) -> Dictionary:
 			if required > land_level:
 				unlocks.append("%s · niv. %d" % [HQ_SHORT[kind], required])
 		info["plot_work"] = {"next_bonus": "" if maxed else "+" + _bps_text(GameState.Land.factor(target) - 10000), "unlocks": unlocks,
-			"max": GameState.Land.rules.max_level, "busy": busy, "target": target, "can": not maxed and not busy and st.cash() >= cost, "cost_text": Money.format(cost), "note": note}
+			"max": GameState.Land.rules.max_level, "busy": busy, "target": target, "can": not maxed and not busy and st.cash() >= cost, "note": note,
+			"price_text": _ducats(cost), "hours_text": "" if maxed else GameTime.duration(rs.work_minutes("plot", target) * GameTime.MINUTE_MS)}
 		if busy:
 			info.plot_work["ratio"] = GameTime.work_ratio(plot, rs.work_minutes("plot", int(plot.upgrade_to)))
 		var pads: Array = [{}, {}, {}]
@@ -3806,21 +3850,20 @@ func _parcel_view_info(st: GameState, pid: int, slot: int = 0) -> Dictionary:
 		var cost: int = _upgrade_cost(rs, st, built, to)
 		var lvl_ok: bool = st.level() >= rs.upgrade_min_player_level(to)
 		var cash_ok: bool = st.cash() >= cost
-		var note: String = "Production ×%.2f → ×%.2f · travaux %s" % [float(mult) / 1000.0, float(rs.building_output_permille(to)) / 1000.0, GameTime.duration(rs.work_minutes(str(built.type), to) * GameTime.MINUTE_MS)]
+		var blocked := ""
 		if not lvl_ok:
-			note = "Niveau de société %d requis (tu es niveau %d)" % [rs.upgrade_min_player_level(to), st.level()]
+			blocked = "Niveau de société %d requis (tu es niveau %d)." % [rs.upgrade_min_player_level(to), st.level()]
 		elif not cash_ok:
-			note += " · fonds insuffisants"
-		up = {"to_level": to, "cost_text": Money.format_short(cost), "ok": lvl_ok and cash_ok, "note": note}
-	var looks: Array = ["Petit atelier.", "Atelier agrandi, cour plus large.", "Dépendance à gauche et plus de terrain exploité.", "Deuxième cheminée, clôture autour de la cour.", "Dépendance à droite et grand silo.",
-		"Drapeau d'entreprise, bâtiment plus haut.", "Panneaux solaires sur le toit, terrain entièrement exploité.", "Troisième cheminée, deuxième silo, camion d'expédition.", "Antenne et balise radio.", "Siège d'entreprise : tour de verre, héliport."]
+			blocked = "Fonds insuffisants : tu as %s ducats." % Money.amount(st.cash())
+		up = {"to_level": to, "price_text": _ducats(cost), "hours_text": GameTime.duration(rs.work_minutes(str(built.type), to) * GameTime.MINUTE_MS),
+			"min_level": rs.upgrade_min_player_level(to), "ok": lvl_ok and cash_ok, "blocked": blocked}
 	var levels: Array = []
 	for lv in range(1, rs.building_max_level() + 1):
 		var lok: bool = st.level() >= rs.upgrade_min_player_level(lv)
 		var lcost: int = _upgrade_cost(rs, st, built, lv)
 		var is_next: bool = lv == level + 1 and not upgrading
 		levels.append({"level": lv, "slots": rs.staff_slots(lv), "lines": rs.lines_for(def, lv), "mult_text": "%.2f" % (float(rs.building_output_permille(lv)) / 1000.0), "min_level": rs.upgrade_min_player_level(lv),
-			"hours_text": GameTime.duration(rs.work_minutes(str(built.type), lv) * GameTime.MINUTE_MS), "look": looks[mini(lv - 1, looks.size() - 1)],
+			"hours_text": GameTime.duration(rs.work_minutes(str(built.type), lv) * GameTime.MINUTE_MS),
 			"current": lv == level, "reached": lv < level, "next": is_next, "building": upgrading and lv == up_to,
 			"cost_text": Money.format_short(lcost) if lv > 1 else "—", "ok": is_next and lok and st.cash() >= lcost})
 	var posts: Array = []
@@ -3863,8 +3906,6 @@ func _parcel_view_info(st: GameState, pid: int, slot: int = 0) -> Dictionary:
 	info["pool"] = rows
 	info["energy_now_milli"] = EnergyRules.now_milli(rs, st)
 	info["energy_cap_milli"] = EnergyRules.total_cap_milli(rs, st)
-	info["energy_text"] = "Énergie %s" % EnergyRules.text(rs, st)   # réserve commune à toutes les entreprises
-	info["energy_ratio"] = float(EnergyRules.now_milli(rs, st)) / float(maxi(EnergyRules.total_cap_milli(rs, st), 1))
 	info["building"] = {"building_id": int(built["id"]), "type": str(built["type"]), "name": str(def["name"]), "level": level, "max_level": rs.building_max_level(), "status": str(base["status"]),
 		"ratio": main_ratio, "running": any_running, "yield_text": yield_text, "upgrade": up, "levels": levels, "free_slots": slots - n_assigned, "posts": posts, "free_count": free_count,
 		"roster": roster, "refresh_roster": _line_roster.bind(int(built.id)), "project_team": _project_line_team.bind(int(built.id)), "launch_team": _launch_line_team.bind(pid, int(built.id),rs.recipe_revision), "recipe_revision": rs.recipe_revision,
@@ -4407,28 +4448,19 @@ func _open_parcel_view(pid: int, slot: int = -1) -> void:
 	_close_parcel_view()
 	_return_to_properties = restore
 	_parcel_view_id = pid
-	_activity_slot = maxi(0, slot)
+	_activity_slot = slot if slot >= 0 else int(st.building_on(pid).get("slot", 0))
 	_parcel_view = ParcelView.new()
-	if slot < 0 and not st.building_on(pid).is_empty():
-		_parcel_view.section = "building_card"
+	_parcel_view.band = func() -> Vector2: return Vector2(_hud.status_bottom(), _hud.nav_top())
+	if slot >= 0:
+		_parcel_view.section = "build" if st.building_on(pid, slot).is_empty() else "building_card"
 	add_child(_parcel_view)
 	move_child(_parcel_view, _hud.get_index())   # sous le HUD : barre du haut et menu restent visibles
 	_parcel_view.activity_selected.connect(func(next_slot: int) -> void:
 		_activity_slot = next_slot
 		_parcel_view.refresh(_parcel_view_info(_state(), pid, next_slot))
 		_update_parcel_nav(_state()))
-	_parcel_view.activity_picked.connect(func(next_slot: int) -> void:
-		var current := _state()
-		if next_slot >= current.available_sites(pid):
-			_hud.toast(current.site_requirement(DataRegistry.ruleset, pid, next_slot))
-			_parcel_view.set_section("upgrade")
-			return
-		if _parcel_view.mobile_landscape():
-			_activity_slot = next_slot
-			_parcel_view.refresh(_parcel_view_info(current, pid, next_slot))
-			_parcel_view.open_activity()
-		else:
-			_open_parcel_view(pid, next_slot))
+	_parcel_view.neighbour_pressed.connect(_step_parcel)
+	_parcel_view.continent_pressed.connect(_leave_parcel)
 	_parcel_view.build_pressed.connect(func(bid: String) -> void:
 		WorkOrder.new().open(self, {"action":"BuildBuilding", "parcel_id":pid, "slot":_activity_slot, "building_id":bid}))
 	_parcel_view.upgrade_pressed.connect(func() -> void: _confirm_parcel_work(pid, "UpgradeBuilding"))
@@ -4456,13 +4488,18 @@ func _open_parcel_view(pid: int, slot: int = -1) -> void:
 	_hud.set_parcel_mode(true)
 	_parcel_nav_mode = _parcel_mode(st, pid)
 	_parcel_view.refresh(_parcel_view_info(st, pid, _activity_slot))
-	if slot >= 0 and _parcel_view.mobile_landscape():
-		_parcel_view.set_section(_parcel_view.section)
 	_parcel_nav_section = _parcel_view.nav_section()
 	_hud.set_nav(_parcel_nav(_parcel_nav_mode), "p:" + _parcel_nav_section)
 	_parcel_view.resized.connect(_sync_parcel_chrome)
 	_sync_parcel_chrome()
 	_refresh_tutorial(st)
+
+
+## Flèches du titre : parcelle suivante ou précédente du joueur, en boucle.
+func _step_parcel(direction: int) -> void:
+	var mine := _state().owners.keys()
+	mine.sort()
+	_fade(_open_parcel_view.bind(mine[posmod(mine.find(_parcel_view_id) + direction, mine.size())]))
 
 
 func _confirm_parcel_work(pid: int, type: String, kind := "", pad := -1) -> void:
@@ -4497,9 +4534,9 @@ func _confirm_parcel_work(pid: int, type: String, kind := "", pad := -1) -> void
 	_form_button(form, "Annuler", _close_info)
 
 
-## Quitte la vue détaillée. `back_to_sheet` : retour à la carte avec la fiche de la parcelle rouverte
-## (la carte n'a pas bougé).
-func _close_parcel_view(back_to_sheet: bool = false) -> void:
+## Quitte la vue détaillée. `to_map` : la carte montre le continent de la parcelle, centrée sur les terrains du joueur,
+## ou sur la fiche d'une parcelle qui n'est pas à lui. La liste « Mes parcelles » se rouvre si elle avait servi.
+func _close_parcel_view(to_map: bool = false) -> void:
 	var property_context := _return_to_properties
 	_return_to_properties = {}
 	var pid: int = _parcel_view_id
@@ -4512,15 +4549,15 @@ func _close_parcel_view(back_to_sheet: bool = false) -> void:
 	_parcel_view_id = -1
 	_return_stack.clear()
 	_refresh_tutorial(_state())
-	if back_to_sheet and not property_context.is_empty():
-		_open_properties(property_context)
+	if not to_map or not _parcels_by_id.has(pid):
 		return
-	if back_to_sheet and pid >= 0 and _parcels_by_id.has(pid):
-		if _globe.visible:   # parcelle ouverte depuis une liste : la fiche se lit sur la carte de son continent
-			_map.focus_parcel_by_id(pid)
-			return
-		_hud.set_back_visible(true)
-		_map.reselect(pid)
+	if _state().owners.has(pid):
+		_update_map_plots(_state())
+		_map.show_continent(str(_parcels_by_id[pid].continent))
+	else:
+		_map.focus_parcel_by_id(pid)
+	if not property_context.is_empty():
+		_open_properties(property_context)
 
 
 func _sync_parcel_chrome() -> void:

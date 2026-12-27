@@ -100,8 +100,10 @@ func _run() -> void:
 	check(not panel.works.has(46), "production seule maintenue dans le classement")
 	await snap("03-chantiers")
 	await press(row)
+	await create_timer(0.8).timeout   # fondu entre la liste et le bourg
 	check(game._parcel_view_id == 570, "ouvrir la bonne exploitation")
 	game._go_back()
+	await create_timer(0.8).timeout   # fondu entre la liste et le bourg
 	await settle()
 	panel = game._info_panel
 	check(panel._work_rows.has(570), "retour depuis le chantier")

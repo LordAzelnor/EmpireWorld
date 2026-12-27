@@ -123,13 +123,6 @@ func tap_scene(scene: ParcelScene, point: Vector2) -> void:
 	await settle()
 
 
-func photograph_plot(label: String) -> void:
-	var scene: ParcelScene = game._parcel_view._scene
-	var center := scene.size / 2
-	scene._zoom_at(center, center, 1.34 / scene._zoom)
-	await snap(label)
-
-
 func terrain_test() -> void:
 	var ids := {}
 	for plot: Dictionary in a.world().parcels:
@@ -142,20 +135,20 @@ func terrain_test() -> void:
 	await settle()
 	var natural := visual_decor(game._parcel_view._scene)
 	check(natural.size() == 3 and "affleurement" in natural.values() and "lisiere_de_pins" in natural.values(), "taïga D nue")
-	await photograph_plot("02-taiga-d")
+	await snap("02-taiga-d")
 	var pid := int(ids.C)
 	game._open_parcel_view(pid)
 	await settle()
 	var upper := visual_decor(game._parcel_view._scene)
 	check(upper.size() == 5 and "puits_couvert" in upper.values() and "panneau_direction" in upper.values(), "taïga C avant achat")
-	await photograph_plot("03-taiga-c")
+	await snap("03-taiga-c")
 	command("AcquireParcel", {"parcel_id":pid,"rank":1,"price_cents":rs.purchase_price(a._parcels[pid], a.state.owned_count())})
 	a.state.parcel_development[str(pid)].level = 7 # Ancienne parcelle déjà débloquée, prête à construire.
 	game._open_parcel_view(pid)
 	await settle()
 	var previous := visual_decor(game._parcel_view._scene)
 	check(previous == upper, "acquisition et trois emplacements disponibles sans décor d’activité")
-	await photograph_plot("04-parcelle-0")
+	await snap("04-parcelle-0")
 	for slot in BUILDINGS.size():
 		command("BuildBuilding", {"parcel_id":pid,"slot":slot,"building_id":BUILDINGS[slot]})
 		game._open_parcel_view(pid)
@@ -165,7 +158,7 @@ func terrain_test() -> void:
 		for point in previous:
 			check(current.get(point) == previous[point], "décor précédent immobile")
 		previous = current
-		await photograph_plot("0%d-parcelle-%d" % [5 + slot, slot + 1])
+		await snap("0%d-parcelle-%d" % [5 + slot, slot + 1])
 	command("UpgradeBuilding", {"parcel_id":pid,"building_id":a.state.building_on(pid,1).id})
 	command("UpgradeHq", {"epoch":a.state.plot_state(pid).get("epoch",0), "enterprise_id":a.state.owners[pid], "kind":"warehouse", "target":1, "parcel_id":pid, "slot":0})
 	game._open_parcel_view(pid)
@@ -180,12 +173,11 @@ func terrain_test() -> void:
 	for slot in BUILDINGS.size():
 		var scene: ParcelScene = game._parcel_view._scene
 		await tap_scene(scene, scene._origin() + scene.site_center(slot) * scene._scale_factor())
-		check(game._parcel_view.section == "building_card" and scene._inspected_slot == slot, "sélection du site %d" % slot)
-		await press(game._parcel_view._footer.get_child(0))
+		check(game._parcel_view.section == "building_card" and game._activity_slot == slot, "sélection du site %d" % slot)
+		await press(sheet_button(game._parcel_view._plot_sheet, "manage"))
 		check(game._activity_slot == slot and game._parcel_view.section == "production", "Gérer le site %d" % slot)
 		await press(game._parcel_view._screen.close_button)
-		if game._parcel_view.mobile_landscape():
-			await press(game._parcel_view._close_sheet)
+		game._parcel_view.set_section("")
 	a.advance(12)
 	game._open_parcel_view(pid)
 	await settle()

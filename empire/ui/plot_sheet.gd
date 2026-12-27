@@ -1,8 +1,10 @@
 class_name PlotSheet
 extends PanelContainer
-## Fiche d'une parcelle ouverte depuis la carte (maquette EW-068). Elle affiche ce que main.gd lui donne :
-## un titre puis des blocs ["rows", [[libellé, valeur], …]], ["price", texte], ["text", texte],
-## ["button", texte, action, "gold" ou "dark"] ; un bouton sans action est grisé.
+## Fiche de la maquette EW-068, pour la carte et pour la vue parcelle : un titre puis des blocs, dans l'ordre.
+##   ["rows", [[libellé, valeur], …]]   ["price", texte]   ["text", texte]   ["heading", texte]   ["bar", 0 à 1]
+##   ["button", texte, action, "gold" ou "dark", cible du tutoriel] ; un bouton sans action est grisé
+##   ["build", {image, name, note, detail, price, action, preview}] ; une construction, avec son prix pour bouton
+##   ["number", valeur, texte pour une valeur] ; une saisie et la phrase qui en dépend
 
 signal chosen(action: String)
 signal closed()
@@ -14,7 +16,9 @@ const GOLD := Color("#dcc18c")
 const INK := Color("#1e2937")
 const WIDTH := 600.0
 const TOP := 200.0
+const TALLEST := 760.0
 const COMPACT_WIDTHS := Vector2(178, 262)   # px réels, au plus près du sélecteur de continent
+const COMPACT_CENTER := 330.0               # px réels, fiche au milieu de la vue parcelle
 
 var plot := -1
 var on_right := true
@@ -23,6 +27,7 @@ var _scroll: ScrollContainer
 var _content: VBoxContainer
 var _actions: BoxContainer     # téléphone seulement
 var _pinned: VBoxContainer     # téléphone seulement
+var _pin_buttons := false
 var _unit := 1.0
 var _compact := false
 var _tight := false            # téléphone étroit : lignes resserrées, prix fixe au-dessus des boutons
@@ -39,7 +44,7 @@ func _px(desktop: float, compact: float) -> int:
 	return UiTheme.sp(compact) if _compact else roundi(desktop)
 
 
-## `right` : côté de l'écran où la fiche s'ouvre, à l'opposé de la parcelle.
+## `right` : côté de l'écran où la fiche s'ouvre, à l'opposé de la parcelle ; sans effet avec `fit_center`.
 ## Sans changement, rien n'est reconstruit : un appui en cours sur un bouton n'est pas perdu.
 func open(id: int, title: String, blocks: Array, right: bool) -> void:
 	var shown := [id, title, blocks, right, UiTheme.compact_mode(), UiTheme.sp(100)]
@@ -53,18 +58,25 @@ func open(id: int, title: String, blocks: Array, right: bool) -> void:
 	_tight = _compact and UiTheme.window_size().x < 800.0
 	_unit = UiTheme.sp(1) if _compact else 1.0
 	_rebuild(title)
+	# Sur téléphone, deux boutons tiennent côte à côte sous la fiche ; au-delà ils suivent le texte.
+	var buttons := blocks.filter(func(block: Array) -> bool: return block[0] == "button").size()
+	_pin_buttons = _compact and buttons <= 2
 	var above := ""
 	for block: Array in blocks:
 		match block[0]:
-			"rows": _add_rows(block[1])
+			"rows": _add_rows(block[1], _px(14, 4) if above == "button" and not _pin_buttons else (_px(-4, 0) if above == "text" else 0))
+			"heading": _add(_text(block[1], 19, 12, GOLD, UiTheme.bold_font(), 29, 18), _px({"": 4}.get(above, 14), 6), _px(2, 1))
+			"bar": _add_bar(block[1])
+			"build": _add_construction(block[1], _px(12 if above == "" else 8, 5))
+			"number": _add_number(block[1], block[2])
 			"price":
 				var price := _text(block[1], 40, 20 if _tight else 22, GOLD, UiTheme.bold_font(), 60, 25 if _tight else 30)
 				if _tight:
 					_pinned.add_child(price)
 				else:
 					_add(price, 0, _px(10, 2))
-			"text": _add(_text(block[1], 16, 11, NOTE, ScreenModal.POPPINS_MEDIUM, 24, 17), _px({"": 10, "button": 6}.get(above, 0), 3), _px(6, 3))
-			"button": _add_button(block[1], block[2], block[3])
+			"text": _add(_note(block[1]), _px({"": 10, "button": 6, "build": 6}.get(above, 0), 3), _px(6, 3))
+			"button": _add_button(block[1], block[2], block[3], block[4] if block.size() > 4 else "")
 		above = block[0]
 	show()
 	_scroll.set_deferred("scroll_vertical", kept)
@@ -165,11 +177,18 @@ func _text(text: String, px: int, compact_px: int, color: Color, font: Font, lin
 	return label
 
 
-func _add_rows(rows: Array) -> void:
+func _note(text: String) -> Label:
+	var label := _text(text, 16, 11, NOTE, ScreenModal.POPPINS_MEDIUM, 25, 17)
+	if not _compact:
+		label.add_theme_constant_override("line_spacing", 2)
+	return label
+
+
+func _add_rows(rows: Array, gap: int) -> void:
 	var table := VBoxContainer.new()
 	table.mouse_filter = MOUSE_FILTER_PASS
 	table.add_theme_constant_override("separation", 0)
-	_add(table, 0, _px(12, 4))
+	_add(table, gap, _px(12, 4))
 	for row: Array in rows:
 		var line := HBoxContainer.new()
 		line.add_theme_constant_override("separation", _px(22, 8))
@@ -185,7 +204,89 @@ func _add_rows(rows: Array) -> void:
 		table.add_child(line)
 
 
-func _add_button(text: String, action: String, role: String) -> void:
+func _add_bar(fraction: float) -> void:
+	var bar := UiTheme.work_bar()
+	bar.value = fraction
+	bar.custom_minimum_size.y = _px(14, 8)
+	bar.show()
+	_add(bar, _px(4, 2), _px(8, 4))
+
+
+## Une construction possible : son image (toucher : aperçu sur le terrain), son nom, ce qu'elle produit, son prix.
+func _add_construction(item: Dictionary, gap: int) -> void:
+	var row := PanelContainer.new()
+	row.mouse_filter = MOUSE_FILTER_PASS
+	var face := StyleBoxFlat.new()
+	face.draw_center = false
+	face.border_color = Color("#3b4a5c")
+	face.set_border_width_all(1)
+	face.set_corner_radius_all(_px(8, 5))
+	face.content_margin_left = _px(11, 5)
+	face.content_margin_right = _px(11, 5)
+	face.content_margin_top = _px(9, 4)
+	face.content_margin_bottom = _px(9, 4)
+	row.add_theme_stylebox_override("panel", face)
+	var line := HBoxContainer.new()
+	line.mouse_filter = MOUSE_FILTER_PASS
+	line.add_theme_constant_override("separation", _px(14, 7))
+	row.add_child(line)
+	var picture := Button.new()
+	picture.flat = true
+	picture.icon = item.image
+	picture.expand_icon = true
+	picture.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	picture.texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	picture.custom_minimum_size = Vector2(_px(96, 58), _px(72, 44))
+	picture.tooltip_text = "Aperçu sur le terrain"
+	picture.accessibility_name = "Aperçu · " + str(item.name)
+	picture.disabled = str(item.get("preview", "")).is_empty()
+	for state: String in ["normal", "hover", "pressed", "disabled"]:
+		picture.add_theme_stylebox_override(state, StyleBoxEmpty.new())
+	picture.add_theme_color_override("icon_disabled_color", Color.WHITE)
+	picture.pressed.connect(func() -> void: chosen.emit(item.preview))
+	line.add_child(picture)
+	var texts := VBoxContainer.new()
+	texts.mouse_filter = MOUSE_FILTER_PASS
+	texts.size_flags_horizontal = SIZE_EXPAND_FILL
+	texts.size_flags_vertical = SIZE_SHRINK_CENTER
+	texts.add_theme_constant_override("separation", 0)
+	texts.add_child(_text(item.name, 19, 12, TEXT, ScreenModal.POPPINS_MEDIUM, 25, 16))
+	for part: String in ["note", "detail"]:
+		if str(item.get(part, "")) != "":
+			texts.add_child(_text(item[part], 15 if part == "note" else 13, 10, SOFT, ScreenModal.POPPINS_MEDIUM, 20 if part == "note" else 18, 14))
+	line.add_child(texts)
+	var buy := Button.new()
+	buy.text = item.price
+	buy.custom_minimum_size = Vector2(0, _px(46, 44))
+	buy.size_flags_vertical = SIZE_SHRINK_CENTER
+	buy.disabled = str(item.action).is_empty()
+	buy.accessibility_name = "%s · %s" % [item.name, item.price]
+	buy.set_meta("atlas_action", item.action if not buy.disabled else "locked")
+	_dress(buy, GOLD, Color("#a8905f"), INK, _px(17, 12))
+	for state: String in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+		var side := buy.get_theme_stylebox(state)
+		side.content_margin_left = _px(14, 8)
+		side.content_margin_right = _px(14, 8)
+	if not buy.disabled:
+		buy.set_meta("tut", "build")
+		buy.pressed.connect(chosen.emit.bind(item.action))
+	line.add_child(buy)
+	_add(row, gap, 0)
+
+
+func _add_number(value: int, sentence: Callable) -> void:
+	var entry := SpinBox.new()
+	entry.min_value = 1
+	entry.max_value = 1000000
+	entry.value = value
+	entry.custom_minimum_size.y = _px(46, 44)
+	_add(entry, 0, _px(6, 4))
+	var result := _note(sentence.call(value))
+	_add(result, 0, _px(6, 3))
+	entry.value_changed.connect(func(amount: float) -> void: result.text = sentence.call(int(amount)))
+
+
+func _add_button(text: String, action: String, role: String, target: String) -> void:
 	var button := Button.new()
 	button.text = text
 	button.custom_minimum_size.y = _px(61, 44)
@@ -193,19 +294,26 @@ func _add_button(text: String, action: String, role: String) -> void:
 	button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if _compact else TextServer.AUTOWRAP_OFF
 	button.disabled = action.is_empty()
 	button.set_meta("atlas_action", action if not action.is_empty() else "locked")
+	if not target.is_empty():
+		button.set_meta("tut", target)
 	if role == "dark":
 		_dress(button, Color("#27354a"), Color("#172030"), TEXT, _px(21, 12), Color("#3b4a5c"))
 	else:
 		_dress(button, GOLD, Color("#a8905f"), INK, _px(21, 12))
 	if not action.is_empty():
 		button.pressed.connect(chosen.emit.bind(action))
-	if _compact:
+	if _pin_buttons:
 		_actions.add_child(button)
 	else:
-		_add(button, 10, 0)
+		_add(button, _px(10, 6), 0)
 
 
 func _dress(button: Button, fill: Color, lip: Color, ink: Color, px: int, edge: Color = Color.TRANSPARENT) -> void:
+	dress(button, fill, lip, ink, px, edge, _px(6, 5), _px(4, 3), _px(12, 4))
+
+
+## Bouton de la maquette, aussi porté par la vue parcelle : couleurs, arrondi, bord inférieur et marges de côté.
+static func dress(button: Button, fill: Color, lip: Color, ink: Color, px: int, edge: Color, radius: int, depth: int, side: int) -> void:
 	button.focus_mode = FOCUS_ALL
 	button.add_theme_font_override("font", UiTheme.bold_font())
 	button.add_theme_font_size_override("font_size", px)
@@ -215,7 +323,7 @@ func _dress(button: Button, fill: Color, lip: Color, ink: Color, px: int, edge: 
 	button.add_theme_color_override("font_disabled_color", Color("#94a3b8"))
 	for state: String in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
 		var off := state == "disabled"
-		button.add_theme_stylebox_override(state, _lipped(Color("#3a4758") if off else fill, Color("#2c3847") if off else lip, edge))
+		button.add_theme_stylebox_override(state, _lipped(Color("#3a4758") if off else fill, Color("#2c3847") if off else lip, edge, radius, depth, side))
 	var focus := StyleBoxFlat.new()
 	focus.draw_center = false
 	focus.border_color = Color("#ffd687")
@@ -226,20 +334,20 @@ func _dress(button: Button, fill: Color, lip: Color, ink: Color, px: int, edge: 
 
 
 ## Bouton de la maquette : fond uni et bord inférieur de 4 px d'une autre teinte.
-func _lipped(fill: Color, lip: Color, edge: Color) -> StyleBox:
+static func _lipped(fill: Color, lip: Color, edge: Color, radius: int, depth: int, side: int) -> StyleBox:
 	var face := Lip.new()
-	face.lip = _px(4, 3)
+	face.lip = depth
 	face.base.bg_color = lip
-	face.base.set_corner_radius_all(_px(6, 5))
+	face.base.set_corner_radius_all(radius)
 	face.top.bg_color = fill
-	face.top.set_corner_radius_all(_px(6, 5))
+	face.top.set_corner_radius_all(radius)
 	if edge.a > 0.0:
 		face.top.border_color = edge
 		face.top.set_border_width_all(1)
 		face.top.border_width_bottom = 0
-	face.content_margin_left = _px(12, 4)
-	face.content_margin_right = _px(12, 4)
-	face.content_margin_bottom = face.lip
+	face.content_margin_left = side
+	face.content_margin_right = side
+	face.content_margin_bottom = depth
 	return face
 
 
@@ -260,13 +368,25 @@ func fit(view: Vector2, top: float, bottom: float, header_end: float) -> void:
 		return
 	var edge := UiTheme.sp(6)
 	var wide := clampf(view.x - header_end - 2 * edge, UiTheme.sp(COMPACT_WIDTHS.x), UiTheme.sp(COMPACT_WIDTHS.y)) if _compact else WIDTH
-	var start := top + UiTheme.sp(4) if _compact else TOP
-	var tallest := bottom - UiTheme.sp(4) - start if _compact else minf(760.0, bottom - 20.0 - start)
-	var place := Vector2(100.0 if not on_right else view.x - 700.0, start)
 	if _compact:
-		place.x = edge if not on_right else view.x - wide - edge
+		_settle(edge if not on_right else view.x - wide - edge, wide, top, bottom)
+	else:
+		_settle(100.0 if not on_right else view.x - 700.0, wide, top, bottom)
+
+
+## Place la fiche au milieu de la vue parcelle.
+func fit_center(view: Vector2, top: float, bottom: float) -> void:
+	if not visible:
+		return
+	var wide := minf(UiTheme.sp(COMPACT_CENTER), view.x - UiTheme.sp(12)) if _compact else WIDTH
+	_settle((view.x - wide) * 0.5, wide, top, bottom)
+
+
+func _settle(left: float, wide: float, top: float, bottom: float) -> void:
+	var start := top + UiTheme.sp(4) if _compact else TOP
+	var tallest := bottom - UiTheme.sp(4) - start if _compact else minf(TALLEST, bottom - 20.0 - start)
 	custom_minimum_size.x = wide
 	var inner := _scroll.get_child(0) as Control
 	var needed := get_combined_minimum_size().y + inner.get_combined_minimum_size().y
 	size = Vector2(wide, minf(needed, tallest))
-	position = place.round()
+	position = Vector2(left, start).round()

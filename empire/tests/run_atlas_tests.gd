@@ -107,9 +107,9 @@ func _run() -> void:
 				break
 		else:
 			check(view._workers == 1 and not view._smoke.is_finite(), "activité agricole")
-			stages[int(view._frame.position.x / 384)] = true
+			stages[int(info.building.lines[0].order_ratio * 4)] = true
 		engine.advance(1)
-	check(stages.size() == 4 and engine.state.stock("wheat") >= 200, "quatre stades de la commande livrée en stock")
+	check(stages.size() == 4 and engine.state.stock("wheat") >= 200, "avancement de la commande livrée en stock")
 	var before := ParcelScene.level_frame(1)
 	# Préconditions de progression d'une société établie, puis vraie commande et durée de chantier.
 	engine.state.society.level = 10

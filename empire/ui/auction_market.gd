@@ -338,7 +338,6 @@ func _list(items: Array) -> void:
 		row.mouse_filter = MOUSE_FILTER_IGNORE
 		if not _phone or _compact:
 			var board := Social._board(data)
-			board.blueprint_background = true
 			board.size_flags_horizontal = SIZE_FILL
 			board.custom_minimum_size.x = 74*D
 			row.add_child(board)

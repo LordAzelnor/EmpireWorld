@@ -101,12 +101,11 @@ func run() -> void:
 	if not is_instance_valid(view):
 		quit(1)
 		return
-	if view._sheet_open:
-		view._close_mobile_sheet()
+	view.set_section("")
 	await settle()
 	check(dotted(game._hud._nav_buttons["p:parcels"]), "rappel Parcelles depuis la parcelle")
 	check(not dotted(game._hud._nav_buttons["p:stats"]), "aucune pastille globale sur les statistiques locales")
-	var buttons := view._mobile._site_buttons
+	var buttons := range(3).map(func(i: int) -> Button: return view._town.banner("activity:%d" % i))
 	check(dotted(buttons[0]) and not dotted(buttons[1]) and not dotted(buttons[2]), "bâtiment, voisin et terrain vide")
 	center.mark_all_read()
 	for i in 3:

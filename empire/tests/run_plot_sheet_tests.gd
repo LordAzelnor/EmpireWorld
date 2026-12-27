@@ -80,7 +80,7 @@ func run() -> void:
 	check(game._parcel_view_id == first, "voir sa parcelle")
 	game._close_parcel_view(true)
 	await settle()
-	check(game._hud.is_card_open() and game._selected_parcel == first, "retour à la fiche")
+	check(game._map.visible and map.continent == a._parcels[first].continent and not game._hud.is_card_open(), "retour au continent")
 	# Ducats insuffisants : la parcelle reste signalée libre, son bouton est grisé.
 	a.state.society.cash = 5000
 	game._refresh_all()

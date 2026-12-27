@@ -73,8 +73,9 @@ static func terrain(biome: String) -> Dictionary:
 	if not climate.is_empty() and slots.size() == 6 and order.size() == 6:
 		var soil := texture(climate.texture)
 		var roads := texture(climate.roads)
-		if soil != null and roads != null:
-			return {"soil":soil, "roads":roads}
+		var silhouette := texture("silhouettes/%s.png" % climate.key)
+		if soil != null and roads != null and silhouette != null:
+			return {"soil":soil, "roads":roads, "silhouette":silhouette}
 	missing("terrain/" + biome)
 	return {}
 

@@ -113,7 +113,7 @@ func run() -> void:
 		var caption := "Carrière · dès le niveau 5" if level == 2 else "Carrière · accessible"
 		check(info.recommendation == caption, "recommandation au niveau %d" % level)
 		check(info.bonuses == PackedStringArray(["Rang H · Extraction · Rendement +2 %"]), "effet avant achat")
-		check(info.adapted.all(func(d: Dictionary) -> bool: return d.family == "Extraction"), "seule la spécialité est mise en avant")
+		check(info.adapted.all(func(d: Dictionary) -> bool: return rs.building(d.id).family == "extraction"), "seule la spécialité est mise en avant")
 		check(info.others.any(func(d: Dictionary) -> bool: return d.id == "field_wheat"), "champ autorisé dans les autres activités")
 		check(game._hud._card.find_children("*", "Label", true, false).any(func(l: Label) -> bool: return l.text == rs.family_name(str(plot.family))), "type sur la fiche de la carte")
 		if level == 2 and "--capture" in OS.get_cmdline_user_args():
@@ -134,7 +134,7 @@ func run() -> void:
 	var view: ParcelView = game._parcel_view
 	view.set_section("build")
 	check(not view._show_other_activities, "autres activités repliées sur le terrain acheté")
-	var other := view._right.find_children("*", "Button", true, false).filter(func(b: Button) -> bool: return b.text == "Autres activités autorisées")
+	var other := view._plot_sheet.find_children("*", "Button", true, false).filter(func(b: Button) -> bool: return b.text == "Autres activités autorisées")
 	check(other.size() == 1, "accès aux autres constructions")
 	if not other.is_empty():
 		other[0].pressed.emit()

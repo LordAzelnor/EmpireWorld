@@ -47,6 +47,15 @@ func press(control: Control) -> void:
 	await settle()
 
 
+## Bouton d'une fiche (carte ou parcelle), retrouvé par son action.
+func sheet_button(sheet: Control, action: String) -> Button:
+	for button: Button in sheet.find_children("*", "Button", true, false):
+		if str(button.get_meta("atlas_action", "")) == action and not button.is_queued_for_deletion():
+			return button
+	check(false, "bouton « %s » de la fiche" % action)
+	return null
+
+
 func snap(label: String) -> void:
 	if output != "":
 		await create_timer(0.25).timeout

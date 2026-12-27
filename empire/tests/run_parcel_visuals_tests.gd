@@ -61,6 +61,15 @@ func point(p: Vector2) -> Vector2:
 	return scene._origin() + p * scene._scale_factor()
 
 
+func tap(p: Vector2) -> void:
+	for down in [true, false]:
+		var click := InputEventMouseButton.new()
+		click.button_index = MOUSE_BUTTON_LEFT
+		click.position = point(p)
+		click.pressed = down
+		scene._gui_input(click)
+
+
 func check_layout(measured: Array) -> void:
 	var transform := root.get_final_transform() * scene._board.get_global_transform_with_canvas()
 	var boxes := [Art.BOARD]
@@ -120,7 +129,6 @@ func run() -> void:
 	root.add_child(scene)
 	scene.size = view
 	scene.spot_pressed.connect(func(id): actions.append(id))
-	scene.site_selected.connect(func(slot): actions.append("activity:%d" % slot))
 	var reference := {}
 	if _arg("--reference") != "":
 		reference = DataLoader.load_json(_arg("--reference"))
@@ -140,13 +148,12 @@ func run() -> void:
 			await snap("vue-"+biome)
 			if not reference.is_empty():
 				check_layout(reference["ref-%d-%s" % [root.size.x, Art.BIOMES.get(biome,biome)]])
-			scene._tap_at(point(scene.site_center(0)))
-			check(actions.is_empty() and not scene._outline.visible, "visite sans action")
+			tap(scene.site_center(0))
+			check(actions.is_empty(), "visite sans action")
 			check(scene._layers.map(func(l):return l.key)==Art.order,"ordre de peinture")
 			check(Rect2(Vector2.ZERO,scene.size).encloses(Rect2(scene._origin(),Art.BOARD.size*scene._scale_factor())),"quatre coins")
 	scene.position = Vector2.ZERO
 	scene.size = view
-	scene.mobile_landscape = root.size.x <= 932
 	var data := display(1)
 	configure(data,false)
 	var ground := scene._ground
@@ -162,41 +169,42 @@ func run() -> void:
 	await settle()
 	check_hits()
 	check(scene.pad_center(0)==Art.center("warehouse") and scene.pad_center(2)==Art.center("management"),"services hors ordre")
-	scene._tap_at(point(scene.pad_center(0)))
+	tap(scene.pad_center(0))
 	check(actions==["hq:0"], "identité réelle de l’entrepôt")
-	scene._tap_at(point(scene.site_center(0)))
-	check(actions.back()=="activity:0" and scene._outline.visible,"sélection de la raffinerie")
-	await snap("selection")
-	var anchor := point(scene.site_center(0))
+	tap(scene.site_center(0))
+	check(actions.back()=="activity:0","sélection de la raffinerie")
 	var n := actions.size()
-	scene._zoom_at(anchor,anchor,1.45)
-	check(point(scene.site_center(0)).distance_to(anchor)<1.0, "zoom ancré")
-	scene._contact(0,anchor,true,false)
-	scene._move_contact(0,anchor+Vector2(70,20))
-	scene._contact(0,anchor+Vector2(70,20),false,false)
-	check(actions.size()==n and scene._inspected_slot==0, "glisser sans ouvrir")
+	var from := point(scene.site_center(0))
+	for step in [[from, true], [from + Vector2(70,20), false]]:
+		var finger := InputEventScreenTouch.new()
+		finger.position = step[0]
+		finger.pressed = step[1]
+		scene._gui_input(finger)
+	check(actions.size()==n, "glisser sans ouvrir")
+	scene.place(Rect2(view * 0.1, Art.BOARD.size * (view.y * 0.6 / Art.BOARD.size.y)))
+	check(scene._origin().is_equal_approx(view * 0.1), "place imposée par la vue")
 	check_hits()
-	await snap("zoom")
+	await snap("place")
+	scene.place(Rect2())
 	var empty := Social.describe(rs,plot,"Région","",{})
 	empty.owned = true
 	empty.id = 9001
 	empty.sites[0].open = true
-	empty.hq_list = [{"kind":"warehouse","can":true},{"kind":"management","can":false},{"kind":"logistics","can":false}]
+	empty.hq_list = [{"kind":"warehouse","open":true},{"kind":"management","open":false},{"kind":"logistics","open":false}]
 	scene.configure(empty,0)
-	check(scene._zoom==1 and scene._pan==Vector2.ZERO and not scene._outline.visible,"changement de terrain")
 	check(scene._layers.all(func(x):return x.tex==null), "terrain vide")
 	check(not scene._pads[0].open and scene._pads[1].open and not scene._pads[2].open, "disponibilité des services par clé")
 	await snap("vide")
 	empty.hq_pads[1] = {"kind":"management","level":0,"building":true,"ratio":0.4}
 	scene.configure(empty,0)
-	check(scene._pads[1].tex==null and scene._work_bars["hq:1"].visible,"chantier initial sans niveau inventé")
+	check(scene._pads[1].tex==null and scene._pads[1].occupied,"chantier initial sans niveau inventé")
 	await snap("chantier")
 	configure(display(10),false)
-	scene._tap_at(point(scene.site_center(0)))
+	tap(scene.site_center(0))
 	configure(display(10),true)
 	n = actions.size()
-	scene._tap_at(point(scene.pad_center(1)))
-	check(not scene._outline.visible and n==actions.size(), "aucune interaction en lecture seule")
+	tap(scene.pad_center(1))
+	check(n==actions.size(), "aucune interaction en lecture seule")
 	for i in 45:
 		plot.id += 1
 		configure(display(i%10+1),true,["temperate","ice","rainforest","desert"][i%4])

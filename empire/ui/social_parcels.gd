@@ -6,7 +6,8 @@ const M := preload("res://empire/ui/screen_modal.gd")
 const D := S.D
 const SERVICES := {"management":"Gestion","warehouse":"Entrepôt","logistics":"Logistique"}
 
-static func describe(rs: Ruleset, p: Dictionary, region: String, coords: String, display: Dictionary) -> Dictionary:
+## Bâtiments publics d'une parcelle, sur leurs emplacements.
+static func layout(rs: Ruleset, display: Dictionary) -> Dictionary:
 	var sites := [{"open":false},{"open":false},{"open":false}]
 	var pads := [{},{},{}]
 	var buildings := []
@@ -15,7 +16,7 @@ static func describe(rs: Ruleset, p: Dictionary, region: String, coords: String,
 		var slot := int(row[1])
 		if def.is_empty() or slot < 0 or slot >= sites.size():
 			continue
-		sites[slot] = {"id":slot,"open":true,"type":str(row[0]),"family":def.family,"level":int(row[2])}
+		sites[slot] = {"id":slot,"open":true,"type":str(row[0]),"name":str(def.name),"family":def.family,"level":int(row[2])}
 		buildings.append([str(def.name),int(row[2])])
 	for row: Array in display.get("pads",[]):
 		var slot := int(row[1])
@@ -24,12 +25,16 @@ static func describe(rs: Ruleset, p: Dictionary, region: String, coords: String,
 			continue
 		pads[slot] = {"kind":kind,"level":int(row[2])}
 		buildings.append([SERVICES[kind],int(row[2])])
+	return {"sites":sites,"hq_pads":pads,"buildings":buildings}
+
+static func describe(rs: Ruleset, p: Dictionary, region: String, coords: String, display: Dictionary) -> Dictionary:
+	var town := layout(rs, display)
 	var specialty := rs.family_name(str(p.family))
 	if not str(p.get("family2","")).is_empty():
 		specialty += " · " + rs.family_name(str(p.family2))
 	return {"id":int(p.id),"title":str(p.name),"region":region,"coords":coords,"biome":rs.biome_name(int(p.biome)),
 		"biome_key":p.biome_key,"rarity":p.rarity,"specialty":specialty,"level":int(display.get("level",0)),
-		"built":false,"building":sites[0],"sites":sites,"hq_pads":pads,"buildings":buildings}
+		"built":false,"building":town.sites[0]}.merged(town)
 
 static func _text(caption: String, mobile: int, desktop: int, color: Color, font: Font = M.POPPINS) -> Label:
 	var label := V.clipped(V.text(caption,mobile,desktop,color,font))

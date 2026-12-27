@@ -74,27 +74,20 @@ func _run() -> void:
 		print("EW-047 géométrie ", root.size, " ", rendered, " · ", errors, " échec(s)")
 		quit(0 if errors == 0 else 1)
 		return
-	if view.mobile_landscape():
-		check(view._mobile._activities.is_visible_in_tree() and view._mobile._site_buttons.size() == 3, "trois activités accessibles")
-		view._mobile._site_buttons[1].pressed.emit()
-	else:
-		view._scene.select_site(1)
+	check(range(3).all(func(i: int) -> bool: return view._town.banner("activity:%d" % i).is_visible_in_tree()), "trois activités accessibles")
+	view._town.banner("activity:1").pressed.emit()
 	check(game._activity_slot == 1 and view.section == "building_card", "fiche du verger et sélection")
-	if view.mobile_landscape():
-		view._layout()
-		view._layout()
-		check(view._shade.visible and view._shade.get_index() > view._mobile.get_index(), "le voile garde les interactions du terrain bloquées derrière le volet")
-	await capture("fiche", view._actions)
+	await capture("fiche", view._plot_sheet)
 	view.set_section("upgrade")
-	await capture("parcelle", view._actions)
+	await capture("parcelle", view._plot_sheet)
 	view.set_section("building_upgrade")
-	await capture("batiment", view._actions)
+	await capture("batiment", view._plot_sheet)
 	for kind: String in ["management", "warehouse", "logistics"]:
-		view._service_shortcut(kind)
+		view.open_service_pad(preload("res://empire/ui/parcel_visuals.gd").service_keys(view._info.hq_pads).find(kind))
 		check(view.section == ("hq" if kind == "warehouse" else "hqbuild"), "service local " + kind)
-		await capture({"management":"gestion", "warehouse":"entrepot", "logistics":"logistique"}[kind], view._actions)
+		await capture({"management":"gestion", "warehouse":"entrepot", "logistics":"logistique"}[kind], view._plot_sheet)
 	view.open_activity()
-	await capture("production", view._screen._panel if view.screen_visible() else view._actions)
+	await capture("production", view._screen._panel)
 	view.set_section("team")
 	await capture("equipe", view._screen._panel)
 	game._close_parcel_view()
@@ -147,8 +140,6 @@ func _run() -> void:
 	await capture("parametres")
 	game._close_info()
 	game._open_parcel_view(field_plot, 1)
-	if game._parcel_view.mobile_landscape():
-		game._parcel_view._close_mobile_sheet()
 	await verify_chat()
 	if not output.is_empty():
 		var file := FileAccess.open(output.path_join("mesures.json"), FileAccess.WRITE)

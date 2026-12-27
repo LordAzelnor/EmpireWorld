@@ -212,12 +212,11 @@ func navigation() -> void:
 	if game._parcel_view != null:
 		var scene: ParcelScene = game._parcel_view._scene
 		await tap(scene.get_global_transform_with_canvas() * (scene._origin()+scene.site_center(0)*scene._scale_factor()))
-		check(scene._outline.visible and game._parcel_view.section == "building_card","sélection et surbrillance")
-		await press(game._parcel_view._footer.get_child(0))
+		check(game._parcel_view.section == "building_card","fiche du bâtiment touché")
+		await press(sheet_button(game._parcel_view._plot_sheet, "manage"))
 		check(game._parcel_view.section == "production" and game._activity_slot == 0,"ouvrir le verger")
 		await press(game._parcel_view._screen.close_button)
-		await press(game._hud._nav_buttons["p:back"])
-	await press(game._hud._nav_buttons.map)
+		await press(game._hud._nav_buttons["p:back"])   # « Monde » : directement au globe
 	await create_timer(0.8).timeout   # fondu vers le globe
 	await rest()
 	check(map.continent.is_empty() and not strip.is_visible_in_tree(),"retour Monde")

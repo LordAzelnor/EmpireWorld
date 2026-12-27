@@ -299,7 +299,7 @@ func _initialize() -> void:
 			await process_frame
 	var hv: int = args.find("--hq-view")
 	if hv >= 0:
-		scene.get("_parcel_view").call("_on_spot", "hq:" + args[hv + 1])
+		scene.get("_parcel_view").call("_pick", "hq:" + args[hv + 1])
 		await process_frame
 		await process_frame
 	var sel: int = args.find("--select")

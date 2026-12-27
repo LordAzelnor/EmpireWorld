@@ -3,6 +3,8 @@ extends TextureRect
 ## Image du monde calculée par le shader de la maquette EW-068, pour le globe comme pour la carte à plat.
 ## Rien n'est recalculé tant que la vue ne change pas : définition réduite en mouvement, pleine à l'arrêt.
 
+signal redrawn()
+
 const TEXTURES := {
 	"geo_map": preload("res://empire/features/world_map/globe/geo.webp"),
 	"base_map": preload("res://empire/features/world_map/globe/base.webp"),
@@ -14,6 +16,8 @@ const HALF_HEIGHT := 540.0      # demi-hauteur du cadre de la maquette
 const MOVING_SCALE := 0.6       # définition pendant un mouvement, pleine 180 ms après l'arrêt
 const SETTLE_SECONDS := 0.18
 const RELEASED := Vector2i(2, 2)
+
+var detail := 1.0               # part de la définition de l'écran
 
 var _canvas := SubViewport.new()
 var _world := ColorRect.new()
@@ -68,7 +72,7 @@ func refresh() -> void:
 ## Pixels rendus par unité de conception, avec les plafonds de la maquette (densité 2, ×1,35).
 func pixels_per_unit() -> float:
 	var density := UiTheme.pixel_ratio()
-	return minf(get_window().get_final_transform().get_scale().x * minf(density, 2.0) / density, 1.35)
+	return minf(get_window().get_final_transform().get_scale().x * minf(density, 2.0) / density, 1.35) * detail
 
 
 func _draw_world(pixels: float) -> void:
@@ -81,6 +85,7 @@ func _draw_world(pixels: float) -> void:
 	_material.set_shader_parameter("resolution", Vector2(target))
 	_material.set_shader_parameter("half_height", HALF_HEIGHT * target.y / size.y)
 	_canvas.render_target_update_mode = SubViewport.UPDATE_ONCE
+	redrawn.emit()
 
 
 ## Une vue cachée ne garde pas son image en mémoire.

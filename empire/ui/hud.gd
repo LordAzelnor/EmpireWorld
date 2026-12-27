@@ -682,6 +682,7 @@ func set_nav(items: Array, active: String = "") -> void:
 		_nav_row.add_child(b)
 		_nav_buttons[id] = b
 		_apply_nav_badge(id)
+	_center_nav(band, safe)   # la rangée peut avoir gardé la largeur de l'ancien menu
 
 
 func highlight_nav(id: String = "") -> void:

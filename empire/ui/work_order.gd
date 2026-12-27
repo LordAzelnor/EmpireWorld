@@ -42,9 +42,12 @@ func _label(parent: Control, message: String, color := UiTheme.TEXT) -> void:
 	parent.add_child(label)
 
 
-func _button(title: String, action: Callable) -> void:
+## `target` : cible du tutoriel, pour que la confirmation soit désignée plutôt que la croix.
+func _button(title: String, action: Callable, target := "") -> void:
 	var primary := _actions.get_child_count() == 0
 	var button := Button.new()
+	if target != "":
+		button.set_meta("tut", target)
 	button.text = title
 	button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -157,16 +160,16 @@ func _show(q: Dictionary, purchase: bool, note := "") -> void:
 		_label(form, _reason(q.blocked), UiTheme.ORANGE)
 	if not q.missing.is_empty():
 		if not purchase:
-			_button("Acheter les matériaux manquants", _submit.bind("QuoteMaterials"))
+			_button("Acheter les matériaux manquants", _submit.bind("QuoteMaterials"), "work_ok")
 		elif q.blocked == "":
-			_button("Confirmer l’achat · %s" % Money.format(q.total), _submit.bind("BuyMaterials"))
+			_button("Confirmer l’achat · %s" % Money.format(q.total), _submit.bind("BuyMaterials"), "work_ok")
 		else:
 			_button("Nouveau devis", _submit.bind("QuoteMaterials"))
 		if purchase:
 			_button("Retour", _review)
 			return
 	elif q.blocked == "":
-		_button("Confirmer", _submit.bind(_args.action))
+		_button("Confirmer", _submit.bind(_args.action), "work_ok")
 	else:
 		_button("Nouveau devis", _review)
 	_button("Annuler", _game._close_info)

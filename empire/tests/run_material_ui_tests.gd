@@ -17,6 +17,11 @@ func find_button(prefix: String) -> Button:
 	return null
 
 
+## Le tutoriel doit désigner ce bouton, sinon il ne laisse que la croix du devis.
+func guided(button: Button) -> bool:
+	return is_instance_valid(button) and button.get_meta("tut", "") == "work_ok"
+
+
 func run() -> void:
 	if DisplayServer.get_name() == "headless":
 		root.size = Vector2i(844, 390)
@@ -58,11 +63,16 @@ func run() -> void:
 	await settle()
 	var cash := st.cash()
 	await snap("01-chantier")
+	check(guided(find_button("Acheter les matériaux")), "Devis désigné par le tutoriel")
+	for step: Dictionary in TutorialRules.steps():
+		if step.id in ["build", "grow"]:
+			check(step.targets[0] == "work_ok", "Étape « %s » : le devis passe avant la croix" % step.title)
 	await press(find_button("Acheter les matériaux"))
 	check(cash == st.cash() and st.stock("bricks") == 100, "Aucun achat lors du devis")
 	await snap("02-achat")
 	var buy := find_button("Confirmer l’achat")
 	check(is_instance_valid(buy) and root.get_visible_rect().encloses(buy.get_global_rect()), "Action d’achat visible")
+	check(guided(buy), "Achat désigné par le tutoriel")
 	if is_instance_valid(buy):
 		var point := root.get_final_transform() * buy.get_global_rect().get_center()
 		for down in [true, false]:
@@ -82,6 +92,7 @@ func run() -> void:
 	check(st.stock("bricks") == 150 and st.building_on(570).is_empty(), "Stock conservé sans construction")
 	game._parcel_view.build_pressed.emit("bakery")
 	await settle()
+	check(guided(find_button("Confirmer")), "Chantier désigné par le tutoriel")
 	await press(find_button("Confirmer"))
 	check(st.stock("bricks") == 0 and not st.building_on(570).is_empty(), "Chantier après confirmation")
 	game._close_parcel_view()

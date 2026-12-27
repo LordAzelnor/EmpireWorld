@@ -23,18 +23,35 @@ func command(kind: String, data: Dictionary) -> void:
 	check(result.accepted, kind + " · " + result.reason_code)
 
 
-## Fermeture de la fiche de gestion : croix de la fenêtre plein écran (production) ou du volet latéral (autres rubriques).
+## Croix de ce qui est ouvert : grande fenêtre (production, employés) ou fiche du bourg.
 func close_sheet(view: ParcelView) -> void:
-	await click(view._screen.close_button if view._use_screen() else view._close_sheet)
+	if view.section == "":
+		return
+	await click(view._screen.close_button if view._use_screen() else sheet_cross(view))
 
 
-## Onglet « Production / Stock et vente / Vue des flux » : dans l'en-tête de la fenêtre de production, sinon dans le volet.
+func sheet_cross(view: ParcelView) -> Button:
+	for b: Button in view._plot_sheet.find_children("*", "Button", true, false):
+		if b.accessibility_name == "Fermer" and not b.is_queued_for_deletion():
+			return b
+	return null
+
+
+## Bouton de la fiche ouverte, retrouvé par son action, amené dans la partie visible.
+func act(view: ParcelView, action: String) -> Button:
+	for b: Button in view._plot_sheet.find_children("*", "Button", true, false):
+		if str(b.get_meta("atlas_action", "")) == action and not b.is_queued_for_deletion():
+			if view._plot_sheet._scroll.is_ancestor_of(b):
+				view._plot_sheet._scroll.ensure_control_visible(b)
+				await settle()
+			return b
+	check(false, "bouton « %s » de la fiche" % action)
+	return null
+
+
+## Onglet « Production / Stock et vente / Vue des flux » de l'en-tête de la fenêtre de production.
 func sheet_tab(view: ParcelView, text: String) -> Button:
-	if view._use_screen():
-		for b: Button in view._screen.find_children("*", "Button", true, false):
-			if b.text == text:
-				return b
-	return button_named(view._right, text)
+	return button_named(view._screen, text)
 
 
 func settle() -> void:
@@ -82,39 +99,45 @@ func capture(stem: String) -> void:
 		check(img.save_png("%s/%s-%dx%d.png" % [dir, stem, root.size.x, root.size.y]) == OK, "capture " + stem)
 
 
+## Fiche ouverte par le titre : lignes du terrain, contenu qui défile sous un titre fixe, retour au bourg.
 func details(view: ParcelView) -> void:
 	var pid := int(view._info.id)
 	var slot := int(view._info.activity_slot)
-	for b: Button in view._mobile.find_children("*", "Button", true, false):
-		if b.text == "Détails":
-			await click(b)
-			break
-	check(view._sheet_open and view._section_title.text == "Détails du terrain", "fiche Détails")
-	check(view._right.get_child(0).text == view._info.title, "nom complet dans la fiche")
-	var fixed := view._close_sheet.global_position
-	view._scroll.scroll_vertical = 250
+	await click(view._town._title)
+	check(view.section == ("details" if view._info.owned else "zone") and view._plot_sheet.visible, "fiche du terrain")
+	check(view._plot_sheet._title.text == view._info.place_name, "nom complet dans la fiche")
+	var fixed := sheet_cross(view).global_position
+	view._plot_sheet._scroll.scroll_vertical = 250
 	await settle()
-	check(view._scroll.scroll_vertical > 0 and view._close_sheet.global_position == fixed, "seule la fiche défile")
-	await click(view._close_sheet)
-	check(not view._sheet_open and view._info.id == pid and view._info.activity_slot == slot, "retour à la parcelle et à la sélection")
+	check(view._plot_sheet._scroll.scroll_vertical > 0 and sheet_cross(view).global_position == fixed, "seul le contenu de la fiche défile")
+	await close_sheet(view)
+	check(view.section == "" and view._info.id == pid and view._info.activity_slot == slot, "retour au bourg et à la sélection")
 
 
 func layout(view: ParcelView) -> void:
-	var mobile := view._mobile
 	var zoom := root.get_final_transform().get_scale() / UiTheme.pixel_ratio()
-	for b: Button in mobile.find_children("*", "Button", true, false):
+	var bars := view._bars()
+	for b: Button in view._town.find_children("*", "Button", true, false):
 		if b.is_visible_in_tree():
 			var real_size := b.size * zoom
-			check(real_size.x >= 43.9 and real_size.y >= 43.9, "cible de 44 px · " + b.text)
-			check(get_root().get_visible_rect().encloses(b.get_global_rect()), "bouton dans la fenêtre · " + b.text)
-	check(mobile.get_global_rect().end.y <= game._hud._nav_row.get_global_rect().position.y, "navigation dégagée")
-	check(view._scene.size.y * zoom.y >= 100, "terrain tactile")
+			check(real_size.x >= 43.9 and real_size.y >= 43.9, "cible de 44 px · " + b.accessibility_name + b.text)
+			var rect := b.get_global_rect()
+			check(rect.position.x >= 0 and rect.end.x <= view.size.x and rect.position.y >= bars.x - 1 and rect.end.y <= bars.y + 1, "bouton entre les deux barres · " + b.accessibility_name + b.text)
+	var tags := view._town._labels.get_children().filter(func(b: Button) -> bool: return b.is_visible_in_tree())
+	for i in tags.size():
+		for j in i:
+			check(not Rect2(tags[i].position, tags[i]._box.size).intersects(Rect2(tags[j].position, tags[j]._box.size)), "étiquettes séparées · %s, %s" % [tags[i].accessibility_name, tags[j].accessibility_name])
+
 
 func button_named(parent: Node, caption: String) -> Button:
 	for b: Button in parent.find_children("*", "Button", true, false):
 		if b.text == caption and b.is_visible_in_tree() and not b.is_queued_for_deletion():
 			return b
 	return null
+
+
+func act_disabled(view: ParcelView) -> bool:
+	return view._plot_sheet.find_children("*", "Button", true, false).all(func(b: Button) -> bool: return str(b.get_meta("atlas_action", "")) not in ["acquire", "bid"])
 
 
 func check_resource_destinations() -> void:
@@ -228,20 +251,17 @@ func _run() -> void:
 	game._on_action_pressed("view", locked_id)
 	await settle()
 	var v: ParcelView = game._parcel_view
-	check(v._info.action == "blocked" and v._info.blocked_text == v._mobile._status.text, "verrou réel à Mopti")
-	check(v._mobile._title.text == v._info.price_text, "prix du terrain verrouillé")
+	check(v._info.action == "blocked" and v.section == "", "verrou réel à Mopti, bourg seul à l’arrivée")
 	layout(v)
 	await capture("terrain-libre")
-	await click(v._mobile._primary)
-	check(v._sheet_open, "le cartouche verrouillé donne les détails")
-	var quote := button_named(v._right, "Devis de travaux")
-	v._scroll.ensure_control_visible(quote)
-	await settle()
-	await click(quote)
+	await click(v._town._title)
+	check(v.section == "zone" and v._plot_sheet.visible, "le titre du terrain verrouillé ouvre sa fiche")
+	check(act_disabled(v), "aucune action d’achat sur un terrain verrouillé")
+	await click(await act(v, "quote"))
 	check(is_instance_valid(game._info_panel), "devis du terrain verrouillé")
 	game._go_back()
 	await settle()
-	await click(v._close_sheet)
+	await close_sheet(v)
 	var free_id := -1
 	authority.state.society.level = 15
 	authority.state.society.cash = 3000000
@@ -269,35 +289,26 @@ func _run() -> void:
 	game._on_action_pressed("view", free_id)
 	await settle()
 	v = game._parcel_view
-	check(v._mobile._action == "acquire" and v._mobile._title.text == v._info.price_text, "terrain achetable et prix réel")
+	check(v._info.action == "acquire" and v.section == "", "terrain achetable")
 	check(game._hud._nav_buttons.size() == 3, "navigation du terrain libre")
 	await details(v)
 	var balance := authority.state.cash()
 	var price := int(v._info.price)
-	await click(v._mobile._primary)
+	await click(v._town._title)
+	check(v._plot_sheet.find_children("*", "Label", true, false).any(func(l: Label) -> bool: return l.text == v._info.price_text), "prix réel dans la fiche")
+	await click(await act(v, "acquire"))
 	check(authority.state.cash() == balance and not authority.state.owners.has(free_id), "aucun achat avant confirmation")
 	game._go_back()
 	await settle()
 	check(not authority.state.owners.has(free_id), "annulation sans débit")
-	await click(v._mobile._primary)
+	await click(await act(v, "acquire"))
 	await click(button_named(game._info_panel, "Confirmer l’achat"))
 	check(authority.state.owners.has(free_id) and balance - authority.state.cash() == price, "achat confirmé au prix affiché")
-	check(v._mobile._action == "build" and v._info.activity_slot == 0, "premier emplacement constructible")
+	check(v.section == "" and v._town.banner("activity:0")._spot.state == "free" and v._info.activity_slot == 0, "premier emplacement constructible")
+	layout(v)
 	await tap(v._scene, site(v._scene, 0))
-	check(v.section == "build" and v._sheet_open, "ouverture de la construction depuis le terrain")
-	var build: Button
-	for card in v._right.get_children():
-		if button_named(card, "Champ de blé"):
-			for b: Button in card.find_children("*", "Button", true, false):
-				if b.text.begins_with("Construire"):
-					build = b
-	check(is_instance_valid(build), "construction de champ accessible")
-	if not is_instance_valid(build):
-		quit(1)
-		return
-	v._scroll.ensure_control_visible(build)
-	await settle()
-	await click(build)
+	check(v.section == "build" and v._plot_sheet.visible, "ouverture de la construction depuis le terrain")
+	await click(await act(v, "build:field_wheat"))
 	check(authority.state.building_on(free_id, 0).is_empty(), "le devis ne lance rien")
 	await click(button_named(game._info_panel, "Confirmer"))
 	var field := authority.state.building_on(free_id, 0)
@@ -314,25 +325,22 @@ func _run() -> void:
 	await create_timer(2.7).timeout
 	var scene := v._scene
 	await tap(scene, site(scene, 0))
-	check(scene._inspected_slot == 0 and scene._outline.visible and v._sheet_open and v.section == "building_card", "premier toucher et silhouette")
-	check(v._mobile._progress.visible, "progression réelle visible")
-	layout(v)
+	check(v.section == "building_card" and v._plot_sheet.visible, "premier toucher : fiche du champ")
+	check(scene._active and scene._workers == 1, "activité réelle montrée sur le terrain")
+	check(root.get_visible_rect().encloses(v._plot_sheet.get_global_rect()), "fiche entière dans l’écran")
 	await capture("batiment-selectionne")
 	var origin := scene._origin()
 	var scale_factor := scene._scale_factor()
 	await click(game._hud._nav_buttons["p:stats"])
-	check(v._sheet_open and v._section_title.text == "Entreprise", "volet Entreprise")
-	check(scene._origin() == origin and scene._scale_factor() == scale_factor, "cadrage constant sous le volet")
-	check(absf(v._actions.size.x / v.size.x - 0.42) < 0.03 and v._actions.get_global_rect().end.x >= v.size.x - UiTheme.sp(2), "volet superposé à droite")
+	check(v.section == "stats" and v._plot_sheet._title.text == "Entreprise", "fiche Entreprise")
+	check(scene._origin() == origin and scene._scale_factor() == scale_factor, "cadrage constant sous la fiche")
 	await capture("entreprise")
-	v._scroll.ensure_control_visible(button_named(v._right, "Société"))
-	await settle()
-	await click(button_named(v._right, "Société"))
-	check(v._expanded_stats.get("Société", false), "rubrique Société dépliée")
-	await click(v._close_sheet)
-	check(not v._sheet_open and scene._inspected_slot == 0, "croix conserve la sélection")
+	check(v._plot_sheet.find_children("*", "Label", true, false).any(func(l: Label) -> bool: return l.text == "Société"), "rubrique Société")
+	await close_sheet(v)
+	check(v.section == "" and v._info.activity_slot == 0, "croix conserve la sélection")
+	layout(v)
 	await tap(scene, site(scene, 1))
-	check(game._hud._toast_label.text == authority.state.site_requirement(authority._rs,free_id,1), "premier cadenas")
+	check(v.section == "locked" and v._locked_need() == int(GameState.Land.rules.activity_levels[1]), "premier cadenas : niveau demandé")
 	await close_sheet(v)
 	field.level = 7
 	authority.state.parcel_development[str(free_id)].level = 4
@@ -343,11 +351,10 @@ func _run() -> void:
 	v.refresh(game._parcel_view_info(authority.state, free_id, 0))
 	await settle()
 	await tap(scene, site(scene, 1))
-	check(v._info.activity_slot == 1 and scene._inspected_slot == 1 and v.section == "building_card" and v._sheet_open, "sélection du supermarché")
+	check(v._info.activity_slot == 1 and v.section == "building_card", "sélection du supermarché")
 	await close_sheet(v)
 	await tap(scene, site(scene, 0))
-	check(v._info.activity_slot == 0 and scene._inspected_slot == 0, "déplacement de la sélection au champ")
-	check(v._mobile._action == "stock" and v._mobile._status.text.contains("Voir le stock"), "priorité au stock réel")
+	check(v._info.activity_slot == 0, "déplacement de la sélection au champ")
 	check(game._hud._nav_buttons.size() == 6, "six destinations de la parcelle achetée")
 	await close_sheet(v)
 	await details(v)
@@ -359,10 +366,10 @@ func _run() -> void:
 	root.push_input(drag)
 	touch(scene, end, false)
 	await settle()
-	check(not v._sheet_open and scene._inspected_slot == 0, "glisser sur le bâtiment conserve la sélection")
+	check(v.section == "" and v._info.activity_slot == 0, "glisser sur le bâtiment n’ouvre rien")
 	await tap(scene, site(scene, 0))
-	await click(v._footer.get_child(0))
-	check(v._sheet_open and v.section == "production" and v._view == "prod", "Ouvrir affiche la gestion")
+	await click(await act(v, "manage"))
+	check(v.section == "production" and v._view == "prod", "Ouvrir affiche la gestion")
 	check(v._use_screen() and v._screen.visible, "la gestion de production s'ouvre en fenêtre plein écran")
 	var panel_rect: Rect2 = v._screen._panel.get_global_rect()
 	var expected := UiTheme.modal_rect(v._screen.size)
@@ -370,31 +377,31 @@ func _run() -> void:
 	check(v._screen.body.find_children("Line*", "PanelContainer", true, false).size() == authority._rs.building_lines(authority._rs.building_max_level()), "une carte par ligne de production, débloquée ou non")
 	for tab_name in ["Stock et vente", "Vue des flux", "Production"]:
 		await click(sheet_tab(v, tab_name))
-		check(v._section_title.text == tab_name, "onglet de gestion · " + tab_name)
+		check(v._view == {"Production":"prod","Stock et vente":"sale","Vue des flux":"flow"}[tab_name], "onglet de gestion · " + tab_name)
 	game._go_back()
 	await settle()
-	if v._sheet_open:
+	while v.section != "":
 		await close_sheet(v)
 	await tap(scene, site(scene, 2))
-	check(game._hud._toast_label.text == authority.state.site_requirement(authority._rs,free_id,2), "deuxième cadenas et bâtiment requis au niveau 7")
+	check(v.section == "locked" and v._locked_need() == int(GameState.Land.rules.activity_levels[2]), "deuxième cadenas : niveau 7")
 	await close_sheet(v)
 	# Parcelle possédée : la fiche du bâtiment donne accès au stock.
 	await tap(scene, site(scene, 0))
-	await click(v._footer.get_child(0))
+	await click(await act(v, "manage"))
 	await click(sheet_tab(v, "Stock et vente"))
 	for product: Button in v._right.find_children("*", "Button", true, false):
 		if product.text.begins_with("Blé ·"):
 			await click(product)
 			break
-	check(v._sheet_open and v._view == "sale" and v._prod == "wheat", "stock du produit du champ")
+	check(v._view == "sale" and v._prod == "wheat", "stock du produit du champ")
 	game._go_back()
 	await settle()
 	check(v._prod.is_empty(), "retour à la liste des produits")
 	game._go_back()
 	await settle()
-	check(v._sheet_open and v.section == "building_card", "retour à la fiche depuis le stock")
+	check(v.section == "building_card", "retour à la fiche depuis le stock")
 	await close_sheet(v)
-	check(not v._sheet_open and v._scene == scene and scene._inspected_slot == 0 and scene._outline.visible, "retour du stock sur le bâtiment sélectionné")
+	check(v.section == "" and v._scene == scene and v._info.activity_slot == 0, "retour du stock au bourg")
 	await click(game._hud._nav_buttons["p:parcels"])
 	var listing: Dictionary = game._companies_info(authority.state)
 	listing.enterprises[0].plots[0].name = "Équateur et plaines des hauts plateaux · Forêt au nord (3.88°N, 21.38°E) · n° 1774"
@@ -409,7 +416,7 @@ func _run() -> void:
 	check(close_list != null and safe.encloses(close_list.get_global_rect()), "fermeture de Parcelles accessible")
 	await click(close_list)
 	await check_resource_destinations()
-	check(game._parcel_view == v and not v._sheet_open and scene._inspected_slot == 0, "retour à la parcelle précédente")
+	check(game._parcel_view == v and v.section == "" and v._info.activity_slot == 0, "retour à la parcelle précédente")
 	var second := EmployeeRules.starter(authority._rs, "services_tech", 1000001, "Camille Marchand")
 	authority.state.employees.append(second)
 	field.level = 2
@@ -419,19 +426,20 @@ func _run() -> void:
 	await settle()
 	check(v._info.building.team_text == "2/2 postes", "deux affectations réelles")
 	check_width(v._right, v._scroll.get_global_rect())
-	check(safe.encloses(v._close_sheet.get_global_rect()), "fermeture du volet Employés")
+	check(safe.encloses(v._screen.close_button.get_global_rect()), "fermeture de la fenêtre Employés")
 	v.set_section("stats")
 	await settle()
-	check_width(v._right, v._scroll.get_global_rect())
-	v.set_section("upgrade")
+	check_width(v._plot_sheet, v._plot_sheet.get_global_rect())
+	v.set_section("building_upgrade")
 	await settle()
 	var up: Dictionary = (v._info.building as Dictionary).get("upgrade", {})
 	if not up.is_empty():   # note longue (fonds insuffisants) : elle passe à la ligne au lieu d'élargir la fiche hors de l'écran
-		up["note"] = "Production ×1.75 → ×2.00 · travaux 1 j 6 h · fonds insuffisants pour lancer les travaux de ce niveau"
+		up["ok"] = false
+		up["blocked"] = "Production ×1.75 → ×2.00 · travaux 1 j 6 h · fonds insuffisants pour lancer les travaux de ce niveau"
 		v._render()
 		await settle()
-	check_width(v._right, v._scroll.get_global_rect())
-	check(safe.encloses(v._close_sheet.get_global_rect()) and v._actions.get_global_rect().end.x <= v.size.x + 1.0, "volet Améliorations dans l'écran avec une note longue")
+	check_width(v._plot_sheet, v._plot_sheet.get_global_rect())
+	check(safe.encloses(sheet_cross(v).get_global_rect()) and safe.encloses(v._plot_sheet.get_global_rect()), "fiche Améliorations dans l'écran avec une note longue")
 	var fixture := options.find("--save-fixture")
 	if fixture >= 0:
 		authority.save_path = options[fixture + 1]

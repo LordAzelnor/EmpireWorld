@@ -158,22 +158,19 @@ func run() -> void:
 	await settle()
 	await tap_site(view,0)
 	check(view.section == "building_card" and view._info.activity_slot == 0, "champ au premier geste")
-	if view.mobile_landscape():
-		await press(view._close_sheet)
+	view.set_section("")   # la fiche recouvre une partie du bourg
 	await tap_site(view,1)
 	check(view.section == "building_card" and view._info.building.building_id == orchard.id, "verger au premier geste")
-	check(view._footer.get_child_count() == 2, "deux actions fixes")
-	if view._footer.get_child_count() != 2:
-		quit(1)
-		return
-	check(view.get_global_rect().encloses(view._footer.get_global_rect()), "actions visibles dans la fenêtre")
+	var sheet: PlotSheet = view._plot_sheet
+	check(sheet.is_visible_in_tree() and view.get_global_rect().encloses(sheet.get_global_rect()), "fiche entière dans la fenêtre")
+	check(sheet_button(sheet, "manage").text == "Gérer la production" and sheet_button(sheet, "building_upgrade").text == "Améliorer le bâtiment", "les deux actions de la maquette")
 	await snap("01-fiche")
-	await press(view._footer.get_child(1))
+	await press(sheet_button(sheet, "building_upgrade"))
 	check(view.section == "building_upgrade" and view._info.building.building_id == orchard.id, "améliorer le verger")
-	check(view._right.find_children("*", "Button", true, false).all(func(b: Button) -> bool: return b.text not in ["Parcelle", "Bâtiment"]), "amélioration du bâtiment sans onglets")
+	check(sheet.find_children("*", "Button", true, false).all(func(b: Button) -> bool: return b.text not in ["Parcelle", "Bâtiment"]), "amélioration du bâtiment sans onglets")
 	await snap("02-ameliorer-batiment")
 	var balance := a.state.cash()
-	var upgrade_button := view._footer.find_children("*","Button",true,false).filter(func(button: Button) -> bool: return button.get_meta("tut", "") == "upgrade")
+	var upgrade_button := sheet.find_children("*","Button",true,false).filter(func(button: Button) -> bool: return button.get_meta("tut", "") == "upgrade")
 	check(upgrade_button.size() == 1, "une action pour le bâtiment sélectionné")
 	if upgrade_button.size() == 1:
 		await press(upgrade_button[0])
@@ -182,8 +179,8 @@ func run() -> void:
 		check(a.state.cash() == balance and int(orchard.upgrade_to) == 0, "annulation sans dépense")
 	await press(game._hud._nav_buttons["p:upgrade"])
 	check(view.section == "upgrade" and view._info.id == plot_a, "menu Améliorer réservé à la parcelle active")
-	var plot_buttons := view._footer.find_children("*", "Button", true, false)
-	check(plot_buttons.size() == 1, "une seule action dans le volet de la parcelle, sans onglets")
+	var plot_buttons := sheet.find_children("*", "Button", true, false).filter(func(b: Button) -> bool: return b.has_meta("atlas_action"))
+	check(plot_buttons.size() == 1, "une seule action dans la fiche de la parcelle, sans onglets")
 	await snap("02-ameliorer-parcelle")
 	if plot_buttons.size() == 1:
 		var events: Array[String] = []
@@ -195,7 +192,7 @@ func run() -> void:
 		check(a.state.cash() == balance and int(orchard.upgrade_to) == 0, "annulation du terrain sans dépense ni travaux sur le verger")
 	view.set_section("building_card")
 	await settle()
-	await press(view._footer.get_child(0))
+	await press(sheet_button(sheet, "manage"))
 	check(view.section == "production" and view._info.building.building_id == orchard.id and view.screen_visible(), "production native")
 	await snap("03-production")
 	await press(view._screen.close_button)
@@ -204,12 +201,12 @@ func run() -> void:
 	check(view.screen_visible() and view._info.building.building_id == orchard.id, "production directe")
 	await press(view._screen.close_button)
 	for kind in ["management","warehouse","logistics"]:
-		if view.mobile_landscape() and view._sheet_open:
-			await press(view._close_sheet)
+		view.set_section("")
+		await settle()
 		var pad := int(a.state.service(plot_a,kind).slot)
 		await tap_model(view._scene, view._scene.pad_center(pad))
 		check(view.section == "hq" and view.hq_slot == pad, "fiche du service %s · emplacement %d, obtenu %d (%s)" % [kind, pad, view.hq_slot, view.section])
-		check(view._info.activity_slot == 1 and view._scene._inspected_slot == 1, "le service conserve le verger")
+		check(view._info.activity_slot == 1, "le service conserve le verger")
 		await snap("04-" + kind)
 	await check_upgrades(view)
 	print("EW-045 ", root.size, " · ", errors, " échec(s)")
@@ -229,49 +226,48 @@ func check_upgrades(view: ParcelView) -> void:
 	check(UiTheme.cutout_safe_area(px, safe, [right], 12) == Rect2(128, 16, 2176, 1024), "encoche et caméra opposées")
 	check(UiTheme.cutout_safe_area(px, full, [Rect2(1100, 20, 90, 60)], 12).position.y == 92, "poinçon haut")
 	check(UiTheme.work_fraction(10, 0) == 0.0 and UiTheme.work_fraction(12, 10) == 0.0, "durée invalide bornée")
-	if view.mobile_landscape() and view._sheet_open:
-		await press(view._close_sheet)
+	view.set_section("")
 	var plot := a.state.plot_state(plot_a)
 	var field := a.state.building_on(plot_a, 0)
 	var hq := a.state.service(plot_a, "warehouse")
 	var pad_key := "hq:%d" % int(hq.slot)
 	# Instantané de test en milieu de chantier, indépendant de la sélection du verger.
 	plot.upgrade_to = 8
-	plot.upgrade_left = GameState.Land.hours(8) / 2
+	GameTime.begin_work(plot, rs.work_minutes("plot", 8))
+	GameTime.spend_work(plot, int(plot.work_total_ms) / 2)
 	field.upgrade_to = 2
 	field.upgrade_left = rs.upgrade_hours(2)
 	hq.upgrade_to = 4
 	hq.upgrade_left = rs.hq_hours(4) / 2
 	game._refresh_all()
 	await settle()
-	var bars := view._scene._work_bars
-	check(bars.has("site:0") and bars.has(pad_key), "jauges du champ et de l’entrepôt")
-	if not bars.has("site:0") or not bars.has(pad_key):
+	var field_tag := view._town.banner("activity:0")
+	var store_tag := view._town.banner(pad_key)
+	check(field_tag != null and store_tag != null, "étiquettes du champ et de l’entrepôt")
+	if field_tag == null or store_tag == null:
 		return
-	check(bars["site:0"].visible and bars["site:0"].value == 0.0, "début de travaux sur un bâtiment non sélectionné")
-	check(view._mobile._land_work.visible and is_equal_approx(view._mobile._land_work.value, 0.5), "terrain à mi-parcours")
-	check(bars[pad_key].visible and bars[pad_key].value > 0.0, "service en cours")
-	check(bars["site:0"].mouse_filter == Control.MOUSE_FILTER_IGNORE and view._mobile._land_work.mouse_filter == Control.MOUSE_FILTER_IGNORE, "aucune interception des gestes")
-	var site_bar: ProgressBar = bars["site:0"]
-	var rect := site_bar.get_rect()
+	check(field_tag._bar.visible and field_tag._bar.value == 0.0, "début de travaux sur un bâtiment non sélectionné")
+	check(store_tag._bar.visible and store_tag._bar.value > 0.0, "service en cours")
+	check(field_tag._bar.mouse_filter == Control.MOUSE_FILTER_IGNORE, "aucune interception des gestes")
 	var sc := view._scene
-	var anchor := sc._origin() + sc.site_center(0) * sc._scale_factor()
-	check(rect.has_area() and rect.end.y < anchor.y and absf(rect.get_center().x - anchor.x) < 1, "jauge au-dessus du champ")
-	check(not rect.intersects(bars[pad_key].get_rect()), "jauges distinctes")
-	check(view._mobile._land_work.is_visible_in_tree() and view._mobile._land_level.get_global_rect().encloses(view._mobile._land_work.get_global_rect()), "barre du terrain dans son cartouche")
-	sc._zoom_at(sc.size * 0.5, sc.size * 0.5, 1.15)
-	anchor = sc._origin() + sc.site_center(0) * sc._scale_factor()
-	check(site_bar.visible and absf(site_bar.get_rect().get_center().x - anchor.x) < 1, "suivi du zoom")
-	sc._zoom_at(sc.size * 0.5, sc.size * 0.5, 1.0 / 1.15)
+	var roof: Rect2 = sc.spot_data("activity:0").rect
+	var tag := Rect2(field_tag.position, field_tag._box.size)
+	check(tag.has_area() and absf(tag.get_center().x - sc.on_screen(roof.get_center()).x) <= 1.5 and tag.position.y < sc.on_screen(roof.get_center()).y, "étiquette centrée au-dessus du champ")
+	check(Rect2(Vector2.ZERO, tag.size).encloses(field_tag._bar.get_rect()), "jauge dans son étiquette")
+	check(not tag.intersects(Rect2(store_tag.position, store_tag._box.size)), "étiquettes distinctes")
 	field.upgrade_left = rs.upgrade_hours(2) / 2
 	game._refresh_panels(a.state)
 	await settle()
-	check(bars["site:0"].value > 0.0, "jauge actualisée")
-	check(not bars.has("site:1"), "aucune jauge sur le verger sans travaux")
+	check(field_tag == view._town.banner("activity:0") and field_tag._bar.value > 0.0, "jauge actualisée sans refaire l’étiquette")
+	check(not view._town.banner("activity:1")._bar.visible, "aucune jauge sur le verger sans travaux")
 	await snap("05-ameliorations")
+	view.set_section("upgrade")
+	await settle()
+	var land := view._plot_sheet.find_children("*", "ProgressBar", true, false)
+	check(land.size() == 1 and is_equal_approx(land[0].value, 0.5) and sheet_button(view._plot_sheet, "parcel_boost") != null, "terrain à mi-parcours dans sa fiche")
 	for entry in [plot, field, hq]:
 		entry.upgrade_to = 0
 		entry.upgrade_left = 0
 	game._refresh_all()
 	await settle()
-	check(not view._mobile._land_work.visible and not bars["site:0"].visible and not bars[pad_key].visible, "fin des trois chantiers")
+	check(view._plot_sheet.find_children("*", "ProgressBar", true, false).is_empty() and not field_tag._bar.visible and not store_tag._bar.visible, "fin des trois chantiers")
