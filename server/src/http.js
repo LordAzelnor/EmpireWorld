@@ -7,6 +7,7 @@ import { attachAccountRoutes } from './account_routes.js';
 import { cashHistory, transactions } from './finance.js';
 import { attachFriends } from './friends.js';
 import { attachChat } from './chat.js';
+import { attachWorlds } from './worlds.js';
 import { VERSION } from './version.js';
 import { HttpError, CrashSimulated } from './world.js';
 
@@ -80,6 +81,7 @@ export function createApp({ world, auth, config, log }) {
   attachAccountRoutes(app,{auth,world,config,needAuth,gameAccess,limitAuth});
   attachChat(app, world, needGame);
   attachFriends(app, world, needGame);
+  attachWorlds(app, { world, auth, config, limitAuth });
 
   app.get('/healthz', (_req, res) => res.json({ ok: true, tick: world.tick, godot: world.link.up, ...VERSION }));
 

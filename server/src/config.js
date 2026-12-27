@@ -16,6 +16,22 @@ loadDotEnv(path.resolve(process.cwd(), '.env'));
 const env = process.env;
 const int = (v, d) => (v === undefined || v === '' ? d : Number.parseInt(v, 10));
 
+/** WORLDS : [{ "id": 1, "name": "Serveur 1", "url": "https://…" }]. Vide = seulement le monde de ce service. */
+export function parseWorlds(text) {
+  if (!text) return [];
+  const list = JSON.parse(text);
+  const seen = new Set();
+  if (!Array.isArray(list)) throw new Error('WORLDS : liste JSON attendue');
+  return list.map(({ id, name, url }) => {
+    if (!Number.isSafeInteger(id) || id < 1 || seen.has(id)) throw new Error('WORLDS : identifiant invalide ou répété');
+    if (typeof name !== 'string' || !name.trim() || name.length > 40) throw new Error(`WORLDS : nom du monde ${id} invalide`);
+    const at = new URL(url);
+    if (at.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(at.hostname)) throw new Error(`WORLDS : adresse HTTPS requise pour le monde ${id}`);
+    seen.add(id);
+    return { id, name: name.trim(), url: at.origin };
+  });
+}
+
 export function loadConfig(overrides = {}) {
   const cfg = {
     databaseUrl: env.DATABASE_URL,
@@ -25,6 +41,7 @@ export function loadConfig(overrides = {}) {
     worldId: int(env.WORLD_ID, 1),
     worldCode: env.WORLD_CODE || 'main',
     worldSeed: int(env.WORLD_SEED, 2026),
+    worlds: parseWorlds(env.WORLDS),
     tickMs: int(env.TICK_MS, 3600000),
     godot: {
       host: env.GODOT_HOST || '127.0.0.1',

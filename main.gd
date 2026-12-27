@@ -28,6 +28,9 @@ var _globe: GlobeView
 var _last_continent := ""
 var _veil: ColorRect   # fondu entre le globe, un continent et une parcelle
 var _veil_tween: Tween
+var _picker: ServerPicker
+var _worlds: Array = []   # mondes connus, voir ServerPicker
+static var _world_entered := false   # choix déjà proposé depuis le lancement
 var _chat: ChatDock
 var _hud: Hud
 var _loading: WorldLoadingScreen
@@ -129,21 +132,28 @@ func _close_loading() -> void:
 
 ## Le jeu est un monde en ligne persistant : adresse = --server, EMPIRE_SERVER, réglage server_url ou `empire/data/online.json`.
 ## Vide seulement pour `--solo` (développement) et pour les outils de test, qui coupent `Authority.online_default`.
+## Le serveur choisi sur cet appareil est retenu avec la session ; il ne vaut que pour la même adresse d'origine.
 func _online_url() -> String:
-	return Authority.online_url()
+	var home: String = Authority.online_url()
+	var saved := _read_session()
+	var picked := str(saved.get("server_url", ""))
+	return picked if home != "" and str(saved.get("home", "")) == home and ServerPicker.trusted(picked) else home
 
 
 const SESSION_PATH: String = "user://online_session.json"
 
 
 func _load_session(url: String) -> Dictionary:
+	var saved := _read_session()
+	return saved if str(saved.get("server_url", "")) == url else {}
+
+
+func _read_session() -> Dictionary:
 	var f: FileAccess = FileAccess.open(SESSION_PATH, FileAccess.READ)
 	if f == null:
 		return {}
 	var parsed: Variant = JSON.parse_string(f.get_as_text())
-	if typeof(parsed) == TYPE_DICTIONARY and str((parsed as Dictionary).get("server_url", "")) == url:
-		return parsed
-	return {}
+	return parsed if typeof(parsed) == TYPE_DICTIONARY else {}
 
 
 ## Garde seulement le pseudo et le jeton de session de cet appareil (jamais le mot de passe) : le monde se rouvre sans reconnexion.
@@ -152,7 +162,7 @@ func _save_session(url: String, remote: RemoteAuthority) -> void:
 		return
 	var f: FileAccess = FileAccess.open(SESSION_PATH, FileAccess.WRITE)
 	if f != null:
-		f.store_string(JSON.stringify({"server_url": url, "username": remote.username, "token": remote.token}))
+		f.store_string(JSON.stringify({"server_url": url, "home": Authority.online_url(), "username": remote.username, "token": remote.token}))
 
 
 func _clear_session() -> void:
@@ -166,9 +176,11 @@ func _cmd_arg(name: String) -> String:
 	return args[i + 1] if i >= 0 and i + 1 < args.size() else ""
 
 
-func _enter_online(url: String) -> void:
+func _enter_online(url: String, known: Dictionary = {}) -> void:
 	var remote: RemoteAuthority = Authority.use_remote(url)
-	var saved: Dictionary = _load_session(url) if _cmd_arg("--user") == "" else {}
+	var saved: Dictionary = known
+	if saved.is_empty() and _cmd_arg("--user") == "":
+		saved = _load_session(url)
 	var prefill: String = str(saved.get("username", ""))
 	var notice: String = ""
 	if not saved.is_empty():
@@ -176,6 +188,9 @@ func _enter_online(url: String) -> void:
 		if not is_inside_tree() or is_queued_for_deletion():
 			return
 		if bool(out["ok"]):
+			return
+		if str(out["error"]) == "server_unreachable" and url != Authority.online_url():
+			await _enter_online(Authority.online_url(), saved)   # le serveur choisi ne répond pas : la même session ouvre celui d'origine
 			return
 		if str(out["error"]) == "server_unreachable":
 			notice = LoginScreen.reason_text("server_unreachable")
@@ -338,6 +353,9 @@ func _go_back() -> bool:
 		return _search.close_top()
 	if _relogin_open:
 		return true
+	if is_instance_valid(_picker) and _picker.visible:
+		_fade(_show_picker.bind(false))
+		return true
 	if is_instance_valid(_reward_view) and not _reward_view.is_queued_for_deletion():
 		_reward_view.back()
 		return true
@@ -486,6 +504,88 @@ func _go_globe() -> void:
 		_fade(_map.go_home)
 
 
+# --- Choix du serveur --------------------------------------------------------------------------
+
+func _build_picker() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "ServerLayer"
+	layer.layer = 33   # au-dessus de la recherche et du tchat, sous le fondu et les fenêtres
+	add_child(layer)
+	_picker = ServerPicker.new()
+	_picker.hide()
+	_picker.chosen.connect(_on_world_chosen)
+	layer.add_child(_picker)
+	_hud.servers_pressed.connect(func() -> void: _fade(_show_picker.bind(true)))
+
+
+## Le monde joué, avec ce que cet appareil en sait, tant que le serveur n'a pas donné sa liste (ou n'en a pas).
+func _this_world() -> Dictionary:
+	var st := _state()
+	var taken := st.owners.duplicate()
+	taken.merge(st.world_owners)
+	var remote := Authority.current as RemoteAuthority
+	return {"id": 1, "name": "Serveur 1", "url": "", "here": true, "speed": remote.speed() if remote else GameClock.time_scale,
+		"opened": "", "players": -1, "plots": _world.parcels.size(), "free": _world.parcels.size() - taken.size(),
+		"me": {"level": st.level(), "parcels": st.owners.size(), "cash_cents": st.cash()} if st.has_society() else null}
+
+
+func _refresh_worlds() -> void:
+	var list: Array = []
+	if Authority.is_remote:
+		list = await (Authority.current as RemoteAuthority).list_worlds()
+		if not is_inside_tree() or is_queued_for_deletion():
+			return
+	var valid := func(entry: Variant) -> bool: return typeof(entry) == TYPE_DICTIONARY and (entry as Dictionary).has_all(["name", "speed", "plots", "free"])
+	list = list.filter(valid)
+	_worlds = list if not list.is_empty() else [_this_world()]
+	for entry: Dictionary in _worlds:
+		if entry.get("here", false):
+			_hud.set_server(str(entry.name))
+	if _picker.visible:
+		_picker.show_worlds(_worlds)
+
+
+func _show_picker(on: bool) -> void:
+	if on:
+		_hud.hide_card()
+		_map.go_home()
+		_worlds = _worlds if not _worlds.is_empty() else [_this_world()]
+	_globe.bare = on
+	_globe.restart()
+	for part: CanvasItem in [_hud, _missions_dock]:
+		part.visible = not on
+	_search_layer.visible = not on
+	_chat.get_canvas_layer_node().visible = not on
+	_picker.visible = on
+	if on:
+		_picker.show_worlds(_worlds)
+		_refresh_worlds()
+
+
+func _on_world_chosen(world: Dictionary) -> void:
+	if world.get("here", false):
+		_fade(_show_picker.bind(false))
+		return
+	var url := str(world.get("url", ""))
+	if not Authority.is_remote or not ServerPicker.trusted(url):
+		_picker.wait(false, "Ce serveur ne peut pas être rejoint depuis cet appareil.")
+		return
+	_picker.wait(true, "Connexion à %s…" % world.name)
+	var remote := Authority.current as RemoteAuthority
+	if typeof(world.get("me")) != TYPE_DICTIONARY:
+		var answer := await remote.join_world(url)
+		if not is_inside_tree() or is_queued_for_deletion():
+			return
+		if not bool(answer.ok):
+			_picker.wait(false, LoginScreen.reason_text(str(answer.error)))
+			return
+	_world_entered = true
+	_save_session(url, remote)
+	_notifications.reset_session()
+	process_mode = Node.PROCESS_MODE_DISABLED
+	get_tree().reload_current_scene.call_deferred()   # nouvelle autorité : rien de l'ancien monde ne reste en attente
+
+
 func _build_veil() -> void:
 	var layer := CanvasLayer.new()
 	layer.layer = 34   # au-dessus de la recherche (30) et du tchat (32), sous les fenêtres
@@ -534,7 +634,7 @@ func _map_only_view(include_terrain := false, beside_sheet := false) -> bool:
 	for node: Variant in [_reward_view, _stocks, _panel, _info_panel, _market_panel, _emp_panel, _sale_overlay, _price_dialog, _notif_panel]:
 		if is_instance_valid(node):   # variante : une fenêtre déjà libérée ne doit pas être typée en Node
 			return false
-	if _relogin_open or _verification_open or is_instance_valid(_founding) and _founding.visible:
+	if _relogin_open or _verification_open or is_instance_valid(_founding) and _founding.visible or is_instance_valid(_picker) and _picker.visible:
 		return false
 	if _hud.is_card_open() and not beside_sheet or _hud.filter_open() or (_search != null and is_instance_valid(_search) and _search.is_open()):
 		return false
@@ -694,6 +794,7 @@ func _start() -> void:
 	add_child(_missions_dock)
 	_missions_dock.action_pressed.connect(_on_mission_action)
 
+	_build_picker()
 	_hud.parcel_filter().continent_step.connect(func(direction: int) -> void: _open_continent(_map.neighbour(direction)))
 	_map.continent_changed.connect(func(title: String) -> void:
 		_show_world_level(title)
@@ -746,6 +847,13 @@ func _start() -> void:
 			return
 	is_ready = true
 	_close_loading()
+	await _refresh_worlds()
+	if not is_inside_tree() or is_queued_for_deletion():
+		return
+	# Plusieurs mondes : le choix ouvre la partie, une fois par lancement et jamais devant la fondation ou une fenêtre.
+	if _worlds.size() > 1 and not _world_entered and _state().has_society() and _globe.visible and _map_only_view():
+		_fade(_show_picker.bind(true))
+	_world_entered = true
 
 
 func _show_load_error(reason: String) -> void:

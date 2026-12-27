@@ -11,6 +11,7 @@ signal action_pressed(kind: String, parcel_id: int)
 signal modal_choice(id: String)
 signal card_changed()
 signal status_bar_changed()
+signal servers_pressed()
 signal energy_pressed()
 signal properties_pressed()
 signal parcel_filter_changed(hidden: Dictionary)   # états de parcelles masqués (« owned », « buyable », « auction », « locked »)
@@ -60,6 +61,8 @@ var _nav_width := -1.0
 var _base_nav := "map"
 var _nav_badges: Dictionary = {}
 var _company_idle := false
+var _server_chip: Button
+var _server_name := "Serveur 1"
 
 
 func _ready() -> void:
@@ -69,6 +72,7 @@ func _ready() -> void:
 	_build_top_bar()
 	_build_nav()
 	_build_back()
+	_build_server_chip()
 	_build_parcel_filter()
 	add_child(_card)
 	_card.chosen.connect(func(action: String) -> void:
@@ -159,6 +163,13 @@ func set_empire_tokens(count: int) -> void:
 
 func set_back_visible(visible_flag: bool) -> void:
 	_back_button.visible = visible_flag
+	_place_server_chip()
+
+
+## Nom du monde joué, sur le bouton qui ouvre le choix du serveur.
+func set_server(title: String) -> void:
+	_server_name = title
+	_place_server_chip()
 
 
 ## Monde en ligne : état de la connexion et nombre d'actions envoyées sans réponse définitive. Rien d'affiché si tout va bien.
@@ -709,6 +720,7 @@ func set_parcel_mode(on: bool) -> void:
 	if on:
 		_back_button.visible = false
 		hide_card()
+	_place_server_chip()
 
 
 func _nav_area(full: Vector2, safe: Rect2) -> Rect2:
@@ -920,6 +932,35 @@ func _build_back() -> void:
 	_back_button.visible = false
 	_back_button.pressed.connect(func() -> void: back_pressed.emit())
 	add_child(_back_button)
+
+
+## « Serveur 1 · changer » sur le globe, « Serveur 1 » sous « Monde » sur un continent (maquette EW-068).
+func _build_server_chip() -> void:
+	_server_chip = Button.new()
+	_server_chip.name = "ServerChip"
+	var compact := UiTheme.compact_mode()
+	PlotSheet.dress(_server_chip, Color("#27354a"), Color("#172030"), Color("#e9f1ff"), UiTheme.fs(20, 12), Color("#3b4a5c"), UiTheme.fs(6, 5), UiTheme.fs(4, 3), UiTheme.fs(12, 8))
+	_server_chip.clip_text = true
+	_server_chip.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_server_chip.pressed.connect(func() -> void: servers_pressed.emit())
+	add_child(_server_chip)
+	_server_chip.custom_minimum_size.y = UiTheme.sp(44) if compact else 0
+	_place_server_chip()
+
+
+func _place_server_chip() -> void:
+	if _server_chip == null:
+		return
+	var on_globe := not _back_button.visible
+	_server_chip.visible = not _parcel_mode
+	_server_chip.text = _server_name + " · changer" if on_globe else _server_name
+	_server_chip.accessibility_name = "%s, changer de serveur" % _server_name
+	if UiTheme.compact_mode():
+		_server_chip.position = _back_button.position + Vector2(0, 0 if on_globe else UiTheme.sp(48))
+		_server_chip.size = Vector2(UiTheme.sp(172 if on_globe else 92), UiTheme.sp(44))
+	else:
+		_server_chip.position = Vector2(18, 100) if on_globe else Vector2(18, 210)
+		_server_chip.size = Vector2(300, 56) if on_globe else Vector2(190, 52)
 
 
 func _build_toast() -> void:

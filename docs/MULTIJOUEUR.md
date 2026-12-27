@@ -92,6 +92,8 @@ L'état renvoyé à chaque joueur contient `world_players` : le **profil public*
 | `POST /v1/auth/register` · `login` · `logout` | Compte (scrypt), session par jeton (hash SHA-256 en base), limite par IP. |
 | `GET /v1/sync?after=N` | État privé complet + événements après le curseur `N` (`reset:true` si curseur invalide ou trou > 1000). `after=-1` : état neuf sans historique. |
 | `POST /v1/commands` | `{command_id, type, payload}` → `{accepted, reason, events, cursor, replayed}`. **L'entreprise est celle de la session** (jamais lue dans la requête). |
+| `GET /v1/worlds` | Mondes proposés : nom, adresse, vitesse, ouverture, joueurs, parcelles libres. Avec une session : progression du compte dans chaque monde. Chiffres publics gardés 10 s. |
+| `POST /v1/worlds/join` | Le compte de la session entre dans ce monde. Une société neuve y est créée ; un second appel ne crée rien. |
 | `GET /v1/market` | Annonces ouvertes (public, lu en base validée) pour le site. |
 | `WSS /v1/live` | 1er message `{type:"auth", token, after}` → `update` {cursor, tick, server_time_ms, events, state, deadlines}. `ping`/`pong` toutes les 20 s côté client, 25 s côté serveur. Diffusé **uniquement après validation en base**. |
 
@@ -168,6 +170,7 @@ cd server && npm run migrate
 ```
 
 - Le monde vient de la passerelle et l’auteur de la session. Pour deux passerelles qui partagent une base, configurer un couple `WORLD_ID` / `WORLD_CODE` distinct par monde ainsi qu’un processus Godot par monde. Le monde existant garde l’identifiant 1.
+- Pour proposer plusieurs mondes aux joueurs, donner la même variable `WORLDS` à chaque passerelle : `[{"id":1,"name":"Serveur 1","url":"https://…"},{"id":2,…}]`. Les adresses sont en HTTPS. Sans cette variable, seul le monde de la passerelle est proposé. Un client Web demande aussi que l’origine du site figure dans `CORS_ORIGINS` de chaque passerelle. Comptes et sessions sont communs ; société, parcelles et ducats sont propres à chaque monde.
 - `GET /v1/chat/inbox` retourne les correspondants, le dernier aperçu et les non-lus. `GET /v1/chat/{global|holding_id}` retourne les trente derniers messages en ordre chronologique. Les paramètres exclusifs `before` et `after` paginent les échanges selon leur identifiant serveur.
 - Un POST sur le canal transmet `body` et `send_id`. Un réessai reprend le même identifiant. La paire canonique des deux sociétés est calculée en base. Un POST sur `/v1/chat/{holding_id}/read` transmet les identifiants visibles dans ce fil. Cela permet de garder non lus les messages d’une page encore hors écran.
 - La connexion WSS existante envoie les trames `chat_message` après commit aux participants ou au monde. Les autres sessions du lecteur reçoivent aussi `chat_read`. La reconnexion recharge la boîte et rattrape le canal ouvert par HTTP. Le journal de simulation est indépendant.

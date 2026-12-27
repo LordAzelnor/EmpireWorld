@@ -118,6 +118,8 @@ La carte d’un continent est à plat, à échelle fixe, et se déplace au doigt
 
 Une parcelle s’ouvre comme un bourg (`ParcelView`) : terrain et bâtiments au centre, région floutée derrière, une étiquette par emplacement. Toucher un bâtiment ou un emplacement ouvre sa fiche ; toucher le titre donne le terrain, les statistiques, le devis et la vente. Les flèches passent d’une parcelle à l’autre, « ‹ Continent » ramène à la carte.
 
+Le bouton « Serveur 1 · changer » du globe ouvre « Choisis ton serveur » (`ServerPicker`, `empire/ui/server_picker.gd`) : une carte par monde, avec sa vitesse, ses joueurs, ses parcelles libres et la progression du joueur. La liste vient de `GET /v1/worlds` et de la variable `WORLDS` de la passerelle.
+
 Gestes, états, mesures, comparaison avec la maquette et tests : [docs/EW-068.md](docs/EW-068.md).
 
 ## Phase 2g — Interaction avec une parcelle (carte → fiche → vue détaillée)

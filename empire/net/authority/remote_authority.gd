@@ -149,6 +149,30 @@ func refresh_account() -> Dictionary:
 	return {"ok":true}
 
 
+## Mondes proposés par ce serveur (voir ServerPicker). Vide si le serveur ne connaît pas encore cette liste ou ne répond pas.
+func list_worlds() -> Array:
+	var r := await net.request(HTTPClient.METHOD_GET, "/v1/worlds", null, token)
+	var list: Variant = r.json.get("worlds")
+	return list if int(r.status) == 200 and typeof(list) == TYPE_ARRAY else []
+
+
+## Entre dans un autre monde avec le même compte : une société neuve y est créée. Retourne { ok, error }.
+func join_world(url: String) -> Dictionary:
+	var other := RemoteNet.new()
+	other.base_url = url
+	_host.add_child(other)
+	var r := await other.request(HTTPClient.METHOD_POST, "/v1/worlds/join", {}, token)
+	other.queue_free()
+	if int(r.status) == 200:
+		return {"ok": true, "error": ""}
+	return {"ok": false, "error": "server_unreachable" if bool(r.net_error) else str(r.json.get("error", "http_%d" % int(r.status)))}
+
+
+## Vitesse du monde : ×1 quand une heure de jeu dure une heure réelle.
+func speed() -> float:
+	return 3600000.0 / maxf(_tick_ms, 1.0)
+
+
 func _accept_atlas(meta: Dictionary) -> bool:
 	if int(meta.get("atlas_version", 0)) != ParcelAtlas.VERSION or not ParcelAtlas.valid_plan(meta.get("retired"), int(meta.get("parcel_count", 0))):
 		return false

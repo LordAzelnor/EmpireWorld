@@ -78,6 +78,10 @@ class ContinentLabel extends Button:
 
 var names: Array = []
 var covered := false                       # une fenêtre recouvre le globe : la rotation attend
+var bare := false:                         # choix du serveur : le globe seul, sans étiquettes ni message
+	set(value):
+		bare = value
+		_hint.visible = not value
 var keys_allowed: Callable = Callable()    # → vrai quand aucune fenêtre n'a la main
 var _centers: Array[Vector2] = []          # longitude, latitude de chaque continent
 var _labels: Array[ContinentLabel] = []
@@ -324,7 +328,7 @@ func _place_labels() -> void:
 	for i in _labels.size():
 		var label := _labels[i]
 		var at := to_screen(_centers[i])
-		label.visible = at.z >= 0.2 and _fly.is_empty()
+		label.visible = at.z >= 0.2 and _fly.is_empty() and not bare
 		label.position = Vector2(at.x, at.y) + NUDGE.get(names[i], Vector2.ZERO) - label.size * 0.5
 		if UiTheme.compact_mode():   # téléphone : ni sous le filtre, ni sous le message
 			label.position.y = clampf(label.position.y, _label_top, maxf(_label_top, _hint.position.y - label.size.y - UiTheme.sp(4)))
