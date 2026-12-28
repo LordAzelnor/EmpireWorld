@@ -3,13 +3,13 @@ extends CanvasLayer
 
 const TIPS := [
 	"Un entrepôt bien approvisionné évite les interruptions de production.",
-	"Vous pouvez vendre vos stocks ou les réutiliser dans votre production.",
+	"Tu peux vendre tes stocks ou les réutiliser dans ta production.",
 	"Former un employé augmente l’une de ses statistiques.",
-	"Vos entreprises partagent la même réserve d’énergie.",
-	"Pensez à votre approvisionnement avant d’augmenter votre production.",
+	"Tes entreprises partagent la même réserve d’énergie.",
+	"Pense à ton approvisionnement avant d’augmenter ta production.",
 ]
 const JOKES := [
-	"Votre empire est en cours de montage. Il reste deux vis.",
+	"Ton empire est en cours de montage. Il reste deux vis.",
 	"Le comptable a trouvé une virgule. Il enquête.",
 	"Le service urbanisme a demandé un plan du plan.",
 	"On vérifie que les continents sont bien vissés.",

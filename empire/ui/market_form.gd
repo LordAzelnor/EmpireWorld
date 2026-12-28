@@ -68,9 +68,7 @@ func _create(title: String, height: int) -> void:
 	_head = S.label(title,_px(21,18),M.TEXT,M.PLAYFAIR)
 	S.expand(_head)
 	h.add_child(_head)
-	var close := _button("×",cancelled.emit)
-	close.accessibility_name = "Fermer"
-	close.custom_minimum_size.x = 40*D
+	var close := S.close(cancelled.emit)
 	h.add_child(close)
 	var padding := S.panel(Color.TRANSPARENT,Color.TRANSPARENT,0,_px(16,12),_px(14,10))
 	padding.size_flags_vertical = SIZE_EXPAND_FILL

@@ -154,7 +154,7 @@ func _scenarios(game: Node, view: Vector2i) -> void:
 	if phone:
 		check(avail.grow(1.0).encloses(win_rect) and win_rect.size.x >= avail.size.x * 0.9 and win_rect.size.y >= avail.size.y * 0.9, tag + "téléphone : presque tout l'écran, dans la zone sûre")
 	else:
-		check(absf(win_rect.size.x - panel.shell.size.x * 0.7) < 2.0 and absf(win_rect.size.y - panel.shell.size.y * 0.7) < 2.0, tag + "PC : 70 % × 70 %")
+		check(absf(win_rect.size.x - panel.shell.size.x * UiTheme.WINDOW_SHARE) < 2.0 and absf(win_rect.size.y - panel.shell.size.y * UiTheme.WINDOW_SHARE) < 2.0, tag + "PC : 80 % × 80 %")
 		check(absf(win_rect.get_center().x - panel.shell.size.x * 0.5) < 2.0 and absf(win_rect.get_center().y - panel.shell.size.y * 0.5) < 2.0, tag + "PC : centrée")
 	var funds_cash := window.find_child("Funds_ducats", true, false)
 	if funds_cash != null:

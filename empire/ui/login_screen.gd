@@ -55,6 +55,7 @@ func setup(remote: RemoteAuthority, prefill_user: String = "") -> void:
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_scroll.follow_focus = true
 	UiTheme.touch_scroll(_scroll)
+	_scroll.get_v_scroll_bar().custom_minimum_size.x = 5   # la surface est déjà à l'échelle de l'écran
 	var center := CenterContainer.new()
 	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -62,7 +63,7 @@ func setup(remote: RemoteAuthority, prefill_user: String = "") -> void:
 	_form.add_theme_constant_override("separation", 10)
 	center.add_child(_form)
 	_heading = UiTheme.a_label("Connexion", 40, Color("#f7edda"), true)
-	_heading.add_theme_font_override("font", preload("res://empire/fonts/tchat_serif.ttf"))
+	_heading.add_theme_font_override("font", ScreenModal.PLAYFAIR)
 	_form.add_child(_heading)
 	_fields.add_theme_constant_override("h_separation", 12)
 	_fields.add_theme_constant_override("v_separation", 9)
@@ -77,7 +78,7 @@ func setup(remote: RemoteAuthority, prefill_user: String = "") -> void:
 		_fields.add_child(group)
 		var caption := "Mot de passe" if entry.secret else "Pseudo"
 		entry.accessibility_name = caption
-		group.add_child(UiTheme.a_label(caption, 14, Color("#ced9df"), true))
+		group.add_child(UiTheme.a_label(caption, 15, Color("#ced9df"), true))
 		group.add_child(entry)
 	_status = UiTheme.a_label("", 14, UiTheme.A_WARN)
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -96,7 +97,7 @@ func setup(remote: RemoteAuthority, prefill_user: String = "") -> void:
 	_create_btn.pressed.connect(_register_form)
 	var forgot := _link("Mot de passe oublié ?", Color("#cad6df"))
 	forgot.pressed.connect(func() -> void: OS.shell_open(_remote.base_url + "/v1/account/ui/?action=forgot"))
-	_host = UiTheme.a_label("Serveur · " + _host_of(remote.base_url), 12, Color("#a7bac7"))
+	_host = UiTheme.a_label("Serveur · " + _host_of(remote.base_url), 13, Color("#a7bac7"))
 	_host.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_form.add_child(_host)
 	_user.text_submitted.connect(func(_t: String) -> void: _pass.grab_focus())
@@ -128,6 +129,7 @@ func _process(_delta: float) -> void:
 	_bounds = rect
 	_window = logical
 	var unit := size / logical
+	unit *= clampf(minf(logical.x / 1500, logical.y / 820), 1, 2)   # grand écran : la fiche grandit avec lui
 	var area := rect.size / unit
 	var small := logical.x < 1000 or area.y < 480
 	var low := area.y < 265

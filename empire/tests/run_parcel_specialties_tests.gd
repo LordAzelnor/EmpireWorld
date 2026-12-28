@@ -113,20 +113,9 @@ func run() -> void:
 		var caption := "Carrière · dès le niveau 5" if level == 2 else "Carrière · accessible"
 		check(info.recommendation == caption, "recommandation au niveau %d" % level)
 		check(info.bonuses == PackedStringArray(["Rang H · Extraction · Rendement +2 %"]), "effet avant achat")
-		check(info.adapted.all(func(d: Dictionary) -> bool: return d.family == "Extraction"), "seule la spécialité est mise en avant")
+		check(info.adapted.all(func(d: Dictionary) -> bool: return rs.building(d.id).family == "extraction"), "seule la spécialité est mise en avant")
 		check(info.others.any(func(d: Dictionary) -> bool: return d.id == "field_wheat"), "champ autorisé dans les autres activités")
-		var card: Control = game._hud._card
-		for frame in 4:
-			await process_frame
-		if UiTheme.compact_mode() and UiTheme.window_size().aspect() > 1:
-			for button: Button in card.find_children("*", "Button", true, false):
-				if button.text.begins_with("Détails du terrain"):
-					button.pressed.emit()
-					break
-			await process_frame
-		var scroll: ScrollContainer = game._hud._terrain_scroll
-		check(card.find_children("*", "Label", true, false).any(func(l: Label) -> bool:
-			return l.text == caption and l.is_visible_in_tree() and (UiTheme.compact_mode() or scroll.get_global_rect().encloses(l.get_global_rect()))), "recommandation accessible dans la fiche")
+		check(game._hud._card.find_children("*", "Label", true, false).any(func(l: Label) -> bool: return l.text == rs.family_name(str(plot.family))), "type sur la fiche de la carte")
 		if level == 2 and "--capture" in OS.get_cmdline_user_args():
 			await create_timer(0.5).timeout
 			await RenderingServer.frame_post_draw
@@ -145,7 +134,7 @@ func run() -> void:
 	var view: ParcelView = game._parcel_view
 	view.set_section("build")
 	check(not view._show_other_activities, "autres activités repliées sur le terrain acheté")
-	var other := view._right.find_children("*", "Button", true, false).filter(func(b: Button) -> bool: return b.text == "Autres activités autorisées")
+	var other := view._plot_sheet.find_children("*", "Button", true, false).filter(func(b: Button) -> bool: return b.text == "Autres activités autorisées")
 	check(other.size() == 1, "accès aux autres constructions")
 	if not other.is_empty():
 		other[0].pressed.emit()

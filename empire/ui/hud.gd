@@ -2,16 +2,16 @@ class_name Hud
 extends Control
 ## Interface de jeu façon jeu mobile : la carte occupe tout l'écran, avec par-dessus
 ## une barre du haut (profil, ressources, actions), une barre de navigation en bas
-## et une fiche flottante (région / parcelle). Aucun état de jeu ici : le HUD
+## et la fiche de la parcelle touchée. Aucun état de jeu ici : le HUD
 ## affiche ce qu'on lui donne et émet des signaux.
 
 signal nav_pressed(id: String)
 signal back_pressed()
 signal action_pressed(kind: String, parcel_id: int)
-signal purchase_requested(parcel_id: int, price_cents: int, rank: int)
 signal modal_choice(id: String)
 signal card_changed()
 signal status_bar_changed()
+signal servers_pressed()
 signal energy_pressed()
 signal properties_pressed()
 signal parcel_filter_changed(hidden: Dictionary)   # états de parcelles masqués (« owned », « buyable », « auction », « locked »)
@@ -43,18 +43,17 @@ var _money_label: Label
 var _energy_label: Label
 var _search_slot: Control
 var _parcels_label: Label
+var _modal_layer := CanvasLayer.new()
 var _modal: Control
 var _tokens_label: Label
 var _back_button: Button
-var _card: PanelContainer
-var _card_box: VBoxContainer
+var _card := PlotSheet.new()
 var _toast: PanelContainer
 var _toast_label: Label
 var _toast_tween: Tween
 var _conn: PanelContainer = null     # bandeau de connexion (monde en ligne) : « Reconnexion… », actions en attente
 var _conn_label: Label = null
 var _shop_tab: Button = null         # onglet « Boutique », coin inférieur droit
-var _card_tween: Tween
 var _nav_row: HBoxContainer
 var _nav_buttons: Dictionary = {}
 var _nav_items: Array = []
@@ -63,14 +62,8 @@ var _nav_width := -1.0
 var _base_nav := "map"
 var _nav_badges: Dictionary = {}
 var _company_idle := false
-var _help_slot: VBoxContainer = null
-var _card_pid := -1
-var _terrain_details_open := false
-var _other_activities_open := false
-var _terrain_scroll: ScrollContainer
-var _parcel_card: bool = false
-var _k: float = 1.0          # facteur d'unités : 1 sur grand écran, 1/échelle sur écran compact (pour garder des cibles de 44 px)
-var _compact: bool = false
+var _server_chip: Button
+var _server_name := "Serveur 1"
 
 
 func _ready() -> void:
@@ -80,14 +73,19 @@ func _ready() -> void:
 	_build_top_bar()
 	_build_nav()
 	_build_back()
+	_build_server_chip()
 	_build_parcel_filter()
-	_build_card()
+	add_child(_card)
+	_card.chosen.connect(func(action: String) -> void:
+		if action == "stay":
+			hide_card()
+		else:
+			action_pressed.emit(action, _card.plot))
+	_card.closed.connect(card_changed.emit)
 	_build_toast()
 	_build_connection_banner()
 	_build_shop_tab()
-	resized.connect(_fit_preview, CONNECT_DEFERRED)
 	resized.connect(_fit_map_filter, CONNECT_DEFERRED)
-	card_changed.connect(_fit_map_filter)
 	get_viewport().size_changed.connect(_fit_parcel_safe_area)
 	_fit_parcel_safe_area()
 
@@ -166,6 +164,13 @@ func set_empire_tokens(count: int) -> void:
 
 func set_back_visible(visible_flag: bool) -> void:
 	_back_button.visible = visible_flag
+	_place_server_chip()
+
+
+## Nom du monde joué, sur le bouton qui ouvre le choix du serveur.
+func set_server(title: String) -> void:
+	_server_name = title
+	_place_server_chip()
 
 
 ## Monde en ligne : état de la connexion et nombre d'actions envoyées sans réponse définitive. Rien d'affiché si tout va bien.
@@ -188,6 +193,8 @@ func set_connection(status: String, pending: int) -> void:
 
 func toast(text: String) -> void:
 	_toast_label.text = text
+	_toast.reset_size()
+	_place_toast()
 	_toast.visible = true
 	_toast.modulate.a = 1.0
 	if _toast_tween != null:
@@ -198,415 +205,41 @@ func toast(text: String) -> void:
 	_toast_tween.tween_callback(func() -> void: _toast.visible = false)
 
 
+## Sous le filtre sur la carte ; quand une fenêtre est ouverte, sur la barre du haut (PC) ou en bas (téléphone).
+func _place_toast() -> void:
+	var covered := get_tree().get_nodes_in_group(&"modal_backdrops").any(func(dim: Node) -> bool: return (dim as Control).is_visible_in_tree())
+	var top := UiTheme.safe_rect(get_viewport_rect().size).position.y + UiTheme.sp(6)
+	if covered and UiTheme.phone_layout():   # la fenêtre occupe tout l'écran : en bas, ses onglets restent visibles
+		top = UiTheme.safe_rect(get_viewport_rect().size).end.y - _toast.size.y - UiTheme.sp(8)
+	elif not covered:
+		top = (_parcel_filter.button_bottom() if _parcel_filter.visible else status_bottom() + UiTheme.fs(60, 44)) + UiTheme.fs(10, 6)
+	_toast.position = Vector2(roundf((get_viewport_rect().size.x - _toast.size.x) * 0.5), top)
+
+
 func hide_card() -> void:
-	_card_pid = -1
-	_card.visible = false
-	_parcel_card = false
-	_help_slot = null
-	card_changed.emit()
-
-
-## Emplacement réel de l'aide dans la fiche de parcelle (au-dessus des actions) ; null si aucune fiche de parcelle n'est ouverte.
-func help_slot() -> VBoxContainer:
-	if _card.visible and _parcel_card and _help_slot != null and is_instance_valid(_help_slot):
-		return _help_slot
-	return null
-
-
-func is_compact() -> bool:
-	return _compact
-
-
-func ui_k() -> float:
-	return _k
-
-
-func _measure() -> void:
-	var win: Vector2 = UiTheme.window_size()
-	var sc: float = maxf(minf(win.x / 1920.0, win.y / 1080.0), 0.1)
-	_compact = win.x < 1100.0
-	_k = (1.0 / sc) if _compact else 1.0
-
-
-## Taille en unités de conception : les valeurs de la maquette (px écran) sont multipliées par _k sur écran compact.
-func _s(px: float) -> int:
-	return int(round(px * _k))
-
-
-## Fiche docked à droite (parcelle) ou flottante (région).
-func _layout_card(docked: bool) -> void:
-	_measure()
-	_parcel_card = docked
-	if docked and _compact and UiTheme.window_size().aspect() > 1:
-		var w := roundf(size.x * 0.33)
-		_card.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-		_card.custom_minimum_size = Vector2(w, 0)
-		_card.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-		_card.grow_vertical = Control.GROW_DIRECTION_BEGIN
-		_card.offset_right = -_s(5)
-		_card.offset_left = _card.offset_right - w
-		_card.offset_bottom = _nav_row.position.y - size.y - _s(4)
-	elif docked:
-		var w: float = 360.0 * _k if _compact else 570.0
-		_card.custom_minimum_size = Vector2(w, 0)
-		_card.anchor_left = 1.0
-		_card.anchor_right = 1.0
-		_card.anchor_top = 0.0
-		_card.anchor_bottom = 1.0
-		_card.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-		_card.grow_vertical = Control.GROW_DIRECTION_BOTH
-		_card.offset_right = -16.0
-		_card.offset_left = -16.0 - w
-		_card.offset_top = float(UiTheme.sp(60)) if _compact else 112.0   # téléphone : sous la barre du haut
-		_card.offset_bottom = -150.0 if _compact else -160.0
-	else:
-		_card.add_theme_stylebox_override("panel", UiTheme.panel(UiTheme.NAVY, 28))
-		_card.custom_minimum_size = Vector2(UiTheme.sp(215) if UiTheme.compact_mode() else 480, 0)
-		_card.anchor_left = 1.0
-		_card.anchor_right = 1.0
-		_card.anchor_top = 0.5
-		_card.anchor_bottom = 0.5
-		_card.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-		_card.grow_vertical = Control.GROW_DIRECTION_BOTH
-		_card.offset_left = -24.0
-		_card.offset_right = -24.0
-		_card.offset_top = -20.0
-		_card.offset_bottom = 20.0
+	if _card.visible:
+		_card.close()
 
 
 func is_card_open() -> bool:
 	return _card.visible
 
 
-## biomes : Array de [nom, Color].
-func show_region(region_name: String, available: int, biomes: Array) -> void:
-	_reset_card()
-	_layout_card(false)
-	_card_box.add_child(_header(region_name, UiTheme.ORANGE, UiIcon.make(UiIcon.Kind.MAP, 54)))
-	var count_row := HBoxContainer.new()
-	count_row.add_theme_constant_override("separation", 12)
-	count_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_region_count = UiTheme.label(str(available), 56, UiTheme.GOLD, 8)
-	count_row.add_child(_region_count)
-	var tail: Label = UiTheme.label("parcelles\ndisponibles", 22, UiTheme.TEXT, 5)
-	tail.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	count_row.add_child(tail)
-	_card_box.add_child(count_row)
-	var flow := HFlowContainer.new()
-	flow.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	flow.add_theme_constant_override("h_separation", 8)
-	flow.add_theme_constant_override("v_separation", 8)
-	for b in biomes:
-		flow.add_child(UiTheme.chip(str((b as Array)[0]), (b as Array)[1]))
-	_card_box.add_child(flow)
-	var hint: Label = UiTheme.label("Touche un rond pour voir la parcelle.", 18, UiTheme.TEXT_SOFT, 3)
-	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_card_box.add_child(hint)
-	_help_slot = null
-	_pop()
+## Fiche d'une parcelle ; `right` : à droite de l'écran, sinon à gauche. Blocs : voir PlotSheet.
+func show_parcel(id: int, title: String, blocks: Array, right: bool) -> void:
+	_card.open(id, title, blocks, right)
 	card_changed.emit()
 
 
-## info : title, id, region, biome, biome_color, family, family_color, family2, family2_color,
-## rarity, rarity_color, mode ("purchase"/"system_auction"), required_level, can_acquire.
-## Fiche « Atlas » : métier / biome, parcelle, disponibilité, détails, aide (emplacement réel), puis actions toujours visibles.
-func show_parcel(info: Dictionary) -> void:
-	var same_parcel := _card_pid == int(info.id) and _parcel_card
-	var scroll_pos := _terrain_scroll.scroll_vertical if same_parcel and is_instance_valid(_terrain_scroll) else 0
-	if not same_parcel:
-		_other_activities_open = false
-		_terrain_details_open = false
-	_card_pid = int(info.id)
-	var narrow := UiTheme.compact_mode() and UiTheme.window_size().aspect() > 1
-	_reset_card(narrow)
-	_layout_card(true)
-	var k: float = _k
-	var pid: int = int(info["id"])
-	var owned_here: bool = bool(info.get("owned", false))
-	var action: String = str(info.get("action", "blocked"))
-	_card.add_theme_stylebox_override("panel", UiTheme.a_box(UiTheme.A_PANEL, UiTheme.A_BORDER, 0, 4, _s(7 if narrow else 16)))
-	_card_box.add_theme_constant_override("separation", _s(4 if _compact else 8))
-	# --- zone défilante : métier, parcelle, disponibilité, détails
-	var scroll := ParcelLandscape.PreviewScroll.new()
-	_terrain_scroll = scroll
-	if scroll_pos > 0:
-		scroll.set_deferred("scroll_vertical", scroll_pos)
-	UiTheme.touch_scroll(scroll)
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_card_box.add_child(scroll)
-	var pad := MarginContainer.new()
-	pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	pad.add_theme_constant_override("margin_right", _s(3 if narrow else (12 if _compact else 20)))
-	scroll.add_child(pad)
-	var body := ParcelLandscape.new()
-	var art := ParcelLandscape.for_parcel(pid, int(info.get("biome_id", -1)))
-	if narrow:
-		scroll.landscape = art
-		if art != null:
-			pad.add_theme_constant_override("margin_left", _s(5))
-	else:
-		body.landscape = art
-	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	body.add_theme_constant_override("separation", _s(3 if _compact else 12))
-	pad.add_child(body)
-	if art != null:
-		var theme := Theme.new()
-		theme.set_color("font_outline_color", "Label", UiTheme.A_BG)
-		theme.set_constant("outline_size", "Label", _s(2 if _compact else 3))
-		body.theme = theme
-	var top := HBoxContainer.new()
-	body.add_child(top)
-	var crumb: String = str(info["family"]) + ("  /  " + str(info["family2"]) if str(info["family2"]) != "" else "") + "  /  " + str(info["biome"])
-	var cl: Label = UiTheme.a_label(crumb.to_upper(), _s(11 if _compact else 20), UiTheme.A_ACTION, true)
-	cl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	if not narrow:
-		top.add_child(cl)
-	var close: Button = Button.new()
-	close.text = "✕"
-	close.tooltip_text = "Fermer la fiche"
-	close.custom_minimum_size = Vector2(UiTheme.min_target(1.0 / k if _compact else 1.0), UiTheme.min_target(1.0 / k if _compact else 1.0))
-	UiTheme.atlas_button(close, "secondary", close.custom_minimum_size.y, _s(14 if _compact else 22))
-	close.alignment = HORIZONTAL_ALIGNMENT_CENTER
-	close.set_meta("tut", "parcel_preview_close")
-	close.pressed.connect(hide_card)
-	close.visible = not _compact   # écran compact : on referme par la carte, le menu ou Retour
-	top.add_child(close)
-	var heading := str(info.get("short_title", info.title)) if _compact else str(info.title)
-	var tl: Label = UiTheme.a_label(heading, _s(16 if narrow else (22 if _compact else 52)), UiTheme.A_TEXT, true)
-	tl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	if narrow:
-		tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		top.add_child(tl)
-		top.move_child(tl, 0)
-	else:
-		body.add_child(tl)
-	# disponibilité : pictogramme + texte (information, pas un bouton)
-	var st_kind: UiIcon.Kind = UiIcon.Kind.PIN
-	var st_text: String = "Libre · achetable"
-	if owned_here:
-		st_kind = UiIcon.Kind.STAR
-		st_text = "À toi"
-	elif info.get("foreign_owner", false):
-		st_kind = UiIcon.Kind.LOCK
-		st_text = "Occupée · %s" % str(info.owner_text)
-	elif action == "blocked":
-		st_kind = UiIcon.Kind.LOCK
-		st_text = "Libre · verrouillée"
-	elif action == "bid":
-		st_kind = UiIcon.Kind.HAMMER
-		st_text = "Libre · aux enchères"
-	if info.get("sale_id","") != "":
-		st_kind = UiIcon.Kind.HAMMER
-		st_text = "Aux enchères · " + str(info.get("sale_price",""))
-	var srow := HBoxContainer.new()
-	srow.add_theme_constant_override("separation", _s(8))
-	srow.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	srow.add_child(UiIcon.make(st_kind, _s(14 if _compact else 30)))
-	var sl: Label = UiTheme.a_label(st_text, _s(14 if _compact else 26), UiTheme.A_ACTION, true)
-	if narrow:
-		sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		sl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	srow.add_child(sl)
-	if not _compact:
-		body.add_child(srow)
-	# bâtiments : phrase courte + détail à la demande
-	var details := VBoxContainer.new()
-	if narrow:
-		details.add_child(cl)
-	var extended := details if narrow else body
-	var buildings: Array = info.get("adapted", [])
-	for bonus: String in info.get("bonuses", []):
-		var bonus_label := UiTheme.a_label(bonus, _s(13 if _compact else 22), UiTheme.A_ACTION, true)
-		bonus_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		extended.add_child(bonus_label)
-	var built: Dictionary = info.get("building", {})
-	if owned_here and not built.is_empty():
-		if narrow:
-			var activity := UiTheme.a_label("%s · %s" % [built.name, built.status], _s(13), UiTheme.A_TEXT)
-			activity.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			body.add_child(activity)
-		else:
-			body.add_child(_a_row("Bâtiment", str(built["name"])))
-			body.add_child(_a_row("État", str(built["status"])))
-		var bar := ProgressBar.new()
-		bar.custom_minimum_size = Vector2(0, _s(6))
-		bar.show_percentage = false
-		bar.max_value = 1.0
-		bar.value = float(built["ratio"])
-		bar.add_theme_stylebox_override("background", _flat(UiTheme.A_BG, 2))
-		bar.add_theme_stylebox_override("fill", _flat(UiTheme.A_ACTION, 2))
-		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		extended.add_child(bar)
-		var recipe_font := _s(12 if _compact else 20)
-		if built.get("recipe", {}).is_empty():
-			var rt := UiTheme.a_label(str(built["recipe_text"]), recipe_font, UiTheme.A_SOFT)
-			rt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			extended.add_child(rt)
-		else:
-			extended.add_child(ProductPortrait.recipe(built.recipe, built.recipe_suffix, recipe_font))
-		extended.add_child(_a_row("Équipe", "%s · niveau %d" % [str(built.get("team_text", "")), int(built.get("level", 1))]))
-	elif not buildings.is_empty():
-		extended.add_child(UiTheme.a_label("Bâtiments adaptés", _s(12 if _compact else 20), UiTheme.A_SOFT, true))
-		var bl := UiTheme.a_label(str(info.recommendation), _s(16 if _compact else 24), UiTheme.A_TEXT, true)
-		bl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		extended.add_child(bl)
-	if _compact:
-		body.add_child(srow)
-	# détails du terrain (repliés sur écran compact)
-	details.add_theme_constant_override("separation", _s(4))
-	details.visible = not _compact or _terrain_details_open
-	body.add_child(details)
-	if heading != str(info.title):
-		var full_title := UiTheme.a_label(str(info.title), _s(14), UiTheme.A_TEXT)
-		full_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		details.add_child(full_title)
-	details.add_child(_a_row("Région", str(info.get("region", ""))))
-	details.add_child(_a_row("Rareté", "Rareté " + str(info["rarity"])))
-	details.add_child(_a_row("Propriétaire", str(info.get("owner_text", "")) if owned_here or info.get("foreign_owner",false) else "Aucun"))
-	details.add_child(_a_row("Niveau requis", str(info.get("required_level", 1))))
-	if not buildings.is_empty():
-		details.add_child(UiTheme.a_label("Bâtiments adaptés", _s(12 if _compact else 20), UiTheme.A_SOFT, true))
-		_add_construction_rows(details, buildings)
-	var others: Array = info.get("others", [])
-	if not others.is_empty():
-		var more := Button.new()
-		more.text = "Autres activités autorisées"
-		more.toggle_mode = true
-		more.button_pressed = _other_activities_open
-		UiTheme.atlas_button(more, "secondary", UiTheme.tap(), _s(13 if _compact else 20))
-		details.add_child(more)
-		var other_rows := VBoxContainer.new()
-		details.add_child(other_rows)
-		if _other_activities_open:
-			_add_construction_rows(other_rows, others)
-		more.toggled.connect(func(open: bool) -> void:
-			_other_activities_open = open
-			if open and other_rows.get_child_count() == 0:
-				_add_construction_rows(other_rows, others)
-			other_rows.visible = open)
-	var toggle: Button = Button.new()
-	toggle.flat = true
-	toggle.text = "Masquer les détails ‹" if details.visible else "Détails du terrain ›"
-	toggle.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	toggle.custom_minimum_size.y = UiTheme.min_target(1.0 / k if _compact else 1.0)
-	UiTheme.atlas_button(toggle, "secondary", toggle.custom_minimum_size.y, _s(13 if _compact else 20))
-	toggle.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
-	toggle.add_theme_stylebox_override("hover", StyleBoxEmpty.new())
-	toggle.add_theme_color_override("font_color", UiTheme.A_TEXT)
-	toggle.add_theme_color_override("font_hover_color", UiTheme.A_ACTION)
-	toggle.visible = _compact
-	toggle.pressed.connect(func() -> void:
-		details.visible = not details.visible
-		_terrain_details_open = details.visible
-		toggle.text = "Masquer les détails ‹" if details.visible else "Détails du terrain ›")
-	body.add_child(toggle)
-	if narrow:
-		body.move_child(toggle, details.get_index())
-	# --- aide (emplacement réel du layout) puis actions
-	_help_slot = VBoxContainer.new()
-	_help_slot.add_theme_constant_override("separation", 0)
-	_card_box.add_child(_help_slot)
-	var actions := VBoxContainer.new()
-	actions.add_theme_constant_override("separation", _s(4 if _compact else 8))
-	_card_box.add_child(actions)
-	var min_h: float = maxf(UiTheme.min_target(1.0 / k if _compact else 1.0), 44.0 if _compact else 60.0)
-	var auction: bool = info.get("sale_id","") != ""
-	if auction:
-		actions.add_child(_a_action("Aux enchères", "", UiIcon.Kind.HAMMER, "primary", min_h, func() -> void: action_pressed.emit("auction", pid), "auction"))
-	if owned_here:
-		actions.add_child(_a_action("Ouvrir la parcelle", "", UiIcon.Kind.PIN, "primary", min_h, func() -> void: action_pressed.emit("view", pid), "open"))
-	else:
-		actions.add_child(_a_action("Voir la parcelle", "", UiIcon.Kind.PIN, "secondary", min_h, func() -> void: action_pressed.emit("view", pid), "view"))
-		match "auction" if auction else action:
-			"auction":
-				pass
-			"acquire":
-				actions.add_child(_a_action("Acquérir", str(info["price_text"]), UiIcon.Kind.COINS, "primary", min_h, func() -> void: purchase_requested.emit(pid, int(info.price), int(info.rank)), "acquire"))
-			"bid":
-				actions.add_child(_a_action("Enchérir", "", UiIcon.Kind.HAMMER, "primary", min_h, func() -> void: action_pressed.emit("bid", pid), "bid"))
-			_:
-				var lock: Button = _a_action(str(info["blocked_text"]), "", UiIcon.Kind.LOCK, "locked", min_h, Callable(), "locked")
-				lock.disabled = true
-				actions.add_child(lock)
-	if narrow:
-		# La barre d’actions reste fixe. Seul le résumé et ses détails peuvent défiler.
-		body.minimum_size_changed.connect(_fit_preview, CONNECT_DEFERRED)
-		_card_box.minimum_size_changed.connect(_fit_preview, CONNECT_DEFERRED)
-		_fit_preview.call_deferred()
-	if not same_parcel or not _card.visible:
-		_pop()
-	card_changed.emit()
+## Fiche déjà ouverte sur cette parcelle : elle reste du même côté pendant une mise à jour.
+func card_side(id: int, right: bool) -> bool:
+	return _card.on_right if _card.visible and _card.plot == id else right
 
 
-func _fit_preview() -> void:
-	if not _parcel_card or not is_instance_valid(_terrain_scroll) or not _card_box.is_ancestor_of(_terrain_scroll):
-		return
-	if not UiTheme.compact_mode() or UiTheme.window_size().aspect() <= 1:
-		return
-	var bottom := _nav_row.position.y - _s(4)
-	var max_height := maxf(_s(96), bottom - (top_inset() - global_position.y) - _s(4))
-	var content := _terrain_scroll.get_child(0) as Control
-	var height := minf(max_height, _card.get_combined_minimum_size().y + content.get_combined_minimum_size().y + _s(3))
-	_card.offset_right = -_s(5)
-	_card.custom_minimum_size.x = roundf(size.x * 0.33)
-	_card.offset_left = _card.offset_right - _card.custom_minimum_size.x
-	_card.offset_bottom = bottom - size.y
-	_card.offset_top = _card.offset_bottom - height
-
-
-func _add_construction_rows(parent: Control, rows: Array) -> void:
-	for building: Dictionary in rows:
-		parent.add_child(_a_row(str(building.name), "Niv. %d" % building.level))
-
-
-func _a_row(key: String, value: String) -> HBoxContainer:
-	var r := HBoxContainer.new()
-	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var kl: Label = UiTheme.a_label(key, _s(12 if _compact else 21), UiTheme.A_SOFT)
-	kl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	r.add_child(kl)
-	var vl: Label = UiTheme.a_label(value, _s(12 if _compact else 21), UiTheme.A_TEXT, true)
-	if _compact:
-		vl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		vl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		kl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	vl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	r.add_child(vl)
-	return r
-
-
-## Bouton d'action Atlas : pièce / pictogramme à gauche, libellé, montant aligné à droite. Les enfants décoratifs
-## ignorent la souris : le clic atteint toujours le bouton lui-même.
-func _a_action(text: String, amount: String, kind: UiIcon.Kind, role: String, min_h: float, cb: Callable, tag: String) -> Button:
-	var b := Button.new()
-	b.custom_minimum_size = Vector2(0, min_h)
-	b.tooltip_text = text if amount == "" else "%s · %s" % [text, amount]
-	b.set_meta("atlas_action", tag)
-	UiTheme.atlas_button(b, role, min_h, _s(15 if _compact else 26))
-	var row := HBoxContainer.new()
-	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, _s(8 if _compact else 16))
-	row.add_theme_constant_override("separation", _s(8))
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	b.add_child(row)
-	var ic: UiIcon = UiIcon.make(kind, _s(16 if _compact else 32))
-	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(ic)
-	var tl: Label = UiTheme.a_label(text, _s(15 if _compact else 26), UiTheme.A_BG if role == "primary" else (UiTheme.A_SOFT if role == "locked" else UiTheme.A_TEXT), true)
-	tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	tl.clip_text = true
-	row.add_child(tl)
-	if amount != "":
-		var al: Label = UiTheme.a_label(amount, _s(15 if _compact else 26), UiTheme.A_BG, true)
-		al.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		row.add_child(al)
-	if cb.is_valid():
-		b.pressed.connect(cb)
-	return b
+func _process(_delta: float) -> void:
+	_card.fit(size, top_inset() - global_position.y, nav_top() - global_position.y, _parcel_filter.header_end() - global_position.x)
+	if _toast.visible:
+		_place_toast()
 
 
 ## Fenêtre modale : choices = Array de [id, texte, Color].
@@ -625,16 +258,20 @@ func show_modal(title: String, text: String, choices: Array) -> void:
 	_modal.add_child(center)
 	var card := PanelContainer.new()
 	dim.panel = card
-	card.add_theme_stylebox_override("panel", UiTheme.panel(UiTheme.NAVY, 30))
+	var frame := UiTheme.window_frame(UiTheme.fs(10, 9) / 10.0)
+	frame.set_content_margin_all(UiTheme.fs(30, 16))
+	card.add_theme_stylebox_override("panel", frame)
 	center.add_child(card)
 	var box := VBoxContainer.new()
-	box.custom_minimum_size = Vector2(620, 0)
-	box.add_theme_constant_override("separation", 18)
+	box.custom_minimum_size = Vector2(UiTheme.fs(620, 300), 0)
+	box.add_theme_constant_override("separation", UiTheme.fs(18, 9))
 	card.add_child(box)
-	var t: Label = UiTheme.label(title, 36, UiTheme.GOLD, 8)
+	var t: Label = UiTheme.window_title(title, UiTheme.fs(36, 20))
+	t.add_theme_color_override("font_color", UiTheme.GOLD)
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(t)
-	var m: Label = UiTheme.label(text, 22, UiTheme.TEXT, 4)
+	var m: Label = UiTheme.label(text, UiTheme.fs(20, 13), UiTheme.TEXT, 0)
+	m.add_theme_font_override("font", ScreenModal.POPPINS_MEDIUM)
 	m.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	m.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(m)
@@ -642,16 +279,16 @@ func show_modal(title: String, text: String, choices: Array) -> void:
 		var id: String = str((c as Array)[0])
 		var b := Button.new()
 		b.text = str((c as Array)[1])
-		b.custom_minimum_size = Vector2(0, 68)
+		b.custom_minimum_size = Vector2(0, UiTheme.fs(60, 40))
 		UiTheme.style_button(b, (c as Array)[2], 22)
-		b.add_theme_font_size_override("font_size", 28)
+		b.add_theme_font_size_override("font_size", UiTheme.fs(22, 14))
 		if id == "close":
 			b.set_meta("tut", "modal_close")
 		b.pressed.connect(func() -> void:
 			hide_modal()
 			modal_choice.emit(id))
 		box.add_child(b)
-	add_child(_modal)
+	_modal_layer.add_child(_modal)
 
 
 func hide_modal() -> void:
@@ -662,34 +299,11 @@ func hide_modal() -> void:
 
 # --- Construction ------------------------------------------------------------
 
-func _manage_button(pid: int, text: String) -> Button:
-	var b := Button.new()
-	b.custom_minimum_size = Vector2(0, 72)
-	UiTheme.style_button(b, UiTheme.BLUE, 20)
-	b.text = text
-	b.add_theme_font_size_override("font_size", 24)
-	b.pressed.connect(func() -> void: action_pressed.emit("view", pid))
-	return b
-
-
 func _flat(color: Color, radius: int) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
 	s.bg_color = color
 	s.set_corner_radius_all(radius)
 	return s
-
-
-func _icon_button(kind: UiIcon.Kind, color: Color, px: float, icon_px: float = 0.0) -> Button:
-	var b := Button.new()
-	b.custom_minimum_size = Vector2(px, px)
-	UiTheme.style_button(b, color, 20)
-	var icon: UiIcon = UiIcon.make(kind, icon_px if icon_px > 0.0 else px * 0.6)
-	icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, int(px * 0.2))
-	icon.offset_bottom -= 4.0
-	if kind == UiIcon.Kind.HOME:
-		icon.self_modulate = b.get_theme_color("font_color")
-	b.add_child(icon)
-	return b
 
 
 func _narrow_status_bar() -> bool:
@@ -927,23 +541,30 @@ func _apply_nav_badge(id: String) -> void:
 		if badge != null:
 			badge.hide()
 		return
+	var tall := roundi((17.0 if UiTheme.narrow_layout() else 21.0) * get_viewport_rect().size.x / maxf(UiTheme.window_size().x, 1))
 	if badge == null:
-		badge = UiTheme.a_label("", UiTheme.fs(19, 12), Color.WHITE, true)
+		badge = UiTheme.a_label("", roundi(tall * 0.62), Color.WHITE, true)
 		badge.name = "NavBadge"
-		badge.add_theme_stylebox_override("normal", UiTheme.a_box(UiTheme.RED, UiTheme.A_BG, 0, 32, 5))
+		var pill := StyleBoxFlat.new()
+		pill.bg_color = Color("#d9534f")
+		pill.set_corner_radius_all(64)
+		pill.content_margin_left = tall * 0.28
+		pill.content_margin_right = tall * 0.28
+		badge.add_theme_stylebox_override("normal", pill)
 		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		b.add_child(badge)
-		badge.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-		badge.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-		badge.offset_top = -6.0
-		badge.offset_right = 6.0
-	# Conserver le compteur de l’historique à côté du témoin d’état.
-	if company:
-		badge.offset_right = -UiTheme.sp(17) if _company_idle else 6.0
-		badge.offset_left = badge.offset_right
 	badge.text = str(count) if count < 100 else "99+"
 	badge.show()
+	# Pastille entière dans le coin du bouton ; à côté du témoin d'arrêt quand il y en a un.
+	var wide := maxf(tall, badge.get_combined_minimum_size().x)
+	var right := -tall * (1.15 if company and _company_idle else 0.3)
+	badge.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	badge.offset_right = right
+	badge.offset_left = right - wide
+	badge.offset_top = tall * 0.25
+	badge.offset_bottom = badge.offset_top + tall
 
 
 func _resource_button(id: String, caption: String, target: String, content: Control, action: Callable) -> Button:
@@ -1037,7 +658,8 @@ func set_nav(items: Array, active: String = "") -> void:
 		for spec in items:
 			var tw: float = UiTheme.bold_font().get_string_size(str((spec as Array)[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, UiTheme.fs(18, 9)).x
 			nav_w = maxf(nav_w, tw + 28.0)
-	if not _parcel_mode:
+	var world_face := not _parcel_mode or not UiTheme.compact_mode()   # sur PC, la parcelle garde la barre du monde
+	if world_face:
 		var safe_width := _nav_width / maxf(px, .001)
 		nav_w = (safe_width - 16) * (.16 if UiTheme.narrow_layout() else .12) * px
 		_nav_row.add_theme_constant_override("separation", 0)
@@ -1048,7 +670,7 @@ func set_nav(items: Array, active: String = "") -> void:
 		var id: String = str((spec as Array)[0])
 		var b := Button.new()
 		b.custom_minimum_size = Vector2(nav_w, (53 if UiTheme.narrow_layout() else clampf(UiTheme.window_size().y * 0.082, 64, 84)) * px)
-		if not _parcel_mode:
+		if world_face:
 			b.custom_minimum_size.y = (54 if UiTheme.narrow_layout() else clampf(UiTheme.window_size().y * .085, 56, 90)) * px
 		UiTheme.style_button(b, UiTheme.NAVY_LIGHT)
 		_nav_face(b, id == _base_nav)
@@ -1057,10 +679,10 @@ func set_nav(items: Array, active: String = "") -> void:
 		col.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 8)
 		col.offset_bottom -= 6.0
 		col.alignment = BoxContainer.ALIGNMENT_CENTER
-		col.add_theme_constant_override("separation", 2)
+		col.add_theme_constant_override("separation", 2 if col.vertical else roundi(8 * px))
 		col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var icon: Control
-		if _parcel_mode and NAV_ART.has(id):
+		if not world_face and NAV_ART.has(id):
 			var illustration := TextureRect.new()
 			illustration.texture = nav_texture(id)
 			illustration.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -1070,13 +692,13 @@ func set_nav(items: Array, active: String = "") -> void:
 			icon = illustration
 		else:
 			var kind: UiIcon.Kind = (spec as Array)[2]
-			if landscape and id in ["p:upgrade", "p:zone", "p:build"]:
+			if id in ["p:upgrade", "p:zone", "p:build"]:
 				kind = UiIcon.Kind.PICKAXE
 			icon = UiIcon.make(kind, UiTheme.sp(18) if landscape else UiTheme.fs(36,22))
-		if not _parcel_mode:
+		if world_face:
 			icon.custom_minimum_size = Vector2.ONE * (19 if UiTheme.narrow_layout() else clampf(UiTheme.window_size().x*.016, 21, 28)) * px
 		icon.name = "NavigationIcon"
-		icon.modulate = ScreenModal.GOLD if not _parcel_mode and id == _base_nav else Color.WHITE
+		icon.modulate = ScreenModal.GOLD if world_face and id == _base_nav else Color.WHITE
 		icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		col.add_child(icon)
 		var name_label: Label = UiTheme.label(str((spec as Array)[1]), UiTheme.fs(18,9), UiTheme.A_ACTION if id == _base_nav else UiTheme.A_TEXT, 4)
@@ -1085,7 +707,7 @@ func set_nav(items: Array, active: String = "") -> void:
 		if landscape:
 			name_label.add_theme_font_size_override("font_size", UiTheme.sp(12))
 			name_label.add_theme_constant_override("outline_size", 0)
-		if not _parcel_mode:
+		if world_face:
 			name_label.add_theme_font_override("font", ScreenModal.POPPINS_MEDIUM)
 			name_label.add_theme_font_size_override("font_size", roundi(px * (11 if UiTheme.narrow_layout() else clampf(UiTheme.window_size().x*.0096, 13, 17))))
 			name_label.add_theme_constant_override("outline_size", 0)
@@ -1099,6 +721,7 @@ func set_nav(items: Array, active: String = "") -> void:
 		_nav_row.add_child(b)
 		_nav_buttons[id] = b
 		_apply_nav_badge(id)
+	_center_nav(band, safe)   # la rangée peut avoir gardé la largeur de l'ancien menu
 
 
 func highlight_nav(id: String = "") -> void:
@@ -1107,7 +730,7 @@ func highlight_nav(id: String = "") -> void:
 		var button: Button = _nav_buttons[key]
 		_nav_face(button, key == active)
 		var icon := button.find_child("NavigationIcon", true, false) as Control
-		if not _parcel_mode and icon:
+		if icon and (not _parcel_mode or not UiTheme.compact_mode()):
 			icon.modulate = ScreenModal.GOLD if key == active else Color.WHITE
 		var caption := button.find_child("Caption", true, false) as Label
 		caption.add_theme_color_override("font_color", UiTheme.A_ACTION if key == active else UiTheme.A_TEXT)
@@ -1124,7 +747,8 @@ func set_parcel_mode(on: bool) -> void:
 		toggle_legend()
 	if on:
 		_back_button.visible = false
-		_card.visible = false
+		hide_card()
+	_place_server_chip()
 
 
 func _nav_area(full: Vector2, safe: Rect2) -> Rect2:
@@ -1265,7 +889,6 @@ func _draw_swatch(sw: Control, kind: String, color: Color) -> void:
 
 
 var _parcel_filter: ParcelFilter
-var _region_count: Label   # nombre de parcelles disponibles de la fiche de région (suit le filtre)
 var _top_bar: HBoxContainer
 var _top_resources: HBoxContainer
 var _parcel_mode: bool = false
@@ -1276,19 +899,16 @@ func _build_parcel_filter() -> void:
 	_parcel_filter.top_provider = top_inset
 	_parcel_filter.set_available(true)
 	_parcel_filter.changed.connect(func(hidden: Dictionary) -> void: parcel_filter_changed.emit(hidden))
+	_parcel_filter.opened.connect(hide_card)
 	add_child(_parcel_filter)
 
 
 func _fit_map_filter() -> void:
-	if not is_instance_valid(_parcel_filter) or not is_instance_valid(_card):
+	if not is_instance_valid(_parcel_filter):
 		return
-	if _parcel_card and _card.visible and UiTheme.compact_mode() and UiTheme.window_size().aspect() > 1:
-		_parcel_filter.offset_left = _back_button.get_rect().end.x + _s(4) if _back_button.visible else 0
-		_parcel_filter.offset_right = -roundf(size.x * 0.33) - _s(9)
-	else:
-		var center_shift := get_viewport_rect().size.x * 0.5 - global_position.x - size.x * 0.5
-		_parcel_filter.offset_left = maxf(0, 2 * center_shift)
-		_parcel_filter.offset_right = minf(0, 2 * center_shift)
+	var center_shift := get_viewport_rect().size.x * 0.5 - global_position.x - size.x * 0.5
+	_parcel_filter.offset_left = maxf(0, 2 * center_shift)
+	_parcel_filter.offset_right = minf(0, 2 * center_shift)
 
 
 func _update_filter() -> void:
@@ -1308,20 +928,20 @@ func top_inset() -> float:
 	return _top_bar.get_global_rect().end.y
 
 
+## Haut de la barre du bas, en coordonnées du viewport.
+func nav_top() -> float:
+	return _nav_row.get_global_rect().position.y
+
+
 func parcel_filter() -> ParcelFilter:
 	return _parcel_filter
-
-
-## Referme la liste de filtres si elle est ouverte (Retour / Échap) ; vrai si elle l'était.
-func set_region_count(n: int) -> void:
-	if _region_count != null and is_instance_valid(_region_count) and _region_count.is_inside_tree():
-		_region_count.text = str(n)
 
 
 func filter_open() -> bool:
 	return _parcel_filter != null and _parcel_filter.is_open()
 
 
+## Referme la liste de filtres si elle est ouverte (Retour / Échap) ; vrai si elle l'était.
 func close_filter() -> bool:
 	return _parcel_filter != null and _parcel_filter.close()
 
@@ -1342,37 +962,61 @@ func _build_back() -> void:
 	add_child(_back_button)
 
 
-func _build_card() -> void:
-	_card = PanelContainer.new()
-	_card.add_theme_stylebox_override("panel", UiTheme.panel(UiTheme.NAVY, 28))
-	_card.custom_minimum_size = Vector2(UiTheme.sp(215) if UiTheme.compact_mode() else 480, 0)
-	_card.anchor_left = 1.0
-	_card.anchor_right = 1.0
-	_card.anchor_top = 0.5
-	_card.anchor_bottom = 0.5
-	_card.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_card.grow_vertical = Control.GROW_DIRECTION_BOTH
-	_card.offset_left = -24.0
-	_card.offset_right = -24.0
-	_card.offset_top = -20.0
-	_card.offset_bottom = 20.0
-	_card.visible = false
-	add_child(_card)
-	UiTheme.mobile_fit(_card)   # téléphone : textes lisibles (les lignes ajoutées ensuite aussi)
+## « Serveur 1 · changer » sur le globe, « Serveur 1 » sous « Monde » sur un continent (maquette EW-068).
+func _build_server_chip() -> void:
+	_server_chip = Button.new()
+	_server_chip.name = "ServerChip"
+	var compact := UiTheme.compact_mode()
+	PlotSheet.dress(_server_chip, Color("#27354a"), Color("#172030"), Color("#e9f1ff"), UiTheme.fs(20, 12), Color("#3b4a5c"), UiTheme.fs(6, 5), UiTheme.fs(4, 3), UiTheme.fs(12, 8))
+	_server_chip.clip_text = true
+	_server_chip.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_server_chip.pressed.connect(func() -> void: servers_pressed.emit())
+	add_child(_server_chip)
+	_server_chip.custom_minimum_size.y = UiTheme.sp(44) if compact else 0
+	_place_server_chip()
+
+
+func _place_server_chip() -> void:
+	if _server_chip == null:
+		return
+	var on_globe := not _back_button.visible
+	_server_chip.visible = not _parcel_mode
+	_server_chip.text = _server_name + " · changer" if on_globe else _server_name
+	_server_chip.accessibility_name = "%s, changer de serveur" % _server_name
+	if UiTheme.compact_mode():
+		_server_chip.position = _back_button.position + Vector2(0, 0 if on_globe else UiTheme.sp(48))
+		_server_chip.size = Vector2(UiTheme.sp(172 if on_globe else 92), UiTheme.sp(44))
+	else:
+		_server_chip.position = Vector2(18, 100) if on_globe else Vector2(18, 210)
+		_server_chip.size = Vector2(300, 56) if on_globe else Vector2(190, 52)
 
 
 func _build_toast() -> void:
+	var layer := CanvasLayer.new()   # au-dessus des fenêtres : la réponse à une action se lit toujours
+	add_child(_modal_layer)
+	_modal_layer.layer = 40
+	layer.name = "ToastLayer"
+	layer.layer = 60
+	add_child(layer)
 	_toast = PanelContainer.new()
-	_toast.add_theme_stylebox_override("panel", UiTheme.panel(UiTheme.NAVY_DARK, 22))
-	_toast_label = UiTheme.label("", 22)
+	_toast.name = "Toast"
+	var face := UiTheme.map_panel(UiTheme.fs(10, 6) / 10.0)
+	face.border_color = Color("#8b7a51")
+	face.content_margin_left = UiTheme.fs(24, 14)
+	face.content_margin_right = UiTheme.fs(24, 14)
+	face.content_margin_top = UiTheme.fs(12, 7)
+	face.content_margin_bottom = UiTheme.fs(12, 7)
+	_toast.add_theme_stylebox_override("panel", face)
+	_toast_label = UiTheme.label("", UiTheme.fs(20, 13))
+	_toast_label.add_theme_font_override("font", ScreenModal.POPPINS_MEDIUM)
+	_toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_toast.add_child(_toast_label)
 	_toast.anchor_left = 0.5
 	_toast.anchor_right = 0.5
 	_toast.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_toast.offset_top = 130.0
 	_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_toast.visible = false
-	add_child(_toast)
+	layer.add_child(_toast)
 
 
 func _build_connection_banner() -> void:
@@ -1392,7 +1036,7 @@ func _build_connection_banner() -> void:
 
 ## Même Boutique que le compteur premium du bandeau.
 func _build_shop_tab() -> void:
-	var square := UiTheme.phone_layout() and UiTheme.window_size().aspect() > 1
+	var square := UiTheme.compact_mode()
 	var w: float = UiTheme.sp(68) if square else UiTheme.fs(164, 60)
 	var h: float = w if square else UiTheme.fs(68, 58)
 	_shop_tab = Button.new()
@@ -1436,81 +1080,17 @@ func _build_shop_tab() -> void:
 	card_changed.connect(_update_shop_tab)
 
 
-## Masqué dans la vue parcelle et quand la fiche de parcelle est ancrée à droite : ils occupent le coin inférieur droit.
+## Masqué dans la vue parcelle et, sur téléphone, quand la fiche occupe le coin inférieur droit.
 func _update_shop_tab() -> void:
 	if _shop_tab != null:
-		_shop_tab.visible = not _parcel_mode and not (_card.visible and _parcel_card)
+		_shop_tab.visible = not _parcel_mode and not (_card.visible and _card.on_right and UiTheme.compact_mode())
 
 
-# --- Fiche -------------------------------------------------------------------
-
-func _reset_card(explicit_mobile_sizes: bool = false) -> void:
-	if _card_box != null:
-		_card.remove_child(_card_box)
-		_card_box.queue_free()
-	_card_box = VBoxContainer.new()
-	if explicit_mobile_sizes:
-		_card_box.set_meta("mfit_skip", true)
-	_card_box.add_theme_constant_override("separation", 14)
-	_card_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_card.add_child(_card_box)
+## Bord droit de la fiche ouverte à gauche sur téléphone, sinon 0.
+func map_left() -> float:
+	return _card.get_global_rect().end.x if _card.visible and not _card.on_right and UiTheme.compact_mode() else 0.0
 
 
-func _header(title: String, color: Color, icon: Control) -> PanelContainer:
-	var p := PanelContainer.new()
-	var s: StyleBoxFlat = UiTheme.box(color, 20, 5, color.darkened(0.5), false)
-	s.content_margin_top = 8
-	s.content_margin_bottom = 8 + 5
-	p.add_theme_stylebox_override("panel", s)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(icon)
-	var t: Label = UiTheme.label(title, 28, UiTheme.TEXT, 6)
-	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	t.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	row.add_child(t)
-	var close: Button = _icon_button(UiIcon.Kind.CLOSE, UiTheme.RED, 50, 28)
-	close.set_meta("tut", "parcel_preview_close")
-	close.pressed.connect(hide_card)
-	row.add_child(close)
-	p.add_child(row)
-	return p
-
-
-func _row(kind: UiIcon.Kind, key: String, value: String) -> HBoxContainer:
-	var r := HBoxContainer.new()
-	r.add_theme_constant_override("separation", 10)
-	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	r.add_child(UiIcon.make(kind, 34))
-	var k: Label = UiTheme.label(key, 20, UiTheme.TEXT_SOFT, 3)
-	k.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	k.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	r.add_child(k)
-	var v: Label = UiTheme.label(value, 22, UiTheme.TEXT, 4)
-	v.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	r.add_child(v)
-	return r
-
-
-func _style_action(b: Button, color: Color, kind: UiIcon.Kind, text: String) -> void:
-	UiTheme.style_button(b, color, 24)
-	b.text = "      " + text
-	b.add_theme_font_size_override("font_size", 30)
-	var icon: UiIcon = UiIcon.make(kind, 46)
-	icon.position = Vector2(24, 13)
-	b.add_child(icon)
-
-
-func _pop() -> void:
-	_card.visible = true
-	_card.modulate.a = 0.0
-	if _card_tween != null:
-		_card_tween.kill()
-	await get_tree().process_frame
-	_card.pivot_offset = _card.size / 2.0
-	_card.scale = Vector2(0.9, 0.9)
-	_card_tween = create_tween().set_parallel(true)
-	_card_tween.tween_property(_card, "modulate:a", 1.0, 0.15)
-	_card_tween.tween_property(_card, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+## Bord gauche de ce qui occupe le coin inférieur droit (boutique ou fiche), en coordonnées du viewport.
+func map_right() -> float:
+	return (_shop_tab if _shop_tab.visible else _card).get_global_rect().position.x

@@ -85,17 +85,18 @@ func _draw() -> void:
 		var badge := S.panel(Color("#38495d"),Color.TRANSPARENT,3,4,0)
 		badge.mouse_filter = MOUSE_FILTER_IGNORE
 		badge.add_child(V.text(str(count),10,12,M.TEXT,M.POPPINS_SEMI))
+		bar.add_child(choice)
+		choice.add_child(badge)
 		var needed := badge.get_combined_minimum_size()
 		var label_w := choice.get_theme_font("font").get_string_size(choice.text,HORIZONTAL_ALIGNMENT_LEFT,-1,choice.get_theme_font_size("font_size")).x
-		choice.custom_minimum_size.x = label_w + needed.x + 13 * S.D
+		choice.custom_minimum_size.x = label_w + needed.x + 16 * S.D
 		choice.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		choice.add_child(badge)
+		badge.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 		badge.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
 		badge.offset_left = -needed.x-4*S.D
 		badge.offset_right = -4*S.D
-		badge.offset_top = -needed.y/2
-		badge.offset_bottom = needed.y/2
-		bar.add_child(choice)
+		badge.offset_top = -needed.y/2 - 1.5*S.D   # le soulignement remonte le texte
+		badge.offset_bottom = needed.y/2 - 1.5*S.D
 	var spacer := Control.new()
 	S.expand(spacer)
 	bar.add_child(spacer)
@@ -105,13 +106,13 @@ func _draw() -> void:
 		else:
 			open_form())
 	propose.clip_text = true
-	propose.custom_minimum_size.x = mini((195 if _compact else 240),ceili(propose.get_theme_font("font").get_string_size(propose.text, HORIZONTAL_ALIGNMENT_LEFT, -1,propose.get_theme_font_size("font_size")).x / S.D) + 10) * S.D
+	propose.custom_minimum_size.x = mini((195 if _compact else 240),ceili(propose.get_theme_font("font").get_string_size(propose.text, HORIZONTAL_ALIGNMENT_LEFT, -1,propose.get_theme_font_size("font_size")).x / S.D) + 12) * S.D
 	propose.tooltip_text = propose.text
 	if target.is_empty() and not shell.tiny:
 		propose.icon = preload("res://empire/atlas/pictogrammes/people.svg")
 		propose.add_theme_constant_override("icon_max_width",15*S.D)
 		propose.add_theme_color_override("icon_normal_color",M.GOLD)
-		propose.custom_minimum_size.x += 18*S.D
+		propose.custom_minimum_size.x += 24*S.D
 	propose.add_theme_color_override("font_color",M.GOLD)
 	bar.add_child(propose)
 	if not target.is_empty():
@@ -135,6 +136,9 @@ func _draw() -> void:
 		_draw_detail(layout.right,visible_deals[idx])
 	else:
 		layout.right.add_child(V.text("Aucun contrat" if target.is_empty() else "Aucun contrat avec %s" % target.name,14,18,M.TEXT,M.PLAYFAIR))
+		var hint := V.text("Un contrat livre des marchandises à un autre joueur, ou en reçoit. Touche « Proposer » pour commencer.",12,13,M.SOFT)
+		hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		layout.right.add_child(hint)
 	list.set_deferred("scroll_vertical",before)
 
 func _badge(d: Dictionary) -> Control:
@@ -249,8 +253,7 @@ func _dialog(caption: String, form: bool) -> VBoxContainer:
 	var title := V.text(caption,18,21,M.TEXT,M.PLAYFAIR)
 	S.expand(title)
 	top.add_child(title)
-	var close := S.button("×",close_top)
-	close.custom_minimum_size = Vector2(38 if _compact else 52,36) * S.D
+	var close := S.close(close_top)
 	top.add_child(close)
 	close.grab_focus()
 	V.rule(col)
@@ -302,8 +305,7 @@ func _style_input(node: Control) -> void:
 	node.add_theme_font_size_override("font_size",(12 if _compact else 14) * S.D)
 	node.add_theme_stylebox_override("normal",S.box(Color("#19293b"),Color("#425771"),5,8,2))
 	if node is OptionButton:
-		node.get_popup().add_theme_font_override("font",M.POPPINS)
-		node.get_popup().add_theme_font_size_override("font_size",(12 if _compact else 14) * S.D)
+		UiTheme.dress_options(node, (12 if _compact else 14) * S.D)
 
 func _field(title: String, node: Control) -> void:
 	var col := S.col(2)

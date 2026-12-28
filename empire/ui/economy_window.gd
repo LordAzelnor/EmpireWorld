@@ -50,6 +50,7 @@ func setup(caption: String, icon_id: String, choices: Dictionary) -> void:
 	dim.dismissed.connect(closed.emit)
 	add_child(dim)
 	frame = S.panel(BODY, EDGE, 10, 1, 1)
+	frame.add_theme_stylebox_override("panel", _frame_face())
 	frame.clip_contents = true
 	frame.oversampling_with_scale = OVERSAMPLING_WITH_SCALE_ENABLED
 	frame.name = "Frame"
@@ -94,9 +95,7 @@ func setup(caption: String, icon_id: String, choices: Dictionary) -> void:
 	_wallet.add_theme_constant_override("separation", 6 * S.D)
 	_cash_label = _currency(M.DUCAT, "Ducats")
 	_tokens_label = _currency(M.TOKEN, "Jetons d’Empire")
-	_close = S.button("×", closed.emit)
-	_close.add_theme_font_size_override("font_size", 20 * S.D)
-	_close.accessibility_name = "Fermer"
+	_close = UiTheme.close_button(closed.emit, S.D, 36)
 	_close.set_meta("tut", "panel_close")
 	_wallet.add_child(_close)
 	for adjustable: Control in [head_area, identity, _switch_box, _wallet]:
@@ -109,6 +108,12 @@ func setup(caption: String, icon_id: String, choices: Dictionary) -> void:
 	resized.connect(_layout)
 	frame.minimum_size_changed.connect(_fit_frame, CONNECT_DEFERRED)
 	_layout()
+
+
+func _frame_face() -> StyleBoxFlat:
+	var face := UiTheme.window_frame(S.D)
+	face.set_content_margin_all(S.D)
+	return face
 
 
 func _currency(texture: Texture2D, caption: String) -> Label:
@@ -182,7 +187,7 @@ static func frame_rect(view_size: Vector2, usable: Rect2, units_per_pixel: Vecto
 		var low := usable.position.max(Vector2(8, 7) * units_per_pixel)
 		var high := usable.end.min(view_size - Vector2(8, 7) * units_per_pixel)
 		return Rect2(low, (high - low).max(Vector2.ONE))
-	var target := usable.size * .7
+	var target := usable.size * UiTheme.WINDOW_SHARE
 	return Rect2(usable.get_center() - target * .5, target)
 
 
@@ -223,7 +228,7 @@ func _layout() -> void:
 	if tabs.has("auctions"):
 		_cash_label.get_parent().get_parent().visible = not tiny
 		_icon_box.visible = not tiny
-	_close.custom_minimum_size = Vector2(40 if phone else UiTheme.PC.row, 37 if phone else UiTheme.PC.button) * S.D
+	_close.custom_minimum_size = Vector2.ONE * ((38 if tiny else 42) if phone else UiTheme.PC.button) * S.D
 	for side in ["left","right","top","bottom"]:
 		_body_margin.add_theme_constant_override("margin_" + side, (gap if side == "top" else ((4 if phone else 0) if side == "bottom" else padding)) * S.D)
 	body.add_theme_constant_override("separation", gap * S.D)

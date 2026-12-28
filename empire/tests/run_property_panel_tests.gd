@@ -130,9 +130,11 @@ func _run() -> void:
 	await settle()
 	await snap("02-proprietes")
 	await press(row)
+	await create_timer(0.8).timeout   # fondu entre la liste et le bourg
 	check(game._parcel_view_id == 570 and game._parcel_view._scene != null, "ouverture isométrique directe")
 	await snap("03-exploitation")
 	game._go_back()
+	await create_timer(0.8).timeout   # fondu entre la liste et le bourg
 	await settle()
 	panel = game._info_panel
 	for plot: Dictionary in a.world().parcels:
@@ -159,8 +161,10 @@ func _run() -> void:
 	var saved_y := panel._scroll.scroll_vertical
 	check(saved_y > 0, "défilement sur la longue liste")
 	await press(row)
+	await create_timer(0.8).timeout   # fondu entre la liste et le bourg
 	check(game._parcel_view_id == 570 and game._parcel_view._scene != null, "ouverture depuis une longue liste")
 	game._go_back()
+	await create_timer(0.8).timeout   # fondu entre la liste et le bourg
 	await settle()
 	panel = game._info_panel
 	check(panel != null and panel._expanded.get(family,false) and absi(panel._scroll.scroll_vertical - saved_y) <= 2, "retour au groupe et à la position de lecture")

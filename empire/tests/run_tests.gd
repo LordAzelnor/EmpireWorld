@@ -301,24 +301,25 @@ func test_world_index(rs: Ruleset) -> void:
 	var world: Dictionary = WorldGenerator.generate(rs, 2026, 4200)
 	var index: WorldIndex = WorldIndex.from_world(world)
 	var all_found: bool = true
-	var all_inside: bool = true
+	var complete: bool = true
 	for i in range(0, index.parcels.size(), 7):
 		var d: Dictionary = index.parcels[i]
 		var p := Vector2(float(d["x"]), float(d["y"]))
-		if index.parcel_at(p, 0.2) != i:
+		if not index.around(p, 0.2).has(i) or not index.around(p + Vector2(3.0, -3.0), 4.0).has(i):
 			all_found = false
-		if index.parcel_at(p + Vector2(0.05, 0.03), 0.2) != i:
-			all_found = false
-		if index.parcel_at(p, 0.2, int(d["region"])) != i:
-			all_found = false
-		if not index.bounds.has_point(p):
-			all_inside = false
+		if i % 350 == 0:
+			var near := index.around(p, 4.0)
+			for j in index.parcels.size():
+				var gap := (Vector2(index.parcels[j].x, index.parcels[j].y) - p).abs()
+				if maxf(gap.x, gap.y) <= 4.0 and not near.has(j):
+					complete = false
 	check(all_found, "index : chaque parcelle est retrouvée à son centre et près de son centre")
-	check(all_inside, "index : toutes les parcelles sont dans l'emprise")
-	check_eq(index.parcel_at(Vector2(-5000, -5000)), -1, "index : point hors monde = aucune parcelle")
-	var first: Dictionary = index.parcels[0]
-	check_eq(index.parcel_at(Vector2(float(first["x"]), float(first["y"])), 0.2, int(first["region"]) + 1), -1, "index : filtre par région")
-	check(index.region_bounds(0).size.x > 1.0, "index : emprise de région")
+	check(complete, "index : aucune parcelle voisine n'est oubliée")
+	check(index.around(Vector2(-5000, -5000), 4.0).is_empty(), "index : point hors monde = aucune parcelle")
+	var counted := 0
+	for region: int in index.by_region:
+		counted += index.by_region[region].size()
+	check_eq(counted, index.parcels.size(), "index : chaque parcelle est rangée dans une région")
 	check_eq(rs.family_name("commerce"), "Commerce", "nom de famille")
 	check_eq(rs.biome_name(7), "Désert", "nom de biome")
 	check_eq(rs.biome_palette().size(), 12, "palette : 12 biomes")

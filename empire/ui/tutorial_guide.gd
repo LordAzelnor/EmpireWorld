@@ -193,10 +193,10 @@ func _build_card() -> void:
 		_card.queue_free()
 	_card = PanelContainer.new()
 	_card.name = "TutorialCard"
-	_card.add_theme_stylebox_override("panel", UiTheme.a_box(UiTheme.A_PANEL, UiTheme.A_ACTION, 0, 4, UiTheme.sp(12)))
+	_card.add_theme_stylebox_override("panel", _card_face())
 	var compact: bool = UiTheme.compact_mode()
-	var k: float = UiTheme.design_k()
-	var w: float = 470.0 if not compact else minf(UiTheme.window_size().x * 0.47 * k, 480.0)
+	var view := UiTheme.view_size()
+	var w: float = 470.0 if not compact else minf(view.x * (0.46 if view.x > view.y else 0.86), UiTheme.sp(280))
 	var v := VBoxContainer.new()
 	v.custom_minimum_size = Vector2(w, 0)
 	v.add_theme_constant_override("separation", UiTheme.sp(6))
@@ -237,6 +237,7 @@ func _build_card() -> void:
 			skip_pressed.emit())
 	main_btn.name = "TutorialNext" if manual else "TutorialSkip"
 	main_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	main_btn.custom_minimum_size.x = UiTheme.sp(96)
 	row.add_child(main_btn)
 	var quit: Button = _button("Quitter le tutoriel", "secondary", func() -> void: quit_pressed.emit())
 	quit.name = "TutorialQuit"
@@ -244,6 +245,12 @@ func _build_card() -> void:
 	row.add_child(quit)
 	_root.add_child(_card)
 	_last_pos = Vector2(-1, -1)
+
+
+func _card_face() -> StyleBoxFlat:
+	var face := UiTheme.window_frame(UiTheme.fs(10, 9) / 10.0)
+	face.set_content_margin_all(UiTheme.sp(12))
+	return face
 
 
 # --- Cible : résolution et affichage -----------------------------------------------------------------------------

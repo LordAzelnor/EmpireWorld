@@ -6,6 +6,7 @@ extends Control
 
 signal changed(filters: Dictionary)
 signal continent_step(direction: int)
+signal opened()
 
 ## [id d'état (celui de la carte), libellé, couleur du repère] — mêmes couleurs que la légende de la carte.
 const STATES: Array = [
@@ -138,7 +139,9 @@ func _init() -> void:
 	move_child(_catcher, 0)   # sous le bouton : il reste cliquable (ouvre / referme)
 	_panel = PanelContainer.new()
 	_panel.name = "ParcelFilterList"
-	_panel.add_theme_stylebox_override("panel", UiTheme.a_box(UiTheme.A_BG, UiTheme.A_BORDER, 2, 4, UiTheme.sp(8)))
+	var face := UiTheme.window_frame(UiTheme.fs(10, 6) / 10.0)
+	face.set_content_margin_all(UiTheme.fs(14, 8))
+	_panel.add_theme_stylebox_override("panel", face)
 	_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	_panel.anchor_left = 0.5
 	_panel.anchor_right = 0.5
@@ -179,16 +182,21 @@ func _init() -> void:
 		_add_row("state", str(s[0]), str(s[1]), s[2], "")
 	for r: String in RARITIES:
 		_add_row("rarity", r, "Rareté %s" % r, WorldMapView.RARITY_COLORS.get(r, Color.GRAY), r)
-	var buyable := Button.new()
-	buyable.text = "Achetables"
-	UiTheme.atlas_button(buyable, "primary", _h, UiTheme.fs(22, 14))
-	buyable.pressed.connect(only_buyable)
-	box.add_child(buyable)
+	var actions := HBoxContainer.new()
+	actions.add_theme_constant_override("separation", UiTheme.sp(4))
+	box.add_child(actions)
 	_all = Button.new()
 	_all.text = "Tout afficher"
-	UiTheme.atlas_button(_all, "primary", _h, UiTheme.fs(22, 14))
+	UiTheme.atlas_button(_all, "secondary", _h, UiTheme.fs(20, 14))
 	_all.pressed.connect(show_all)
-	box.add_child(_all)
+	var buyable := Button.new()
+	buyable.text = "Achetables"
+	UiTheme.atlas_button(buyable, "primary", _h, UiTheme.fs(20, 14))
+	buyable.pressed.connect(only_buyable)
+	for action: Button in [_all, buyable]:
+		action.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		action.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		actions.add_child(action)
 	_build_continent_row()
 	_show_tab("state")
 	_refresh()
@@ -298,7 +306,7 @@ func _add_row(tab: String, id: String, text: String, color: Color, letter: Strin
 	mark.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(mark)
-	var label: Label = UiTheme.a_label(letter if letter != "" else text, UiTheme.fs(22, 14), UiTheme.A_TEXT)
+	var label: Label = UiTheme.a_label(letter if letter != "" else text, UiTheme.fs(20, 14), UiTheme.A_TEXT)
 	label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	label.clip_text = true
@@ -396,9 +404,8 @@ func _refresh() -> void:
 		(r["label"] as Label).add_theme_color_override("font_color", Color.WHITE if on else Color(UiTheme.A_SOFT, 0.6))
 		# Affiché : fond teinté d'accent + liseré d'accent + coche pleine. Masqué : fond sombre, texte grisé, case vide.
 		var rb: Button = r["button"]
-		var on_fill: StyleBoxFlat = UiTheme.a_box(Color(UiTheme.A_ACTION, 0.24), UiTheme.A_ACTION, 0, 4, 0)
-		on_fill.set_border_width_all(2)
-		var off_fill: StyleBoxFlat = UiTheme.a_box(Color(UiTheme.A_BG, 0.55), Color(UiTheme.A_BORDER, 0.6), 0, 4, 0)
+		var on_fill: StyleBoxFlat = UiTheme.a_box(Color(UiTheme.A_ACTION, 0.24), Color(UiTheme.A_ACTION, 0.75), 0, UiTheme.sp(6), 0)
+		var off_fill: StyleBoxFlat = UiTheme.a_box(Color(UiTheme.A_BG, 0.55), Color(UiTheme.A_BORDER, 0.6), 0, UiTheme.sp(6), 0)
 		for sname in ["normal", "pressed"]:
 			rb.add_theme_stylebox_override(sname, on_fill if on else off_fill)
 		var hv: StyleBoxFlat = (on_fill if on else off_fill).duplicate()
@@ -412,7 +419,16 @@ func _refresh() -> void:
 		var off: int = (_hidden[tab] as Dictionary).size()
 		var total: int = _total(tab)
 		tb.text = str(t[1]) if off == 0 else "%s · %d/%d" % [str(t[1]), total - off, total]
-		UiTheme.atlas_button(tb, "primary" if tab == _tab else "secondary", _h, UiTheme.fs(22, 14))
+		UiTheme.atlas_button(tb, "secondary", _h, UiTheme.fs(20, 14))
+		tb.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		if tab == _tab:
+			var lit := UiTheme.a_box(Color("#324156"), Color.TRANSPARENT, 0, UiTheme.sp(6), 0)
+			lit.border_color = UiTheme.GOLD
+			lit.border_width_bottom = maxi(2, UiTheme.fs(4, 2))
+			for state: String in ["normal", "hover", "pressed"]:
+				tb.add_theme_stylebox_override(state, lit)
+			tb.add_theme_color_override("font_color", UiTheme.GOLD)
+			tb.add_theme_color_override("font_hover_color", UiTheme.GOLD)
 		tb.accessibility_name = "Filtrer par %s" % str(t[1]).to_lower() + ("" if off == 0 else ", %d masqués" % off)
 	_refresh_caption()
 
@@ -449,6 +465,15 @@ func _size_filter_button() -> void:
 	_button.offset_right = width * 0.5
 
 
+func button_bottom() -> float:
+	return _button.get_global_rect().end.y
+
+
+## Bord droit du sélecteur de continent, en coordonnées du viewport.
+func header_end() -> float:
+	return _continent_row.get_global_rect().end.x
+
+
 func is_open() -> bool:
 	return _panel.visible
 
@@ -460,6 +485,7 @@ func toggle() -> void:
 		_panel.show()
 		_place()
 		_catcher.show()
+		opened.emit()
 
 
 func open_tab(tab: String) -> void:

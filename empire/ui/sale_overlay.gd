@@ -24,7 +24,7 @@ var shell := ScreenModal.new()
 func _init() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(shell)
-	shell.setup("Stock et vente", "", "", null)
+	shell.setup("Stock et vente", "", "", preload("res://empire/atlas/pictogrammes/coin.svg"))
 	shell.set_tabs([], "")
 	shell.closed.connect(close_overlay)
 	_scroll = ScrollContainer.new()

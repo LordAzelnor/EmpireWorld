@@ -36,7 +36,7 @@ func geometry(f: Control) -> void:
 		if UiTheme.narrow_layout():
 			check(physical.position.distance_to(Vector2(8,8)) <= 2 and physical.size.distance_to(win - Vector2(16,16)) <= 2, "marges de la fenêtre étroite")
 		else:
-			check(physical.position.distance_to(win * 0.15) <= 2 and physical.size.distance_to(win * 0.7) <= 2, "70 % du viewport physique")
+			check(physical.position.distance_to(win * (1.0 - UiTheme.WINDOW_SHARE) * 0.5) <= 2 and physical.size.distance_to(win * UiTheme.WINDOW_SHARE) <= 2, "80 % du viewport physique")
 	check(actual.position.distance_to(want.position) < 3 and actual.size.distance_to(want.size) < 3, "Dimensions et centrage " + str(actual) + " / " + str(want))
 
 

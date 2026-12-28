@@ -109,9 +109,9 @@ func run() -> void:
 	var game = null
 	var world_drawn := [false]
 	var observe_map := func(node: Node) -> void:
-		if node is WorldMapView:
+		if node is GlobeView:   # le monde s’ouvre sur le globe (EW-068)
 			node.draw.connect(func() -> void:
-				if is_instance_valid(first_screen) and node._fitted and not node._index.regions.is_empty() and node.get_parent()._loading == first_screen and first_screen.visible:
+				if is_instance_valid(first_screen) and not node.names.is_empty() and node.get_parent()._loading == first_screen and first_screen.visible:
 					world_drawn[0] = true)
 	node_added.connect(observe_map)
 	opened_at = Time.get_ticks_msec()
@@ -130,12 +130,12 @@ func run() -> void:
 	check(game.is_ready and game._loading == null, "jeu ouvert dès que la carte est prête")
 	node_added.disconnect(observe_map)
 	if DisplayServer.get_name() != "headless":
-		check(world_drawn[0], "premier rendu de la carte effectué sous l’écran de chargement")
+		check(world_drawn[0], "premier rendu du globe effectué sous l’écran de chargement")
 		check(AvatarAtlas._image != null, "planche des avatars prête")
 	check(game._hud._nav_textures.size() == game._hud.NAV_ART.size() and UiIcon._icons.size() == UiIcon.ATLAS_ICONS.size(), "illustrations et pictogrammes prêts")
 	check(EmployeePortrait._atlas != null, "planche des portraits prête")
 	check(ParcelArtCatalog._textures.size() == ParcelArtCatalog.entries().size(), "produits et décorations prêts")
-	check(game._map._ink.chunks_to_load() == 0 and not game._map._ink._cache.is_empty(), "géométrie et tuiles régionales prêtes")
+	check(game._map._ink.chunks_to_load() == 0 and game._map._borders.size() == 32, "limites des parcelles prêtes")
 	print("Ouverture de la carte en ", Time.get_ticks_msec() - opened_at, " ms")
 	if is_instance_valid(first_screen) and Time.get_ticks_msec() - opened_at < 2000:
 		check(first_screen.message.text.is_empty() and first_screen.message_timer.is_stopped(), "chargement rapide sans attendre une astuce")

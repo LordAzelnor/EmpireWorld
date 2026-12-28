@@ -41,7 +41,7 @@ func _run() -> void:
 		var clicked := false
 		for button: Node in game._hud.find_children("*", "Button", true, false):
 			if button.get_meta("atlas_action", "") == "acquire" and button.is_visible_in_tree() and not button.is_queued_for_deletion():
-				check(button.tooltip_text.ends_with(Money.format_short(expected)), "montant du bouton de la fiche")
+				check(game._hud._card.find_children("*", "Label", true, false).any(func(label: Label) -> bool: return label.text == Money.grouped(roundi(expected / 100.0)) + " ducats"), "prix de la fiche")
 				button.pressed.emit()
 				clicked = true
 				break
@@ -95,49 +95,36 @@ func _run() -> void:
 			button.pressed.emit()
 			break
 	await create_timer(0.25).timeout
-	check(game._parcel_view != null and game._parcel_view.section == "building_card", "fiche carte vers parcelle")
+	check(game._parcel_view != null and game._parcel_view.section == "", "fiche carte vers le bourg, sans fiche ouverte")
 	if game._parcel_view == null:
 		quit(1)
 		return
-	var scene: ParcelScene = game._parcel_view._scene
+	var view: ParcelView = game._parcel_view
+	var scene: ParcelScene = view._scene
 	var point := _site_point(scene, 0)
 	_tap(scene, point)
-	check(scene._inspected_slot == 0 and scene._outline.visible and game._parcel_view.section == "building_card", "premier toucher ouvre la fiche")
-	if game._parcel_view.mobile_landscape():
-		game._parcel_view._close_mobile_sheet()
+	check(game._activity_slot == 0 and view.section == "building_card" and view._plot_sheet.visible, "toucher un bâtiment ouvre sa fiche")
+	view.set_section("")
 	_tap(scene, _site_point(scene, 1))
-	check(scene._inspected_slot == 1, "déplacement de la sélection")
-	if game._parcel_view.mobile_landscape():
-		game._parcel_view._close_mobile_sheet()
-	_tap(scene, Vector2(3, 3))
-	check(not scene._outline.visible, "zone neutre efface la sélection")
-	var pan_before := scene._pan
+	check(game._activity_slot == 1 and view.section == "building_card", "bâtiment voisin")
+	view.set_section("")
+	_tap(scene, scene.size * Vector2(0.02, 0.95))
+	check(view.section == "", "zone neutre sans fiche")
+	var origin := scene._origin()
 	_finger(scene, point, 0, true)
 	_drag(scene, point + Vector2(45, 28), 0)
 	_finger(scene, point + Vector2(45, 28), 0, false)
-	check(scene._pan != pan_before and not scene._outline.visible, "glisser déplace sans ouvrir")
-	var middle := scene.size * 0.5
-	_finger(scene, middle - Vector2(40,0), 0, true)
-	_finger(scene, middle + Vector2(40,0), 1, true)
-	_drag(scene, middle + Vector2(76,0), 1)
-	_finger(scene, middle + Vector2(76,0), 1, false)
-	_finger(scene, middle - Vector2(40,0), 0, false)
-	check(scene._zoom > 1 and not scene._outline.visible, "pincement sans ouvrir la fiche")
+	check(view.section == "" and scene._origin() == origin, "glisser n'ouvre rien et le bourg reste en place")
 	for slot in [1, 2, 0]:
-		scene = game._parcel_view._scene
 		_tap(scene, _site_point(scene, slot))
-		if slot != 2:
-			check(scene._inspected_slot == slot and scene._outline.visible, "sélection par la scène %d" % slot)
-			check(game._parcel_view._footer.visible, "actions de la fiche visibles")
+		check(view._plot_sheet.visible, "actions de la fiche visibles")
 		await process_frame
 		await process_frame
 		check(game._activity_slot == slot, "ouverture du bon site %d" % slot)
-		check(game._parcel_view.section == ("build" if slot == 2 else "building_card"), "panneau du site %d" % slot)
-		if game._parcel_view.mobile_landscape():
-			game._go_back()
-			await process_frame
-			check(not game._parcel_view._sheet_open, "volet fermé avant de toucher le terrain")
-	scene = game._parcel_view._scene
+		check(view.section == ("build" if slot == 2 else "building_card"), "fiche du site %d" % slot)
+		game._go_back()
+		await process_frame
+		check(view == game._parcel_view and view.section == "" and not view._plot_sheet.visible, "Échap ferme la fiche avant de quitter la parcelle")
 	check(scene._sites[0].active and scene._sites[1].active, "animations simultanées")
 	_tap(scene, _site_point(scene, 0))
 	var args := OS.get_cmdline_user_args()
@@ -146,10 +133,14 @@ func _run() -> void:
 		await create_timer(3.0).timeout
 		RenderingServer.force_draw()
 		check(root.get_texture().get_image().save_png(args[i+1]) == OK, "capture")
+	view.set_section("")
+	view._town._back.pressed.emit()
+	await create_timer(0.8).timeout   # fondu vers le continent
+	check(game._parcel_view == null and game._map.visible and game._map.continent == "Amérique du Sud", "retour au continent")
+	game._open_parcel_view(570)
 	game._on_nav_pressed("p:back")
-	await create_timer(0.2).timeout
-	check(game._parcel_view == null and game._selected_parcel == 570, "retour carte")
-	game._hud.hide_card()
+	await create_timer(0.8).timeout
+	check(game._parcel_view == null and game._globe.visible and game._map.continent == "", "Monde ramène au globe")
 	await process_frame   # la languette du tchat n'est visible que sur la carte seule : elle suit la fiche à la image suivante
 	await process_frame
 	var chat: ChatDock = game._chat

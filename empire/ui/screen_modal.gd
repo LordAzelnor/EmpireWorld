@@ -136,21 +136,18 @@ static func rule() -> ColorRect:
 ## Bouton de la maquette : « primary » (or plein, texte sombre) ou « secondary » (contour discret).
 static func style_button(b: Button, role: String, px: float = 17.0) -> void:
 	var primary := role == "primary"
-	var fill := GOLD if primary else BODY
-	var edge := GOLD_EDGE if primary else LINE
-	var ink := INK if primary else SOFT
-	var normal := box(fill, edge, 8.0, 18.0, 0.0)
-	var hover := box(fill.lightened(0.06), edge, 8.0, 18.0, 0.0)
-	var down := box(fill.darkened(0.08), edge, 8.0, 18.0, 0.0)
-	var off := box(RAISED if not primary else GOLD.darkened(0.45), edge, 8.0, 18.0, 0.0)
-	b.add_theme_stylebox_override("normal", normal)
-	b.add_theme_stylebox_override("hover", hover)
-	b.add_theme_stylebox_override("pressed", down)
-	b.add_theme_stylebox_override("focus", hover)
-	b.add_theme_stylebox_override("disabled", off)
+	var ink := INK if primary else TEXT
+	for state: String in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+		var face := UiTheme.button_face("locked" if state == "disabled" else "primary" if primary else "secondary", state, maxf(r(100) / 100.0, 1.0))
+		face.content_margin_left = r(18)
+		face.content_margin_right = r(18)
+		face.content_margin_top = 0
+		face.content_margin_bottom = 0
+		b.add_theme_stylebox_override(state, face)
+	b.add_theme_stylebox_override("focus", UiTheme.focus_face(maxf(r(100) / 100.0, 1.0)))
 	for c: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		b.add_theme_color_override(c, ink)
-	b.add_theme_color_override("font_disabled_color", Color(ink.r, ink.g, ink.b, 0.55))
+	b.add_theme_color_override("font_disabled_color", Color("#94a3b8"))
 	b.add_theme_font_override("font", POPPINS_MEDIUM)
 	b.add_theme_font_size_override("font_size", fs(px))
 	b.alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -172,11 +169,14 @@ func _init() -> void:
 	dim.color = ModalBackdrop.SCRIM_COLOR
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dim.add_to_group(&"modal_scrims")
 	add_child(dim)
 	_panel = PanelContainer.new()
 	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	_panel.clip_contents = true
-	_panel.add_theme_stylebox_override("panel", box(BODY, GOLD_EDGE, 14.0))
+	var frame := UiTheme.window_frame(maxf(r(100) / 100.0, 1.0))
+	frame.set_content_margin_all(hair())
+	_panel.add_theme_stylebox_override("panel", frame)
 	add_child(_panel)
 	var root := VBoxContainer.new()
 	root.add_theme_constant_override("separation", 0)
@@ -258,6 +258,8 @@ func _build_header() -> PanelContainer:
 	var bar := PanelContainer.new()
 	var flat := StyleBoxFlat.new()
 	flat.bg_color = BAR
+	flat.corner_radius_top_left = r(9)
+	flat.corner_radius_top_right = r(9)
 	flat.content_margin_left = r(18)
 	flat.content_margin_right = r(17)
 	flat.content_margin_top = r(10)
@@ -269,13 +271,13 @@ func _build_header() -> PanelContainer:
 	bar.add_child(row)
 	# bâtiment : pastille d'icône, titre, niveau, sous-titre
 	var tile := PanelContainer.new()
-	tile.add_theme_stylebox_override("panel", box(RAISED, Color(0, 0, 0, 0), 8.0))
+	tile.add_theme_stylebox_override("panel", box(Color("#303e4e"), Color("#89764f"), 6.0, 5.0, 5.0))
 	tile.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(tile)
 	_icon = TextureRect.new()
 	_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	_icon.custom_minimum_size = Vector2.ONE * r(44)
+	_icon.custom_minimum_size = Vector2.ONE * r(30)
 	_icon.modulate = GOLD
 	tile.add_child(_icon)
 	var left := VBoxContainer.new()
@@ -286,7 +288,7 @@ func _build_header() -> PanelContainer:
 	var line := HBoxContainer.new()
 	line.add_theme_constant_override("separation", r(10))
 	left.add_child(line)
-	_title = text("", 24 if UiTheme.phone_layout() else UiTheme.PC.title / .8, GOLD, "serif")
+	_title = text("", 24 if UiTheme.phone_layout() else UiTheme.PC.title / .8, TEXT, "serif")
 	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	line.add_child(_title)
@@ -318,22 +320,8 @@ func _build_header() -> PanelContainer:
 	right.add_child(_pill(DUCAT, _cash))
 	_tokens = text("", 15, TEXT, "semi")
 	right.add_child(_pill(TOKEN, _tokens))
-	close_button = Button.new()
-	close_button.icon = UiIcon.atlas_texture(UiIcon.Kind.CLOSE)
-	close_button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	close_button.expand_icon = false
-	close_button.add_theme_constant_override("icon_max_width", r(18))
-	close_button.add_theme_color_override("icon_normal_color", SOFT)
-	close_button.add_theme_color_override("icon_hover_color", TEXT)
-	close_button.add_theme_color_override("icon_pressed_color", GOLD)
-	close_button.custom_minimum_size = Vector2.ONE * rc(44)
-	var face := box(BODY, LINE, 10.0)
-	for state: String in ["normal", "hover", "focus"]:
-		close_button.add_theme_stylebox_override(state, face)
-	close_button.add_theme_stylebox_override("pressed", box(CARD, GOLD_EDGE, 10.0))
-	close_button.accessibility_name = "Fermer"
+	close_button = UiTheme.close_button(closed.emit, float(UiTheme.sp(1)) if UiTheme.phone_layout() else 1.0, rc(44) / float(UiTheme.sp(1)) if UiTheme.phone_layout() else 45.0)
 	close_button.set_meta("tut", "modal_close")
-	close_button.pressed.connect(func() -> void: closed.emit())
 	right.add_child(close_button)
 	return bar
 

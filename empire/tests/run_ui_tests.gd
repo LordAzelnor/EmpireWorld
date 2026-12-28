@@ -23,45 +23,22 @@ func _click(pos: Vector2, button: MouseButton = MOUSE_BUTTON_LEFT) -> void:
 		root.push_input(ev)
 
 
-func _pinch(map: WorldMapView, center: Vector2, start: float, finish: float) -> void:
-	for stage in 3:
-		for finger in 2:
-			var direction: Vector2 = Vector2.LEFT if finger == 0 else Vector2.RIGHT
-			if stage == 1:
-				var drag := InputEventScreenDrag.new()
-				drag.index = finger
-				drag.position = center + direction * finish
-				map._gui_input(drag)
-			else:
-				var touch := InputEventScreenTouch.new()
-				touch.index = finger
-				touch.pressed = stage == 0
-				touch.position = center + direction * (start if touch.pressed else finish)
-				map._gui_input(touch)
-
-
-func _map_zoom(scene: Node, tag: String) -> void:
+## La carte du continent est à échelle fixe (EW-068) : le filtre s’y exerce sans zoom ni région.
+func _map_filter(scene: Node, tag: String) -> void:
 	var map: WorldMapView = scene.get("_map")
-	var region: Dictionary
-	for r: Dictionary in map._index.regions:
-		if r["id"] == "russie_ouest":
-			region = r
-			break
-	var world := Vector2(region["cx"], region["cy"])
-	var anchor: Vector2 = map._world_to_screen(world)
-	var window_pos: Vector2 = root.get_final_transform() * (map.get_global_transform_with_canvas() * anchor)
-	for step in 32:
-		_click(window_pos, MOUSE_BUTTON_WHEEL_UP)
-		if map._open_region >= 0:
-			break
-	check(scene.get("_open_region_index") == region["index"], tag + "molette : les parcelles de Russie occidentale apparaissent")
+	map.show_continent("Europe")
 	var pf: ParcelFilter = scene.get("_hud").call("parcel_filter")
-	check(pf.visible and pf._continent_row.visible, tag + "filtre de parcelles : en vue région, sous le sélecteur")
-	var pidx: int = (map._index.by_region[region["index"]] as PackedInt32Array)[0]
-	var ppid: int = int(map._index.parcels[pidx]["id"])
-	map._selected = -1
-	map.set_status({ppid: "buyable"})
-	check(not map._is_hidden(pidx), tag + "filtre : tout est affiché par défaut")
+	check(pf.visible and pf._continent_row.visible, tag + "filtre de parcelles : sur le continent, sous le sélecteur")
+	var scale := map._scale()
+	var window_pos: Vector2 = root.get_final_transform() * (map.get_global_transform_with_canvas() * (map.size * 0.5))
+	_click(window_pos, MOUSE_BUTTON_WHEEL_UP)
+	check(map._scale() == scale, tag + "la molette garde l’échelle de la carte")
+	var pidx := -1
+	for i in map._frame.members:
+		if map._states.get(int(map._index.parcels[i]["id"]), "") == "buyable":
+			pidx = i
+			break
+	check(pidx >= 0 and not map._is_hidden(pidx), tag + "filtre : tout est affiché par défaut")
 	pf._toggle("state", "buyable")
 	check(map._is_hidden(pidx) and pf.hidden()["state"].has("buyable") and not pf.hidden()["state"].has("owned"), tag + "filtre : masquer « Achetable » cache ces parcelles")
 	map._selected = pidx
@@ -72,45 +49,18 @@ func _map_zoom(scene: Node, tag: String) -> void:
 	var prar: String = str(map._index.parcels[pidx]["rarity"])
 	var pfam: String = str(map._index.parcels[pidx]["family"])
 	var pfam2: String = str(map._index.parcels[pidx].get("family2", ""))
-	var ridx: int = int(region["index"])
-	var count0: int = int((scene.get("_world")["regions"][ridx] as Dictionary)["available_count"])
 	pf._toggle("rarity", prar)
 	check(map._is_hidden(pidx) and pf.hidden()["rarity"].has(prar), tag + "filtre : masquer une rareté cache ses parcelles")
-	check(int((scene.get("_world")["regions"][ridx] as Dictionary)["available_count"]) < count0, tag + "filtre : le nombre de parcelles disponibles de la région diminue")
 	pf.show_all()
 	pf._toggle("family", pfam)
 	check(map._is_hidden(pidx) == (pfam2 == ""), tag + "filtre : masquer un type cache ses parcelles (sauf si leur second type reste affiché)")
 	pf.show_all()
 	check(pf.hidden_count() == 0 and not map._is_hidden(pidx), tag + "filtre : rareté et type rétablis")
-	check(int((scene.get("_world")["regions"][ridx] as Dictionary)["available_count"]) == count0, tag + "filtre : le nombre de parcelles disponibles revient à sa valeur")
 	pf.toggle()
 	check(pf.is_open(), tag + "filtre : la liste se déroule")
 	check(scene.call("_go_back") and not pf.is_open(), tag + "filtre : Retour referme la liste d'abord")
-	map.set_status({})
-	_click(window_pos, MOUSE_BUTTON_WHEEL_DOWN)
-	check(map._open_region == region["index"], tag + "un cran inverse garde les parcelles")
-	for step in 32:
-		_click(window_pos, MOUSE_BUTTON_WHEEL_DOWN)
-		if map._open_region < 0:
-			break
-	check(scene.get("_open_region_index") == -1 and not map._anim, tag + "dézoom : retour aux bulles sans recentrage")
-	var anchored := world - (anchor - map.size / 2.0) / map._zoom
-	check(map._camera.distance_to(map._bounded_camera(anchored, map._zoom)) < 0.01, tag + "la molette conserve le point visé dans les limites de la carte")
-	map.fit_to_world()
-	check(pf.visible and not pf._continent_row.visible, tag + "filtre de parcelles : aussi présent sur la carte du monde (sous la barre du haut)")
-	world = Vector2(39.375, -58.375)
-	anchor = map._world_to_screen(world)
-	check(map._bubble_at(anchor) < 0, tag + "le pincement vise du terrain hors des bulles")
-	_pinch(map, anchor, 8.0, 96.0)
-	check(map._open_region == region["index"], tag + "le pincement ouvre la région du terrain visé")
-	_pinch(map, anchor, 96.0, 8.0)
-	check(map._open_region == -1 and not map._anim, tag + "le pincement inverse revient au monde")
-	check(map._screen_to_world(anchor).distance_to(world) < 0.01, tag + "le milieu des doigts reste ancré")
-	map.fit_to_world()
-	anchor = map._world_to_screen(Vector2(-35, -34))
-	map.zoom_by(15.0, anchor)
-	check(map._open_region == -1, tag + "zoomer en plein Atlantique garde la vue monde")
-	map.fit_to_world()
+	map.go_home()
+	check(pf.visible and not pf._continent_row.visible, tag + "filtre de parcelles : aussi présent sur le globe (sous la barre du haut)")
 
 
 func _find_action(n: Node, tag: String) -> Button:
@@ -465,17 +415,15 @@ func _run(size: Vector2i) -> void:
 	var filter: ParcelFilter = hud.call("parcel_filter")
 	check(filter.hidden().state.has("auction") and not filter.hidden().state.has("buyable"), tag+"filtre Achetables")
 	var player: GameState = scene.call("_state")
-	var starting_balance := player.cash()
-	player.society.cash = 0
-	scene.call("_update_region_counts",player)
-	check(filter._button.accessibility_name.contains("Effacer"), tag+"aucune parcelle finançable")
+	filter.set_hidden({"state": ["owned", "auction", "locked"], "rarity": filter._rows.keys().filter(func(key: String) -> bool: return key.begins_with("rarity:")).map(func(key: String) -> String: return key.get_slice(":", 1))})
+	scene.call("_update_counts",player)
+	check(filter._button.accessibility_name.contains("Effacer"), tag+"aucune parcelle pour ce filtre")
 	await _press(filter._button)
 	check(filter.hidden_count() == 0, tag+"la recherche vide peut être effacée")
-	player.society.cash = starting_balance
 	filter.only_buyable()
 	var map_view: WorldMapView = scene.get("_map")
-	map_view.open_region(0,false)
-	check(filter.hidden().state.has("locked"),tag+"filtre conservé en région")
+	map_view.show_continent("Europe")
+	check(filter.hidden().state.has("locked"),tag+"filtre conservé sur un continent")
 	map_view.go_home()
 	check(filter.hidden().state.has("owned"),tag+"filtre conservé au retour")
 	filter.show_all()
@@ -522,11 +470,11 @@ func _run(size: Vector2i) -> void:
 	chat._tab.pressed.emit()
 	check(chat._open and not chat._global._edit.editable, tag + "tchat solo explicite")
 	await create_timer(0.22).timeout
-	var world_map: WorldMapView = scene.get("_map")
-	var zoom_before := world_map._zoom
+	var globe: GlobeView = scene.get("_globe")
+	var distance := globe._distance
 	var panel_point := chat._drawer.get_global_rect().get_center()
 	_click(root.get_final_transform() * panel_point, MOUSE_BUTTON_WHEEL_UP)
-	check(world_map._zoom == zoom_before, tag + "la molette sur le tchat laisse la carte immobile")
+	check(globe._distance == distance, tag + "la molette sur le tchat laisse le globe immobile")
 	scene.call("_go_back")
 	check(not chat._open, tag + "retour referme le tiroir")
 	# Tiroir à deux onglets (Général / Privé) ; un appui hors du tiroir le ferme sans traverser vers la carte.
@@ -538,17 +486,16 @@ func _run(size: Vector2i) -> void:
 	check(" ".join(_texts(chat._private_holder)).contains("La messagerie nécessite le mode en ligne."), tag + "tchat : liste privée en solo")
 	chat._tab_general.pressed.emit()
 	check(chat._page == "general", tag + "tchat : retour à l'onglet Général")
-	var zoom_outside := world_map._zoom
 	_click(root.get_final_transform() * Vector2(chat.size.x * 0.96, chat.size.y * 0.5))
 	check(not chat._open, tag + "clic hors du tchat : le tiroir se ferme")
-	check(world_map._zoom == zoom_outside, tag + "le clic de fermeture ne traverse pas vers la carte")
+	check(globe.visible and not globe._busy, tag + "le clic de fermeture ne traverse pas vers le globe")
 	chat.open_inbox()
 	check(chat._open and chat._page == "private", tag + "la messagerie s'ouvre sur l'onglet Privé")
 	scene.call("_go_back")
 	check(not chat._open, tag + "retour referme le tiroir (privé)")
 	_mention_completion(scene, tag)
 	await _outside_modal(scene, chat, tag)
-	_map_zoom(scene, tag)
+	_map_filter(scene, tag)
 	if OS.get_environment("UI_DEBUG") != "":
 		print("SIZE root=", root.size, " ds=", DisplayServer.window_get_size(), " pv_margin_h=", (scene.get_viewport().get_visible_rect()))
 	# --- parcelle achetable
@@ -566,9 +513,6 @@ func _run(size: Vector2i) -> void:
 		await process_frame   # laisse finir l'animation d'ouverture avant de mesurer
 	var rect: Rect2 = acquire.get_global_rect()
 	check(rect.size.y * (1.0 if size.x > 1100 else float(size.y) / 1080.0) >= 43.0, tag + "cible >= 44 unités à l'écran (%s)" % str(rect.size))
-	var help: Control = hud.call("help_slot")
-	if help != null and help.get_child_count() > 0:
-		check(not help.get_global_rect().intersects(rect), tag + "l'aide ne recouvre pas Acquérir")
 	var card: Control = hud.get("_card")
 	check(card.get_global_rect().encloses(rect), tag + "Acquérir dans la fiche")
 	# le centre du bouton reçoit bien le clic (aucun contrôle décoratif ne l'intercepte)
@@ -604,7 +548,7 @@ func _run(size: Vector2i) -> void:
 		await process_frame
 		var lock: Button = _find_action(hud, "locked")
 		check(lock != null and lock.disabled, tag + "état verrouillé : achat désactivé")
-		check(lock != null and (lock.tooltip_text.contains("iveau") or lock.tooltip_text.contains("onds") or lock.tooltip_text.contains("lafond")), tag + "cause lisible : " + (lock.tooltip_text if lock != null else ""))
+		check(lock != null and lock.text == "Niveau %d requis" % int(scene.call("_required_level", parcels[locked_pid])), tag + "cause lisible : " + (lock.text if lock != null else ""))
 	# --- production, stock et ventes, flux : vrais clics, sans jamais court-circuiter l'autorité
 	auth.submit(GameCommand.make("BuildBuilding", {"parcel_id": pid, "building_id": "field_wheat"}))
 	var bld: Dictionary = scene.call("_state").building_on(pid)
@@ -784,10 +728,7 @@ func _run(size: Vector2i) -> void:
 		check(str(pv.get("_view")) == "prod", tag + "l'étape Ligne ouvre la production")
 		scene.call("_go_back")
 		await process_frame
-		if UiTheme.compact_mode():
-			check(not pv.get("_sheet_open"), tag + "retour Android ferme le volet de gestion")
-		else:
-			check(str(pv.get("_view")) == "flow", tag + "Échap : retour au flux avant de quitter la parcelle")
+		check(str(pv.get("_view")) == "flow", tag + "Échap ou retour Android : retour au flux avant de quitter la parcelle")
 		check(scene.get("_parcel_view") != null, tag + "la parcelle reste ouverte")
 		# --- disponibilité des canaux d'après le catalogue et les bâtiments possédés
 		var rs2: Ruleset = root.get_node("DataRegistry").ruleset
@@ -1035,6 +976,7 @@ func _run_tutorial(size: Vector2i) -> void:
 	var parcels: Dictionary = scene.get("_parcels_by_id")
 	scene.call("_on_parcel_selected", parcels[5])
 	await _frames(14)
+	await create_timer(TutorialGuide.RESOLVE_EVERY * 2.0).timeout   # la fiche prend sa hauteur, puis le guide y trouve le bouton
 	check(int(_gs().get_value("tutorial_step")) == 3, tag + "sélectionner une parcelle avance à « Ton entreprise »")
 	check(guide.target_name() == "action_acquire" and guide.is_locked_now(), tag + "cible = bouton Acquérir, verrouillé (%s)" % guide.target_name())
 	var cash0: int = int(scene.call("_state").cash())

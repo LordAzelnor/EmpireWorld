@@ -37,7 +37,7 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_bar = PanelContainer.new()
 	_bar.name = "Bar"
-	_bar.add_theme_stylebox_override("panel", UiTheme.a_box(UiTheme.A_PANEL, UiTheme.A_FOCUS, 0, 4, UiTheme.sp(6)))
+	_bar.add_theme_stylebox_override("panel", UiTheme.a_box(Color("#1c2836"), UiTheme.A_BORDER, 0, UiTheme.sp(6) if _compact() else 8, UiTheme.sp(6)))
 	_bar.mouse_filter = Control.MOUSE_FILTER_PASS
 	add_child(_bar)
 	_glass = _Glass.new()
@@ -54,6 +54,7 @@ func _ready() -> void:
 	_edit.name = "Field"
 	_edit.placeholder_text = "Rechercher"
 	_edit.clear_button_enabled = true
+	_edit.add_theme_icon_override("clear", UiTheme.scaled_icon("x", UiTheme.fs(20, 16)))
 	_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_edit.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_edit.virtual_keyboard_enabled = true
@@ -61,7 +62,7 @@ func _ready() -> void:
 	_edit.add_theme_color_override("font_color", UiTheme.A_TEXT)
 	_edit.add_theme_color_override("font_placeholder_color", UiTheme.A_SOFT)
 	_edit.add_theme_color_override("caret_color", UiTheme.A_ACTION)
-	_edit.add_theme_font_override("font", UiTheme.bold_font())
+	_edit.add_theme_font_override("font", ScreenModal.POPPINS_MEDIUM)
 	_edit.text_changed.connect(_on_text_changed)
 	_edit.focus_entered.connect(_on_focus_in)
 	_edit.focus_exited.connect(_on_focus_out)
@@ -106,7 +107,7 @@ func _apply_layout() -> void:
 	if _bar == null:
 		return
 	_bar.visible = not _compact() or _active or _modal != null
-	_edit.add_theme_font_size_override("font_size", UiTheme.fs(22, 14))
+	_edit.add_theme_font_size_override("font_size", UiTheme.fs(20, 14))
 	var width: float = UiTheme.sp(UiTheme.window_size().x * 0.9) if _compact() else (anchor.size.x if is_instance_valid(anchor) else 335.0)
 	_bar.custom_minimum_size = Vector2(width, _bar_h())
 	_bar.size = _bar.custom_minimum_size
@@ -280,9 +281,9 @@ func _render_drop() -> void:
 	_rows.clear()
 	_hi = -1
 	var comp: bool = _compact()
-	_drop.add_theme_stylebox_override("panel", UiTheme.a_box(UiTheme.A_PANEL, UiTheme.A_BORDER, 0, 4, UiTheme.sp(8) if comp else 12))
+	_drop.add_theme_stylebox_override("panel", _drop_face(UiTheme.sp(8) if comp else 12))
 	_drop_box.add_theme_constant_override("separation", UiTheme.sp(3) if comp else 6)
-	var fsz: int = UiTheme.fs(21, 13)
+	var fsz: int = UiTheme.fs(19, 13)
 	match _state:
 		"idle":
 			_note("Cherche une parcelle, un joueur, un produit en cours de production ou en entrepôt.", fsz)
@@ -297,6 +298,12 @@ func _render_drop() -> void:
 	_drop.visible = _active and (_edit.has_focus() or _modal == null)
 	_layout_drop()
 	call_deferred("_layout_drop")
+
+
+func _drop_face(pad: int) -> StyleBoxFlat:
+	var face := UiTheme.window_frame(UiTheme.fs(10, 6) / 10.0)
+	face.set_content_margin_all(pad)
+	return face
 
 
 func _note(text: String, fsz: int) -> void:
@@ -316,7 +323,10 @@ func _build_groups(fsz: int) -> void:
 		head.name = "Group_" + gid
 		head.focus_mode = Control.FOCUS_NONE   # le champ garde le focus : on tape et on navigue aux flèches
 		head.text = "%s · %d" % [str((g as Array)[1]), count]
-		UiTheme.atlas_button(head, "primary" if count > 0 else "locked", UiTheme.tap(), fsz)
+		UiTheme.atlas_button(head, "secondary", UiTheme.tap(), fsz)
+		head.add_theme_color_override("font_color", UiTheme.GOLD)
+		head.add_theme_color_override("font_hover_color", UiTheme.GOLD)
+		head.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		head.focus_mode = Control.FOCUS_NONE
 		head.disabled = count == 0
 		head.pressed.connect(func() -> void: open_modal(gid))

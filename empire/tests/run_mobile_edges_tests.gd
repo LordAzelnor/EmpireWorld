@@ -53,15 +53,13 @@ func fit(label: String, system: Rect2, holes: Array, plot: bool) -> Rect2:
 		check(absf(game._hud._top_bar.get_global_rect().get_center().x - full.get_center().x) < 2, label + " · profil sans retrait latéral")
 		check(absf(game._hud._nav_row.get_global_rect().get_center().x - full.get_center().x) < 2, label + " · navigation centrée")
 	if plot:
-		var mobile = game._parcel_view._mobile
-		check(not mobile._number.get_global_rect().intersects(mobile._services.get_global_rect()), label + " · numéro dégagé")
-		check(not mobile._activities.get_global_rect().intersects(mobile._services.get_global_rect()), label + " · services dégagés")
-		check(absf(mobile.global_position.x) < 1 and absf(mobile.size.x - full.size.x) < 1, label + " · papier bord à bord")
-		check(not mobile._details.get_global_rect().intersects(mobile._land_level.get_global_rect()), label + " · accès au niveau")
-		for b: Button in mobile.find_children("*","Button",true,false):
+		var view: ParcelView = game._parcel_view
+		check(absf(view._decor.get_global_rect().position.x) < 1 and absf(view._decor.size.x - full.size.x) < 1, label + " · décor bord à bord")
+		for b: Button in view._town.find_children("*","Button",true,false):
 			if b.is_visible_in_tree():
-				check(not tab.intersects(b.get_global_rect()), label + " · tchat dégagé de " + b.text)
-				check(protected(b.get_global_rect(), safe, holes), label + " · bouton " + b.text)
+				var name_text := b.accessibility_name + b.text
+				check(not tab.intersects(b.get_global_rect()), label + " · tchat dégagé de " + name_text)
+				check(protected(b.get_global_rect(), safe, holes), label + " · bouton " + name_text)
 	if label == "Sans-decoupe":
 		check(hud.get_global_rect().is_equal_approx(full), "aucune marge fictive")
 	if label in ["Poincon-gauche", "Ile-droite", "Sans-decoupe", "Ile-gauche"]:
@@ -146,8 +144,8 @@ func run() -> void:
 	await snap("Tchat")
 	game._chat.close_top()
 	await create_timer(0.28).timeout
-	await press(game._parcel_view._mobile._details)
-	check(not game._chat._tab.is_visible_in_tree(), "tchat masqué dans Détails")
+	await press(game._parcel_view._town._title)
+	check(game._parcel_view.section == "details" and not game._chat._tab.is_visible_in_tree(), "tchat masqué derrière la fiche du terrain")
 	UiTheme._preview_safe = Rect2()
 	UiTheme._preview_holes = []
 	print("EW-055 ", root.size, " · ", errors, " échec(s)")

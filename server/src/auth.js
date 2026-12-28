@@ -84,17 +84,7 @@ export class Auth {
     const row = a.rows[0];
     const ok = row ? await verifyPassword(password, row.password_hash) : (await verifyPassword(password, `scrypt$${N}$${R}$${P}$AAAAAAAAAAAAAAAAAAAAAA==$${Buffer.alloc(64).toString('base64')}`), false);
     if (!ok) throw new HttpError(401, 'bad_credentials', 'pseudo ou mot de passe incorrect');
-    const h = await this.pool.query('SELECT id FROM holdings WHERE world_id=$1 AND account_id=$2', [this.world.worldId, row.id]);
-    let holdingId = h.rows[0]?.id;
-    if (!holdingId) {
-      const inserted=await this.pool.query('INSERT INTO holdings (world_id, account_id) VALUES ($1,$2) ON CONFLICT(world_id,account_id) DO NOTHING RETURNING id',[this.world.worldId,row.id]);
-      if(inserted.rowCount) {
-        holdingId=inserted.rows[0].id;
-        await this.world.ensureHolding(holdingId);
-      } else {
-        holdingId=(await this.pool.query('SELECT id FROM holdings WHERE world_id=$1 AND account_id=$2',[this.world.worldId,row.id])).rows[0].id;
-      }
-    }
+    const holdingId = await this.enterWorld(row.id);
     const token = await tx(this.pool, async c=>{
       const current = await c.query('SELECT password_hash FROM accounts WHERE id=$1 FOR UPDATE',[row.id]);
       if(current.rows[0].password_hash!==row.password_hash) throw new HttpError(401,'bad_credentials','Reconnecte-toi.');
@@ -102,6 +92,24 @@ export class Auth {
       return this.createSession(c,row.id);
     });
     return { token, username: row.username, holding_id: holdingId, account:await accountView(this,{accountId:row.id}) };
+  }
+
+  /** Société de ce compte dans ce monde ; créée à sa première entrée. */
+  async enterWorld(accountId) {
+    const find = async () => (await this.pool.query('SELECT id FROM holdings WHERE world_id=$1 AND account_id=$2', [this.world.worldId, accountId])).rows[0]?.id;
+    const known = await find();
+    if (known) return known;
+    const inserted = await this.pool.query('INSERT INTO holdings (world_id, account_id) VALUES ($1,$2) ON CONFLICT(world_id,account_id) DO NOTHING RETURNING id', [this.world.worldId, accountId]);
+    if (!inserted.rowCount) return find();
+    await this.world.ensureHolding(inserted.rows[0].id);
+    return inserted.rows[0].id;
+  }
+
+  /** Compte d'une session valide, même s'il n'a pas encore de société dans ce monde. */
+  async sessionAccount(token) {
+    if (typeof token !== 'string' || token.length < 20 || token.length > 100) return null;
+    const r = await this.pool.query('SELECT account_id FROM sessions WHERE token_hash=$1 AND revoked_at IS NULL AND expires_at > now()', [sha256(token)]);
+    return r.rows[0]?.account_id ?? null;
   }
 
   /** Société et compte identifiés par la SESSION : jamais par ce que le client déclare. */

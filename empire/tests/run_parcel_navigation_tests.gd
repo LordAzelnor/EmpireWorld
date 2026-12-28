@@ -80,7 +80,7 @@ func run() -> void:
 	check(game._parcel_view_id == plot_a and game._activity_slot == 1, "verger de la première parcelle")
 	var view: ParcelView = game._parcel_view
 	await press(game._hud._nav_buttons["p:stats"])
-	check(view.section == "stats" and view._actions.visible and not is_instance_valid(game._panel), "Entreprise ouvre le volet local")
+	check(view.section == "stats" and view._plot_sheet.visible and not is_instance_valid(game._panel), "Entreprise ouvre la fiche locale")
 	var here := stats("Cette parcelle")
 	check(here.get("Bâtiments d’activité") == "2 / 2" and here.get("Employés affectés") == "1" and here.get("Cycles terminés") == "12", "totaux locaux sur deux bâtiments")
 	var capacity_a := GameState.Land.capacity(rs, 6, 3) - rs.warehouse_capacity(0)

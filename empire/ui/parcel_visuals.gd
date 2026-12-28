@@ -60,14 +60,22 @@ static func texture(relative: String) -> Texture2D:
 	return tex
 
 
+## Chemin de l'image d'un bâtiment, "" s'il est inconnu. Seule la carte du continent la charge elle-même.
+static func picture_path(kind: String, level: int) -> String:
+	prepare()
+	var record: Dictionary = _levels.get(kind, {}).get(level, {})
+	return ROOT + str(record.texture) if record.has("texture") else ""
+
+
 static func terrain(biome: String) -> Dictionary:
 	prepare()
 	var climate: Dictionary = _climates.get(BIOMES.get(biome, biome), {})
 	if not climate.is_empty() and slots.size() == 6 and order.size() == 6:
 		var soil := texture(climate.texture)
 		var roads := texture(climate.roads)
-		if soil != null and roads != null:
-			return {"soil":soil, "roads":roads}
+		var silhouette := texture("silhouettes/%s.png" % climate.key)
+		if soil != null and roads != null and silhouette != null:
+			return {"soil":soil, "roads":roads, "silhouette":silhouette}
 	missing("terrain/" + biome)
 	return {}
 

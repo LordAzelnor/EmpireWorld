@@ -170,6 +170,7 @@ func _build() -> void:
 	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	title.tooltip_text = str(info.name)
 	var cap := HBoxContainer.new()
+	cap.add_theme_constant_override("separation", M.r(10))
 	cap.add_child(ProductPortrait.make(info.id, M.r(42)))
 	cap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(cap)

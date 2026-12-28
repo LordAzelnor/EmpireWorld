@@ -35,11 +35,11 @@ static func open(parent: Node, remote: RemoteAuthority, holding: int, title: Str
 	if not is_instance_valid(remote) or remote.holding_id==holding:
 		return
 	var dialog := _dialog(parent, "Signaler un message" if message>0 else "Signaler un joueur", title)
-	var note := ScreenModal.text("Seul le message choisi sera joint à votre signalement." if message>0 else "Votre signalement sera transmis à l’équipe de modération.",16)
+	var note := ScreenModal.text("Seul le message choisi sera joint à ton signalement." if message>0 else "Ton signalement sera transmis à l’équipe de modération.",16)
 	note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	dialog.body.add_child(note)
 	var reason := TextEdit.new()
-	reason.placeholder_text="Décrivez le problème…"
+	reason.placeholder_text="Décris le problème…"
 	reason.wrap_mode=TextEdit.LINE_WRAPPING_BOUNDARY
 	reason.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	reason.add_theme_font_size_override("font_size",ScreenModal.fs(17))

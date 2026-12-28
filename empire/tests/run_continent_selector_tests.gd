@@ -22,30 +22,21 @@ func check_header(title: String, counts: String) -> void:
 
 
 func select_destination_parcel() -> void:
-	var visible_area := Rect2(map.size * Vector2(0.23, 0.53), map.size * Vector2(0.41, 0.22))
-	for i: int in map.continents.members[map.continent]:
-		var plot: Dictionary = map._index.parcels[i]
-		var point := screen_for(Vector2(plot.x, plot.y))
-		if visible_area.has_point(point) and map._parcel_at_screen(map._world_to_screen(Vector2(plot.x, plot.y))) == i:
-			await tap(point)
-			check(game._selected_parcel == int(plot.id), "parcelle sélectionnable sur le continent d’arrivée")
+	var visible_area := Rect2(map.size * Vector2(0.23, 0.5), map.size * Vector2(0.5, 0.25))
+	for entry: Array in map._shown:
+		var at := map._world_to_screen(map._points[entry[0]])
+		if visible_area.has_point(at) and map._parcel_at_screen(at) == entry[0]:
+			await tap(map.get_global_transform_with_canvas() * at)
+			check(game._selected_parcel == int(map._index.parcels[entry[0]].id), "parcelle sélectionnable sur le continent d’arrivée")
 			game._go_back()
 			return
 	check(false, "présence d’une parcelle visible sur le continent d’arrivée")
 
 
-func wheel(direction: MouseButton) -> void:
-	var event := InputEventMouseButton.new()
-	event.button_index = direction
-	event.pressed = true
-	event.position = map.size / 2.0
-	map._gui_input(event)
-
-
 func return_to_world() -> void:
 	map.go_home()
 	await rest()
-	check(not panel._continent_row.visible and not map.parcels_visible(), "retour Monde")
+	check(not panel._continent_row.visible and map.continent.is_empty(), "retour Monde")
 
 
 func run() -> void:
@@ -74,27 +65,9 @@ func run() -> void:
 		check(a.submit(GameCommand.make("AcquireParcel", {"parcel_id":pid, "rank":a.state.owned_count() + 1, "price_cents":quote.price})).accepted, "acquisition du terrain témoin")
 	game._refresh_all()
 	check(not strip.visible, "monde initial dégagé")
-	for i in 36:
-		wheel(MOUSE_BUTTON_WHEEL_UP)
-		if map.parcels_visible():
-			break
-	await settle()
-	check(map._open_region >= 0, "la molette atteint les parcelles")
+	await open_from_world()
 	check_header("Afrique", "3 parcelles · 1 entreprise")
-	await return_to_world()
-
-	# Le toucher d’une pastille en Afrique de l’Est ouvre la même échelle que la référence.
-	var region: Dictionary
-	for item: Dictionary in map._index.regions:
-		if item.id == "afrique_est":
-			region = item
-	var marker := screen_for(Vector2(region.cx, region.cy))
-	await tap(marker)
-	check(map._open_region == int(region.index), "pastille régionale depuis Monde")
-	check_header("Afrique", "3 parcelles · 1 entreprise")
-	await rest()
-	await snap("01-region")
-	var zoom_before := map._zoom
+	await snap("01-continent")
 	var selections_before := selections
 	await press(panel._button)
 	await settle()
@@ -111,7 +84,6 @@ func run() -> void:
 
 	await press(next)
 	await rest()
-	check(map.continent_parcels and map._zoom >= zoom_before - 0.01, "changement de continent à l’échelle des parcelles")
 	check_header("Amérique du Nord", "0 parcelle · 0 entreprise")
 	await snap("02-continent-suivant")
 	check(saved == panel.hidden() and selections_before == selections, "filtre conservé et aucun clic à travers la flèche")
@@ -124,6 +96,8 @@ func run() -> void:
 			await snap("03-europe")
 	check_header("Afrique", "3 parcelles · 1 entreprise")
 	await press(prev)
+	await rest()
+	check_header("Océanie", "0 parcelle · 0 entreprise")
 	await press(next)
 	await rest()
 	check_header("Afrique", "3 parcelles · 1 entreprise")
@@ -131,46 +105,8 @@ func run() -> void:
 		check(a.submit(GameCommand.make("CedeParcel", {"parcel_id":pid, "price_cents":a._rs.parcel_price_cents("H")})).accepted, "cession du terrain témoin")
 	game._refresh_all()
 	check_header("Afrique", "1 parcelle · 1 entreprise")
-	for i in 60:
-		wheel(MOUSE_BUTTON_WHEEL_DOWN)
-		if map.continent.is_empty():
-			break
-	check(not strip.visible and not map.parcels_visible() and panel.hidden() == saved, "dézoom vers Monde avec filtres conservés")
-	panel.show_all()
 	await return_to_world()
-
-	# Deux doigts sur la terre ouvrent les parcelles sans commande ni recherche directe.
-	var mid := screen_for(Vector2(region.cx, region.cy))
-	# Android doit livrer les déplacements même si le milieu des deux doigts reste fixe.
-	check(bool(ProjectSettings.get_setting("input_devices/pointing/android/disable_scroll_deadzone")), "pincement symétrique Android")
-	var spread := Vector2(26, 0)
-	await _finger(0, mid - spread, true)
-	await _finger(1, mid + spread, true)
-	for i in 12:
-		var wider := spread * 1.16
-		await _drag(0, mid - spread, mid - wider)
-		await _drag(1, mid + spread, mid + wider)
-		spread = wider
-		if map.parcels_visible():
-			break
-	await _finger(1, mid + spread, false)
-	await _finger(0, mid - spread, false)
-	check(map._open_region == int(region.index), "pincement depuis Monde")
-	check_header("Afrique", "1 parcelle · 1 entreprise")
-
-	# Chaque région ne contient que les parcelles d’un continent : la sélection suit le continent de la parcelle.
-	for pair: Array in [["Asie", "asie_centrale"], ["Europe", "russie_ouest"]]:
-		var name: String = pair[0]
-		var region_index := map._index.regions.find_custom(func(r: Dictionary) -> bool: return r.id == pair[1])
-		var ids: PackedInt32Array = map.continents.regions[name][region_index].members
-		map.focus_parcel(ids[0])
-		check(map.continent == name and not map.continents.regions.get("Asie" if name == "Europe" else "Europe", {}).has(region_index), "région d’un seul continent : parcelle en " + name)
-	# Une flèche reste une commande de navigation, même près du seuil d’entrée automatique.
-	map.focus_parcel(map._selected, map.ENTER_ZOOM + 1)
-	map._auto_latched = true
-	game._hud.hide_card()
-	await press(next)
-	await rest()
-	check(game._parcel_view == null and map.continent_parcels, "flèche au zoom maximal sans ouverture d’exploitation")
+	check(not strip.visible and panel.hidden() == saved, "retour Monde avec filtres conservés")
+	panel.show_all()
 	print("EW-011 ", root.size, " · ", errors, " échec(s)")
 	quit(0 if errors == 0 else 1)

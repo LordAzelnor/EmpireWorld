@@ -1,7 +1,7 @@
 extends SceneTree
 ## Capture d'écran de la scène principale (nécessite un rendu, pas --headless).
 ##   godot --path . --rendering-method gl_compatibility --script res://tools/screenshot.gd -- --out cap.png
-##        [--scale F] [--select PID] [--back] [--open N] [--focus N] [--zoom 3] [--click] [--reset] [--found Nom:famille] [--buy id,id] [--build id:bâtiment,…] [--advance heures] [--sell produit] [--panel] [--train] [--tuto welcome|N] [--energy] [--order pid:ligne:recette:qté[:remplace]] [--search texte [--search-modal groupe]]
+##        [--scale F] [--select PID] [--back] [--open Continent] [--focus PID] [--click] [--reset] [--found Nom:famille] [--buy id,id] [--build id:bâtiment,…] [--advance heures] [--sell produit] [--panel] [--train] [--tuto welcome|N] [--energy] [--order pid:ligne:recette:qté[:remplace]] [--search texte [--search-modal groupe]]
 
 func _initialize() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
@@ -299,7 +299,7 @@ func _initialize() -> void:
 			await process_frame
 	var hv: int = args.find("--hq-view")
 	if hv >= 0:
-		scene.get("_parcel_view").call("_on_spot", "hq:" + args[hv + 1])
+		scene.get("_parcel_view").call("_pick", "hq:" + args[hv + 1])
 		await process_frame
 		await process_frame
 	var sel: int = args.find("--select")
@@ -384,24 +384,12 @@ func _initialize() -> void:
 			await process_frame
 			await process_frame
 	var view: WorldMapView = _find_view(scene)
-	var z: int = args.find("--zoom")
-	if view != null and z >= 0:
-		for k in int(args[z + 1]):
-			view.zoom_by(1.5, view.size / 2.0)
-	var o: int = args.find("--open")
+	var o: int = args.find("--open")   # --open Europe : carte à plat de ce continent
 	if view != null and o >= 0:
-		view.open_region(int(args[o + 1]), false)
-	var f: int = args.find("--focus")   # --focus index[:zoom]
+		view.show_continent(args[o + 1])
+	var f: int = args.find("--focus")   # --focus numéro de parcelle
 	if view != null and f >= 0:
-		var fz: PackedStringArray = args[f + 1].split(":")
-		if fz.size() > 1:
-			view.focus_parcel(int(fz[0]), float(fz[1]))
-		else:
-			view.focus_parcel(int(fz[0]))
-	if view != null and args.has("--autozoom"):
-		view.zoom_by(3.0)
-		for k in 4:
-			await process_frame
+		view.focus_parcel_by_id(int(args[f + 1]))
 	if view != null and args.has("--click"):
 		view.get_viewport().push_input(_click(view.global_position + view.size / 2.0))
 		view.get_viewport().push_input(_click(view.global_position + view.size / 2.0, false))

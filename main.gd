@@ -22,7 +22,15 @@ var is_ready: bool = false
 
 var _world: Dictionary = {}
 var _parcels_by_id: Dictionary = {}
+var _plots_by_continent: Dictionary = {}   # nombre total de parcelles, pour les étiquettes du globe
 var _map: WorldMapView
+var _globe: GlobeView
+var _last_continent := ""
+var _veil: ColorRect   # fondu entre le globe, un continent et une parcelle
+var _veil_tween: Tween
+var _picker: ServerPicker
+var _worlds: Array = []   # mondes connus, voir ServerPicker
+static var _world_entered := false   # choix déjà proposé depuis le lancement
 var _chat: ChatDock
 var _hud: Hud
 var _loading: WorldLoadingScreen
@@ -31,8 +39,9 @@ var _graphics_jobs: Array[Callable] = []
 var _common_graphics_count := 0
 var _graphics_error := ""
 var _selected_parcel: int = -1
+var _bought_parcel := -1   # achat fait depuis la carte : sa fiche annonce la réussite
 var _founding: FoundingDialog = null
-var _open_region_index: int = -1
+const ParcelVisuals := preload("res://empire/ui/parcel_visuals.gd")
 const StockPanel := preload("res://empire/ui/stock_panel.gd")
 var _stocks: StockPanel
 var _panel: CompaniesPanel = null
@@ -123,21 +132,28 @@ func _close_loading() -> void:
 
 ## Le jeu est un monde en ligne persistant : adresse = --server, EMPIRE_SERVER, réglage server_url ou `empire/data/online.json`.
 ## Vide seulement pour `--solo` (développement) et pour les outils de test, qui coupent `Authority.online_default`.
+## Le serveur choisi sur cet appareil est retenu avec la session ; il ne vaut que pour la même adresse d'origine.
 func _online_url() -> String:
-	return Authority.online_url()
+	var home: String = Authority.online_url()
+	var saved := _read_session()
+	var picked := str(saved.get("server_url", ""))
+	return picked if home != "" and str(saved.get("home", "")) == home and ServerPicker.trusted(picked) else home
 
 
 const SESSION_PATH: String = "user://online_session.json"
 
 
 func _load_session(url: String) -> Dictionary:
+	var saved := _read_session()
+	return saved if str(saved.get("server_url", "")) == url else {}
+
+
+func _read_session() -> Dictionary:
 	var f: FileAccess = FileAccess.open(SESSION_PATH, FileAccess.READ)
 	if f == null:
 		return {}
 	var parsed: Variant = JSON.parse_string(f.get_as_text())
-	if typeof(parsed) == TYPE_DICTIONARY and str((parsed as Dictionary).get("server_url", "")) == url:
-		return parsed
-	return {}
+	return parsed if typeof(parsed) == TYPE_DICTIONARY else {}
 
 
 ## Garde seulement le pseudo et le jeton de session de cet appareil (jamais le mot de passe) : le monde se rouvre sans reconnexion.
@@ -146,7 +162,7 @@ func _save_session(url: String, remote: RemoteAuthority) -> void:
 		return
 	var f: FileAccess = FileAccess.open(SESSION_PATH, FileAccess.WRITE)
 	if f != null:
-		f.store_string(JSON.stringify({"server_url": url, "username": remote.username, "token": remote.token}))
+		f.store_string(JSON.stringify({"server_url": url, "home": Authority.online_url(), "username": remote.username, "token": remote.token}))
 
 
 func _clear_session() -> void:
@@ -160,9 +176,11 @@ func _cmd_arg(name: String) -> String:
 	return args[i + 1] if i >= 0 and i + 1 < args.size() else ""
 
 
-func _enter_online(url: String) -> void:
+func _enter_online(url: String, known: Dictionary = {}) -> void:
 	var remote: RemoteAuthority = Authority.use_remote(url)
-	var saved: Dictionary = _load_session(url) if _cmd_arg("--user") == "" else {}
+	var saved: Dictionary = known
+	if saved.is_empty() and _cmd_arg("--user") == "":
+		saved = _load_session(url)
 	var prefill: String = str(saved.get("username", ""))
 	var notice: String = ""
 	if not saved.is_empty():
@@ -170,6 +188,9 @@ func _enter_online(url: String) -> void:
 		if not is_inside_tree() or is_queued_for_deletion():
 			return
 		if bool(out["ok"]):
+			return
+		if str(out["error"]) == "server_unreachable" and url != Authority.online_url():
+			await _enter_online(Authority.online_url(), saved)   # le serveur choisi ne répond pas : la même session ouvre celui d'origine
 			return
 		if str(out["error"]) == "server_unreachable":
 			notice = LoginScreen.reason_text("server_unreachable")
@@ -332,6 +353,9 @@ func _go_back() -> bool:
 		return _search.close_top()
 	if _relogin_open:
 		return true
+	if is_instance_valid(_picker) and _picker.visible:
+		_fade(_show_picker.bind(false))
+		return true
 	if is_instance_valid(_reward_view) and not _reward_view.is_queued_for_deletion():
 		_reward_view.back()
 		return true
@@ -385,13 +409,13 @@ func _go_back() -> bool:
 		if not _return_stack.is_empty():
 			_return_from_shelf()
 			return true
-		_close_parcel_view(true)
+		_leave_parcel()
 		return true
 	if _hud != null and _hud.is_card_open():
 		_hud.hide_card()
 		return true
-	if _open_region_index >= 0 or (_map != null and _map.continent != ""):
-		_map.go_home()
+	if _map != null and _map.continent != "":
+		_go_globe()
 		return true
 	return false
 
@@ -424,24 +448,207 @@ func _process(_dt: float) -> void:
 				_missions_dock._layout_shortcuts()
 				if is_instance_valid(_parcel_view):
 					_parcel_view._layout()
-	var world_view: bool = not is_instance_valid(_stocks) and _open_region_index < 0 and not (_parcel_view != null and is_instance_valid(_parcel_view)) \
+	var world_view: bool = not is_instance_valid(_stocks) and not (_parcel_view != null and is_instance_valid(_parcel_view)) \
 		and not (_panel != null and is_instance_valid(_panel)) and not (_info_panel != null and is_instance_valid(_info_panel)) \
 		and not (_market_panel != null and is_instance_valid(_market_panel)) and not (_emp_panel != null and is_instance_valid(_emp_panel))
-	_missions_dock.set_shown(world_view and not _hud.is_card_open() and not is_instance_valid(_reward_view))
-	_chat.set_map_context(_map_only_view(true))
+	# Une fiche ouverte laisse la place aux raccourcis et au tchat sur grand écran, pas sur téléphone.
+	_missions_dock.set_shown(world_view and not (UiTheme.compact_mode() and _hud.is_card_open()) and not is_instance_valid(_reward_view))
+	_globe.covered = not world_view
+	_search.visible = not _modal_over_search()
+	_globe.fit_between(_hud.parcel_filter().button_bottom(), _hud.nav_top())
+	# Sur téléphone, la mini-carte se place à côté de la languette du tchat ou de la fiche.
+	_map.fit_between(_hud.parcel_filter().button_bottom(), _hud.nav_top(), maxf(_chat.tab_end(), _hud.map_left()) if UiTheme.compact_mode() else 0.0, _hud.map_right())
+	_chat.set_map_context(_map_only_view(true, not UiTheme.compact_mode()))
 
 
-## Vrai quand seule la carte est à l'écran (monde ou région, quel que soit le zoom) : aucun onglet, fiche, fenêtre ni popup ouvert.
-## La languette du tchat n'apparaît que dans ce cas.
-func _map_only_view(include_terrain := false) -> bool:
-	if is_instance_valid(_parcel_view) and (not include_terrain or _parcel_view.screen_visible() or (_parcel_view.mobile_landscape() and _parcel_view._sheet_open)):
+## La recherche s'efface sous une fenêtre qui prend l'écran ; elle reste au-dessus des grandes fenêtres de bureau, hors de leur cadre.
+func _modal_over_search() -> bool:
+	for scrim: Control in get_tree().get_nodes_in_group(&"modal_scrims"):
+		if scrim.is_visible_in_tree():
+			return true
+	for dim: ModalBackdrop in get_tree().get_nodes_in_group(&"modal_backdrops"):
+		if dim.is_visible_in_tree() and not _search.is_ancestor_of(dim) and is_instance_valid(dim.panel):
+			return true
+	return false
+
+
+# --- Globe et continents ----------------------------------------------------------------------
+
+## Retour au continent de la parcelle, centré sur les terrains du joueur comme à l'arrivée depuis le globe.
+func _leave_parcel() -> void:
+	_fade(_close_parcel_view.bind(true))
+
+
+## « Monde » : la parcelle laisse la place au globe, qui recule au-dessus de son continent.
+func _parcel_to_globe() -> void:
+	var title := str(_parcels_by_id[_parcel_view_id].continent)
+	_fade(func() -> void:
+		_close_parcel_view()
+		_last_continent = title
+		if _globe.visible:
+			_globe.return_from(title)
+		else:
+			_map.go_home())
+
+
+## Le globe tient la place du monde entier ; la carte à plat n'est affichée que sur un continent.
+func _show_world_level(continent: String) -> void:
+	var on_globe := continent.is_empty()
+	_map.visible = not on_globe
+	if on_globe and not _globe.visible:
+		_globe.show()
+		_globe.return_from(_last_continent)
+	elif not on_globe:
+		_globe.hide()
+		_last_continent = continent
+
+
+func _open_continent(title: String) -> void:
+	_fade(func() -> void:
+		_update_map_plots(_state())   # les états décident de la parcelle au centre
+		_map.show_continent(title))
+
+
+func _go_globe() -> void:
+	if _globe.visible:
+		_map.go_home()
+	else:
+		_fade(_map.go_home)
+
+
+# --- Choix du serveur --------------------------------------------------------------------------
+
+func _build_picker() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "ServerLayer"
+	layer.layer = 33   # au-dessus de la recherche et du tchat, sous le fondu et les fenêtres
+	add_child(layer)
+	_picker = ServerPicker.new()
+	_picker.hide()
+	_picker.chosen.connect(_on_world_chosen)
+	layer.add_child(_picker)
+	_hud.servers_pressed.connect(func() -> void: _fade(_show_picker.bind(true)))
+
+
+## Le monde joué, avec ce que cet appareil en sait, tant que le serveur n'a pas donné sa liste (ou n'en a pas).
+func _this_world() -> Dictionary:
+	var st := _state()
+	var taken := st.owners.duplicate()
+	taken.merge(st.world_owners)
+	var remote := Authority.current as RemoteAuthority
+	return {"id": 1, "name": "Serveur 1", "url": "", "here": true, "speed": remote.speed() if remote else GameClock.time_scale,
+		"opened": "", "players": -1, "plots": _world.parcels.size(), "free": _world.parcels.size() - taken.size(),
+		"me": {"level": st.level(), "parcels": st.owners.size(), "cash_cents": st.cash()} if st.has_society() else null}
+
+
+func _refresh_worlds() -> void:
+	var list: Array = []
+	if Authority.is_remote:
+		list = await (Authority.current as RemoteAuthority).list_worlds()
+		if not is_inside_tree() or is_queued_for_deletion():
+			return
+	var valid := func(entry: Variant) -> bool: return typeof(entry) == TYPE_DICTIONARY and (entry as Dictionary).has_all(["name", "speed", "plots", "free"])
+	list = list.filter(valid)
+	_worlds = list if not list.is_empty() else [_this_world()]
+	for entry: Dictionary in _worlds:
+		if entry.get("here", false):
+			_hud.set_server(str(entry.name))
+	if _picker.visible:
+		_picker.show_worlds(_worlds)
+
+
+func _show_picker(on: bool) -> void:
+	if on:
+		_hud.hide_card()
+		_map.go_home()
+		_worlds = _worlds if not _worlds.is_empty() else [_this_world()]
+	_globe.bare = on
+	_globe.restart()
+	for part: CanvasItem in [_hud, _missions_dock]:
+		part.visible = not on
+	_search_layer.visible = not on
+	_chat.get_canvas_layer_node().visible = not on
+	_picker.visible = on
+	if on:
+		_picker.show_worlds(_worlds)
+		_refresh_worlds()
+
+
+func _on_world_chosen(world: Dictionary) -> void:
+	if world.get("here", false):
+		_fade(_show_picker.bind(false))
+		return
+	var url := str(world.get("url", ""))
+	if not Authority.is_remote or not ServerPicker.trusted(url):
+		_picker.wait(false, "Ce serveur ne peut pas être rejoint depuis cet appareil.")
+		return
+	_picker.wait(true, "Connexion à %s…" % world.name)
+	var remote := Authority.current as RemoteAuthority
+	if typeof(world.get("me")) != TYPE_DICTIONARY:
+		var answer := await remote.join_world(url)
+		if not is_inside_tree() or is_queued_for_deletion():
+			return
+		if not bool(answer.ok):
+			_picker.wait(false, LoginScreen.reason_text(str(answer.error)))
+			return
+	_world_entered = true
+	_save_session(url, remote)
+	_notifications.reset_session()
+	process_mode = Node.PROCESS_MODE_DISABLED
+	get_tree().reload_current_scene.call_deferred()   # nouvelle autorité : rien de l'ancien monde ne reste en attente
+
+
+func _build_veil() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 34   # au-dessus de la recherche (30) et du tchat (32), sous les fenêtres
+	add_child(layer)
+	_veil = ColorRect.new()
+	_veil.name = "Veil"
+	_veil.color = Color("#050a10")
+	_veil.modulate.a = 0.0
+	_veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(_veil)
+
+
+## Fondu au noir de 0,32 s, changement de vue, puis retour de l'image (transition « ease » de la maquette).
+func _fade(change: Callable) -> void:
+	if _veil_tween != null and _veil_tween.is_running():
+		return
+	if bool(GameSettings.get_value("reduced_motion")) or DisplayServer.get_name() == "headless":
+		change.call()
+		return
+	_veil_tween = create_tween()
+	_veil_tween.tween_method(_shade_veil.bind(true), 0.0, 1.0, 0.32)
+	_veil_tween.tween_callback(change)
+	_veil_tween.tween_method(_shade_veil.bind(false), 0.0, 1.0, 0.32)
+
+
+func _shade_veil(progress: float, to_black: bool) -> void:
+	# Courbe cubique (0,25 ; 0,1 ; 0,25 ; 1) : chercher u tel que x(u) = progress, puis lire y(u).
+	var low := 0.0
+	var high := 1.0
+	for i in 12:
+		var u := (low + high) * 0.5
+		if bezier_interpolate(0.0, 0.25, 0.25, 1.0, u) < progress:
+			low = u
+		else:
+			high = u
+	var eased := bezier_interpolate(0.0, 0.1, 1.0, 1.0, low)
+	_veil.modulate.a = eased if to_black else 1.0 - eased
+
+
+## Vrai quand seule la carte est à l'écran (globe ou continent) : aucun onglet, fiche, fenêtre ni popup ouvert.
+## La languette du tchat n'apparaît que dans ce cas ; les flèches du clavier déplacent aussi la carte à côté d'une fiche.
+func _map_only_view(include_terrain := false, beside_sheet := false) -> bool:
+	if is_instance_valid(_parcel_view) and (not include_terrain or _parcel_view.screen_visible() or (UiTheme.compact_mode() and _parcel_view.is_open())):
 		return false
 	for node: Variant in [_reward_view, _stocks, _panel, _info_panel, _market_panel, _emp_panel, _sale_overlay, _price_dialog, _notif_panel]:
 		if is_instance_valid(node):   # variante : une fenêtre déjà libérée ne doit pas être typée en Node
 			return false
-	if _relogin_open or _verification_open or is_instance_valid(_founding) and _founding.visible:
+	if _relogin_open or _verification_open or is_instance_valid(_founding) and _founding.visible or is_instance_valid(_picker) and _picker.visible:
 		return false
-	if _hud.is_card_open() or _hud.filter_open() or (_search != null and is_instance_valid(_search) and _search.is_open()):
+	if _hud.is_card_open() and not beside_sheet or _hud.filter_open() or (_search != null and is_instance_valid(_search) and _search.is_open()):
 		return false
 	return not (is_instance_valid(_missions_dock) and _missions_dock.is_open())
 
@@ -511,12 +718,15 @@ func _start() -> void:
 	for p in _world["parcels"]:
 		var d: Dictionary = p
 		_parcels_by_id[int(d["id"])] = d
+		var continent := str(d.get("continent", ""))
+		_plots_by_continent[continent] = int(_plots_by_continent.get(continent, 0)) + 1
 
 	if not _graphics_error.is_empty():
 		_show_load_error(_graphics_error)
 		return
+	var by_region := WorldIndex.from_world(_world).by_region
 	for region: Dictionary in _world.regions:
-		_graphics_jobs.append(_startup_ink.prepare_region.bind(Vector2(region.cx, region.cy)))
+		_graphics_jobs.append(_startup_ink.trace.bind(region, _world.parcels, by_region.get(int(region.index), PackedInt32Array())))
 
 	# Les trois autres unités sont les données du monde, la construction de la vue et son premier rendu.
 	var total := _common_graphics_count + int(_world.regions.size()) + 3
@@ -532,9 +742,16 @@ func _start() -> void:
 	_loading.set_progress(total - 2, total)
 	_map = WorldMapView.new()
 	_map.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_map.hide()   # le monde s'ouvre sur le globe
 	add_child(_map)
+	_globe = GlobeView.new()
+	_globe.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_globe.keys_allowed = _map_only_view
+	_globe.continent_chosen.connect(_open_continent)
+	add_child(_globe)
 	_hud = Hud.new()
 	add_child(_hud)
+	_build_veil()
 	if Authority.is_remote:
 		var remote: RemoteAuthority = Authority.current as RemoteAuthority
 		remote.session_lost.connect(_on_session_lost)
@@ -589,25 +806,20 @@ func _start() -> void:
 	add_child(_missions_dock)
 	_missions_dock.action_pressed.connect(_on_mission_action)
 
-	_hud.parcel_filter().continent_step.connect(_map.step_continent)
+	_build_picker()
+	_hud.parcel_filter().continent_step.connect(func(direction: int) -> void: _open_continent(_map.neighbour(direction)))
 	_map.continent_changed.connect(func(title: String) -> void:
+		_show_world_level(title)
 		_refresh_continent_header(_state())
-		if _map.continent_parcels or title.is_empty():
-			_selected_parcel = -1
-			_hud.hide_card()
-			_update_map_status(_state())
-			_update_region_counts(_state())
-		_hud.set_back_visible(title != "" or _open_region_index >= 0))
-	_map.region_opened.connect(_on_region_opened)
-	_map.region_closed.connect(_on_region_closed)
-	_map.parcel_selected.connect(_on_parcel_selected)
-	_map.empty_tapped.connect(func() -> void:
 		_selected_parcel = -1
-		if _hud.is_card_open():
-			_hud.hide_card())
-	_map.parcel_zoomed.connect(func(parcel: Dictionary) -> void:
-		if _parcel_view == null or not is_instance_valid(_parcel_view):
-			_open_parcel_view(int(parcel["id"])))
+		_hud.hide_card()
+		_update_map_plots(_state())
+		_update_counts(_state())
+		_hud.set_back_visible(not title.is_empty()))
+	_map.parcel_selected.connect(_on_parcel_selected)
+	_map.empty_tapped.connect(_hud.hide_card)
+	_map.describe = _plot_tip
+	_map.keys_allowed = _map_only_view.bind(false, true)
 	_hud.energy_pressed.connect(_open_properties.bind({}, true))
 	_hud.properties_pressed.connect(_open_properties)
 	_hud.parcel_filter_changed.connect(_on_parcel_filter_changed)
@@ -615,13 +827,18 @@ func _start() -> void:
 	for fam in DataRegistry.ruleset.families:
 		family_options.append([str((fam as Dictionary)["id"]), str((fam as Dictionary)["name"]), WorldMapView.FAMILY_COLORS.get(str((fam as Dictionary)["id"]), Color.GRAY)])
 	_hud.parcel_filter().set_families(family_options)
-	_hud.back_pressed.connect(_map.go_home)
+	_hud.back_pressed.connect(_go_globe)
 	_hud.nav_pressed.connect(_on_nav_pressed)
 	_hud.action_pressed.connect(_on_action_pressed)
-	_hud.purchase_requested.connect(_buy_parcel)
 	_hud.modal_choice.connect(_on_modal_choice)
-	_hud.card_changed.connect(func() -> void: _refresh_tutorial(_state()))
-	_map.set_world(_world, rs, _startup_ink)
+	_hud.card_changed.connect(func() -> void:
+		if not _hud.is_card_open():
+			_selected_parcel = -1
+			_bought_parcel = -1
+			_map.deselect()
+		_refresh_tutorial(_state()))
+	_globe.set_world(_world)
+	_map.set_world(_world, _startup_ink)
 	_startup_ink = null
 	for event_type in WORLD_EVENTS:
 		EventBus.subscribe(event_type, _on_game_event)
@@ -642,6 +859,13 @@ func _start() -> void:
 			return
 	is_ready = true
 	_close_loading()
+	await _refresh_worlds()
+	if not is_inside_tree() or is_queued_for_deletion():
+		return
+	# Plusieurs mondes : le choix ouvre la partie, une fois par lancement et jamais devant la fondation ou une fenêtre.
+	if _worlds.size() > 1 and not _world_entered and _state().has_society() and _globe.visible and _map_only_view():
+		_fade(_show_picker.bind(true))
+	_world_entered = true
 
 
 func _show_load_error(reason: String) -> void:
@@ -1018,14 +1242,12 @@ func _refresh_all() -> void:
 		_hud.set_energy_text("Énergie —")
 		_hud.set_level(1, 0.0)
 		_hud.set_parcels_text("0")
-	_update_region_counts(st)
-	_map.set_owned(st.owners)
+	_update_counts(st)
 	_refresh_continent_header(st)
-	_update_map_status(st)
+	_update_map_plots(st)
 	_refresh_panels(st)
 	_refresh_tutorial(st)
-	if _selected_parcel >= 0 and _parcels_by_id.has(_selected_parcel) and _hud.is_card_open():
-		_on_parcel_selected(_parcels_by_id[_selected_parcel])
+	_refresh_plot_sheet()
 
 
 # --- Textes --------------------------------------------------------------------------------
@@ -1149,17 +1371,10 @@ func _blocked_text(code: String, required_level: int) -> String:
 	return "Indisponible"
 
 
-func _biome_color(index: int) -> Color:
-	var palette: PackedColorArray = DataRegistry.ruleset.biome_palette()
-	var c: Color = palette[index] if index >= 0 and index < palette.size() else UiTheme.GREY
-	return c.darkened(0.15)
-
-
 func _family_color(id: String) -> Color:
 	return WorldMapView.FAMILY_COLORS.get(id, UiTheme.GREY)
 
 
-## Pour la région ouverte : quelles parcelles le joueur peut acheter, enchérir, ou pas encore.
 ## Filtre de parcelles du HUD (états / types / raretés masqués) : la carte cache les parcelles et les compteurs suivent.
 var _parcel_filters: Dictionary = {}
 
@@ -1167,70 +1382,49 @@ var _parcel_filters: Dictionary = {}
 func _on_parcel_filter_changed(filters: Dictionary) -> void:
 	_parcel_filters = filters
 	_map.set_filter(filters)
-	_update_region_counts(_state())
-	if _open_region_index >= 0:
-		_hud.set_region_count(int((_world["regions"][_open_region_index] as Dictionary)["available_count"]))
-	_map.queue_redraw()
+	_update_counts(_state())
 
 
-## Parcelles disponibles par région (bulles de la carte du monde, fiche de région) : celles que personne ne possède
-## et qui passent le filtre (état, type, rareté). Sans filtre : toutes les parcelles libres.
-func _update_region_counts(st: GameState) -> void:
-	var taken_all: Dictionary = st.owners.duplicate()
-	for pid in st.world_owners:   # monde en ligne : les parcelles des autres sociétés ne sont plus disponibles
-		taken_all[pid] = true
-	var filtered: bool = false
-	for t in _parcel_filters:
-		filtered = filtered or not (_parcel_filters[t] as Dictionary).is_empty()
-	var counts: Dictionary = {}
-	if not filtered:
-		_map.set_counted_parcels(taken_all, true)
-		_hud.parcel_filter().show_empty_results(false)
-		for pid in taken_all:
-			var ri: int = int((_parcels_by_id[int(pid)] as Dictionary)["region"])
-			counts[ri] = int(counts.get(ri, 0)) + 1
-		for r in _world["regions"]:
-			var region: Dictionary = r
-			region["available_count"] = int(region["parcel_count"]) - int(counts.get(int(region["index"]), 0))
-		return
-	var rs: Ruleset = DataRegistry.ruleset
-	var available_ids := {}
-	var by_state: bool = not (_parcel_filters.get("state", {}) as Dictionary).is_empty()
-	var continent_has_result := false
-	for p in _world["parcels"]:
-		var d: Dictionary = p
-		if taken_all.has(int(d["id"])):
-			continue
-		var state: String = _acquisition_state(rs, st, d) if by_state else ""
-		if ParcelFilter.hides(_parcel_filters, state, str(d["rarity"]), str(d["family"]), str(d["family2"])):
-			continue
-		available_ids[int(d.id)] = true
-		if _map.continent_parcels and d.get("continent", "") == _map.continent:
-			continent_has_result = true
-		var ri: int = int(d["region"])
-		counts[ri] = int(counts.get(ri, 0)) + 1
-	_map.set_counted_parcels(available_ids, false)
-	for r in _world["regions"]:
-		var region: Dictionary = r
-		region["available_count"] = int(counts.get(int(region["index"]), 0))
+## Parcelles libres et possédées par continent (étiquettes du globe). Avec un filtre, seules celles qui le passent comptent.
+func _update_counts(st: GameState) -> void:
+	var free := _plots_by_continent.duplicate()
+	var mine := {}
+	for pid in st.owners:
+		var owned_in := str(_parcels_by_id.get(int(pid), {}).get("continent", ""))
+		mine[owned_in] = int(mine.get(owned_in, 0)) + 1
+	var filtered := _parcel_filters.values().any(func(group: Dictionary) -> bool: return not group.is_empty())
+	if filtered:
+		free = {}
+		var known := {}
+		for d: Dictionary in _world.parcels:
+			if st.owners.has(int(d.id)) or st.world_owners.has(int(d.id)):
+				continue
+			if not ParcelFilter.hides(_parcel_filters, _acquisition_state(st, d, known), str(d.rarity), str(d.family), str(d.family2)):
+				free[d.get("continent", "")] = int(free.get(d.get("continent", ""), 0)) + 1
+	else:
+		var taken := st.owners.duplicate()
+		taken.merge(st.world_owners)   # monde en ligne : les parcelles des autres sociétés ne sont plus libres
+		for pid in taken:
+			var taken_in := str(_parcels_by_id[int(pid)].get("continent", ""))
+			free[taken_in] = int(free.get(taken_in, 0)) - 1
+	_globe.set_counts(free, mine)
 	var hidden: Dictionary = _parcel_filters.get("state", {})
-	var buyable_only := hidden.has("owned") and hidden.has("auction") and hidden.has("locked") and not hidden.has("buyable")
-	var empty := counts.is_empty() if _open_region_index < 0 else not counts.has(_open_region_index)
-	if _map.continent_parcels:
-		empty = not continent_has_result
-	_hud.parcel_filter().show_empty_results(buyable_only and empty)
-	if _open_region_index >= 0:
-		_hud.set_region_count(int(counts.get(_open_region_index, 0)))
+	var buyable_only := hidden.has_all(["owned", "auction", "locked"]) and not hidden.has("buyable")
+	var found: bool = not free.is_empty() if _map.continent.is_empty() else free.has(_map.continent)
+	_hud.parcel_filter().show_empty_results(buyable_only and not found)
 
 
-## État d'acquisition d'une parcelle libre pour ce joueur : « buyable » | « auction » | « locked ».
-func _acquisition_state(rs: Ruleset, st: GameState, d: Dictionary) -> String:
-	var check: Dictionary = AcquisitionRules.check(rs, st, d)
-	if bool(check["ok"]):
-		return "buyable"
-	if str(check["reason"]) == "auction_only" and rs.can_acquire_rarity(st.level(), str(d["rarity"])):
-		return "auction"
-	return "locked"
+## État d'une parcelle libre pour ce joueur, comme dans la maquette : « locked » si son niveau ne suffit pas, sinon
+## « auction » ou « buyable », même sans les ducats (la fiche le dit). `known` évite de refaire 4 200 fois le même contrôle.
+func _acquisition_state(st: GameState, d: Dictionary, known: Dictionary) -> String:
+	var kind := "%s %s %s" % [d.rarity, d.family, d.family2]
+	if not known.has(kind):
+		var rs: Ruleset = DataRegistry.ruleset
+		if not AcquisitionRules.eligible(rs, st, d).ok:
+			known[kind] = "locked"
+		else:
+			known[kind] = "auction" if rs.acquisition_mode(str(d.rarity)) == "system_auction" else "buyable"
+	return known[kind]
 
 
 func _refresh_continent_header(st: GameState) -> void:
@@ -1246,49 +1440,41 @@ func _refresh_continent_header(st: GameState) -> void:
 	_hud.parcel_filter().set_continent(name, count, companies.size())
 
 
-func _update_map_status(st: GameState) -> void:
-	var status: Dictionary = {}
-	if _map.parcels_visible():
-		var rs: Ruleset = DataRegistry.ruleset
-		for d: Dictionary in _world.parcels:
-			if _map.shows_parcel(d) and not st.owners.has(int(d.id)):
-				status[int(d.id)] = _acquisition_state(rs, st, d)
-		for sale: Dictionary in st.world_sales.values():
-			if sale.status == "open":
-				status[int(sale.pid)] = "player_auction"
-	_map.set_status(status)
+## Ce que la carte du continent dessine : l'état de chaque parcelle, puis le bâtiment et le drapeau des possédées.
+func _update_map_plots(st: GameState) -> void:
+	var states := {}
+	var known := {}
+	for d: Dictionary in _world.parcels:
+		states[int(d.id)] = _acquisition_state(st, d, known)
+	var lands := {}
+	for pid in st.world_owners:
+		states[int(pid)] = "taken"
+		lands[int(pid)] = {"art": _first_building(st.world_owners[pid].get("display", {})), "flag": _society_color(int(st.world_owners[pid].holding))}
+	for sale: Dictionary in st.world_sales.values():
+		if sale.status == "open":
+			states[int(sale.pid)] = "player_auction"
+	var mine := st.public_plots()
+	for pid in st.owners:
+		states[int(pid)] = "owned"
+		lands[int(pid)] = {"art": _first_building(mine.get(int(pid), {}))}
+	_map.set_plots(states, lands)
+
+
+## Image du bâtiment du premier emplacement construit, ou "" pour un terrain nu.
+func _first_building(land: Dictionary) -> String:
+	var sites: Array = land.get("sites", []).duplicate()
+	sites.sort_custom(func(a: Array, b: Array) -> bool: return int(a[1]) < int(b[1]))
+	return ParcelVisuals.picture_path(str(sites[0][0]), int(sites[0][2])) if not sites.is_empty() else ""
+
+
+## Une couleur stable par société, tirée comme dans la maquette (saturation 70 %, luminosité 55 %).
+func _society_color(holding: int) -> Color:
+	var x := sin(holding * 12.9898 + 5 * 78.233) * 43758.5453
+	# Teinte, saturation 70 %, luminosité 55 % → teinte, saturation, valeur.
+	return Color.from_hsv(floorf((x - floorf(x)) * 360.0) / 360.0, 0.63 / 0.865, 0.865)
 
 
 # --- Carte -> HUD -----------------------------------------------------------------------
-
-func _on_region_opened(region: Dictionary) -> void:
-	var rs: Ruleset = DataRegistry.ruleset
-	var counts: Dictionary = {}
-	for p in _world["parcels"]:
-		var d: Dictionary = p
-		if int(d["region"]) == int(region["index"]):
-			counts[int(d["biome"])] = int(counts.get(int(d["biome"]), 0)) + 1
-	var keys: Array = counts.keys()
-	keys.sort_custom(func(a: int, b: int) -> bool: return int(counts[a]) > int(counts[b]))
-	var top: Array = []
-	for k in keys.slice(0, 3):
-		top.append([rs.biome_name(int(k)), _biome_color(int(k))])
-	_selected_parcel = -1
-	_open_region_index = int(region["index"])
-	_update_region_counts(_state())
-	_update_map_status(_state())
-	_hud.set_back_visible(true)
-	_hud.show_region(str(region["name"]), int(region["available_count"]), top)
-
-
-func _on_region_closed() -> void:
-	_open_region_index = -1
-	_update_region_counts(_state())
-	_map.set_status({})
-	_selected_parcel = -1
-	_hud.set_back_visible(not _map.continent.is_empty())
-	_hud.hide_card()
-
 
 ## Coordonnées lisibles : x = longitude, y = −latitude.
 func _coords_text(parcel: Dictionary) -> String:
@@ -1297,11 +1483,11 @@ func _coords_text(parcel: Dictionary) -> String:
 	return "%.1f° %s · %.1f° %s" % [absf(lat), "N" if lat >= 0.0 else "S", absf(lon), "E" if lon >= 0.0 else "O"]
 
 
-## Lignes de la fiche d'information (première vue) : uniquement des données déjà existantes.
 func _land_price_text(price: int) -> String:
 	return Money.format_short(price) if price >= 0 else "Hors capacité de paiement"
 
 
+## Lignes « Détails du terrain » de la vue parcelle : [icône, libellé, valeur].
 func _parcel_sheet_rows(rs: Ruleset, st: GameState, parcel: Dictionary) -> Array:
 	var pid: int = int(parcel["id"])
 	var regions: Array = _world["regions"]
@@ -1370,6 +1556,27 @@ func _parcel_blocked_text(rs: Ruleset, parcel: Dictionary, reason: String) -> St
 	return _blocked_text(reason, rs.min_level_for_rarity(parcel.rarity))
 
 
+## Ce que produit un bâtiment, toutes recettes confondues.
+func _building_products(rs: Ruleset, def: Dictionary) -> String:
+	var names := PackedStringArray()
+	for recipe: Dictionary in rs.recipes_of(def):
+		for output: Dictionary in recipe.outputs:
+			var name := rs.product_name(str(output.product))
+			if not name in names:
+				names.append(name)
+	return "Vend tes produits finis aux clients PNJ" if names.is_empty() else ", ".join(names)
+
+
+## Matières et durée d'un cycle de la première recette.
+func _building_recipe(rs: Ruleset, def: Dictionary) -> String:
+	if def.get("recipe") == null:
+		return rs.family_name(str(def.family))
+	var inputs := PackedStringArray()
+	for input: Dictionary in def.recipe.inputs:
+		inputs.append("%d %s" % [input.qty, rs.product_name(str(input.product))])
+	return "%s · %s" % ["Sans matière première" if inputs.is_empty() else ", ".join(inputs), GameTime.duration(ProductionRules.cycle_ms(def.recipe))]
+
+
 func _parcel_construction_info(rs: Ruleset, st: GameState, parcel: Dictionary) -> Dictionary:
 	var catalogue := rs.parcel_catalogue(parcel, st.level())
 	var recommendation: Dictionary = catalogue.recommended
@@ -1382,10 +1589,11 @@ func _parcel_construction_info(rs: Ruleset, st: GameState, parcel: Dictionary) -
 		var rows := []
 		for def: Dictionary in catalogue[group]:
 			var required := rs.building_required_level(def)
-			rows.append({"id": def.id, "name": def.name, "family": rs.family_name(def.family), "level": required,
+			var bonus := " · ".join(rs.site_bonus_text(parcel, def.family).split(" · ").slice(2)).to_lower()   # sans le rang ni la spécialité
+			rows.append({"id": def.id, "name": def.name, "level": required,
 				"level_ok": st.level() >= required, "affordable": st.cash() >= int(def.cost_cents),
-				"cost_text": Money.format_short(int(def.cost_cents)), "bonus_text": rs.site_bonus_text(parcel, def.family),
-				"recipe": def.recipe})
+				"price_text": Money.grouped(roundi(int(def.cost_cents) / 100.0)) + " d",
+				"products": _building_products(rs, def), "detail": _building_recipe(rs, def) + ("" if bonus == "" else " · " + bonus)})
 		info[group] = rows
 	return info
 
@@ -1400,48 +1608,129 @@ func _parcel_bonuses(rs: Ruleset, parcel: Dictionary) -> PackedStringArray:
 
 
 func _on_parcel_selected(parcel: Dictionary) -> void:
+	_bought_parcel = -1
+	_selected_parcel = int(parcel.id)
+	_show_plot_sheet(parcel)
+
+
+## Fiche ouverte : ses montants et ses boutons suivent l'état de la partie.
+func _refresh_plot_sheet() -> void:
+	if _selected_parcel >= 0 and _parcels_by_id.has(_selected_parcel) and _hud.is_card_open():
+		_show_plot_sheet(_parcels_by_id[_selected_parcel])
+
+
+func _show_plot_sheet(parcel: Dictionary) -> void:
+	var st := _state()
+	var pid := int(parcel.id)
+	var title := str(parcel.get("name", ParcelAtlas.title(parcel)))
+	var blocks := _plot_sheet(st, parcel)
+	if _bought_parcel == pid and st.owners.has(pid):
+		title = "C’est ta première parcelle" if st.owned_count() == 1 else "Parcelle achetée"
+		blocks = [["text", "%s est à toi. Il te reste %s ducats." % [parcel.get("name", title), Money.amount(st.cash())]],
+			["button", "Voir la parcelle", "open", "gold"], ["button", "Rester sur la carte", "stay", "dark"]]
+	_hud.show_parcel(pid, title, blocks, _hud.card_side(pid, _map.is_left(pid)))
+
+
+## Prix affiché en ducats entiers, comme dans la maquette.
+func _ducats(cents: int) -> String:
+	return Money.grouped(roundi(cents / 100.0)) + " ducats"
+
+
+## Mise à battre sur une parcelle vendue par un joueur, sinon mise de départ ; {} sans vente.
+func _open_sale(st: GameState, pid: int) -> Dictionary:
+	var id := st.sale_on(pid)
+	if id.is_empty():
+		return {}
+	var sale: Dictionary = st.world_sales[id]
+	return {"price": int(sale.bid if sale.count else sale.start), "started": bool(sale.count)}
+
+
+## Première mise possible aux enchères du jeu : la réserve, puis la mise en cours ; le droit d'expansion s'ajoute.
+func _land_auction(st: GameState, parcel: Dictionary) -> Dictionary:
 	var rs: Ruleset = DataRegistry.ruleset
-	var st: GameState = _state()
-	var regions: Array = _world["regions"]
-	var rarity: String = str(parcel["rarity"])
-	var pid: int = int(parcel["id"])
-	var biome_id := int(parcel.get("biome", -1))
-	_selected_parcel = pid
-	_refresh_tutorial(st)
-	var info: Dictionary = {
-		"id": pid,
-		"title": ParcelAtlas.title(parcel),
-		"short_title": "%s · n° %d" % [str(parcel.get("name", "Parcelle")).get_slice(" · ", 0), pid],
-		"region": str((regions[int(parcel["region"])] as Dictionary)["name"]),
-		"biome_id": biome_id, "biome": rs.biome_name(biome_id),
-		"biome_color": _biome_color(biome_id),
-		"family": rs.family_name(str(parcel["family"])),
-		"family_color": _family_color(str(parcel["family"])),
-		"family2": rs.family_name(str(parcel["family2"])) if str(parcel["family2"]) != "" else "",
-		"family2_color": _family_color(str(parcel["family2"])),
-		"rarity": rarity,
-		"rarity_color": WorldMapView.RARITY_COLORS.get(rarity, UiTheme.GREY),
-		"mode": "system_auction" if rs.acquisition_mode(rarity) == "system_auction" else "purchase",
-		"required_level": rs.min_level_for_rarity(rarity),
-		"rank":st.owned_count()+1, "price": rs.purchase_price(parcel, st.owned_count()), "price_text": _land_price_text(rs.purchase_price(parcel, st.owned_count())),
-		"owned": false, "foreign_owner": st.taken_by_other(pid), "owner_text": str(st.world_owners.get(pid,{}).get("name","")), "action": "blocked", "blocked_text": "",
-	}
-	info["rows"] = _parcel_sheet_rows(rs, st, parcel)
-	info["bonuses"] = _parcel_bonuses(rs, parcel)
-	info.merge(_parcel_construction_info(rs, st, parcel))
-	var built: Dictionary = st.building_on(pid)
-	if not built.is_empty():
-		info["building"] = _building_info(rs, st, built)
-	if st.owners.has(pid):
-		info["owned"] = true
-		info["action"] = "owned"
-		info["owner_text"] = str(st.enterprise(int(st.owners[pid])).get("name", "?"))
+	var key := str(parcel.id)
+	var active: Dictionary = st.world_bids.get(key, st.society.get("land_bids", {}).get(key, {}))
+	var reserve := rs.parcel_price_cents(str(parcel.rarity))
+	var full := rs.purchase_price(parcel, st.owned_count())
+	return {"price": int(active.get("bid", 0)) if int(active.get("bid", 0)) > 0 else reserve, "started": int(active.get("bid", 0)) > 0,
+		"duty": maxi(0, full - reserve), "affordable": full >= 0}
+
+
+## Plus petit niveau qui ouvre cette parcelle : sa rareté et au moins un de ses types.
+func _required_level(parcel: Dictionary) -> int:
+	var rs: Ruleset = DataRegistry.ruleset
+	var family := rs.family_unlock_level(str(parcel.family))
+	if str(parcel.get("family2", "")) != "":
+		family = mini(family, rs.family_unlock_level(str(parcel.family2)))
+	return maxi(rs.min_level_for_rarity(str(parcel.rarity)), family)
+
+
+func _plot_sheet(st: GameState, parcel: Dictionary) -> Array:
+	var rs: Ruleset = DataRegistry.ruleset
+	var pid := int(parcel.id)
+	var owned := st.owners.has(pid)
+	var kinds := rs.family_name(str(parcel.family))
+	if str(parcel.family2) != "":
+		kinds += " + " + rs.family_name(str(parcel.family2))
+	var owner_text := "Toi" if owned else (str(st.world_owners[pid].name) if st.taken_by_other(pid) else "Aucun")
+	var blocks: Array = [["rows", [["Région", str(_world.regions[int(parcel.region)].name)], ["Terrain", rs.biome_name(int(parcel.biome))],
+		["Type", kinds], ["Rang", str(parcel.rarity)], ["Propriétaire", owner_text]]]]
+	var visit := ["button", "Voir la parcelle", "view", "dark"]
+	var sale := _open_sale(st, pid)
+	if owned:
+		if not sale.is_empty():
+			blocks.append_array([["price", _ducats(sale.price)], ["text", _bid_note(sale)]])
+		blocks.append(["button", "Voir la parcelle", "open", "gold"])
+		if not sale.is_empty():
+			blocks.append(["button", "Voir la vente", "auction", "dark"])
+	elif not sale.is_empty():
+		blocks.append_array([["price", _ducats(sale.price)], ["text", _bid_note(sale)], ["button", "Enchérir", "auction", "gold"], visit])
+	elif st.taken_by_other(pid):
+		blocks.append_array([["text", "Cette parcelle appartient déjà à un joueur du serveur."], ["button", "Voir la parcelle", "view", "gold"]])
 	else:
-		var act: Dictionary = _acquire_action(rs, st, parcel)
-		info["action"] = act["action"]
-		info["blocked_text"] = act["blocked_text"]
-	_sale_status(st, pid, info)
-	_hud.show_parcel(info)
+		match _acquisition_state(st, parcel, {}):
+			"locked":
+				if st.has_society():
+					blocks.append_array([["button", "Niveau %d requis" % _required_level(parcel), "", "gold"], ["text", "Tu es niveau %d." % st.level()]])
+				else:
+					blocks.append(["button", "Fonde ta société", "", "gold"])
+			"auction":
+				var auction := _land_auction(st, parcel)
+				blocks.append(["price", _ducats(auction.price)])
+				blocks.append(["text", _bid_note(auction) + ("" if auction.duty == 0 else " Droit d’expansion en plus : %s." % _ducats(auction.duty))])
+				blocks.append(["button", "Enchérir", "bid" if auction.affordable else "", "gold"])
+			"buyable":
+				var price := rs.purchase_price(parcel, st.owned_count())
+				blocks.append(["price", _ducats(price) if price >= 0 else "Hors capacité de paiement"])
+				if price < 0 or st.cash() < price:
+					blocks.append_array([["button", "Ducats insuffisants", "", "gold"], ["text", "Tu as %s ducats." % Money.amount(st.cash())]])
+				else:
+					blocks.append(["button", "Choisir cette parcelle" if st.owned_count() == 0 else "Acheter", "acquire", "gold"])
+		blocks.append(visit)
+	return blocks
+
+
+func _bid_note(auction: Dictionary) -> String:
+	return "Vente aux enchères : ce montant est la mise %s." % ("en cours" if auction.started else "de départ")
+
+
+## Deuxième ligne de l'infobulle de la carte, sous le nom de la parcelle.
+func _plot_tip(parcel: Dictionary) -> String:
+	var st := _state()
+	var pid := int(parcel.id)
+	var sale := _open_sale(st, pid)
+	if st.owners.has(pid):
+		return "À toi"
+	if not sale.is_empty():
+		return "Enchère dès " + _ducats(sale.price)
+	if st.taken_by_other(pid):
+		return str(st.world_owners[pid].name)
+	match _acquisition_state(st, parcel, {}):
+		"locked":
+			return "Libre · niveau %d requis" % _required_level(parcel)
+		"auction":
+			return "Enchère dès " + _ducats(_land_auction(st, parcel).price)
+	return "Libre · " + _ducats(DataRegistry.ruleset.purchase_price(parcel, st.owned_count()))
 
 
 # --- HUD -> commandes -------------------------------------------------------------------
@@ -1487,9 +1776,10 @@ func _open_properties(saved: Dictionary = {}, energy: bool = false) -> void:
 			_on_action_pressed("auction",pid)
 			return
 		var restore := panel.context()
-		_close_all_screens()
-		_open_parcel_view(pid)
-		_return_to_properties = restore)
+		_fade(func() -> void:
+			_close_all_screens()
+			_open_parcel_view(pid)
+			_return_to_properties = restore))
 	_refresh_properties(_state())
 	panel.restore(saved)
 
@@ -1626,7 +1916,7 @@ func _on_nav_pressed(id: String) -> void:
 	if id.begins_with("p:"):
 		var sec: String = id.substr(2)
 		if sec == "back":
-			_close_parcel_view(true)
+			_parcel_to_globe()
 		elif sec == "parcels":
 			_open_panel("companies")
 		elif sec == "market":
@@ -1640,7 +1930,7 @@ func _on_nav_pressed(id: String) -> void:
 	match id:
 		"map":
 			_hud.hide_card()
-			_map.go_home()
+			_go_globe()
 		"my_parcels":
 			_open_properties()
 		"my_stocks", "stocks":
@@ -1983,7 +2273,7 @@ func _open_boost(target: Dictionary, mode: String = "", notice: String = "") -> 
 	panel.closed.connect(_close_info)
 	var form := panel.form_card("Commande de production" if target.kind == "production" else "Chantier")
 	if notice != "":
-		form.add_child(UiTheme.a_label(notice, UiTheme.fs(26, 13), UiTheme.GOLD))
+		_form_text(form, notice).add_theme_color_override("font_color", UiTheme.GOLD)
 	var st := _state()
 	var tick_ms := roundi(GameClock.tick_real_seconds() * 1000)
 	var phase_ms := GameClock.tick_phase_ms(st.tick)
@@ -1994,7 +2284,7 @@ func _open_boost(target: Dictionary, mode: String = "", notice: String = "") -> 
 		var q := sim.project_boost(target, option, phase_ms, [])
 		if q.has("error"):
 			if option == "short" and q.error != "no_time_gain":
-				form.add_child(UiTheme.a_label(_reason_text(q.error), UiTheme.fs(22, 12)))
+				_form_text(form, _reason_text(q.error))
 				return
 			continue
 		if option == "short" and q.finished:
@@ -2025,7 +2315,7 @@ func _open_boost(target: Dictionary, mode: String = "", notice: String = "") -> 
 				rows.append(_reason_text(q.blocked_by))
 			rows.append("Coût · %d jetons" % q.price)
 			rows.append(("Solde après achat · %d jetons" % q.after_tokens) if q.after_tokens >= 0 else "Solde de jetons insuffisant.")
-			form.add_child(UiTheme.a_label("\n".join(rows), UiTheme.fs(22, 12)))
+			_form_text(form, "\n".join(rows))
 			var confirm := _form_button(form, "Confirmer", func() -> void:
 				if _boost_pending or _info_panel != panel:
 					return
@@ -2044,7 +2334,7 @@ func _open_boost(target: Dictionary, mode: String = "", notice: String = "") -> 
 	if mode != "" and not choices.is_empty():
 		_open_boost(target, "", "Le devis a changé.")
 	elif choices.is_empty():
-		form.add_child(UiTheme.a_label("Aucun gain réalisable.", UiTheme.fs(22, 12)))
+		_form_text(form, "Aucun gain réalisable.")
 
 
 func _open_settings() -> void:
@@ -2394,7 +2684,7 @@ func _claim_gift() -> void:
 func _show_recruit_result(key: String, employees: Array, shop: bool) -> void:
 	if not key.is_empty() and is_instance_valid(_reward_view) and not _reward_view.is_queued_for_deletion() and _reward_view.receipt_id == key:
 		return
-	var dialog := _new_reward("Votre nouvelle recrue" if employees.size() == 1 else "Vos nouvelles recrues")
+	var dialog := _new_reward("Ta nouvelle recrue" if employees.size() == 1 else "Tes nouvelles recrues")
 	dialog.reveal(DataRegistry.ruleset, key, employees, shop)
 	dialog.consulted.connect(func(roster: bool) -> void:
 		dialog.wait_for_reply(true)
@@ -2630,12 +2920,12 @@ func _on_action_pressed(kind: String, parcel_id: int) -> void:
 	if kind == "bid":
 		_open_land_bid(parcel_id)
 		return
-	if kind == "view":
-		_open_parcel_view(parcel_id)
+	if kind == "acquire":
+		var st := _state()
+		_buy_parcel(parcel_id, DataRegistry.ruleset.purchase_price(_parcels_by_id[parcel_id], st.owned_count()), st.owned_count() + 1)
 		return
-	if kind.begins_with("build:"):
-		WorkOrder.new().open(self, {"action":"BuildBuilding", "parcel_id":parcel_id, "slot":0, "building_id":kind.substr(6)})
-		return
+	if kind == "view" or kind == "open":
+		_fade(_open_parcel_view.bind(parcel_id))
 
 
 func _land_form(title: String, pid: int) -> VBoxContainer:
@@ -2649,16 +2939,30 @@ func _land_form(title: String, pid: int) -> VBoxContainer:
 func _form_button(form: VBoxContainer, title: String, callback: Callable) -> Button:
 	var btn := Button.new()
 	btn.text = title
-	UiTheme.atlas_button(btn, "primary", UiTheme.tap(), UiTheme.fs(24,14))
+	UiTheme.atlas_button(btn, "primary", UiTheme.tap(), UiTheme.fs(20, 14))
+	btn.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	btn.pressed.connect(callback)
 	form.add_child(btn)
 	return btn
 
 
+func _dress_amount(box: SpinBox) -> void:
+	box.custom_minimum_size.y = maxf(UiTheme.tap(), UiTheme.fs(46, 40))
+	UiTheme.dress_spin(box, UiTheme.fs(20, 14))
+
+
+func _form_text(form: VBoxContainer, text: String) -> Label:
+	var label := UiTheme.label(text, UiTheme.fs(19, 13), UiTheme.TEXT, 0)
+	label.add_theme_font_override("font", ScreenModal.POPPINS_MEDIUM)
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	form.add_child(label)
+	return label
+
+
 func _offer_cession(pid: int) -> void:
 	var price: int = DataRegistry.ruleset.parcel_price_cents(str(_parcels_by_id[pid].rarity))
 	var form := _land_form("Céder ce terrain nu", pid)
-	form.add_child(UiTheme.label("Montant crédité · " + Money.format(price), 24))
+	_form_text(form, "Montant crédité · " + Money.format(price))
 	_form_button(form, "Confirmer la cession", func() -> void:
 		_close_info()
 		_send("CedeParcel", {"parcel_id":pid,"price_cents":price}, "Terrain cédé"))
@@ -2673,34 +2977,34 @@ func _open_land_bid(pid: int) -> void:
 	var active: Dictionary = st.world_bids.get(str(pid), st.society.get("land_bids",{}).get(str(pid),{}))
 	var form := _land_form("Enchère foncière",pid)
 	if reference < 0:
-		form.add_child(UiTheme.label("Hors capacité de paiement",24))
+		_form_text(form, "Hors capacité de paiement")
 		return
 	var rank := st.owned_count()+1
 	var duty := maxi(0,reference-reserve)
-	form.add_child(UiTheme.label("Rang %d · Réserve %s · Droit d’expansion %s" % [rank,Money.format(reserve),Money.format(duty)],24))
+	_form_text(form, "Rang %d · Réserve %s · Droit d’expansion %s" % [rank,Money.format(reserve),Money.format(duty)])
 	var current := int(active.get("bid", 0))
 	var own_escrow := int(st.society.get("land_bids", {}).get(str(pid), {}).get("total", 0))
-	form.add_child(UiTheme.label("Mise en cours · " + Money.format(current) if current > 0 else "Première mise", 24))
+	_form_text(form, "Mise en cours · " + Money.format(current) if current > 0 else "Première mise")
 	if not active.is_empty():
 		var elapsed := _auction_time()
 		var remaining := maxi(0, ceili(float(int(active.end_ms) - elapsed) / 60000))
-		form.add_child(UiTheme.label("Clôture dans environ %d h %02d min réelles" % [remaining / 60, remaining % 60], 24))
-	form.add_child(UiTheme.label("Ta mise en ducats",24))
+		_form_text(form, "Clôture dans environ %d h %02d min réelles" % [remaining / 60, remaining % 60])
+	_form_text(form, "Ta mise en ducats")
 	var offer := SpinBox.new()
 	offer.step = 0.01
 	offer.min_value = rs.minimum_bid(plot, current)/100.0
 	offer.editable = not UiTheme.compact_mode()
 	offer.max_value = (Ruleset.MAX_SAFE_CENTS-duty)/100.0
 	offer.value = offer.min_value
+	_dress_amount(offer)
 	form.add_child(offer)
-	var total := UiTheme.label("",24)
-	form.add_child(total)
+	var total := _form_text(form, "")
 	var refresh := func(amount: float) -> void:
 		var commitment := Money.from_units(amount) + duty
 		total.text = "Total réservé · %s\nLiquidités après engagement · %s" % [Money.format(commitment), Money.format(st.cash() + own_escrow - commitment)]
 	offer.value_changed.connect(refresh)
 	refresh.call(offer.value)
-	form.add_child(UiTheme.label("Une surenchère ou un changement de rang à la clôture libère tes fonds.",20))
+	_form_text(form, "Une surenchère ou un changement de rang à la clôture libère tes fonds.")
 	_form_button(form,"Confirmer la mise",func() -> void:
 		var bid := Money.from_units(offer.value)
 		_close_info()
@@ -2742,16 +3046,20 @@ func _open_land_project(pid: int, preview: String = "") -> void:
 			choice.set_item_metadata(choice.item_count - 1, def.id)
 			if def.id == selected_kind:
 				choice.select(choice.item_count - 1)
+	for option: OptionButton in [group, choice]:
+		option.custom_minimum_size.y = maxf(UiTheme.tap(), UiTheme.fs(46, 40))
+		option.clip_text = true
+		option.fit_to_longest_item = false
+		UiTheme.dress_options(option, UiTheme.fs(19, 13))
 	fill_choices.call(group.selected)
 	form.add_child(choice)
-	form.add_child(UiTheme.label("Niveau visé", 24))
+	_form_text(form, "Niveau visé")
 	var level := SpinBox.new()
 	level.min_value = 1
 	level.step = 1
+	_dress_amount(level)
 	form.add_child(level)
-	var detail := UiTheme.label("",24)
-	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	form.add_child(detail)
+	var detail := _form_text(form, "")
 	var render := func() -> void:
 		if choice.selected < 0:
 			detail.text = "Aucun bâtiment dans cette catégorie."
@@ -2788,16 +3096,20 @@ func _open_land_project(pid: int, preview: String = "") -> void:
 func _buy_parcel(parcel_id: int, quote: int, rank: int) -> void:
 	Authority.send(GameCommand.make("AcquireParcel", {"parcel_id": parcel_id, "price_cents": quote, "rank": rank}), func(result: CommandResult) -> void:
 		if result.accepted:
-			_hud.toast("Parcelle acquise !")
+			if _parcel_view_id < 0 and _selected_parcel == parcel_id and _hud.is_card_open():
+				_bought_parcel = parcel_id
+				_refresh_plot_sheet()
+			else:
+				_hud.toast("Parcelle acquise !")
 		else:
 			_hud.toast(_reason_text(result.reason_code))
 			if result.reason_code in ["land_price_changed", "parcel_taken"] :
-				_update_region_counts(_state())
-				_update_map_status(_state())
+				_update_counts(_state())
+				_update_map_plots(_state())
 				if _parcel_view_id == parcel_id:
 					_refresh_panels(_state())
 				elif _selected_parcel == parcel_id:
-					_on_parcel_selected(_parcels_by_id[parcel_id]))
+					_refresh_plot_sheet())
 
 
 func _confirm_parcel_purchase(pid: int, price: int, rank: int) -> void:
@@ -2921,8 +3233,8 @@ func _hq_info(rs: Ruleset, st: GameState, pid: int) -> Array:
 		out.append({"enterprise_id": st.company_id(), "upgrade_to": task.get("upgrade_to", 0), "kind": kind, "name": kd.name, "short": HQ_SHORT[kind], "level": lvl, "max": rs.hq_max_level(),
 			"desc": "Service local · %s · n° %d" % [_parcels_by_id[pid].name, pid], "placed": not task.is_empty(), "parcel_id": pid, "slot": task.get("slot", -1),
 			"bonus_now": _hq_bonus_text(rs, kind, lvl, land_level), "bonus_next": "" if maxed else _hq_bonus_text(rs, kind, to, land_level), "levels": levels,
-			"cost_text": "" if maxed else Money.format_short(cost), "hours_text": "" if maxed else GameTime.duration(rs.work_minutes(kind, to) * GameTime.MINUTE_MS),
-			"can": note.is_empty(), "note": note, "building": busy,
+			"price_text": "" if maxed else _ducats(cost), "short_price": Money.grouped(roundi(cost / 100.0)) + " d", "hours_text": "" if maxed else GameTime.duration(rs.work_minutes(kind, to) * GameTime.MINUTE_MS),
+			"open": land_level >= required or not task.is_empty(), "short_of": "" if note == "Fonds insuffisants" else note, "required": required, "can": note.is_empty(), "note": note, "building": busy,
 			"ratio": GameTime.work_ratio(task, rs.work_minutes(kind, int(task.upgrade_to))) if busy else 0.0, "label": "Construire" if task.is_empty() else "Améliorer"})
 		var entry: Dictionary = out.back()
 		if kind == "management":
@@ -3123,8 +3435,7 @@ func _close_panel() -> void:
 func _refresh_management(st: GameState) -> void:
 	if not is_instance_valid(_panel):
 		return
-	if _panel.finance:
-		_panel.update_wallet(st.cash(), st.empire_tokens)
+	_panel.update_wallet(st.cash(), st.empire_tokens)
 	match _panel.tab:
 		"evolution":
 			_panel.report.refresh(Authority.current as RemoteAuthority, st.cash(), st)
@@ -3456,9 +3767,9 @@ func _parcel_view_info(st: GameState, pid: int, slot: int = 0) -> Dictionary:
 		"id": pid, "title": ParcelAtlas.title(parcel), "place_name": parcel.get("name", ParcelAtlas.title(parcel)),
 		"coords": _coords_text(parcel), "region": str((regions[int(parcel["region"])] as Dictionary)["name"]),
 		"enterprise_family": rs.family_name(owner_family) if eid >= 0 else "",
-		"biome": rs.biome_name(int(parcel["biome"])), "biome_color": _biome_color(int(parcel["biome"])),
-		"family": rs.family_name(str(parcel["family"])), "family_color": _family_color(str(parcel["family"])),
-		"family2": rs.family_name(str(parcel["family2"])) if str(parcel["family2"]) != "" else "", "family2_color": _family_color(str(parcel["family2"])),
+		"biome": rs.biome_name(int(parcel["biome"])),
+		"family": rs.family_name(str(parcel["family"])),
+		"family2": rs.family_name(str(parcel["family2"])) if str(parcel["family2"]) != "" else "",
 		"rarity": rarity, "rarity_color": WorldMapView.RARITY_COLORS.get(rarity, UiTheme.GREY),
 		"owner_text": str(st.enterprise(eid).get("name", "?")), "filters": _family_filters(), "built": false, "bonuses": _parcel_bonuses(rs, parcel), "pool": [],
 		"can_auction":Authority.is_remote and (not st.building_on(pid).is_empty() or not st.plot_state(pid).services.is_empty()), "owned": eid >= 0, "foreign_owner": st.taken_by_other(pid), "has_activity": not st.building_on(pid).is_empty(), "rows": _parcel_sheet_rows(rs, st, parcel), "rank":st.owned_count()+1, "price": rs.purchase_price(parcel, st.owned_count()), "price_text": _land_price_text(rs.purchase_price(parcel, st.owned_count())),
@@ -3471,7 +3782,16 @@ func _parcel_view_info(st: GameState, pid: int, slot: int = 0) -> Dictionary:
 	_sale_status(st, pid, info)
 	info["activity_slot"] = slot
 
+	info["continent"] = str(parcel.continent)
+	info["longitude"] = float(parcel.x)
+	info["latitude"] = -float(parcel.y)
+	info["neighbours"] = eid >= 0 and st.owners.size() > 1
 	info["sites"] = _activity_sites(rs, st, pid)
+	if eid < 0:
+		# La fiche de la carte, sans « Voir la parcelle ».
+		info["offer"] = _plot_sheet(st, parcel).filter(func(block: Array) -> bool: return block.slice(2, 3) != ["view"])
+	if info.foreign_owner:
+		info.merge(preload("res://empire/ui/social_parcels.gd").layout(rs, st.world_owners[pid].get("display", {})), true)
 	var hq_list := _hq_info(rs, st, pid) if eid >= 0 else []
 	info["hq_list"] = hq_list
 	info["card_lines"] = []
@@ -3507,7 +3827,8 @@ func _parcel_view_info(st: GameState, pid: int, slot: int = 0) -> Dictionary:
 			if required > land_level:
 				unlocks.append("%s · niv. %d" % [HQ_SHORT[kind], required])
 		info["plot_work"] = {"next_bonus": "" if maxed else "+" + _bps_text(GameState.Land.factor(target) - 10000), "unlocks": unlocks,
-			"max": GameState.Land.rules.max_level, "busy": busy, "target": target, "can": not maxed and not busy and st.cash() >= cost, "cost_text": Money.format(cost), "note": note}
+			"max": GameState.Land.rules.max_level, "busy": busy, "target": target, "can": not maxed and not busy and st.cash() >= cost, "note": note,
+			"price_text": _ducats(cost), "hours_text": "" if maxed else GameTime.duration(rs.work_minutes("plot", target) * GameTime.MINUTE_MS)}
 		if busy:
 			info.plot_work["ratio"] = GameTime.work_ratio(plot, rs.work_minutes("plot", int(plot.upgrade_to)))
 		var pads: Array = [{}, {}, {}]
@@ -3666,21 +3987,20 @@ func _parcel_view_info(st: GameState, pid: int, slot: int = 0) -> Dictionary:
 		var cost: int = _upgrade_cost(rs, st, built, to)
 		var lvl_ok: bool = st.level() >= rs.upgrade_min_player_level(to)
 		var cash_ok: bool = st.cash() >= cost
-		var note: String = "Production ×%.2f → ×%.2f · travaux %s" % [float(mult) / 1000.0, float(rs.building_output_permille(to)) / 1000.0, GameTime.duration(rs.work_minutes(str(built.type), to) * GameTime.MINUTE_MS)]
+		var blocked := ""
 		if not lvl_ok:
-			note = "Niveau de société %d requis (tu es niveau %d)" % [rs.upgrade_min_player_level(to), st.level()]
+			blocked = "Niveau de société %d requis (tu es niveau %d)." % [rs.upgrade_min_player_level(to), st.level()]
 		elif not cash_ok:
-			note += " · fonds insuffisants"
-		up = {"to_level": to, "cost_text": Money.format_short(cost), "ok": lvl_ok and cash_ok, "note": note}
-	var looks: Array = ["Petit atelier.", "Atelier agrandi, cour plus large.", "Dépendance à gauche et plus de terrain exploité.", "Deuxième cheminée, clôture autour de la cour.", "Dépendance à droite et grand silo.",
-		"Drapeau d'entreprise, bâtiment plus haut.", "Panneaux solaires sur le toit, terrain entièrement exploité.", "Troisième cheminée, deuxième silo, camion d'expédition.", "Antenne et balise radio.", "Siège d'entreprise : tour de verre, héliport."]
+			blocked = "Fonds insuffisants : tu as %s ducats." % Money.amount(st.cash())
+		up = {"to_level": to, "price_text": _ducats(cost), "hours_text": GameTime.duration(rs.work_minutes(str(built.type), to) * GameTime.MINUTE_MS),
+			"min_level": rs.upgrade_min_player_level(to), "ok": lvl_ok and cash_ok, "blocked": blocked}
 	var levels: Array = []
 	for lv in range(1, rs.building_max_level() + 1):
 		var lok: bool = st.level() >= rs.upgrade_min_player_level(lv)
 		var lcost: int = _upgrade_cost(rs, st, built, lv)
 		var is_next: bool = lv == level + 1 and not upgrading
 		levels.append({"level": lv, "slots": rs.staff_slots(lv), "lines": rs.lines_for(def, lv), "mult_text": "%.2f" % (float(rs.building_output_permille(lv)) / 1000.0), "min_level": rs.upgrade_min_player_level(lv),
-			"hours_text": GameTime.duration(rs.work_minutes(str(built.type), lv) * GameTime.MINUTE_MS), "look": looks[mini(lv - 1, looks.size() - 1)],
+			"hours_text": GameTime.duration(rs.work_minutes(str(built.type), lv) * GameTime.MINUTE_MS),
 			"current": lv == level, "reached": lv < level, "next": is_next, "building": upgrading and lv == up_to,
 			"cost_text": Money.format_short(lcost) if lv > 1 else "—", "ok": is_next and lok and st.cash() >= lcost})
 	var posts: Array = []
@@ -3723,8 +4043,6 @@ func _parcel_view_info(st: GameState, pid: int, slot: int = 0) -> Dictionary:
 	info["pool"] = rows
 	info["energy_now_milli"] = EnergyRules.now_milli(rs, st)
 	info["energy_cap_milli"] = EnergyRules.total_cap_milli(rs, st)
-	info["energy_text"] = "Énergie %s" % EnergyRules.text(rs, st)   # réserve commune à toutes les entreprises
-	info["energy_ratio"] = float(EnergyRules.now_milli(rs, st)) / float(maxi(EnergyRules.total_cap_milli(rs, st), 1))
 	info["building"] = {"building_id": int(built["id"]), "type": str(built["type"]), "name": str(def["name"]), "level": level, "max_level": rs.building_max_level(), "status": str(base["status"]),
 		"ratio": main_ratio, "running": any_running, "yield_text": yield_text, "upgrade": up, "levels": levels, "free_slots": slots - n_assigned, "posts": posts, "free_count": free_count,
 		"roster": roster, "refresh_roster": _line_roster.bind(int(built.id)), "project_team": _project_line_team.bind(int(built.id)), "launch_team": _launch_line_team.bind(pid, int(built.id),rs.recipe_revision), "recipe_revision": rs.recipe_revision,
@@ -4267,28 +4585,19 @@ func _open_parcel_view(pid: int, slot: int = -1) -> void:
 	_close_parcel_view()
 	_return_to_properties = restore
 	_parcel_view_id = pid
-	_activity_slot = maxi(0, slot)
+	_activity_slot = slot if slot >= 0 else int(st.building_on(pid).get("slot", 0))
 	_parcel_view = ParcelView.new()
-	if slot < 0 and not st.building_on(pid).is_empty():
-		_parcel_view.section = "building_card"
+	_parcel_view.band = func() -> Vector2: return Vector2(_hud.status_bottom(), _hud.nav_top())
+	if slot >= 0:
+		_parcel_view.section = "build" if st.building_on(pid, slot).is_empty() else "building_card"
 	add_child(_parcel_view)
 	move_child(_parcel_view, _hud.get_index())   # sous le HUD : barre du haut et menu restent visibles
 	_parcel_view.activity_selected.connect(func(next_slot: int) -> void:
 		_activity_slot = next_slot
 		_parcel_view.refresh(_parcel_view_info(_state(), pid, next_slot))
 		_update_parcel_nav(_state()))
-	_parcel_view.activity_picked.connect(func(next_slot: int) -> void:
-		var current := _state()
-		if next_slot >= current.available_sites(pid):
-			_hud.toast(current.site_requirement(DataRegistry.ruleset, pid, next_slot))
-			_parcel_view.set_section("upgrade")
-			return
-		if _parcel_view.mobile_landscape():
-			_activity_slot = next_slot
-			_parcel_view.refresh(_parcel_view_info(current, pid, next_slot))
-			_parcel_view.open_activity()
-		else:
-			_open_parcel_view(pid, next_slot))
+	_parcel_view.neighbour_pressed.connect(_step_parcel)
+	_parcel_view.continent_pressed.connect(_leave_parcel)
 	_parcel_view.build_pressed.connect(func(bid: String) -> void:
 		WorkOrder.new().open(self, {"action":"BuildBuilding", "parcel_id":pid, "slot":_activity_slot, "building_id":bid}))
 	_parcel_view.upgrade_pressed.connect(func() -> void: _confirm_parcel_work(pid, "UpgradeBuilding"))
@@ -4316,13 +4625,18 @@ func _open_parcel_view(pid: int, slot: int = -1) -> void:
 	_hud.set_parcel_mode(true)
 	_parcel_nav_mode = _parcel_mode(st, pid)
 	_parcel_view.refresh(_parcel_view_info(st, pid, _activity_slot))
-	if slot >= 0 and _parcel_view.mobile_landscape():
-		_parcel_view.set_section(_parcel_view.section)
 	_parcel_nav_section = _parcel_view.nav_section()
 	_hud.set_nav(_parcel_nav(_parcel_nav_mode), "p:" + _parcel_nav_section)
 	_parcel_view.resized.connect(_sync_parcel_chrome)
 	_sync_parcel_chrome()
 	_refresh_tutorial(st)
+
+
+## Flèches du titre : parcelle suivante ou précédente du joueur, en boucle.
+func _step_parcel(direction: int) -> void:
+	var mine := _state().owners.keys()
+	mine.sort()
+	_fade(_open_parcel_view.bind(mine[posmod(mine.find(_parcel_view_id) + direction, mine.size())]))
 
 
 func _confirm_parcel_work(pid: int, type: String, kind := "", pad := -1) -> void:
@@ -4357,9 +4671,9 @@ func _confirm_parcel_work(pid: int, type: String, kind := "", pad := -1) -> void
 	_form_button(form, "Annuler", _close_info)
 
 
-## Quitte la vue détaillée. `back_to_sheet` : retour à la carte avec la fiche de la parcelle rouverte
-## (la carte n'a jamais été modifiée : zoom, région et sélection sont conservés).
-func _close_parcel_view(back_to_sheet: bool = false) -> void:
+## Quitte la vue détaillée. `to_map` : la carte montre le continent de la parcelle, centrée sur les terrains du joueur,
+## ou sur la fiche d'une parcelle qui n'est pas à lui. La liste « Mes parcelles » se rouvre si elle avait servi.
+func _close_parcel_view(to_map: bool = false) -> void:
 	var property_context := _return_to_properties
 	_return_to_properties = {}
 	var pid: int = _parcel_view_id
@@ -4372,13 +4686,15 @@ func _close_parcel_view(back_to_sheet: bool = false) -> void:
 	_parcel_view_id = -1
 	_return_stack.clear()
 	_refresh_tutorial(_state())
-	if back_to_sheet and not property_context.is_empty():
-		_open_properties(property_context)
+	if not to_map or not _parcels_by_id.has(pid):
 		return
-	if back_to_sheet and pid >= 0 and _parcels_by_id.has(pid):
-		_hud.set_back_visible(_open_region_index >= 0 or not _map.continent.is_empty())
-		_selected_parcel = pid
-		_on_parcel_selected(_parcels_by_id[pid])
+	if _state().owners.has(pid):
+		_update_map_plots(_state())
+		_map.show_continent(str(_parcels_by_id[pid].continent))
+	else:
+		_map.focus_parcel_by_id(pid)
+	if not property_context.is_empty():
+		_open_properties(property_context)
 
 
 func _sync_parcel_chrome() -> void:

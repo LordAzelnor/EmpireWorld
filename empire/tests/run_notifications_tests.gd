@@ -209,7 +209,7 @@ func _scenarios(game: Node, view: Vector2i) -> void:
 	await _tap(panel._account.find_child("Account", true, false))
 	check(account_taps == 1 and (game._notif_panel == null or not is_instance_valid(game._notif_panel)), tag + "rappel de compte : account_requested puis fermeture")
 
-	# 8. Mise en page : 70 % centré sur PC, marges de sécurité sur téléphone.
+	# 8. Mise en page : 80 % centré sur PC, marges de sécurité sur téléphone.
 	panel = await _open(game)
 	var rect := panel._panel.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, panel._panel.size)
 	var avail := UiTheme.modal_rect(panel.size)
@@ -218,7 +218,7 @@ func _scenarios(game: Node, view: Vector2i) -> void:
 		var safe := UiTheme.safe_rect(panel.size)
 		check(safe.grow(1.0).encloses(rect) and rect.position.distance_to(avail.position) < 2.0 and rect.size.distance_to(avail.size) < 2.0, tag + "téléphone · marges de la fenêtre dans la zone sûre")
 	elif view.x >= 1280:
-		check(absf(rect.size.x - panel.size.x * 0.7) < 2.0 and absf(rect.size.y - panel.size.y * 0.7) < 2.0, tag + "PC : 70 % de la largeur et de la hauteur")
+		check(absf(rect.size.x - panel.size.x * UiTheme.WINDOW_SHARE) < 2.0 and absf(rect.size.y - panel.size.y * UiTheme.WINDOW_SHARE) < 2.0, tag + "PC : 80 % de la largeur et de la hauteur")
 		check(absf(rect.get_center().x - panel.size.x * 0.5) < 2.0 and absf(rect.get_center().y - panel.size.y * 0.5) < 2.0, tag + "PC : centrée")
 	panel.close_dialog()
 	await settle()

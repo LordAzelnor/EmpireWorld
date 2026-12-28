@@ -61,7 +61,7 @@ Pour un terrain sans propriétaire, le prix dépend du rang d’achat dans le mo
 [EW-066 · Progression, temps réel et mise en service](docs/EW066.md) décrit les nouveaux devis. Dans une revente entre joueurs, seul le montant de la mise est réservé. Les acquisitions de terrains libres gardent le barème foncier.
 
 L’atlas v3 propose 4 200 parcelles dans 32 régions sur six continents. Dans les parties existantes, chaque région retire en priorité les terrains libres pour conserver les propriétés et les enchères à leur emplacement. La parcelle 570 demeure « Fonte Boa · Forêt du nord-ouest », en Amazonie. [Sources, quotas et migration](empire/atlas/Cartographie.md)
-Sur la carte, dézoomé : une bulle par région avec le nombre de parcelles disponibles ; un clic ouvre la région et fait apparaître les parcelles (des ronds).
+Le monde s’ouvre sur un globe. Toucher un continent ouvre sa carte, où chaque parcelle est un emplacement ([EW-068](docs/EW-068.md)).
 
 ```
 godot --headless --path . --script res://tools/world_stats.gd -- --seed 2026 --out monde.json
@@ -74,9 +74,9 @@ godot --headless --path . --script res://tools/world_stats.gd -- --seed 2026 --o
 3. Phase 1 : tranche verticale solo (société, entreprise, parcelle, blé → farine → pain → vente).
 
 ## Carte (rendu)
-- Terres : côtes vectorielles (`coast.json`) colorées par le shader `biome_land.gdshader`, qui lit la grille de biomes (`BiomeMap.to_id_image`) : frontières nettes, arrondies et légèrement irrégulières.
-- Fleuves : `rivers.json` (Natural Earth 50m, `tools/build_rivers.py`), affichés selon le zoom (les plus grands d'abord).
-- Décors : `map_decor.gd` génère par région (à l'ouverture) arbres, montagnes, cactus, dunes, vagues… en un seul mesh, placement déterministe.
+- Le globe et la carte d’un continent sont dessinés par le même shader, `globe/globe.gdshader`, à partir des textures de la maquette EW-068 : terres, relief, fleuves, arbres, vagues.
+- Limites des parcelles : `empire/atlas/geometrie.bin`, produit par `tools/bake_map_geometry.gd` à partir de `parcelles.json`.
+- Repères (drapeaux, anneaux, rangs) : `continent/reperes.webp`, produit par `tools/bake_map_markers.js`.
 
 ## Phase 2 — construction et production
 - Données : `empire/data/buildings.json` (produits + 20 bâtiments ; seuls Champ de blé, Moulin et Boulangerie ont une recette pour l'instant).
@@ -107,24 +107,30 @@ godot --headless --path . --script res://tools/world_stats.gd -- --seed 2026 --o
 - **Filtres par catégorie** : le marché (matières premières et employés) et l'écran Employés ont une barre de filtre « TOUTES / Agriculture / Extraction / … » (`FilterBar`). Un employé relève de la catégorie de son métier (spécialité) ; une matière de la famille du bâtiment qui la fabrique (`Ruleset.product_family`). Le marché propose aussi un tri : catégorie, prix croissant, prix décroissant.
 
 ## Phase 2f — écran de la parcelle et améliorations
-- Une parcelle possédée s'ouvre dans un **écran dédié qui remplace la carte** (`ParcelView`, bouton « GÉRER LA PARCELLE » de la fiche). La barre du haut (profil, argent, temps) reste, et le **menu du bas change** selon le contexte (`Hud.set_nav`) :
-  - terrain libre : Construire · Marché · Carte ;
-  - bâtiment construit : Aperçu · Améliorer · Employés · Stock · Marché · Carte (« Carte » ramène à la carte monde).
-- À gauche : le terrain (couleur du biome, bâtiment qui grandit avec son niveau, fumée et anneau de progression), l'état et la progression. À droite, la section choisie :
-  - **Construire** : bâtiments constructibles (recette, coût, niveau requis) ;
-  - **Aperçu** : recette, rendement réel, équipe, prochaine amélioration ;
-  - **Améliorer** (`UpgradeBuilding`) : 3 niveaux, production ×1 / ×1,25 / ×1,5, coût ×1,2 puis ×2,5 le prix du bâtiment, niveau 3 réservé aux sociétés de niveau ≥ 5 (+30 XP) ;
-  - **Employés** : 2 postes, liste des employés disponibles triée par rendement dans ce bâtiment (★ spécialiste, filtre par catégorie), affecter / libérer ;
-  - **Stock** : produits de la société (ceux produits/consommés ici en premier) avec mise en vente à prix libre.
+- Une parcelle s'ouvre dans un **écran dédié qui remplace la carte** (`ParcelView`). La barre du haut reste et le menu du bas change (`Hud.set_nav`). Depuis EW-068, cet écran est un bourg avec des fiches : voir « EW-068 — Le monde en globe ».
 - La fiche de parcelle de la carte ne sert plus que d'aperçu.
+
+## EW-068 — Le monde en globe
+
+« Monde » affiche un globe (`GlobeView`, `empire/features/world_map/globe_view.gd`), à la place de la carte du monde. Toucher un continent y descend, puis un fondu ouvre sa carte (`WorldMapView`) ; « Monde » et Retour ramènent au globe. Chaque étiquette donne les parcelles libres (selon le filtre) et celles du joueur. Shader : `globe/globe.gdshader`, commun à `mobile` et `gl_compatibility`.
+
+La carte d’un continent est à plat, à échelle fixe, et se déplace au doigt, à la souris ou au clavier. Elle montre les contours des parcelles, les noms des régions, une mini-carte et une légende. Toucher une parcelle ouvre sa fiche (`PlotSheet`, `empire/ui/plot_sheet.gd`) avec son prix et ce que le joueur peut y faire.
+
+Une parcelle s’ouvre comme un bourg (`ParcelView`) : terrain et bâtiments au centre, région floutée derrière, une étiquette par emplacement. Toucher un bâtiment ou un emplacement ouvre sa fiche ; toucher le titre donne le terrain, les statistiques, le devis et la vente. Les flèches passent d’une parcelle à l’autre, « ‹ Continent » ramène à la carte.
+
+Le bouton « Serveur 1 · changer » du globe ouvre « Choisis ton serveur » (`ServerPicker`, `empire/ui/server_picker.gd`) : une carte par monde, avec sa vitesse, ses joueurs, ses parcelles libres et la progression du joueur. La liste vient de `GET /v1/worlds` et de la variable `WORLDS` de la passerelle.
+
+**Style des fenêtres.** Cadre, en-tête, croix, boutons, onglets et listes viennent de `UiTheme` (`empire/ui/ui_theme.gd`). Sur PC, une fenêtre principale occupe 80 % de l’écran (`UiTheme.WINDOW_SHARE`) ; une petite fenêtre (`InfoPanel`) prend la hauteur de son contenu.
+
+Gestes, états, mesures, comparaison avec la maquette et tests : [docs/EW-068.md](docs/EW-068.md).
 
 ## Phase 2g — Interaction avec une parcelle (carte → fiche → vue détaillée)
 
-Flux : clic sur une parcelle de la carte → fiche d'information (HUD) → **VOIR LA PARCELLE** → vue détaillée interactive → **Carte** (retour : la carte n'a jamais été modifiée, la fiche se rouvre sur la même parcelle).
+Flux : clic sur une parcelle de la carte → fiche d'information (HUD) → **VOIR LA PARCELLE** → vue détaillée interactive → **Carte** (retour au continent de la parcelle).
 
-- Fiche (`Hud.show_parcel`, lignes fournies par `main._parcel_sheet_rows`) : propriétaire, emplacement (lat/lon), région, statut, entreprise, développement, valeur/prix. Pas de superficie ni de pays : ces données n'existent pas encore dans les parcelles.
-- Vue détaillée (`ParcelView`) : terrain cliquable (survol + sélection) avec bâtiment, 2 postes d'employés, stock, jauge d'activité, zone libre ; badges d'alerte (!) et d'amélioration possible (▲). Chaque élément ouvre dans le panneau de droite ses infos/actions via les systèmes existants (construction, amélioration, affectation, stock). Parcelle libre : consultation + achat.
-- Captures : `--select PID` (fiche), `--parcel-view PID --section overview|activity|emp:0|stock|…`, `--back`.
+- Fiche (`Hud.show_parcel`, contenu fourni par `main._plot_sheet`) : région, terrain, type, rang, propriétaire, prix et boutons selon l’état de la parcelle.
+- Vue détaillée (`ParcelView`) : le bourg et ses fiches (EW-068). Terrain libre ou occupé : consultation, achat ou enchère depuis le titre.
+- Captures : `--select PID` (fiche), `--parcel-view PID --section building_card|production|team|upgrade|stats|details…`, `--back`.
 
 ## Phase 2h — Vue parcelle « terrain + entreprise » (remplace la carte du monde)
 
@@ -145,9 +151,9 @@ Flux : clic sur une parcelle de la carte → fiche d'information (HUD) → **VOI
 - Captures : `--level N --queue`.
 
 ## Phase V1-1 — Jouabilité mobile
-- Carte : pincement à deux doigts (zoom + déplacement), inertie au lâcher, double-tap pour zoomer, zones de toucher élargies.
+- Globe : pincement à deux doigts et inertie au lâcher. Carte d’un continent : glisser, avec inertie ; échelle fixe.
 - Listes : défilement tactile avec zone morte (pas de clic accidentel), barre plus large, boutons ≥ 58 px.
-- Retour : bouton Retour Android / Échap ferment dans l'ordre dialogue > marché > employés > entreprises > vue parcelle > fiche > région.
+- Retour : bouton Retour Android / Échap ferment dans l'ordre dialogue > marché > employés > entreprises > vue parcelle > fiche > continent.
 - Paramètres : autoload `GameSettings` (`user://settings.cfg`, schéma extensible). L'interface reste en 1920×1080 adaptatif.
 
 ## Phase V1-2/3 — Production selon stocks & managers
@@ -161,7 +167,7 @@ Flux : clic sur une parcelle de la carte → fiche d'information (HUD) → **VOI
 ## Phase V1-5b — Organisation des menus
 - Menu « Entreprises » fusionné avec « Parcelles » : chaque entreprise liste ses bâtiments et ses terrains nus, avec un bouton VOIR qui ouvre la vue parcelle. Le menu Parcelles de la carte monde est supprimé.
 - Profil : toucher le bloc niveau/nom en haut à gauche ouvre `InfoPanel` (identité, XP, empire, performance économique ; sections extensibles).
-- Paramètres (EW-043) : roue crantée → `SettingsPanel` (`empire/ui/settings_panel.gd`, hérite d'`InfoPanel` pour ses seuls signaux ; les autres fenêtres génériques ne changent pas). En-tête fixe (roue, titre, onglets **Général** / **Compte** centrés, soldes réels en ducats et jetons, croix). **Général** est généré depuis `GameSettings.SCHEMA` : sélecteur exclusif `ui_scale` (Auto / Normale / Réduite), interrupteurs `reduced_motion` et `show_tutorial` (toute la ligne est activable), et sous « Bientôt » les réglages marqués indisponibles (musique, effets sonores, notifications, langue), grisés et sans commande ; ajouter une ligne au schéma suffit. À droite, l'encadré de raccourcis (Échap, loupe, molette, clic glissé ; commandes tactiles sur téléphone) avec un décor dessiné sur la texture du monde (`monde.webp`), sans seconde carte. **Compte** : avatar, pseudo, niveau et compagnie réels, « Modifier mon profil » (fiche existante), « Compte et confidentialité » et « Changer de compte » selon `_settings_buttons()` (masqués en solo / session imposée), et « Nouvelle partie » isolée en bas avec sa confirmation (Échap, retour système, Annuler ou clic extérieur la referment sans rien effacer ; seule « Effacer et recommencer » émet l'action `reset`). Un changement émet `setting_changed` une seule fois ; `main.gd` l'applique (`GameSettings.set_value`, tutoriel, `apply_ui_scale`) puis rappelle `show_settings`, qui met la fenêtre à jour sur place (onglet, défilement et focus conservés). PC : 70 % × 70 % centrée ; téléphone paysage : presque tout l'écran dans la zone sûre. Tests : `empire/tests/run_settings_tests.gd` ; captures : `tools/screenshot.gd --settings [compte|confirm] [--phone]`.
+- Paramètres (EW-043) : roue crantée → `SettingsPanel` (`empire/ui/settings_panel.gd`, hérite d'`InfoPanel` pour ses seuls signaux ; les autres fenêtres génériques ne changent pas). En-tête fixe (roue, titre, onglets **Général** / **Compte** centrés, soldes réels en ducats et jetons, croix). **Général** est généré depuis `GameSettings.SCHEMA` : sélecteur exclusif `ui_scale` (Auto / Normale / Réduite), interrupteurs `reduced_motion` et `show_tutorial` (toute la ligne est activable), et sous « Bientôt » les réglages marqués indisponibles (musique, effets sonores, notifications, langue), grisés et sans commande ; ajouter une ligne au schéma suffit. À droite, l'encadré de raccourcis (Échap, loupe, molette, clic glissé ; commandes tactiles sur téléphone) avec un décor dessiné sur la texture du monde (`monde.webp`), sans seconde carte. **Compte** : avatar, pseudo, niveau et compagnie réels, « Modifier mon profil » (fiche existante), « Compte et confidentialité » et « Changer de compte » selon `_settings_buttons()` (masqués en solo / session imposée), et « Nouvelle partie » isolée en bas avec sa confirmation (Échap, retour système, Annuler ou clic extérieur la referment sans rien effacer ; seule « Effacer et recommencer » émet l'action `reset`). Un changement émet `setting_changed` une seule fois ; `main.gd` l'applique (`GameSettings.set_value`, tutoriel, `apply_ui_scale`) puis rappelle `show_settings`, qui met la fenêtre à jour sur place (onglet, défilement et focus conservés). PC : 80 % × 80 % centrée ; téléphone paysage : presque tout l'écran dans la zone sûre. Tests : `empire/tests/run_settings_tests.gd` ; captures : `tools/screenshot.gd --settings [compte|confirm] [--phone]`.
 - Monnaie : finalement `$` (l'emoji 💲 s'affichait en carré).
 
 ## Phase V1-6 — Marché refondu
@@ -170,11 +176,10 @@ Flux : clic sur une parcelle de la carte → fiche d'information (HUD) → **VOI
 - Annonces du joueur : durée de 72 h (`ListingRules.LISTING_HOURS`), « Expire dans … », bouton PRIX (`RelistListing` : nouveau prix + durée renouvelée), expiration automatique qui rend le stock / l'employé (`ListingExpired`).
 - Pas de notion de qualité sur les produits dans le jeu actuel : le tri « niveau » s'applique aux employés (valeur/rareté).
 
-## Phase V1-7 — Carte : légende et zoom automatique
-- Bouton « ? » sous les boutons de zoom : légende (couleur = activité, badge carré arrondi = rareté S → H, une teinte nette par rang — `WorldMapView.RARITY_COLORS` / `rarity_box`, la légende affiche la rangée S…H —, halo = état : à toi / achetable / enchère / inaccessible, sélection, parcelles d'autres joueurs à venir).
-- Zoom très proche (≥ `ENTER_ZOOM` = 210) sur une parcelle d'une région ouverte : ouverture automatique de la vue parcelle (signal `parcel_zoomed`, une seule fois jusqu'à ce qu'on dézoome). Fonctionne avec molette, pincement, boutons et double-tap.
-- **Filtre de parcelles** (`empire/ui/parcel_filter.gd`) : dans la vue région, un bouton « Filtrer les parcelles » sous la légende déroule une liste à trois onglets — **État** (À toi / Achetable / Enchère / Verrouillé), **Type** (les six familles : agriculture, extraction, transformation, industrie, commerce, services) et **Rareté** (S → H, en badges). Chaque ligne affiche ou masque l'élément sur la carte : une parcelle disparaît si son état ou sa rareté est masqué, ou si tous ses types le sont (une parcelle à deux types reste tant que l'un des deux est affiché). Les parcelles masquées ne sont ni dessinées ni touchables, la parcelle sélectionnée reste visible, « Tout afficher » rétablit tout. Le bouton indique « Filtre actif · n masqués » ; il est présent sur la carte du monde (juste sous la barre du haut) comme en vue région (sous la légende), pas dans la vue parcelle. **Les nombres de parcelles disponibles suivent le filtre** : bulles de la carte du monde (une région sans parcelle correspondante disparaît), camembert par type et fiche de région (`main.gd` `_update_region_counts`, règle commune `ParcelFilter.hides`). Les lignes affichées sont teintées d'accent avec une case cochée, les lignes masquées sont grisées avec une case vide ; un clic à côté ou Retour/Échap referme la liste. Le choix est conservé d'une région à l'autre pendant la session. Capture : `tools/screenshot.gd --open N --filter "state=locked;family=commerce;rarity=G,H;open=rarity"`.
-- Les noms de parcelles ne s'affichent qu'au zoom le plus proche (`NAMES_ZOOM` = 150, seule la parcelle sélectionnée garde son étiquette avant).
+## Phase V1-7 — Carte : légende et filtre
+- Légende toujours visible en bas à droite de la carte d’un continent : Libre, Enchère, À toi, Niveau requis. Un badge donne le rang (S → H) des parcelles accessibles.
+- **Filtre de parcelles** (`empire/ui/parcel_filter.gd`) : un bouton « Filtrer les parcelles », sous la barre du haut ou sous le sélecteur de continent, déroule une liste à trois onglets — **État** (À toi / Achetable / Enchère / Verrouillé), **Type** (les six familles : agriculture, extraction, transformation, industrie, commerce, services) et **Rareté** (S → H, en badges). Chaque ligne affiche ou masque l'élément sur la carte : une parcelle disparaît si son état ou sa rareté est masqué, ou si tous ses types le sont (une parcelle à deux types reste tant que l'un des deux est affiché). Les parcelles masquées ne sont ni dessinées ni touchables, la parcelle sélectionnée reste visible, « Tout afficher » rétablit tout. Le bouton indique « Filtre actif · n masqués » ; il est présent sur le globe comme sur un continent, pas dans la vue parcelle. **Les nombres de parcelles disponibles suivent le filtre** : étiquettes du globe (`main.gd` `_update_counts`, règle commune `ParcelFilter.hides`). Les lignes affichées sont teintées d'accent avec une case cochée, les lignes masquées sont grisées avec une case vide ; un clic à côté ou Retour/Échap referme la liste. Le choix est conservé d'un continent à l'autre pendant la session. Capture : `tools/screenshot.gd --open Europe --filter "state=locked;family=commerce;rarity=G,H;open=rarity"`.
+- Le nom d’une parcelle s’affiche au survol, et dans sa fiche.
 
 ## Phase V1-8 — Classement & bases sociales
 - `RankingRules` : entrées au format commun (niveau, valeur des entreprises, chiffre d'affaires, fortune, entreprises, parcelles) pour le joueur et 7 sociétés simulées déterministes qui progressent avec le temps. Des joueurs réels s'ajouteront dans `entries` sans toucher à l'écran.
@@ -242,7 +247,6 @@ Appliquée à tout le jeu via `empire/ui/ui_theme.gd` (palette sombre vert-bleu,
 - **Production** (`parcel_view.gd`) : une carte par ligne (Libre / En production · % / En pause · cause), bouton « Démarrer une production » → modale (`order_dialog.gd`).
 - **Tests d'interface** : `godot --headless --path . --script res://empire/tests/run_ui_tests.gd` (clic réel au centre de « Acquérir » aux deux résolutions, un seul débit, états verrouillé / possédé, quatre états de production).
 - **Captures** : `tools/screenshot.gd --size 844x390` (à lancer avec `--resolution 844x390`). Dossier `captures/` ignoré par Godot (`.gdignore`), donc hors export.
-- Les ronds de région de la carte du monde sont des camemberts : parts proportionnelles aux métiers de toutes les parcelles de la région (couleurs métier).
 
 ## Contrats : récurrence et ressources
 - À l'envoi, le joueur choisit la récurrence : **ponctuel** (une livraison puis contrat terminé), **tous les jours** (24 h) ou **chaque semaine** (168 h).
@@ -263,7 +267,7 @@ Depuis une exploitation (`ParcelView`), un sélecteur propose **Production** (ou
 - **Textes et boutons agrandis sur téléphone** : `UiTheme.MOBILE_BOOST` (1,15) s'applique à toutes les tailles passées à `UiTheme.fs` en mode compact (barre du haut, menu du bas, vue parcelle…). Boutons de zoom, bouton Monde, languette Missions, fiche de région, légende de la carte (`legend_top / legend_scale / legend_bottom`) et filtre de parcelles suivent, et se placent sous la barre du haut agrandie. Grand écran inchangé.
 - **Tchat sur téléphone** (mode compact) : un tiers de la largeur de l'écran au plus et toute la hauteur (il recouvre la barre du haut tant qu'il est ouvert), textes à leur taille d'origine, en-tête et onglets plus compacts, saisie « Écrire… » ; la mise en page se recalcule dans `ChatDock._layout`. Grand écran inchangé.
 - **Tchat et fenêtre réduite (navigateur PC)** : sous 1100 px de large, le tchat rétrécit avec la fenêtre (jusqu'à 60 % de sa taille, `ChatDock.shrink_for`) au lieu de garder une taille fixe ; inchangé dès 1100 px, sur téléphone en paysage et en portrait.
-- **Languette du tchat** : elle n'apparaît que sur la carte seule, vue du monde ou d'une région, quel que soit le zoom. Elle est masquée dès qu'un onglet (Entreprises, Marché, Employés, Finance, Social…), une fiche de parcelle, la vue parcelle, la boutique, un réglage, une notification, le filtre, la recherche ou une fenêtre est ouvert (`main.gd` `_map_only_view`, `ChatDock.set_map_context`) ; le tiroir du tchat, lui, s'ouvre toujours depuis les messages et les profils. Taille : `ChatDock.TAB_WIDTH` (1,05, avant 1,25) × `TAB_HEIGHT` (1,4, avant 1,25) de la cible tactile.
+- **Languette du tchat** : elle n'apparaît que sur le globe ou sur la carte d'un continent. Elle est masquée dès qu'un onglet (Entreprises, Marché, Employés, Finance, Social…), une fiche de parcelle, la vue parcelle, la boutique, un réglage, une notification, le filtre, la recherche ou une fenêtre est ouvert (`main.gd` `_map_only_view`, `ChatDock.set_map_context`) ; le tiroir du tchat, lui, s'ouvre toujours depuis les messages et les profils. Taille : `ChatDock.TAB_WIDTH` (1,05, avant 1,25) × `TAB_HEIGHT` (1,4, avant 1,25) de la cible tactile.
 - **Onglet Boutique** (`Hud._build_shop_tab`) : coin inférieur droit, plus gros que les onglets du bas, visible sur la carte (masqué dans la vue parcelle). Il n'a pas encore de contenu : il émet `nav_pressed("shop")` et main.gd répond « Bientôt disponible ».
 - Outil de capture : nouveaux drapeaux `--pvset clé=val;…`, `--stock0`, `--overlay <pid>` (voir `tools/screenshot.gd`).
 - Tests : `test_production_sales` (autorité) et bloc production/ventes de `run_ui_tests.gd` (vrais clics, 1920×1080 et 844×390).

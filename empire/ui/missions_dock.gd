@@ -27,27 +27,23 @@ func _init(hud: Hud = null) -> void:
 	_hud = hud
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var unit := UiTheme.panel_unit(UiTheme.view_size())
 	_panel = PanelContainer.new()
-	_panel.add_theme_stylebox_override("panel", UiTheme.panel(UiTheme.NAVY, 26))
+	_panel.name = "MissionsPanel"
+	var frame := UiTheme.window_frame(unit)
+	frame.set_content_margin_all(maxi(1, roundi(unit)))
+	_panel.add_theme_stylebox_override("panel", frame)
 	_panel.visible = false
-	_anchor_top_right(_panel, PANEL_W, 560.0, -12.0, TAB_TOP + TAB_W + 8.0)
+	_anchor_top_right(_panel, PANEL_W, 0.0, -12.0, TAB_TOP + TAB_W + 8.0)
 	add_child(_panel)
-	var outer := VBoxContainer.new()
-	outer.add_theme_constant_override("separation", 10)
-	_panel.add_child(outer)
-	var head := HBoxContainer.new()
-	outer.add_child(head)
-	var t: Label = UiTheme.label("Missions", 32, UiTheme.GOLD, 7)
-	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(t)
-	var close := Button.new()
-	close.custom_minimum_size = Vector2(52, 52)
-	UiTheme.style_button(close, UiTheme.RED, 16)
-	var x: UiIcon = UiIcon.make(UiIcon.Kind.CLOSE, 28)
-	x.position = Vector2(12, 10)
-	close.add_child(x)
-	close.pressed.connect(close_panel)
-	head.add_child(close)
+	var stack := VBoxContainer.new()
+	stack.add_theme_constant_override("separation", 0)
+	_panel.add_child(stack)
+	stack.add_child(UiTheme.window_header("Missions", "trophy", unit, UiTheme.compact_mode(), close_panel))
+	var outer := MarginContainer.new()
+	for side: String in ["left", "right", "top", "bottom"]:
+		outer.add_theme_constant_override("margin_" + side, roundi(10 * unit))
+	stack.add_child(outer)
 	var scroll := ScrollContainer.new()
 	UiTheme.touch_scroll(scroll)
 	scroll.custom_minimum_size = Vector2(0, float(UiTheme.sp(115)) if UiTheme.compact_mode() else 470.0)   # téléphone : le panneau reste au-dessus de l'onglet Boutique
@@ -65,7 +61,7 @@ func _init(hud: Hud = null) -> void:
 	_gift = _shortcut("Employé offert", preload("res://empire/ui/employee_gift.svg"), "gift")
 	_gift.set_meta("tut", "gift_shortcut")
 	_other = _shortcut("Missions", UiIcon.atlas_texture(UiIcon.Kind.TROPHY), "other")
-	_badge = S.label("1", 10, M.INK, M.POPPINS_SEMI)
+	_badge = S.label("1", 11, M.INK, M.POPPINS_SEMI)
 	_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_badge.add_theme_stylebox_override("normal", S.box(M.GOLD, M.GOLD_EDGE, 8, 3))
 	_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -180,27 +176,28 @@ func refresh(sections: Array, pending: int, gift_available: bool) -> void:
 	for s in sections:
 		var sd: Dictionary = s
 		var p := PanelContainer.new()
-		p.add_theme_stylebox_override("panel", UiTheme.box(UiTheme.NAVY_DARK, 20, 5, UiTheme.OUTLINE, false))
+		p.add_theme_stylebox_override("panel", UiTheme.a_box(Color("#263446"), UiTheme.A_BORDER, 0, UiTheme.sp(8), UiTheme.sp(9) if UiTheme.compact_mode() else 14))
 		p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_box.add_child(p)
 		var v := VBoxContainer.new()
 		v.add_theme_constant_override("separation", 6)
 		p.add_child(v)
-		var title := UiTheme.label(str(sd.get("title", "")), 22, UiTheme.GOLD, 5)
+		var title := UiTheme.label(str(sd.get("title", "")), UiTheme.fs(21, 14), UiTheme.GOLD, 0)
 		title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		v.add_child(title)
 		for r in sd.get("rows", []):
 			var row := HBoxContainer.new()
 			v.add_child(row)
-			var l: Label = UiTheme.label(str(r[0]), 18, UiTheme.TEXT_SOFT, 3)
+			var l: Label = UiTheme.label(str(r[0]), UiTheme.fs(18, 12), UiTheme.TEXT_SOFT, 0)
 			l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			row.add_child(l)
-			row.add_child(UiTheme.label(str(r[1]), 18, UiTheme.TEXT, 4))
+			row.add_child(UiTheme.label(str(r[1]), UiTheme.fs(18, 12), UiTheme.TEXT, 0))
 		for bt in sd.get("buttons", []):
 			var btn := Button.new()
-			btn.custom_minimum_size = Vector2(0, 54)
+			btn.custom_minimum_size = Vector2(0, UiTheme.fs(50, 36))
 			UiTheme.style_button(btn, bt[2] if bt.size() > 2 else UiTheme.GREEN, 16)
+			btn.add_theme_font_size_override("font_size", UiTheme.fs(18, 13))
 			btn.text = str(bt[1])
 			btn.disabled = bt.size() > 3 and bool(bt[3])
 			var bid: String = str(bt[0])

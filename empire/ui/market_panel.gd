@@ -143,7 +143,9 @@ func _build() -> void:
 	glass.modulate = M.SOFT
 	_search_edit.add_child(glass)
 	glass.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
-	glass.position.x = 11 * D
+	glass.grow_vertical = Control.GROW_DIRECTION_BOTH
+	glass.offset_left = 11 * D
+	glass.offset_right = glass.offset_left + _size(15,13) * D
 	_search_edit.add_theme_stylebox_override("normal", S.box(Color("#192532"), M.LINE, 5, 32, 0))
 	_search_edit.add_theme_stylebox_override("focus", S.box(Color("#192532"), M.GOLD, 5, 32, 0))
 	_search_edit.add_theme_font_override("font", M.POPPINS)
@@ -163,6 +165,7 @@ func _build() -> void:
 	_category.item_selected.connect(func(i: int) -> void:
 		filter = str(_category.get_item_metadata(i))
 		_render_list(true))
+	UiTheme.dress_options(_category, _size(13,12)*D)
 	toolbar.add_child(_category)
 	_left_title = _label("")
 	S.expand(_left_title,0.50)

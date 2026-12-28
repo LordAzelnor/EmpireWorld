@@ -2,7 +2,7 @@ extends Control
 ## Surface décorative de l'écran d'entrée. Toutes les mesures sont en unités logiques.
 const PORT := preload("res://empire/ui/login/port-marchand.webp")
 const COAST := preload("res://empire/ui/loading/coastlines.svg")
-const SERIF := preload("res://empire/fonts/tchat_serif.ttf")
+const SERIF := preload("res://empire/fonts/PlayfairDisplay.ttf")
 const INK := Color("#0c1a28")
 const BRASS := Color("#ddbb79")
 var frame := Rect2()

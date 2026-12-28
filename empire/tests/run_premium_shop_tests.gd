@@ -47,7 +47,7 @@ func _run() -> void:
 
 func _check_shop(game: Node, auth: LocalAuthority, shop: PremiumShop) -> void:
 	var size_tag := "%dx%d" % [root.size.x, root.size.y]
-	var camera: Vector2 = game._map._camera
+	var camera: Vector2 = game._map._view
 	check(shop._buttons.keys() == ["fondateur", "releve_1", "bourse_imperiale"], "trois offres à la une")
 	await snap("packs-" + size_tag)
 	check(shop._buttons.fondateur.disabled and shop._buttons.bourse_imperiale.disabled, "paiements en euros indisponibles")
@@ -118,7 +118,7 @@ func _check_shop(game: Node, auth: LocalAuthority, shop: PremiumShop) -> void:
 	check(auth.state.empire_tokens == 19 and auth.state.cash() == 264403, "argent crédité en centimes")
 	await press(shop.find_child("CancelPurchase", true, false))
 	await press(shop.find_child("CloseShop", true, false))
-	check(game._info_panel == null and game._map._camera == camera, "retour à la carte")
+	check(game._info_panel == null and game._map._view == camera, "retour à la carte")
 	await press(game._hud.find_child("EmpireTokens", true, false))
 	check(game._info_panel.token_balance.text == "19", "fermeture et reprise")
 

@@ -44,7 +44,7 @@ func run() -> void:
 			var viewport := root.get_visible_rect().size
 			for c: Control in [market.frame,production._panel]:
 				var bounds := c.get_global_rect()
-				check(bounds.get_center().distance_to(viewport*.5)<2 and bounds.size.distance_to(viewport*.7)<3, "modale centrée à 70 %")
+				check(bounds.get_center().distance_to(viewport*.5)<2 and bounds.size.distance_to(viewport*UiTheme.WINDOW_SHARE)<3, "modale centrée à 80 %")
 			var a := font_height(market._title)
 			var b := font_height(production._title)
 			check(absf(a-b)<.4 and absf(a-UiTheme.PC.title*UiTheme.desktop_factor())<.4, "titre de même hauteur en production et au marché")

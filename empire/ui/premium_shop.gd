@@ -71,13 +71,7 @@ func _build_desktop() -> void:
 	header.add_theme_constant_override("separation", _desktop_px(8))
 	header.custom_minimum_size.y = _desktop_px(46)
 	column.add_child(header)
-	var icon := TextureRect.new()
-	icon.texture = UiIcon.atlas_texture(UiIcon.Kind.SHOP)
-	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	icon.custom_minimum_size.x = _desktop_px(20)
-	icon.modulate = GOLD
-	header.add_child(icon)
+	header.add_child(UiTheme.icon_tile("market", _desktop_px(100) / 100.0, UiTheme.PC.icon))
 	_title = _label("Boutique", 42, 23)
 	_title.add_theme_font_override("font", SERIF)
 	_title.add_theme_font_size_override("font_size", _desktop_px(UiTheme.PC.title))
@@ -86,17 +80,11 @@ func _build_desktop() -> void:
 	header.add_child(_title)
 	_cash_balance = _balance(header, SILVER, "Ducats")
 	token_balance = _balance(header, TOKEN, "Jetons d’Empire")
-	var close := _button("", 26, 18)
+	var close := UiTheme.close_button(closed.emit, _desktop_px(100) / 100.0, 38)
 	close.name = "CloseShop"
 	close.accessibility_name = "Fermer la boutique"
 	close.set_meta("tut", "panel_close")
-	close.custom_minimum_size = Vector2.ONE * _desktop_px(40)
-	close.icon = UiIcon.atlas_texture(UiIcon.Kind.CLOSE)
-	close.expand_icon = true
-	close.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	close.add_theme_constant_override("icon_max_width", _desktop_px(18))
 	header.add_child(close)
-	close.pressed.connect(closed.emit)
 	column.add_child(_line())
 	column.add_child(_tabs)
 	_tabs.custom_minimum_size.y = _desktop_px(37)
@@ -190,6 +178,8 @@ func _build_phone() -> void:
 	var bar := PanelContainer.new()
 	var flat := StyleBoxFlat.new()
 	flat.bg_color = ScreenModal.BAR
+	flat.corner_radius_top_left = _r(7)
+	flat.corner_radius_top_right = _r(7)
 	flat.content_margin_left = _r(12)
 	flat.content_margin_right = _r(12)
 	flat.content_margin_top = _r(8)
@@ -199,6 +189,7 @@ func _build_phone() -> void:
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override("separation", _r(8))
 	bar.add_child(header)
+	header.add_child(UiTheme.icon_tile("market", _r(100) / 100.0, 24))
 	_title = _ptext("Boutique", 24, ScreenModal.TEXT, "serif")
 	_title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	header.add_child(_title)
@@ -238,22 +229,10 @@ func _build_phone() -> void:
 	header.add_child(right)
 	_cash_balance = _pill(right, SILVER, "Ducats")
 	token_balance = _pill(right, TOKEN, "Jetons d’Empire")
-	var close := Button.new()
+	var close := UiTheme.close_button(closed.emit, UiTheme.sp(1), 42)
 	close.name = "CloseShop"
 	close.accessibility_name = "Fermer la boutique"
 	close.set_meta("tut", "panel_close")
-	close.custom_minimum_size = Vector2.ONE * _rc(32)
-	close.icon = UiIcon.atlas_texture(UiIcon.Kind.CLOSE)
-	close.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	close.add_theme_constant_override("icon_max_width", _r(16))
-	close.add_theme_color_override("icon_normal_color", ScreenModal.TEXT)
-	close.add_theme_color_override("icon_hover_color", ScreenModal.GOLD)
-	close.add_theme_color_override("icon_pressed_color", ScreenModal.GOLD)
-	var face := _pbox(ScreenModal.BODY, ScreenModal.GOLD_EDGE, 4.0)
-	for state: String in ["normal", "hover", "focus"]:
-		close.add_theme_stylebox_override(state, face)
-	close.add_theme_stylebox_override("pressed", _pbox(ScreenModal.CARD, ScreenModal.GOLD_EDGE, 4.0))
-	close.pressed.connect(closed.emit)
 	right.add_child(close)
 	column.add_child(ScreenModal.rule())
 	# corps : choix du nombre d'employés (onglet Employés), « Bientôt disponible » (Skins) ou cartes
@@ -654,11 +633,29 @@ func _line() -> ColorRect:
 	return rule
 
 
-func _balance(parent: Control, texture: Texture2D, caption: String) -> Label:
+func _balance(parent: Control, texture: Texture2D, caption: String, boxed := true) -> Label:
 	var group := HBoxContainer.new()
 	group.alignment = BoxContainer.ALIGNMENT_CENTER
 	group.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	parent.add_child(group)
+	var chip := PanelContainer.new()
+	var face := StyleBoxFlat.new()
+	face.bg_color = Color("#1f2c3b")
+	face.border_color = Color("#425165")
+	face.set_border_width_all(maxi(1, _desktop_px(1)))
+	face.set_corner_radius_all(_desktop_px(6))
+	face.content_margin_left = _desktop_px(7)
+	face.content_margin_right = _desktop_px(7)
+	face.content_margin_top = _desktop_px(3)
+	face.content_margin_bottom = _desktop_px(3)
+	chip.add_theme_stylebox_override("panel", face)
+	chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if boxed:
+		parent.add_child(chip)
+		chip.add_child(group)
+	else:
+		chip.free()
+		parent.add_child(group)
 	var icon := TextureRect.new()
 	icon.texture = texture
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -759,7 +756,7 @@ func _add_offer(offer: Dictionary) -> void:
 		price_group.alignment = BoxContainer.ALIGNMENT_CENTER
 		buy.add_child(price_group)
 		price_group.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		var label := _balance(price_group, TOKEN, "Prix en jetons")
+		var label := _balance(price_group, TOKEN, "Prix en jetons", false)
 		label.text = _price(offer)
 	buy.pressed.connect(_review.bind(offer))
 	content.add_child(buy)

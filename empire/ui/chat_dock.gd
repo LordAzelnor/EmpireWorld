@@ -218,6 +218,11 @@ func _new_chat(parent: Control, channel: String, display_name: String) -> ChatTh
 	view.setup(remote, channel, display_name, _drafts)
 	return view
 
+## Bord droit de la languette, en coordonnées du viewport.
+func tab_end() -> float:
+	return _tab.get_global_rect().end.x
+
+
 func _toggle(open: bool) -> void:
 	_open = open
 	if open:
