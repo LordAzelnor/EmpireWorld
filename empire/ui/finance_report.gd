@@ -13,6 +13,9 @@ var _since := ""
 var _points: Array = []
 
 var _periods: HBoxContainer
+var _top: HBoxContainer
+var _closing := 0
+var _change := 0
 var _balance: Label
 var _variation: Label
 var _peak: Label
@@ -68,6 +71,8 @@ func draw() -> void:
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation", roundi(NightKit.px(38.0, 18.0) * k))
 	_w.left.add_child(top)
+	_top = top
+	top.resized.connect(_fit)
 	_balance = _tile(top, "Solde", true, true)[1]
 	var change := _tile(top, "", false, false)
 	_period_label = change[0]
@@ -236,13 +241,15 @@ func _render() -> void:
 	var closing := int(_points.back().cents)
 	var index := _points.find_custom(func(p: Dictionary) -> bool: return p.day == _selected_day)
 	chart.series(_points, index if index >= 0 else _points.size() - 1)
-	_balance.text = money(closing)
-	_peak.text = money(chart.high)
+	_change = 0
 	_variation.text = "–"
 	if first.get("opening_cents") != null:
 		var change := closing - int(first.opening_cents)
+		_change = change
 		_variation.text = money(change, true)
 		_variation.add_theme_color_override("font_color", UiNight.MAKE if change > 0 else (UiNight.ALERT if change < 0 else UiNight.TEXT))
+	_closing = closing
+	_fit()
 	_show_detail(chart.chosen)
 	_status.visible = not _since.is_empty() and (_points.size() < period or str(first.day) == _since)
 	if _status.visible:
@@ -253,6 +260,22 @@ func _select_point(index: int) -> void:
 	_selected_day = str(_points[index].day)
 	chart.chosen = index
 	_show_detail(index)
+
+
+## Les soldes restent au centime tant qu'ils tiennent sur la rangée ; sinon le point haut, puis la variation, puis le solde s'abrègent.
+func _fit() -> void:
+	if not is_instance_valid(_top) or _points.is_empty():
+		return
+	_balance.text = money(_closing)
+	_peak.text = money(chart.high)
+	if _change != 0:
+		_variation.text = money(_change, true)
+	var room := _w.area().size.x - 2.0 * (_w.left.global_position.x - _w._panel.global_position.x)
+	for part: Array in [[_peak, chart.high], [_variation, _change], [_balance, _closing]]:
+		if _top.get_combined_minimum_size().x <= room or room <= 0.0:
+			return
+		if absi(part[1]) >= 100000000:
+			(part[0] as Label).text = ("+" if part[0] == _variation and part[1] > 0 else "") + UiNight.short_number(int(part[1]) / 100).replace("-", "−")
 
 
 func _show_detail(index: int) -> void:

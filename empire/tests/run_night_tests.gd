@@ -49,6 +49,9 @@ func _run() -> void:
 	await _keyboard()
 	await _building_window()
 	await _large_windows()
+	await _account_windows()
+	await _small_windows()
+	await _quotes()
 	await _long_values()
 	print("EW-069 ", root.size, " · ", errors, " échec(s)")
 	quit(1 if errors else 0)
@@ -237,13 +240,18 @@ func _keyboard() -> void:
 
 ## Une grande fenêtre : sa place, la taille des cibles et des textes, rien qui dépasse ni ne soit coupé.
 func _window(window: NightWindow, label: String) -> void:
+	await _frame(window._panel, label, not UiTheme.phone_layout())
+
+
+## Un cadre quelconque : `between`, il tient entre les deux barres ; sinon dans l'écran.
+func _frame(frame: Control, label: String, between := false) -> void:
 	await settle()
-	var golden := window._panel.find_children("*", "Button", true, false).filter(func(b: Button) -> bool: return b.is_visible_in_tree() and b.get_meta("night_role", "") == "gold")
-	check(golden.size() <= 1, "%s · un seul bouton doré, %d trouvés" % [label, golden.size()])
-	var rect: Rect2 = window._panel.get_global_rect()
+	var golden := frame.find_children("*", "Button", true, false).filter(func(b: Button) -> bool: return b.is_visible_in_tree() and b.get_meta("night_role", "") == "gold")
+	check(golden.size() <= 1 or label.begins_with("boutique"), "%s · un seul bouton doré, %d trouvés" % [label, golden.size()])   # la boutique en a un par offre, comme la maquette
+	var rect: Rect2 = frame.get_global_rect()
 	var phone := UiTheme.phone_layout()
-	check(hud.get_viewport_rect().encloses(rect) and (phone or rect.position.y >= hud.status_bottom() and rect.end.y <= hud.nav_top()), label + " · place de la fenêtre " + str(rect))
-	for control: Control in window._panel.find_children("*", "Control", true, false):
+	check(hud.get_viewport_rect().encloses(rect) and (not between or rect.position.y >= hud.status_bottom() - 1 and rect.end.y <= hud.nav_top() + 1), label + " · place de la fenêtre " + str(rect))
+	for control: Control in frame.find_children("*", "Control", true, false):
 		if not control.is_visible_in_tree() or not control is Button and not control is Label:
 			continue
 		var at := control.get_global_rect()
@@ -257,7 +265,7 @@ func _window(window: NightWindow, label: String) -> void:
 			var least := 43.9 if phone else 23.9
 			check(_logical(control).y >= least and _logical(control).x >= least, "%s · cible « %s » %s" % [label, text if text != "" else control.accessibility_name, _logical(control)])
 		elif text != "":
-			check(not phone or control.get_theme_font_size("font_size") / UiNight.pixel() >= 11.5, "%s · texte « %s » lisible" % [label, text])
+			check(not phone or control.get_theme_font_size("font_size") * control.get_global_transform().get_scale().x / UiNight.pixel() >= 11.5, "%s · texte « %s » lisible" % [label, text])
 			check(control.autowrap_mode != TextServer.AUTOWRAP_OFF or control.get_minimum_size().x <= control.size.x + 1, "%s · « %s » entier" % [label, text])
 
 
@@ -394,6 +402,124 @@ func _large_windows() -> void:
 	await _window(game._market_panel.window, "nouveau contrat")
 	await snap("contrat-nouveau")
 	game._close_all_screens()
+	await settle()
+
+
+## Finance, Social, Profil, Paramètres et Boutique.
+func _account_windows() -> void:
+	await press(hud._nav_buttons.finance)
+	await _window(game._panel.window, "finance")
+	await snap("finance")
+	await press(game._panel.window.tab_button("transactions"))
+	await _window(game._panel.window, "transactions")
+	await snap("transactions")
+	game._close_all_screens()
+	await settle()
+	await press(hud._nav_buttons.ranking)
+	await _window(game._info_panel.ranking.window, "social")
+	await snap("social")
+	game._info_panel.ranking._select_social("friends")
+	await _window(game._info_panel.ranking.window, "amis")
+	game._open_profile()
+	for tab: String in ["empire", "economy", "steps"]:
+		game._info_panel.select_tab(tab)
+		await _window(game._info_panel.window, "profil, " + tab)
+	await snap("profil")
+	game._open_settings()
+	await _window(game._info_panel.window, "paramètres")
+	await snap("parametres")
+	game._open_shop()
+	await settle()
+	for tab: String in ["Packs", "Employés", "Ducats", "Skins", "Jetons"]:
+		var target: Button = game._info_panel.window.tab_button(tab)
+		if target != null:
+			await press(target)
+		await _window(game._info_panel.window, "boutique, " + tab)
+	await snap("boutique")
+	game._close_info()
+	await settle()
+
+
+## Petites fenêtres ancrées : ouvertes par leur bouton, une à la fois, fermées par Retour.
+func _small_windows() -> void:
+	for spec: Array in [["NotificationsButton", "notifications"], ["EnergyPill", "energie"]]:
+		await press(hud.find_child(spec[0], true, false))
+		check(game._popup() != null, spec[1] + " : petite fenêtre ouverte")
+		_inside(game._popup())
+		await _frame(game._popup().panel, spec[1], true)
+		await snap(spec[1])
+		game._go_back()
+		await settle()
+		check(game._popup() == null, spec[1] + " : Retour ferme")
+	game._on_mission_action("daily")
+	await settle()
+	check(game._popup() != null and game._popup().body.find_child("Days", true, false) != null, "récompense du jour : une case par jour")
+	await _frame(game._popup().panel, "récompense du jour", true)
+	await snap("recompense-du-jour")
+	game._go_back()
+	await settle()
+	game._search.open()
+	await _frame(game._search._drop, "recherche")
+	check(game._search._drop.find_children("Plot_*", "", true, false).size() > 0, "recherche : tes parcelles avant la saisie")
+	game._search._edit.text = "blé"
+	game._search._edit.text_changed.emit("blé")
+	await create_timer(0.4).timeout
+	await _frame(game._search._drop, "recherche, blé")
+	await snap("recherche")
+	game._search.close_all()
+	await settle()
+	game._chat._toggle(true)
+	await create_timer(0.3).timeout
+	await _frame(game._chat._drawer, "tchat")
+	await snap("tchat")
+	game._chat._toggle(false)
+	await create_timer(0.3).timeout
+
+
+## Devis et confirmations : à côté de la fiche, avec un bouton doré qui dit ce qu'il fait.
+func _quotes() -> void:
+	game._open_parcel_view(1091, 0)
+	await settle()
+	var upgrade := a.state.building_by_id(int(farm.id))
+	game._parcel_view.set_section("building_upgrade")
+	await settle()
+	var cash := a.state.cash()
+	game._confirm_parcel_work(1091, "UpgradeBuilding")
+	await settle()
+	var quote: NightDialog = game._info_panel.dialog
+	await _frame(quote._panel, "devis", true)
+	check(quote.near.has_area() and (UiTheme.phone_layout() or not quote._panel.get_global_rect().intersects(quote.near.grow(-1))), "devis à côté de sa fiche")
+	check(says(quote, "Du niveau %d au niveau %d" % [upgrade.level, int(upgrade.level) + 1]) and says(quote, "Solde après les travaux"), "niveau visé et solde annoncés")
+	check(quote.foot.find_children("*", "Button", true, false).any(func(b: Button) -> bool: return b.text == "Améliorer" and b.get_meta("tut", "") == "work_ok"), "action dite et désignée par le tutoriel")
+	await snap("devis")
+	game._go_back()
+	await settle()
+	check(game._info_panel == null and a.state.cash() == cash, "Retour ferme le devis sans rien payer")
+	game._open_land_project(1091)
+	await settle()
+	await _frame(game._info_panel.dialog._panel, "projet", true)
+	game._close_info()
+	game._close_parcel_view()
+	await settle()
+	var free := 0
+	while a.state.owners.has(free) or not game._parcels_by_id.has(free):
+		free += 1
+	game._open_land_bid(free)
+	await settle()
+	var bid: NightDialog = game._info_panel.dialog
+	await _frame(bid._panel, "enchère foncière")
+	var step := bid.find_child("LandBid", true, false) as NightKit.Stepper
+	var go: Button = bid.foot.get_child(bid.foot.get_child_count() - 1)
+	step.edited.emit("0,01")
+	check(go.disabled and go.text == "Change ta mise" and says(bid, "Il faut au moins"), "mise trop basse : refusée et expliquée")
+	step.edited.emit("abc")
+	check(go.disabled and says(bid, "Écris un montant"), "mise illisible : expliquée")
+	game._close_info()
+	hud.show_modal("Pendant ton absence", "Durée : 3 h 12\nDucats : +1 200", [["daily", "Continuer"]])
+	await settle()
+	await _frame(hud._modal._panel, "annonce")
+	check(says(hud._modal, "3 h 12") and says(hud._modal, "Ducats"), "faits de l’absence")
+	hud.hide_modal()
 	await settle()
 
 

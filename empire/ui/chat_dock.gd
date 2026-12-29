@@ -269,7 +269,7 @@ func _build_drawer() -> void:
 	var status_row := HBoxContainer.new()
 	status_row.add_theme_constant_override("separation", 6)
 	titles.add_child(status_row)
-	_status_dot = ChatSkin.label("●", 9)
+	_status_dot = ChatSkin.label("●", 12)
 	status_row.add_child(_status_dot)
 	_status = ChatSkin.label("", 13)
 	status_row.add_child(_status)
