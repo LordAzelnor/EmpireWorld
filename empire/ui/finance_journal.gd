@@ -163,8 +163,8 @@ func draw() -> void:
 	NightWindow.clear_box(_w.left)
 	_buttons.clear()
 	var bar := HBoxContainer.new()
-	bar.add_theme_constant_override("separation", roundi(NightKit.px(10.0, 6.0) * k))
-	_w.left.add_child(bar)
+	bar.add_theme_constant_override("separation", roundi(NightKit.px(10.0, 4.0) * k))
+	NightKit.tools(_w.left, bar, k)
 	var pills := NightKit.pill_row(k, [["all", "Toutes"], ["in", "Entrées"], ["out", "Sorties"]], flow, func(id: String) -> void: _filter("flow", id))
 	pills.name = "Flow"
 	bar.add_child(pills)
@@ -179,7 +179,7 @@ func draw() -> void:
 		menu.name = key.capitalize()
 		menu.accessibility_name = spec[2]
 		menu.size_flags_horizontal = Control.SIZE_SHRINK_END
-		menu.custom_minimum_size.x = NightKit.px(180.0 if key == "mode" else 158.0, 105.0 if key == "mode" else 117.0) * k
+		menu.custom_minimum_size.x = NightKit.px(180.0 if key == "mode" else 158.0, 98.0 if key == "mode" else 127.0) * k
 		bar.add_child(menu)
 	_w.left.add_child(NightKit.gap(NightKit.px(16.0, 6.0) * k))
 	var totals := NightKit.Totals.new(k, [["Entrées", NightKit.DUCAT], ["Sorties", NightKit.DUCAT], ["Variation nette", NightKit.DUCAT]])

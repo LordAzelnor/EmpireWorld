@@ -150,7 +150,7 @@ func _list_team() -> void:
 	var k := _w.k
 	var bar := HBoxContainer.new()
 	bar.add_theme_constant_override("separation", roundi(NightKit.px(14.0, 8.0) * k))
-	_w.left.add_child(bar)
+	NightKit.tools(_w.left, bar, k)
 	bar.add_child(NightKit.heading(k, "Ton équipe", ""))
 	var count := UiNight.label("%d sur %d" % [int(_info.get("count", 0)), int(_info.get("cap", 0))], NightKit.px(15.0, 13.0) * k, UiNight.SOFT)
 	count.name = "Count"
@@ -162,6 +162,7 @@ func _list_team() -> void:
 	var pick := NightKit.options(k, jobs, _filter, _select_filter)
 	pick.name = "Filter"
 	pick.accessibility_name = "Métier"
+	pick.custom_minimum_size.x = NightKit.px(0.0, 118.0) * k
 	bar.add_child(pick)
 	var hire := NightKit.small_button(k, "Recruter", "", market_pressed.emit)
 	hire.name = "Recruit"

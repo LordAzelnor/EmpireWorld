@@ -241,6 +241,7 @@ func _keyboard() -> void:
 ## Une grande fenêtre : sa place, la taille des cibles et des textes, rien qui dépasse ni ne soit coupé.
 func _window(window: NightWindow, label: String) -> void:
 	await _frame(window._panel, label, not UiTheme.phone_layout())
+	check(window._panel.size.distance_to(window.area().size) < maxf(2.0, window.area().size.x * 0.002), "%s · largeur commune, %s au lieu de %s" % [label, window._panel.size, window.area().size])
 
 
 ## Un cadre quelconque : `between`, il tient entre les deux barres ; sinon dans l'écran.

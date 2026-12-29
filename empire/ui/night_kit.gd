@@ -627,6 +627,18 @@ static func strip(k: float) -> ScrollContainer:
 	return made
 
 
+## Une rangée d'outils ajoutée à une colonne : sur un petit téléphone elle défile au lieu d'élargir la fenêtre.
+static func tools(into: Container, bar: HBoxContainer, k: float) -> void:
+	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if not UiNight.phone():
+		into.add_child(bar)
+		return
+	var lane := strip(k)
+	lane.get_child(0).free()
+	lane.add_child(bar)
+	into.add_child(lane)
+
+
 static func grid(k: float, columns: int) -> GridContainer:
 	var made := GridContainer.new()
 	made.columns = columns
@@ -1148,6 +1160,20 @@ static func draw_portrait(on: CanvasItem, index: int, centre: Vector2, radius: f
 # --- Fiche -----------------------------------------------------------------------------------------------
 
 ## Haut d'une fiche : grand médaillon ou portrait, nom en Playfair, une ligne d'état.
+## Un nom trop long rapetisse jusqu'aux deux tiers avant d'être abrégé.
+static func snug(label: Label) -> void:
+	var full := label.get_theme_font_size("font_size")
+	var fit := func() -> void:
+		if label.size.x < 1.0:
+			return
+		var wide := label.get_theme_font("font").get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, full).x
+		var wanted := clampi(floori(full * (label.size.x - 1.0) / maxf(wide, 1.0)), ceili(full * 0.67), full)
+		if wanted != label.get_theme_font_size("font_size"):
+			label.add_theme_font_size_override("font_size", wanted)
+	label.resized.connect(fit)
+	label.draw.connect(func() -> void: fit.call_deferred())   # le texte peut changer sans que la place change
+
+
 static func hero(k: float, medal: Control, title: String, detail: String) -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1159,6 +1185,7 @@ static func hero(k: float, medal: Control, title: String, detail: String) -> HBo
 	row.add_child(words)
 	var name_label := line(title, px(28.0, 20.0) * k, UiNight.TEXT, UiNight.PLAYFAIR)
 	name_label.name = "Title"
+	snug(name_label)
 	words.add_child(name_label)
 	var state := paragraph(detail, px(15.0, 13.0) * k)
 	state.name = "Detail"

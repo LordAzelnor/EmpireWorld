@@ -16,6 +16,7 @@ var _periods: HBoxContainer
 var _top: HBoxContainer
 var _closing := 0
 var _change := 0
+var _pay_time := ""
 var _balance: Label
 var _variation: Label
 var _peak: Label
@@ -70,9 +71,9 @@ func draw() -> void:
 	NightWindow.clear_box(_w.left)
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation", roundi(NightKit.px(38.0, 18.0) * k))
-	_w.left.add_child(top)
+	NightKit.tools(_w.left, top, k)
 	_top = top
-	top.resized.connect(_fit)
+	(top.get_parent() if _w.small else top).resized.connect(_fit)
 	_balance = _tile(top, "Solde", true, true)[1]
 	var change := _tile(top, "", false, false)
 	_period_label = change[0]
@@ -147,7 +148,8 @@ func _show_payroll() -> void:
 	var minutes := (24 - _state.tick % 24) * 60 - _state.phase_ms / 60000
 	if _remote:
 		minutes = (23 - _remote.current_tick() % 24) * 60 + ceili(_remote.seconds_to_next_tick() / 60.0)
-	_pay_label.text = ("Paie dans %d h %02d" if _w.small else "Prochaine paie, dans %d h %02d") % [minutes / 60, minutes % 60]
+	_pay_time = "%d h %02d" % [minutes / 60, minutes % 60]
+	_pay_label.text = ("Paie dans " if _w.small else "Prochaine paie, dans ") + _pay_time
 	_pay.text = money(-roll.total)
 	var late: bool = roll.balance < 0
 	_payroll.text = "Après la paie, il te manquera %s ducats : ton équipe s’arrête tant que les salaires ne sont pas payés. Remets de l’argent sur le compte avant la prochaine paie." % money(-roll.balance) if late else "Après la prochaine paie, estimée d’après ton équipe d’aujourd’hui, il te restera %s ducats." % money(roll.balance)
@@ -262,7 +264,7 @@ func _select_point(index: int) -> void:
 	_show_detail(index)
 
 
-## Les soldes restent au centime tant qu'ils tiennent sur la rangée ; sinon le point haut, puis la variation, puis le solde s'abrègent.
+## Les soldes restent au centime tant qu'ils tiennent sur la rangée ; sinon le point haut, la variation, le mot « prochaine » puis le solde s'abrègent.
 func _fit() -> void:
 	if not is_instance_valid(_top) or _points.is_empty():
 		return
@@ -270,10 +272,16 @@ func _fit() -> void:
 	_peak.text = money(chart.high)
 	if _change != 0:
 		_variation.text = money(_change, true)
-	var room := _w.area().size.x - 2.0 * (_w.left.global_position.x - _w._panel.global_position.x)
+	if not _pay_time.is_empty():
+		_pay_label.text = ("Paie dans " if _w.small else "Prochaine paie, dans ") + _pay_time
+	var room: float = _top.get_parent().size.x if _w.small else _w.area().size.x - (_w._panel.size.x - _top.size.x)   # sur PC : sans les bords ni les marges de la fenêtre
 	for part: Array in [[_peak, chart.high], [_variation, _change], [_balance, _closing]]:
 		if _top.get_combined_minimum_size().x <= room or room <= 0.0:
 			return
+		if part[0] == _balance and not _pay_time.is_empty():
+			_pay_label.text = "Paie dans " + _pay_time
+			if _top.get_combined_minimum_size().x <= room:
+				return
 		if absi(part[1]) >= 100000000:
 			(part[0] as Label).text = ("+" if part[0] == _variation and part[1] > 0 else "") + UiNight.short_number(int(part[1]) / 100).replace("-", "−")
 

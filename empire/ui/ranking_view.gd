@@ -297,7 +297,7 @@ func _show_left() -> void:
 func _build_ranking(k: float, listed: Array) -> void:
 	var bar := HBoxContainer.new()
 	bar.add_theme_constant_override("separation", roundi(NightKit.px(12.0, 6.0) * k))
-	window.left.add_child(bar)
+	NightKit.tools(window.left, bar, k)
 	var entries := _metrics.map(func(pair: Array) -> Array: return [str(pair[0]), METRICS.get(str(pair[0]), str(pair[1]).replace("'", "’"))])
 	var pills := NightKit.pill_row(k, entries, metric, func(id: String) -> void: action_pressed.emit("metric:" + id))
 	bar.add_child(pills)
@@ -309,7 +309,8 @@ func _build_ranking(k: float, listed: Array) -> void:
 		button.set_pressed_no_signal(str(entries[i][0]) == metric)
 		button.gui_input.connect(_tab_key.bind(str(entries[i][0])))
 		tabs[str(entries[i][0])] = button
-	var count := NightKit.line(ActivityFeed.unit(rows.size(), "joueur", "joueurs"), NightKit.px(15.0, 12.0) * k, UiNight.SOFT)
+	var count := UiNight.label(ActivityFeed.unit(rows.size(), "joueur", "joueurs"), NightKit.px(15.0, 12.0) * k, UiNight.SOFT)
+	count.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	bar.add_child(count)
 	window.left.add_child(NightKit.gap(NightKit.px(12.0, 4.0) * k))
