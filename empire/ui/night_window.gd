@@ -24,7 +24,7 @@ var _panel := PanelContainer.new()
 var _frame: UiNight.Frame
 var _stack := VBoxContainer.new()
 var _header: Control
-var _head: Array = ["", "", [], "", ""]   # titre, sous-titre, onglets, onglet actif, solde
+var _head: Array = ["", "", [], "", "", ""]   # titre, sous-titre, onglets, onglet actif, ducats, jetons
 var _head_key := []
 var _columns := HBoxContainer.new()
 var _left_scroll := ScrollContainer.new()
@@ -98,21 +98,22 @@ static func between_bars(tree: SceneTree) -> bool:
 
 ## `tabs` : [[id, texte, repère du tutoriel facultatif], …].
 func setup(title: String, subtitle := "", tabs: Array = [], active := "") -> void:
-	_head = [title, subtitle, tabs, active, _head[4]]
+	_head = [title, subtitle, tabs, active, _head[4], _head[5]]
 	_fit()
 	_show_header()
 
 
 ## Solde près de la croix, sur téléphone, là où l'on dépense ; sur PC la barre du haut le montre déjà.
-func set_wallet(cash: String) -> void:
-	if cash == _head[4]:
+func set_wallet(cash: String, tokens := "") -> void:
+	if [cash, tokens] == _head.slice(4, 6):
 		return
-	var purse := _header.find_child("Purse", true, false) if is_instance_valid(_header) else null
-	_head[4] = cash
-	if purse != null and not cash.is_empty():   # même en-tête : seul le montant change
-		purse.get_node("Text").text = cash
-		_head_key[4] = cash
-		return
+	var same: bool = cash.is_empty() == str(_head[4]).is_empty() and tokens.is_empty() == str(_head[5]).is_empty()
+	for i in 2:
+		_head[4 + i] = [cash, tokens][i]
+		var purse := _header.find_child(["Purse", "Tokens"][i], true, false) if is_instance_valid(_header) else null
+		if same and purse != null:   # même en-tête : seul le montant change
+			purse.get_node("Text").text = _head[4 + i]
+			_head_key[4 + i] = _head[4 + i]
 	_show_header()
 
 
@@ -172,13 +173,14 @@ func _show_header() -> void:
 	for i in (_head[2] as Array).size():
 		if _head[2][i].size() > 2:
 			_header.get_node("Tabs").get_child(i).set_meta("tut", _head[2][i][2])
-	if small and not str(_head[4]).is_empty():
-		var tools := _header.get_node("Tools") as HBoxContainer
-		var purse := NightKit.coin_label(str(_head[4]), 15.0 * k, UiNight.TEXT, k)
-		purse.name = "Purse"
-		purse.size_flags_vertical = SIZE_SHRINK_CENTER
-		tools.add_child(purse)
-		tools.move_child(purse, 0)
+	for i in 2 if small else 0:
+		if not str(_head[4 + i]).is_empty():
+			var tools := _header.get_node("Tools") as HBoxContainer
+			var purse := NightKit.coin_label(str(_head[4 + i]), 15.0 * k, UiNight.TEXT, k, [NightKit.DUCAT, NightKit.TOKEN][i])
+			purse.name = ["Purse", "Tokens"][i]
+			purse.size_flags_vertical = SIZE_SHRINK_CENTER
+			tools.add_child(purse)
+			tools.move_child(purse, tools.get_child_count() - 2)
 	if had:
 		close_button.grab_focus(true)
 

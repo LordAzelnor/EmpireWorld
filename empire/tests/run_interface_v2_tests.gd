@@ -126,7 +126,7 @@ func _run() -> void:
 		var shop: PremiumShop = game._info_panel
 		shop._show_tab(tab)
 		check(shop._tab == tab, "onglet " + tab)
-		await capture(["packs", "recrues", "ducats", "skins", "jetons"][i], shop._frame)
+		await capture(["packs", "recrues", "ducats", "skins", "jetons"][i], shop.window._panel)
 	await verify_shop_resize()
 	game._close_info()
 	game._open_profile()
@@ -155,7 +155,7 @@ func _run() -> void:
 func verify_shop_resize() -> void:
 	var shop: PremiumShop = game._info_panel
 	shop._show_tab("Employés")
-	(shop._selector.get_child(1) as Button).pressed.emit()
+	shop._selector.button_at(1).pressed.emit()
 	var offer: Dictionary
 	for item: Dictionary in shop._catalog:
 		if item.tab == "Employés" and int(item.get("quantity", 0)) == 2:
@@ -166,12 +166,12 @@ func verify_shop_resize() -> void:
 		return
 	shop._review(offer)
 	var original := root.size
-	var was_phone := shop._phone
+	var was_phone: bool = shop.window.small
 	var balance := int(a.state.society.cash)
 	root.size = Vector2i(1280, 720) if was_phone else Vector2i(740, 360)
 	await settle()
-	check(shop._phone != was_phone and shop._tab == "Employés" and shop._quantity == 2, "redimensionnement de la boutique avec quantité conservée")
-	check(is_instance_valid(shop._overlay) and shop._selected.id == offer.id, "devis et confirmation conservés")
+	check(shop.window.small != was_phone and shop._tab == "Employés" and shop._quantity == 2, "redimensionnement de la boutique avec quantité conservée")
+	check(is_instance_valid(shop.dialog) and shop._selected.id == offer.id, "devis et confirmation conservés")
 	check(shop.cancel_confirmation() and a.state.society.cash == balance, "annulation sans débit après redimensionnement")
 	root.size = original
 	await settle()

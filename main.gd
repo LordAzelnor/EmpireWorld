@@ -63,7 +63,6 @@ var _emp_panel: EmployeesPanel = null
 const WorkOrder := preload("res://empire/ui/work_order.gd")
 const WorkMaterials := preload("res://empire/core/game/work_materials.gd")
 var _info_panel: InfoPanel = null
-var _shop_layer: CanvasLayer
 var _boost_layer: CanvasLayer
 var _boost_pending := false
 var _shop_pending := ""
@@ -1241,8 +1240,6 @@ func _refresh_wallet(tokens: int, state: GameState = null) -> void:
 		_panel.update_wallet((state if state != null else _state()).cash(), tokens)
 	if _info_panel is SettingsPanel:
 		(_info_panel as SettingsPanel).set_wallet(Money.amount((state if state != null else _state()).cash()), Money.grouped(tokens))
-	if _info_panel is PersonalProfile:
-		_info_panel.frame.set_wallet(Money.amount((state if state != null else _state()).cash()), Money.grouped(tokens))
 	if _info_panel is SocietyDialog:
 		_info_panel.shell.set_wallet(Money.amount((state if state != null else _state()).cash()), Money.grouped(tokens))
 	if _info_panel is PremiumShop:
@@ -2247,13 +2244,9 @@ func _show_player_sheet(pid: int, back_metric: String) -> void:
 
 func _open_shop() -> void:
 	_close_info()
-	if not is_instance_valid(_shop_layer):
-		_shop_layer = CanvasLayer.new()
-		_shop_layer.layer = 38  # Le panneau recouvre aussi la loupe et le tchat de la carte.
-		add_child(_shop_layer)
 	var shop := PremiumShop.new(DataRegistry.ruleset)
 	_info_panel = shop
-	_shop_layer.add_child(shop)
+	_window_host().add_child(shop)
 	shop.closed.connect(_close_info)
 	shop.purchase_requested.connect(_buy_shop_offer)
 	_refresh_wallet(_state().empire_tokens)
@@ -2381,7 +2374,7 @@ func _open_settings() -> void:
 	var remote := Authority.current as RemoteAuthority
 	var panel := SettingsPanel.new(remote.server_version, remote.server_build) if remote != null else SettingsPanel.new()
 	_info_panel = panel
-	add_child(panel)
+	_window_host().add_child(panel)
 	panel.closed.connect(_close_info)
 	panel.setting_changed.connect(func(key: String, value: Variant) -> void:
 		GameSettings.set_value(key, value)
@@ -2452,7 +2445,7 @@ func _open_profile() -> void:
 	_close_info()
 	var profile := PersonalProfile.new()
 	_info_panel = profile
-	add_child(profile)
+	_window_host().add_child(profile)
 	profile.closed.connect(_close_info)
 	profile.avatar_requested.connect(_open_avatar_picker)
 	profile.update_view(_profile_info(st))
@@ -2501,12 +2494,12 @@ func _profile_info(st: GameState) -> Dictionary:
 			current = steps.size()
 		steps.append({"level": lv, "items": items, "state": "done" if lv <= level else "todo"})
 	steps[current].state = "current"
-	return {"cash_text": Money.amount(st.cash()), "tokens_text": Money.grouped(st.empire_tokens),
+	return {
 		"identity": {"username": username, "company": company, "avatar": _avatar_index(), "level": level,
 			"max_level": rs.max_level(), "xp": int(st.society.get("xp", 0)), "need": rs.xp_to_next(level),
 			"bonus": ("+%.1f %%" % (float(rs.sales_bonus_permille(level)) / 10.0)).replace(".", ",")},
 		"empire": {"companies": st.enterprises.size(), "parcels": st.owned_count(), "buildings": st.buildings.size(),
-			"levels": lv_sum, "employees": st.employees.size(), "capacity": rs.max_employees(level), "managers": mgrs},
+			"value": RankingRules.enterprise_value(rs, st), "levels": lv_sum, "employees": st.employees.size(), "capacity": rs.max_employees(level), "managers": mgrs},
 		"economy": {"cash": st.cash(), "stock": stock_value, "fortune": st.cash() + st.auction_reserve() + stock_value, "wages": wages, "cycles": cycles},
 		"steps": steps}
 

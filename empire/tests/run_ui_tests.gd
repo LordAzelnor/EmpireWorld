@@ -192,7 +192,7 @@ func _avatar_picker() -> void:
 	var buttons := []
 	_avatar_buttons(picker, buttons)
 	check(buttons.size() == 100, "la grille propose les 100 avatars")
-	check((buttons[0] as Button).icon != null and (buttons[99] as Button).icon != null, "chaque avatar a son image")
+	check(buttons[0].seal._image != null and buttons[99].seal._image != null, "chaque avatar a son image")
 	check(AvatarAtlas.texture(0) == null and AvatarAtlas.texture(101) == null, "hors plage : pas d'image (initiale)")
 	(buttons[41] as Button).pressed.emit()
 	await process_frame
@@ -217,11 +217,11 @@ func _ranking_banners() -> void:
 	for place in [1, 2, 3, 4, 9, 10, 20]:
 		var banner: Button = panel.ranking.players[100 - place]
 		var tier: String = {1:"TITAN", 2:"ÉMERAUDE", 3:"DIAMANT", 4:"ARGENT", 9:"ARGENT", 10:"BRONZE", 20:"BRONZE"}[place]
-		var labels := _texts(banner)
-		check(banner.tooltip_text.contains(tier.capitalize()) and labels.has(str(place)), "rang visible et titre accessible %d" % place)
-		var photos := banner.find_children("*", "TextureRect", true, false)
-		check(photos.any(func(p): return p.texture == rows[9]["avatar_texture"]) == (place == 10), "portrait ou initiales au rang %d" % place)
-		check(banner.accessibility_description.contains("Fortune · 440 $"), "critère de tri accessible")
+		# EW-069 : le rang et le portrait sont deux médaillons dessinés sur la ligne.
+		var seals := banner.get_parent().find_children("*", "Control", true, false).filter(func(c): return c is NightKit.Seal)
+		check(banner.tooltip_text.contains(tier.capitalize()) and seals.any(func(s): return s._rank == place and s._text == str(place)), "rang visible et titre accessible %d" % place)
+		check(seals.any(func(s): return s._image == rows[9]["avatar_texture"]) == (place == 10), "portrait ou initiales au rang %d" % place)
+		check(banner.accessibility_name.contains("Fortune : 440 $"), "critère de tri accessible")
 		await _press(banner)
 		check(opened.pop_back() == "player:%d" % (100 - place), "fiche du joueur au rang %d" % place)
 	var next: Button = panel.ranking.players[79]

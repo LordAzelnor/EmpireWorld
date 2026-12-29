@@ -256,6 +256,7 @@ class Row extends PanelContainer:
 		note.text = detail
 		note.visible = not detail.is_empty()
 		_coin.visible = coin
+		(value.get_parent() as Control).visible = not text.is_empty()
 		_right.visible = not (text + detail).is_empty()
 		speak()
 
@@ -426,18 +427,23 @@ class Shot extends Control:
 ## Disque d'un joueur : son avatar ou son initiale, cerclé d'or ; ou son rang, or, argent et bronze pour les trois premiers.
 class Seal extends Control:
 	const METALS := [["#f8e4bb", "#cda766"], ["#e6ebf0", "#a7b2bd"], ["#ebbb94", "#b9794c"]]
+	var edge := -1.0               # largeur du filet doré ; négatif : selon la taille
 	var _image: Texture2D
 	var _text := ""
 	var _rank := 0
+	var _lit := false
+	var _part := -1.0             # part de l'anneau d'expérience ; négatif : simple filet
 
 	func _init(side: float) -> void:
 		custom_minimum_size = Vector2.ONE * side
 		size_flags_vertical = SIZE_SHRINK_CENTER
 		mouse_filter = MOUSE_FILTER_IGNORE
 
-	static func place(side: float, rank: int) -> Seal:
+	## `lit` : disque doré même au-delà du troisième rang.
+	static func place(side: float, rank: int, lit := false) -> Seal:
 		var made := Seal.new(side)
 		made._rank = rank
+		made._lit = lit
 		made._text = str(rank)
 		return made
 
@@ -447,13 +453,25 @@ class Seal extends Control:
 		made._text = title.left(1).to_upper()
 		return made
 
+	func show_ring(part: float) -> void:
+		_part = clampf(part, 0.0, 1.0)
+		queue_redraw()
+
 	func _draw() -> void:
 		var side := minf(size.x, size.y)
+		if side < 2.0:
+			return
+		if _part >= 0.0:
+			var thick := side * 0.034
+			draw_arc(size * 0.5, (side - thick) * 0.5, 0.0, TAU, 96, Color("#2c3e50"), thick, true)
+			if _part > 0.0:
+				draw_arc(size * 0.5, (side - thick) * 0.5, -PI * 0.5, -PI * 0.5 + TAU * _part, 96, UiNight.GOLD, thick, true)
+			side -= thick * 2.0
 		var rect := Rect2((size - Vector2.ONE * side) * 0.5, Vector2.ONE * side)
 		var outline := UiNight.rounded(rect, side * 0.5)
 		var ink := UiNight.SOFT
-		if _rank in [1, 2, 3]:
-			var metal: Array = METALS[_rank - 1]
+		if _rank in [1, 2, 3] and not _lit or _rank > 0 and _lit:
+			var metal: Array = METALS[0 if _lit else _rank - 1]
 			UiNight.gradient(get_canvas_item(), outline, rect.position.y, side, [[0.0, Color(metal[0])], [1.0, Color(metal[1])]])
 			ink = UiNight.INK
 		elif _rank > 0:
@@ -467,12 +485,13 @@ class Seal extends Control:
 			draw_colored_polygon(outline, Color("#22364a"))
 			ink = UiNight.TEXT
 		if _rank == 0:
-			var edge := maxf(1.0, side * 0.035)
-			draw_arc(size * 0.5, side * 0.5 - edge * 0.5, 0.0, TAU, 64, UiNight.GOLD, edge, true)
+			var wide := edge if edge >= 0.0 else maxf(1.0, side * 0.035)
+			if _part < 0.0 and wide > 0.0:
+				draw_arc(size * 0.5, side * 0.5 - wide * 0.5, 0.0, TAU, 64, UiNight.GOLD, wide, true)
 			if _image != null:
 				return
 		var face := UiNight.font(UiNight.SEMI)
-		var height := roundi(side * (0.4 if _text.length() < 3 else 0.3))
+		var height := roundi(side * (0.42 if _text.length() < 3 else 0.32))
 		draw_string(face, Vector2(rect.position.x, size.y * 0.5 + (face.get_ascent(height) - face.get_descent(height)) * 0.5), _text, HORIZONTAL_ALIGNMENT_CENTER, side, height, ink)
 
 
@@ -658,6 +677,91 @@ static func pill(k: float, text: String, on: bool, action: Callable) -> Button:
 	button.add_theme_color_override("font_disabled_color", UiNight.PALE)
 	button.pressed.connect(action)
 	return button
+
+
+## Quelques valeurs dans un même cadre, une seule choisie. `entries` : [[valeur, texte], …].
+class Segments extends PanelContainer:
+	var _k := 1.0
+	var _box := HBoxContainer.new()
+
+	func _init(k: float, entries: Array, action: Callable) -> void:
+		_k = k
+		size_flags_vertical = SIZE_SHRINK_CENTER
+		add_theme_stylebox_override("panel", UiNight.box(Color(0.024, 0.051, 0.078, 0.45), 12.0 * k, NightKit.px(4.0, 3.0) * k, NightKit.px(4.0, 0.0) * k))
+		_box.add_theme_constant_override("separation", 0)
+		add_child(_box)
+		for entry: Array in entries:
+			var button := Button.new()
+			button.text = str(entry[1])
+			button.set_meta("value", entry[0])
+			button.custom_minimum_size = Vector2(NightKit.px(0.0, 44.0), NightKit.px(40.0, 44.0)) * k
+			button.mouse_default_cursor_shape = CURSOR_POINTING_HAND
+			button.add_theme_font_size_override("font_size", roundi(NightKit.px(15.0, 13.0) * k))
+			button.pressed.connect(func() -> void:
+				if not button.get_meta("on", false):
+					action.call(entry[0]))
+			_box.add_child(button)
+
+	func button_at(i: int) -> Button:
+		return _box.get_child(i)
+
+	func show_value(value: Variant) -> void:
+		for button: Button in _box.get_children():
+			var on := str(button.get_meta("value")) == str(value)
+			button.set_meta("on", on)
+			button.accessibility_name = button.text + (", choisi" if on else "")
+			button.add_theme_font_override("font", UiNight.font(UiNight.SEMI if on else UiNight.MEDIUM))
+			for state: String in ["normal", "hover", "pressed", "hover_pressed"]:
+				var face := UiNight.box(UiNight.GOLD if on else (UiNight.TONE if state != "normal" else Color.TRANSPARENT), 9.0 * _k, NightKit.px(17.0, 11.0) * _k)
+				if UiNight.phone():   # 38 de haut à l'œil, 44 sous le doigt
+					face.expand_margin_top = -3.0 * _k
+					face.expand_margin_bottom = -3.0 * _k
+				button.add_theme_stylebox_override(state, face)
+			button.add_theme_stylebox_override("focus", UiNight.focus(_k, 9.0 * _k))
+			for state: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
+				button.add_theme_color_override(state, UiNight.INK if on else UiNight.SOFT)
+
+
+## Interrupteur : oui ou non.
+class Toggle extends Button:
+	var on := false
+	var _k := 1.0
+	var _part := -1.0             # place du bouton rond, de 0 à 1 ; négatif : pas encore montré
+
+	func _init(k: float, caption: String, action: Callable) -> void:
+		_k = k
+		tooltip_text = caption
+		custom_minimum_size = Vector2(NightKit.px(58.0, 52.0), NightKit.px(40.0, 44.0)) * k
+		size_flags_vertical = SIZE_SHRINK_CENTER
+		mouse_default_cursor_shape = CURSOR_POINTING_HAND
+		for state: String in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+			add_theme_stylebox_override(state, StyleBoxEmpty.new())
+		add_theme_stylebox_override("focus", UiNight.focus(k, 20.0 * k))
+		pressed.connect(func() -> void: action.call(not on))
+
+	func show_state(value: bool) -> void:
+		var target := 1.0 if value else 0.0
+		var moving := _part >= 0.0 and value != on and is_inside_tree() and not UiNight.still()
+		on = value
+		accessibility_name = tooltip_text + (", activé" if on else ", désactivé")
+		if moving:
+			create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT).tween_method(_slide_to, _part, target, 0.18)
+		else:
+			_slide_to(target)
+
+	func _slide_to(part: float) -> void:
+		_part = part
+		queue_redraw()
+
+	func _draw() -> void:
+		var room := Vector2(NightKit.px(58.0, 52.0), NightKit.px(34.0, 31.0)) * _k
+		var track := Rect2((size - room) * 0.5, room)
+		var fill := Color(1, 1, 1, 0.14).lerp(UiNight.GOLD, maxf(_part, 0.0))
+		draw_style_box(UiNight.box(fill, room.y * 0.5), track)
+		var radius := room.y * 0.5 - 4.0 * _k
+		var x := lerpf(track.position.x + room.y * 0.5, track.end.x - room.y * 0.5, maxf(_part, 0.0))
+		draw_circle(Vector2(x, track.get_center().y + 1.5 * _k), radius, Color(0, 0, 0, 0.22), true, -1.0, true)
+		draw_circle(Vector2(x, track.get_center().y), radius, Color.WHITE, true, -1.0, true)
 
 
 ## Liste déroulante. `entries` : [[id, texte, fermé facultatif], …].

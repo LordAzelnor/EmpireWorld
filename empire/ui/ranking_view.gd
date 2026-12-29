@@ -398,7 +398,7 @@ func _add_row(list: NightKit.Rows, row: Dictionary) -> void:
 ## Montant exact et titre du rang, au survol et pour le lecteur d'écran.
 func _say(made: NightKit.Row, row: Dictionary) -> void:
 	var tier := Ranks.tier_for(int(row.rank))
-	made.button.tooltip_text = "%s, %s" % [row.name, row.value_text] + (", rang " + str(Ranks.TITRES[tier]).to_lower() if tier >= 0 else "")
+	made.button.tooltip_text = "%s, %s" % [row.name, row.value_text] + (", rang " + str(Ranks.TITRES[tier]).capitalize() if tier >= 0 else "")
 	made.button.accessibility_name = "%s, %s : %s%s" % [made.button.tooltip_text, row.metric_label, row.value_text, ", choisi" if made.picked else ""]
 
 

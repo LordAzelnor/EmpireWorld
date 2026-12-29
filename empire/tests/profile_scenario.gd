@@ -22,21 +22,20 @@ func check(ok: bool, label: String) -> void:
 		printerr("EW038 FAIL ", label)
 
 
+## EW-069 : entre les deux barres sur PC, tout l'écran utile sur téléphone ; un dialogue reste dans l'écran.
 func geometry(f: Control) -> void:
-	var want := UiTheme.modal_rect(f.size)
-	var actual: Rect2 = f.panel.get_global_rect()
+	var actual: Rect2 = f._panel.get_global_rect()
 	if OS.has_feature("android"):
 		var px := get_viewport().get_final_transform() * actual
 		var safe := Rect2(DisplayServer.get_display_safe_area())
 		if safe.has_area():
 			check(safe.grow(1.0).encloses(px), "Aucune commande sous l’encoche")
-	if not UiTheme.phone_layout():
-		var win := Vector2(get_tree().root.size)
-		var physical := get_viewport().get_final_transform() * actual
-		if UiTheme.narrow_layout():
-			check(physical.position.distance_to(Vector2(8,8)) <= 2 and physical.size.distance_to(win - Vector2(16,16)) <= 2, "marges de la fenêtre étroite")
-		else:
-			check(physical.position.distance_to(win * (1.0 - UiTheme.WINDOW_SHARE) * 0.5) <= 2 and physical.size.distance_to(win * UiTheme.WINDOW_SHARE) <= 2, "80 % du viewport physique")
+	if f is NightDialog:
+		check(Rect2(Vector2.ZERO, f.size).encloses(actual) and absf(actual.get_center().x - f.size.x * 0.5) < 3, "Dialogue centré dans l’écran " + str(actual))
+		return
+	var want: Rect2 = f.area()
+	var bars: Vector2 = f.bar_limits()
+	check(actual.position.y >= bars.x and actual.end.y <= bars.y, "Fenêtre entre les barres " + str(actual) + " / " + str(bars))
 	check(actual.position.distance_to(want.position) < 3 and actual.size.distance_to(want.size) < 3, "Dimensions et centrage " + str(actual) + " / " + str(want))
 
 
@@ -97,41 +96,36 @@ func run() -> void:
 	game._open_profile()
 	await settle()
 	var p = game._info_panel
-	geometry(p.frame)
-	var sidebar: Rect2 = get_viewport().get_final_transform() * p._side.get_global_rect()
-	print("EW038 identité ", sidebar.size, " fenêtre ", UiTheme.window_size(), " cible ", p._side.custom_minimum_size)
+	await get_tree().create_timer(0.3).timeout   # l'ouverture glisse pendant 0,2 s
+	geometry(p.window)
 	check(p._model.empire.capacity == a._rs.max_employees(5) and p._model.empire.buildings == a.state.buildings.size(), "Capacité et bâtiments")
 	check(p._model.economy.stock == MarketRules.sale_cents(a._rs,a.state,game.SEED,"wheat",80) and p._model.economy.fortune == a.state.cash() + p._model.economy.stock, "Valorisation réelle")
-	for b: Button in [p.frame.close, p._avatar_button, p._tabs.get_child(0)]:
+	for b: Button in [p.window.close_button, p._avatar_button, p.window.tab_button("empire")]:
 		var physical := get_viewport().get_final_transform() * b.get_global_rect()
 		if DisplayServer.get_name() != "headless":
-			check(physical.size.x >= 43.9 and physical.size.y >= 43.9, "Cible 44 · " + b.text + str(physical))
+			check(physical.size.x >= 43.9 and physical.size.y >= (43.9 if UiTheme.phone_layout() else 39.9 * UiTheme.window_size().y / 800.0), "Cible 44 au doigt, 40 à la souris, " + b.text + str(physical))
 	await snap("empire")
-	p._tabs.get_child(0).grab_focus()
+	# EW-069 : les onglets sont dans l'en-tête, comme ceux des autres fenêtres ; le filtre se choisit d'un appui.
+	p.window.tab_button("empire").grab_focus()
 	await key(KEY_RIGHT)
-	check(p.tab == 1 and get_viewport().gui_get_focus_owner() == p._tabs.get_child(1), "Flèche entre onglets")
+	check(get_viewport().gui_get_focus_owner() == p.window.tab_button("economy"), "Flèche entre onglets")
+	await key(KEY_ENTER)
+	check(p.tab == "economy", "Onglet Économie au clavier")
 	await snap("economie")
-	await hit(p._tabs.get_child(2))
-	check(p.tab == 2 and p.filter == 0, "Onglet Déblocages au toucher")
+	await hit(p.window.tab_button("steps"))
+	check(p.tab == "steps" and p.filter == "todo", "Onglet Déblocages au toucher")
 	await snap("deblocages")
-	var options: OptionButton = p._content.find_children("*","OptionButton",true,false)[0]
-	await hit(options)
-	check(options.get_popup().visible, "Ouverture tactile du filtre")
-	if OS.get_cmdline_user_args().has("--inspect-controls"):
-		await snap("filtres")
-	options.get_popup().hide()
-	await settle()
-	for f in [1,2,0]:
-		options.select(f)
-		options.item_selected.emit(f)
-		await settle()
+	for f in ["all","done","todo"]:
+		await hit(p._content.find_child(f, true, false))
+		check(p.filter == f, "Filtre au toucher " + f)
 		for step: Dictionary in p._model.steps:
-			check(p._row_buttons.has(step.level) == (f == 1 or (f == 2 and step.state != "todo") or (f == 0 and step.state == "todo")), "Filtre niveau %d" % step.level)
+			check(p._row_buttons.has(step.level) == (f == "all" or (f == "done" and step.state != "todo") or (f == "todo" and step.state == "todo")), "Filtre niveau %d" % step.level)
 	var tier: int = p._row_buttons.keys()[0]
 	var opener: Button = p._row_buttons[tier]
 	await hit(opener)
 	check(is_instance_valid(p.detail), "Ouverture du détail")
 	if is_instance_valid(p.detail):
+		await get_tree().create_timer(0.3).timeout
 		geometry(p.detail)
 		if OS.get_cmdline_user_args().has("--inspect-controls"):
 			await snap("palier")
@@ -146,7 +140,8 @@ func run() -> void:
 		check(p.detail == null and get_viewport().gui_get_focus_owner() == opener, "Retour au palier")
 	await hit(p._avatar_button)
 	var picker: AvatarPicker = p.picker
-	geometry(picker.frame)
+	await get_tree().create_timer(0.3).timeout
+	geometry(picker.window)
 	if OS.get_cmdline_user_args().has("--inspect-controls"):
 		await snap("avatars")
 	check(picker._grid.get_child_count() == AvatarAtlas.COUNT, "Catalogue solo")
@@ -191,21 +186,21 @@ func run() -> void:
 	p.update_view(game._profile_info(a.state))
 	await settle()
 	check(p._row_buttons.is_empty() and p._model.identity.level == p._model.identity.max_level, "Niveau maximum et liste à venir vide")
-	geometry(p.frame)
+	geometry(p.window)
 	if not UiTheme.phone_layout() and DisplayServer.get_name() != "headless":
 		var old := get_tree().root.size
 		get_tree().root.size = Vector2i(1000,620)
 		await settle()
-		geometry(p.frame)
+		geometry(p.window)
 		get_tree().root.size = old
 		await settle()
 	if OS.has_feature("android"):
-		var center: Vector2 = p._tabs.get_child(1).get_global_rect().get_center()
+		var center: Vector2 = p.window.tab_button("economy").get_global_rect().get_center()
 		print("EW038 TAP ", get_viewport().get_final_transform() * center)
 		var end := Time.get_ticks_msec() + 20000
-		while p.tab != 1 and Time.get_ticks_msec() < end:
+		while p.tab != "economy" and Time.get_ticks_msec() < end:
 			await get_tree().process_frame
-		check(p.tab == 1, "Toucher Android natif")
+		check(p.tab == "economy", "Toucher Android natif")
 	await key(KEY_ESCAPE)
 	check(not is_instance_valid(game._info_panel), "Retour à la carte")
 	print("EW038 DONE ",failures, " · ", assertions, " vérifications")

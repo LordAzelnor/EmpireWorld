@@ -119,6 +119,31 @@ func _fit() -> void:
 	rebuild()
 
 
+## Le clavier reste dans le dialogue : Tabulation y tourne en rond, les flèches n'en sortent pas.
+func _input(event: InputEvent) -> void:
+	if not event is InputEventKey or not event.is_pressed() or not is_visible_in_tree():
+		return
+	var owner_now := get_viewport().gui_get_focus_owner()
+	if owner_now == null or not is_ancestor_of(owner_now):
+		return
+	if event.is_action("ui_focus_next", true) or event.is_action("ui_focus_prev", true):
+		var stops := find_children("*", "Control", true, false).filter(func(c: Control) -> bool:
+			return c.focus_mode == FOCUS_ALL and c.is_visible_in_tree() and not (c is BaseButton and c.disabled))
+		if not stops.is_empty():
+			var step := 1 if event.is_action("ui_focus_next", true) else -1
+			(stops[posmod(stops.find(owner_now) + step, stops.size())] as Control).grab_focus()
+		get_viewport().set_input_as_handled()
+		return
+	for way: Array in [["ui_left", SIDE_LEFT], ["ui_right", SIDE_RIGHT], ["ui_up", SIDE_TOP], ["ui_down", SIDE_BOTTOM]]:
+		if event.is_action(way[0], true):
+			if (owner_now is LineEdit or owner_now is TextEdit or owner_now is Range) and way[1] in [SIDE_LEFT, SIDE_RIGHT]:
+				return
+			var next := owner_now.find_valid_focus_neighbor(way[1])
+			if next == null or not is_ancestor_of(next):
+				get_viewport().set_input_as_handled()
+			return
+
+
 func _process(_delta: float) -> void:
 	_fit()
 	_place()
