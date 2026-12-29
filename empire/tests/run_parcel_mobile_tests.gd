@@ -311,7 +311,7 @@ func _run() -> void:
 	check(v.section == "build" and v._plot_sheet.visible, "ouverture de la construction depuis le terrain")
 	await click(await act(v, "build:field_wheat"))
 	check(authority.state.building_on(free_id, 0).is_empty(), "le devis ne lance rien")
-	await click(button_named(game._info_panel, "Confirmer"))
+	await click(button_named(game._info_panel, "Construire"))   # EW-069 : le bouton doré dit ce qu'il fait
 	var field := authority.state.building_on(free_id, 0)
 	check(field.get("type") == "field_wheat", "première construction par le bouton du jeu")
 	if field.is_empty():

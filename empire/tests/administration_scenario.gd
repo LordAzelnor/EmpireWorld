@@ -106,9 +106,9 @@ func day_seven(format: String) -> void:
 	game._refresh_all()
 	await settle()
 	await hit(game._missions_dock._tab)
-	check(game._info_panel._model.days[6].summary.contains("Léa Dufour"),"Calendrier personnalisé du jour 7")
+	check(game._popup()._model.days[6].summary.contains("Léa Dufour"),"Calendrier personnalisé du jour 7")
 	await snap("ew056-calendrier-"+format)
-	await hit(button(game._info_panel,"Récupérer le jour 7"))
+	await hit(game._popup().claim)
 	var reward := game._reward_view as RecruitReveal
 	check(is_instance_valid(reward) and reward.employees.size()==4 and reward.best_rank=="B","Animation du meilleur rang du lot")
 	if is_instance_valid(reward):

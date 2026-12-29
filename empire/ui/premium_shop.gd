@@ -11,7 +11,6 @@ const PACK_TINTS := [Color("#26bfaa"), Color("#459dfc"), Color("#b952e5")]
 const CARD := [[0.0, Color("#14283a")], [1.0, Color("#0c1a27")]]
 
 var window := NightWindow.new()
-var dialog: NightDialog            # devis d'une offre, avant l'achat
 var _rules: Ruleset
 var _catalog: Array
 var _purchases := {}
@@ -270,6 +269,8 @@ func _update_quote() -> void:
 
 
 func _fill_review(box: NightDialog) -> void:
+	if _selected.is_empty():   # devis en train de se fermer
+		return
 	var k := box.k
 	var weights: Dictionary = _quote.weights
 	if not weights.is_empty():

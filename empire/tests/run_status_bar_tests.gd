@@ -104,7 +104,7 @@ func _run() -> void:
 	await press(filter._button)
 	check(filter.is_open(), "filtre au toucher")
 	filter.close()
-	await press(game._search._glass if UiTheme.compact_mode() else game._search.field())
+	await press(game._search._glass)   # EW-069 : le champ est dans la petite fenêtre, sur PC aussi
 	check(game._search.field().is_visible_in_tree() and game._search.field().has_focus(), "loupe ouvre la recherche")
 	check(initial == top_blocks(), "trois blocs immobiles à l’ouverture de la recherche")
 	game._search.set_text("agri")
@@ -117,10 +117,10 @@ func _run() -> void:
 	check(game._search.is_modal_open() and initial == top_blocks(), "liste complète ouverte sans déplacement")
 	game._go_back()
 	await settle()
-	if UiTheme.compact_mode() and game._search.field().is_visible_in_tree():
+	if game._search.field().is_visible_in_tree():
 		game._go_back()
 		await settle()
-	check(not game._search.is_modal_open() and game._search.field().is_visible_in_tree() == (not UiTheme.compact_mode()) and initial == top_blocks(), "retour à la carte avec la loupe en place")
+	check(not game._search.is_modal_open() and not game._search.field().is_visible_in_tree() and initial == top_blocks(), "retour à la carte avec la loupe en place")
 	for entry in [["PlayerPill", "Mon profil"], ["DucatBalance", "Finance"], ["EmpireTokens", "Boutique"], ["Settings", "Paramètres"]]:
 		await press(hud.find_child(entry[0], true, false))
 		if entry[0] == "DucatBalance":
@@ -143,7 +143,7 @@ func _run() -> void:
 	await press(hud.find_child("NotificationsButton", true, false))
 	check(is_instance_valid(game._notif_panel), "centre de notifications")
 	if is_instance_valid(game._notif_panel):
-		game._notif_panel.close_dialog()
+		game._notif_panel.close()
 	await settle()
 	st.society.name = "Compagnie des Hauts Plateaux"
 	st.society.cash = 123456789012

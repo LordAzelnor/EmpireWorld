@@ -45,7 +45,8 @@ var _header: PanelContainer
 var _heading: Label
 var _status: Label
 var _status_dot: Label
-var _private_count: Label
+var _pages: HBoxContainer
+var _sharp := false
 var _global_dot: Panel
 var _parcel_mode := false
 var _map_context := true   # la languette n'existe que sur le monde et les régions (main.gd la masque ailleurs)
@@ -59,16 +60,12 @@ func setup(authority: RemoteAuthority) -> void:
 	_drawer.mouse_filter = MOUSE_FILTER_STOP
 	_drawer.oversampling_with_scale = OVERSAMPLING_WITH_SCALE_ENABLED
 	_drawer.scale = Vector2.ONE * _canvas_units_per_pixel()
-	var paper := ChatSkin.box(ChatSkin.PAPER, 17, 1, 1, Color("#7095ac"))
-	paper.shadow_color = Color("#07172655")
-	paper.shadow_size = 8
-	paper.shadow_offset = Vector2(0, 3)
-	_drawer.add_theme_stylebox_override("panel", paper)
+	_drawer.add_theme_stylebox_override("panel", UiNight.frame(1.0, true, 6, 6, 7))
 	_drawer.hide()
 	_build_drawer()
 	var mobile := UiTheme.phone_layout() and UiTheme.window_size().aspect() > 1
-	var tab_ink := ChatSkin.ENTRY if mobile else ChatSkin.GOLD
-	ChatSkin.button(_tab, Color("#efce87") if mobile else Color("#203e57"), tab_ink)
+	var tab_ink := ChatSkin.TAB_ENTRY if mobile else ChatSkin.TAB_GOLD
+	ChatSkin.tab_face(_tab, Color("#efce87") if mobile else Color("#203e57"), tab_ink)
 	_tab.custom_minimum_size = tab_target()
 	_tab.tooltip_text = "Tchat global"
 	_tab.accessibility_name = "Tchat global"
@@ -77,7 +74,7 @@ func setup(authority: RemoteAuthority) -> void:
 		shape.set_corner_radius_all(UiTheme.sp(16))
 		shape.corner_radius_top_left = 0
 		shape.corner_radius_bottom_left = 0
-		shape.border_color = Color("#ffdf9a") if mobile else ChatSkin.GOLD
+		shape.border_color = Color("#ffdf9a") if mobile else ChatSkin.TAB_GOLD
 		shape.set_border_width_all(1)
 	var symbols := _tab_symbols
 	symbols.mouse_filter = MOUSE_FILTER_IGNORE
@@ -97,16 +94,16 @@ func setup(authority: RemoteAuthority) -> void:
 		symbols.add_child(pic)
 	_global_dot = Panel.new()
 	_global_dot.mouse_filter = MOUSE_FILTER_IGNORE
-	_global_dot.add_theme_stylebox_override("panel", ChatSkin.box(UiTheme.RED if mobile else ChatSkin.GOLD, 8))
+	_global_dot.add_theme_stylebox_override("panel", ChatSkin.box(UiTheme.RED if mobile else ChatSkin.TAB_GOLD, 8))
 	_tab.add_child(_global_dot)
 	_global_dot.set_anchors_and_offsets_preset(PRESET_TOP_RIGHT)
 	_global_dot.offset_left = -UiTheme.sp(13)
 	_global_dot.offset_right = -UiTheme.sp(5)
 	_global_dot.offset_top = UiTheme.sp(5)
 	_global_dot.offset_bottom = UiTheme.sp(13)
-	_mention_badge = UiTheme.a_label("@", UiTheme.fs(20, 13), ChatSkin.GOLD if mobile else ChatSkin.PAPER, true)
+	_mention_badge = UiTheme.a_label("@", UiTheme.fs(20, 13), ChatSkin.TAB_GOLD if mobile else ChatSkin.TAB_PAPER, true)
 	_mention_badge.name = "MentionBadge"
-	_mention_badge.add_theme_stylebox_override("normal", ChatSkin.box(ChatSkin.ENTRY if mobile else ChatSkin.GOLD, 10, 4))
+	_mention_badge.add_theme_stylebox_override("normal", ChatSkin.box(ChatSkin.TAB_ENTRY if mobile else ChatSkin.TAB_GOLD, 10, 4))
 	_tab.add_child(_mention_badge)
 	_mention_badge.set_anchors_and_offsets_preset(PRESET_TOP_RIGHT)
 	_mention_badge.grow_horizontal = GROW_DIRECTION_BEGIN
@@ -184,7 +181,8 @@ func _update_tab() -> void:
 	_global_dot.visible = _global_last > _global_seen and not _mention_badge.visible
 	if _tab_general != null:
 		var fresh: bool = _page != "general" and _global_last > _global_seen
-		_tab_general.text = "Général" + (" •" if fresh else "")
+		_tab_general.text = "Général" + ("  •" if fresh else "")
+		_tab_general.accessibility_name = "Discussion générale" + (", nouveaux messages" if fresh else "")
 
 func refresh_inbox() -> void:
 	if remote == null or not visible:
@@ -229,6 +227,7 @@ func _toggle(open: bool) -> void:
 		_global_seen = _global_last
 		_drawer.show()
 		_ensure_global()
+		_layout(_layout_key)
 	else:
 		_release_edit(_drawer)
 	if is_instance_valid(_global):
@@ -252,64 +251,36 @@ func _ensure_global() -> void:
 		_global.size_flags_vertical = SIZE_EXPAND_FILL
 
 
-## Tiroir : en-tête (onglets Général / Privé, fermeture) puis une page à la fois.
+## Tiroir : titre et état de la connexion, choix Général ou Privé, puis une page à la fois.
 func _build_drawer() -> void:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 0)
 	_drawer.add_child(box)
-	var forest := ChatSkin.box(ChatSkin.FOREST, 16, 15, 4)
-	forest.corner_radius_bottom_left = 0
-	forest.corner_radius_bottom_right = 0
-	_header = ChatSkin.band(box, forest)
+	_header = ChatSkin.band(box, ChatSkin.box(Color.TRANSPARENT, 0, 14, 0))
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override("separation", 10)
 	_header.add_child(header)
-	var crest := ChatSkin.band(header, ChatSkin.box(Color("#314c64"), 10, 6, 6, Color("#7095ac")))
-	crest.size_flags_vertical = SIZE_SHRINK_CENTER
-	var glyph := TextureRect.new()
-	glyph.texture = ChatSkin.icon(ChatSkin.Glyph.CHAT)
-	glyph.custom_minimum_size = Vector2(24, 24)
-	glyph.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	glyph.modulate = ChatSkin.GOLD
-	crest.add_child(glyph)
-	var titles := VBoxContainer.new()
+	var titles := NightKit.column()
 	titles.alignment = BoxContainer.ALIGNMENT_CENTER
 	titles.size_flags_horizontal = SIZE_EXPAND_FILL
-	titles.add_theme_constant_override("separation", 1)
 	header.add_child(titles)
-	_heading = UiTheme.a_label("Tchat du monde", 25, ChatSkin.INK)
-	_heading.add_theme_font_override("font", ChatSkin.SERIF)
+	_heading = ChatSkin.label("Discussion", 23, ChatSkin.INK, UiNight.PLAYFAIR)
 	titles.add_child(_heading)
 	var status_row := HBoxContainer.new()
+	status_row.add_theme_constant_override("separation", 6)
 	titles.add_child(status_row)
-	_status_dot = UiTheme.a_label("●", 9, ChatSkin.GOLD)
+	_status_dot = ChatSkin.label("●", 9)
 	status_row.add_child(_status_dot)
-	_status = UiTheme.a_label("", 11, Color("#d6e5ec"))
+	_status = ChatSkin.label("", 13)
 	status_row.add_child(_status)
 	_display_status(remote.status if remote != null else "solo")
-	var close := Button.new()
-	ChatSkin.button(close, Color("#263f56"), Color("#e0eaf0"))
-	ChatSkin.glyph_button(close, ChatSkin.Glyph.FOLD, 17, "Replier le tchat")
-	close.custom_minimum_size.x = 44
-	close.size_flags_vertical = SIZE_SHRINK_CENTER
+	var close := UiNight.round_button("x", "Replier le tchat", 44.0, 22.0)
 	close.pressed.connect(func() -> void: _toggle(false))
 	header.add_child(close)
-	var strip := ChatSkin.band(box, ChatSkin.box(ChatSkin.BAND, 0, 12))
-	var tabs := HBoxContainer.new()
-	tabs.add_theme_constant_override("separation", 8)
-	strip.add_child(tabs)
-	_tab_general = Button.new()
-	ChatSkin.glyph_button(_tab_general, ChatSkin.Glyph.GLOBE, 15, "Tchat général")
-	_tab_general.pressed.connect(_show_page.bind("general"))
-	tabs.add_child(_tab_general)
-	_tab_private = Button.new()
-	ChatSkin.glyph_button(_tab_private, ChatSkin.Glyph.MAIL, 15, "Messages privés")
-	_tab_private.pressed.connect(_show_page.bind("private"))
-	tabs.add_child(_tab_private)
-	_private_count = UiTheme.a_label("", 11, ChatSkin.ALERT, true)
-	_private_count.size_flags_vertical = SIZE_SHRINK_CENTER
-	_private_count.add_theme_stylebox_override("normal", ChatSkin.box(Color("#633e40"), 6, 5, 1))
-	tabs.add_child(_private_count)
+	var strip := ChatSkin.band(box, ChatSkin.box(Color.TRANSPARENT, 0, 14, 4))
+	_pages = HBoxContainer.new()
+	_pages.add_theme_constant_override("separation", 6)
+	strip.add_child(_pages)
 	_general_holder = VBoxContainer.new()
 	_general_holder.size_flags_vertical = SIZE_EXPAND_FILL
 	box.add_child(_general_holder)
@@ -321,24 +292,36 @@ func _build_drawer() -> void:
 
 
 func _style_tabs() -> void:
-	_tab_private.text = "Privé"
-	_private_count.text = str(_unread_total)
-	_private_count.visible = _unread_total > 0
+	if _tab_general == null:
+		for page: String in ["general", "private"]:
+			var made := Button.new()
+			made.name = page.capitalize()
+			made.pressed.connect(_show_page.bind(page))
+			_pages.add_child(made)
+		_tab_general = _pages.get_child(0)
+		_tab_private = _pages.get_child(1)
+	_tab_private.text = "Privé" + ("  %d" % _unread_total if _unread_total > 0 else "")
 	_tab_private.accessibility_name = "Messages privés" + (", %d non lus" % _unread_total if _unread_total > 0 else "")
 	for button: Button in [_tab_general, _tab_private]:
-		var active := (button == _tab_general) == (_page == "general")
-		ChatSkin.button(button, ChatSkin.BAND, ChatSkin.GREEN if active else ChatSkin.MUTED, 34 if UiTheme.compact_mode() else 44, 0)
-		if active:
-			for state: String in ["normal", "hover", "pressed"]:
-				var style := button.get_theme_stylebox(state) as StyleBoxFlat
-				style.border_color = ChatSkin.GREEN
-				style.border_width_bottom = 3
+		var on := (button == _tab_general) == (_page == "general")
+		button.custom_minimum_size = Vector2(44, 44)
+		button.add_theme_font_override("font", UiNight.font(UiNight.MEDIUM))
+		button.add_theme_font_size_override("font_size", 14)
+		for state: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
+			button.add_theme_color_override(state, UiNight.GOLD_LIGHT if on else UiNight.SOFT)
+		button.mouse_default_cursor_shape = CURSOR_POINTING_HAND
+		for state: String in ["normal", "hover", "pressed", "hover_pressed"]:
+			var face := UiNight.box(UiNight.PICKED if on else (UiNight.TONE if state == "normal" else UiNight.TONE_UP), 20.0, 15.0)
+			face.expand_margin_top = -3   # 38 de haut à l'œil, 44 sous le doigt
+			face.expand_margin_bottom = -3
+			button.add_theme_stylebox_override(state, face)
+		button.add_theme_stylebox_override("focus", UiNight.focus(1.0, 20.0))
 
 
 func _display_status(status: String) -> void:
 	var labels := {"online": "En ligne", "reconnecting": "Reconnexion…", "offline": "Hors ligne", "solo": "Mode solo"}
 	_status.text = labels.get(status, "Hors ligne")
-	_status_dot.add_theme_color_override("font_color", Color("#97c879") if status == "online" else ChatSkin.GOLD)
+	_status_dot.add_theme_color_override("font_color", UiNight.MAKE if status == "online" else UiNight.SELL)
 
 
 func _show_page(page: String) -> void:
@@ -388,7 +371,7 @@ func _process(delta: float) -> void:
 
 func _canvas_units_per_pixel() -> float:
 	if not UiTheme.phone_layout() and not UiTheme.narrow_layout() and is_inside_tree():
-		return UiTheme.panel_unit(get_viewport_rect().size)
+		return UiNight.unit()
 	var window := UiTheme.window_size()
 	return 1.0 / maxf(0.1, minf(window.x / 1920.0, window.y / 1080.0))
 
@@ -437,11 +420,21 @@ func _layout(rect: Rect2) -> void:
 	if area.y < 275:
 		top = 2.0
 	_header.visible = area.y >= 240
-	var phone: bool = low and UiTheme.compact_mode()
-	_header.custom_minimum_size.y = (34 if phone else 52) if low else 85
-	_heading.add_theme_font_size_override("font_size", 15 if phone else (20 if low else 25))
+	_header.custom_minimum_size.y = 46 if low else 66
+	_heading.add_theme_font_size_override("font_size", 19 if low else 23)
+	if not low and not portrait and not UiTheme.narrow_layout():   # sur PC, entre les deux barres
+		var hud := get_tree().get_first_node_in_group(&"world_navigation")
+		if hud != null and hud.is_visible_in_tree():
+			top = (hud.status_bottom() - rect.position.y) / unit + 16.0
+			bottom = (rect.end.y - hud.nav_top()) / unit + 16.0
 	_heading.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS   # étroit (1/3 d'écran) : le titre ne force pas la largeur
-	_drawer.scale = Vector2.ONE * unit
+	if not is_equal_approx(_drawer.scale.x, unit):
+		_drawer.scale = Vector2.ONE * unit
+		_sharp = false
+	if not _sharp and _drawer.visible:   # les textes déjà posés gardent la finesse de l'ancienne échelle : on la leur fait recalculer
+		_drawer.oversampling_with_scale = OVERSAMPLING_WITH_SCALE_DISABLED
+		_drawer.oversampling_with_scale = OVERSAMPLING_WITH_SCALE_ENABLED
+		_sharp = true
 	_drawer.size = Vector2(width, minf(845, maxf(1, area.y - top - bottom)))
 	_drawer.position = rect.position + Vector2(lerpf(-width - 10, inset, _slide), top) * unit
 	if UiTheme.phone_layout() and UiTheme.window_size().aspect() > 1:
@@ -454,8 +447,6 @@ func _layout(rect: Rect2) -> void:
 		var y := maxf(rect.position.y, rect.end.y - UiTheme.sp(PHONE_TAB_CENTER) - _tab.size.y * 0.5)
 		var band := UiTheme.row_area(size, rect, y - UiTheme.sp(1), y + _tab.size.y + UiTheme.sp(1))
 		_tab.position = Vector2(band.position.x, y)
-		var paper := _drawer.get_theme_stylebox("panel") as StyleBoxFlat
-		paper.expand_margin_left = rect.position.x / unit + inset
 		for state in ["normal", "hover", "pressed"]:
 			var skin := _tab.get_theme_stylebox(state) as StyleBoxFlat
 			skin.expand_margin_left = band.position.x
@@ -541,29 +532,27 @@ func _avatar_of(peer: int) -> int:
 
 
 func _open_thread_view(peer: int, display_name: String) -> void:
-	var band := ChatSkin.band(_private_holder, ChatSkin.box(ChatSkin.BAND, 0, 12, 2))
+	var band := ChatSkin.band(_private_holder, ChatSkin.box(Color.TRANSPARENT, 0, 8, 2))
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 8)
 	band.add_child(head)
-	var back := Button.new()
-	ChatSkin.glyph_button(back, ChatSkin.Glyph.BACK, 18, "Retour aux conversations")
-	back.custom_minimum_size.x = 44
-	back.accessibility_name = "Retour aux conversations"
-	ChatSkin.button(back, ChatSkin.BAND)
+	var back := UiNight.round_button("left", "Retour aux conversations", 44.0, 20.0)
 	back.pressed.connect(_back_to_inbox)
 	head.add_child(back)
-	var side := 28.0
-	var slot := Control.new()
-	slot.custom_minimum_size = Vector2(side, side)
-	slot.size_flags_vertical = SIZE_SHRINK_CENTER
-	slot.add_child(AvatarAtlas.badge(_avatar_of(peer), display_name, side))
-	head.add_child(slot)
-	var who := UiTheme.a_label(display_name, 14, ChatSkin.INK, true)
-	who.size_flags_horizontal = SIZE_EXPAND_FILL
-	who.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	head.add_child(_portrait(peer, display_name, 32.0))
+	var who := NightKit.line(display_name, 15, ChatSkin.INK, UiNight.SEMI)
 	head.add_child(who)
 	_thread = _new_chat(_private_holder, str(peer), display_name)
 	_thread.size_flags_vertical = SIZE_EXPAND_FILL
+
+
+func _portrait(peer: int, display_name: String, side: float) -> Control:
+	var slot := Control.new()
+	slot.custom_minimum_size = Vector2(side, side)
+	slot.size_flags_vertical = SIZE_SHRINK_CENTER
+	slot.mouse_filter = MOUSE_FILTER_IGNORE
+	slot.add_child(AvatarAtlas.badge(_avatar_of(peer), display_name, side))
+	return slot
 
 
 func _back_to_inbox() -> void:
@@ -600,80 +589,45 @@ func admin_message(title: String, text: String) -> void:
 
 
 func _render_list() -> void:
-	for child in _list.get_children():
-		_list.remove_child(child)
-		child.queue_free()
+	NightWindow.clear_box(_list)
 	if _inbox_error != "":
+		_list.add_child(NightKit.gap(8))
+		_list.add_child(_paragraph(_inbox_error))
 		var retry := Button.new()
-		retry.text = _inbox_error + " · Réessayer"
+		retry.text = "Réessayer"
 		ChatSkin.button(retry)
 		retry.pressed.connect(refresh_inbox)
 		_list.add_child(retry)
 	elif _threads.is_empty() and _admin_messages.is_empty():
-		var empty := UiTheme.a_label("Aucune conversation. Ouvre la fiche d'un joueur depuis le classement pour lui écrire." if remote != null else "La messagerie nécessite le mode en ligne.", 14, ChatSkin.MUTED)
-		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		empty.add_theme_stylebox_override("normal", ChatSkin.box(ChatSkin.PAPER, 0, 15, 12))
-		_list.add_child(empty)
+		_list.add_child(NightKit.gap(8))
+		_list.add_child(_paragraph("Aucune conversation. Ouvre la fiche d'un joueur depuis le classement pour lui écrire." if remote != null else "La messagerie nécessite le mode en ligne."))
 	for text: String in _admin_messages:
-		var message := UiTheme.a_label("Empire World · "+text,14,ChatSkin.INK)
-		message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		message.add_theme_stylebox_override("normal",ChatSkin.box(ChatSkin.SAGE,0,15,12))
-		_list.add_child(message)
+		_list.add_child(_paragraph("Empire World · " + text, ChatSkin.INK, UiNight.TONE))
 	for entry: Dictionary in _threads:
 		_list.add_child(_inbox_row(entry))
 
 
-## Une conversation : avatar, nom, aperçu du dernier message, pastille de non-lus.
-func _inbox_row(entry: Dictionary) -> Button:
+func _paragraph(text: String, color := ChatSkin.MUTED, fill := Color.TRANSPARENT) -> Label:
+	var words := NightKit.paragraph(text, 14, color)
+	words.add_theme_stylebox_override("normal", ChatSkin.box(fill, 10, 14, 10 if fill.a > 0.0 else 0))
+	return words
+
+
+## Une conversation : avatar, nom, aperçu du dernier message, nombre de non-lus.
+func _inbox_row(entry: Dictionary) -> NightKit.Row:
 	var name := str(entry.get("username", entry.name))
 	var count := int(entry.unread)
-	var side := 40.0
-	var btn := Button.new()
-	ChatSkin.button(btn, ChatSkin.PAPER, ChatSkin.INK, 64, 0)
-	var normal := btn.get_theme_stylebox("normal") as StyleBoxFlat
-	normal.border_color = ChatSkin.HAIR
-	normal.border_width_bottom = 1
-	btn.accessibility_name = name + (", %d non lus" % count if count > 0 else "")
-	btn.pressed.connect(open_thread.bind(int(entry.peer), name))
-	var margin := MarginContainer.new()
-	margin.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
-	margin.mouse_filter = MOUSE_FILTER_IGNORE
-	for side_name in ["left", "right", "top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side_name, 12)
-	btn.add_child(margin)
-	var line := HBoxContainer.new()
-	line.mouse_filter = MOUSE_FILTER_IGNORE
-	line.add_theme_constant_override("separation", 12)
-	margin.add_child(line)
-	var slot := Control.new()
-	slot.custom_minimum_size = Vector2(side, side)
-	slot.mouse_filter = MOUSE_FILTER_IGNORE
-	slot.size_flags_vertical = SIZE_SHRINK_CENTER
-	slot.add_child(AvatarAtlas.badge(_avatar_of(int(entry.peer)), name, side))
-	line.add_child(slot)
-	var col := VBoxContainer.new()
-	col.mouse_filter = MOUSE_FILTER_IGNORE
-	col.size_flags_horizontal = SIZE_EXPAND_FILL
-	col.size_flags_vertical = SIZE_SHRINK_CENTER
-	line.add_child(col)
-	var who := UiTheme.a_label(name, 14, ChatSkin.INK, true)
-	who.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	who.clip_text = true
-	col.add_child(who)
-	var preview := UiTheme.a_label(str(entry.body).replace("\n", " "), 13, ChatSkin.INK if count > 0 else ChatSkin.MUTED)
-	preview.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	preview.clip_text = true
-	col.add_child(preview)
+	var row := NightKit.Row.new(1.0, _portrait(int(entry.peer), name, 40.0), name, str(entry.body).replace("\n", " "))
+	row.name = "Peer%d" % int(entry.peer)
+	row.title.add_theme_font_size_override("font_size", 15)
+	row.sub.add_theme_font_size_override("font_size", 13)
+	row.custom_minimum_size.y = 60
 	if count > 0:
-		var pill := UiTheme.a_label(str(count), 12, ChatSkin.PAPER, true)
-		var pill_style := ChatSkin.box(ChatSkin.GREEN, 10, 7, 2)
-		pill_style.content_margin_top = 0
-		pill_style.content_margin_bottom = 0
-		pill.add_theme_stylebox_override("normal", pill_style)
-		pill.size_flags_vertical = SIZE_SHRINK_CENTER
-		pill.mouse_filter = MOUSE_FILTER_IGNORE
-		line.add_child(pill)
-	return btn
+		row.sub.add_theme_color_override("font_color", ChatSkin.INK)
+		row.show_value(str(count), "", ChatSkin.GOLD)
+	row.button.accessibility_name = name + (", %d non lus" % count if count > 0 else "")
+	row.pressed.connect(open_thread.bind(int(entry.peer), name))
+	return row
 
 
 func close_top() -> bool:

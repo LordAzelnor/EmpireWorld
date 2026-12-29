@@ -251,7 +251,7 @@ func _received_visit(username: String, password: String) -> void:
 	check(int(notice.target.peer) == owner.holding_id, "auteur de la demande")
 	await press(game._hud.find_child("NotificationsButton", true, false))
 	await snap("Cloche_ami")
-	await press(game._notif_panel._feed.get_node("Row%d/Open" % notice.id))
+	await press(game._notif_panel.body.get_node("List/Row%d/Open" % notice.id))
 	var view: Control = game._info_panel.ranking
 	await _wait_friends(view)
 	check(view._bucket == "received" and view._origin == owner.holding_id, "cloche vers la fiche de l’émetteur")

@@ -39,7 +39,7 @@ var _energy_cap: Label
 var _search_slot: Control
 var _parcels_label: Label
 var _modal_layer := CanvasLayer.new()
-var _modal: Control
+var _modal: NightDialog
 var _tokens_label: Label
 var _cash: Variant = null              # solde affiché, en centimes ; null : pas encore de société
 var _tokens := 0
@@ -261,52 +261,28 @@ func _process(_delta: float) -> void:
 		_place_toast()
 
 
-## Fenêtre modale : choices = Array de [id, texte, Color].
+## Petite fenêtre d'annonce : choices = [[id, texte], …], le dernier en doré. Une ligne « libellé : valeur » devient un fait.
 func show_modal(title: String, text: String, choices: Array) -> void:
 	hide_modal()
-	_modal = Control.new()
-	_modal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var dim := ModalBackdrop.new()
-	dim.dismissed.connect(hide_modal)
-	dim.color = Color(0.03, 0.06, 0.12, 0.7)
-	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_modal.add_child(dim)
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_modal.add_child(center)
-	var card := PanelContainer.new()
-	dim.panel = card
-	var frame := UiTheme.window_frame(UiTheme.fs(10, 9) / 10.0)
-	frame.set_content_margin_all(UiTheme.fs(30, 16))
-	card.add_theme_stylebox_override("panel", frame)
-	center.add_child(card)
-	var box := VBoxContainer.new()
-	box.custom_minimum_size = Vector2(UiTheme.fs(620, 300), 0)
-	box.add_theme_constant_override("separation", UiTheme.fs(18, 9))
-	card.add_child(box)
-	var t: Label = UiTheme.window_title(title, UiTheme.fs(36, 20))
-	t.add_theme_color_override("font_color", UiTheme.GOLD)
-	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(t)
-	var m: Label = UiTheme.label(text, UiTheme.fs(20, 13), UiTheme.TEXT, 0)
-	m.add_theme_font_override("font", ScreenModal.POPPINS_MEDIUM)
-	m.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	m.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	box.add_child(m)
-	for c in choices:
-		var id: String = str((c as Array)[0])
-		var b := Button.new()
-		b.text = str((c as Array)[1])
-		b.custom_minimum_size = Vector2(0, UiTheme.fs(60, 40))
-		UiTheme.style_button(b, (c as Array)[2], 22)
-		b.add_theme_font_size_override("font_size", UiTheme.fs(22, 14))
-		if id == "close":
-			b.set_meta("tut", "modal_close")
-		b.pressed.connect(func() -> void:
-			hide_modal()
-			modal_choice.emit(id))
-		box.add_child(b)
+	_modal = NightDialog.new(title, "", 440.0, func(view: NightDialog) -> void:
+		var facts := NightKit.Facts.new(view.k)
+		for line: String in text.split("\n", false):
+			if " : " in line:
+				facts.add(line.get_slice(" : ", 0), line.get_slice(" : ", 1), UiNight.GOLD_LIGHT)
+			else:
+				view.body.add_child(NightKit.paragraph(line, NightKit.px(16.0, 14.0) * view.k, UiNight.TEXT))
+		if facts.get_child_count() > 0:
+			view.body.add_child(facts)
+		else:
+			facts.free()
+		for choice: Array in choices:
+			var id := str(choice[0])
+			var made := view.add_action(str(choice[1]), "gold" if choice == choices.back() else "neutral", func() -> void:
+				hide_modal()
+				modal_choice.emit(id))
+			if id == "close":
+				made.set_meta("tut", "modal_close"))
+	_modal.dismissed.connect(hide_modal)
 	_modal_layer.add_child(_modal)
 
 

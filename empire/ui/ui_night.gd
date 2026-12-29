@@ -242,7 +242,9 @@ static func rounded(rect: Rect2, radius: float) -> PackedVector2Array:
 	var centres := [rect.position + Vector2(radius, radius), Vector2(rect.end.x - radius, rect.position.y + radius), rect.end - Vector2(radius, radius), Vector2(rect.position.x + radius, rect.end.y - radius)]
 	for i in 4:
 		for step in 7:
-			points.append(centres[i] + Vector2.from_angle(PI + (i + step / 6.0) * PI * 0.5) * radius)
+			var point: Vector2 = centres[i] + Vector2.from_angle(PI + (i + step / 6.0) * PI * 0.5) * radius
+			if points.is_empty() or point.distance_squared_to(points[-1]) > 0.0025 and point.distance_squared_to(points[0]) > 0.0025:
+				points.append(point)   # deux coins qui se touchent partagent leur point : en double, la forme ne se dessine pas
 	return points
 
 

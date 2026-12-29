@@ -33,23 +33,15 @@ func run(remote: RemoteAuthority, mode: String) -> Dictionary:
 
 func _add_fallback(url: String) -> void:
 	var cover := ColorRect.new()
-	cover.color = UiTheme.NAVY_DARK
+	cover.color = Color("#0c1a28")
 	cover.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(cover)
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	cover.add_child(center)
-	var box := VBoxContainer.new()
-	center.add_child(box)
-	box.add_child(UiTheme.a_label("Mon compte Empire World", 36, UiTheme.GOLD))
-	var again := Button.new()
-	again.text = "Ouvrir le formulaire"
-	again.pressed.connect(func() -> void: _open(url, false))
-	box.add_child(again)
-	var back := Button.new()
-	back.text = "Revenir au jeu"
-	back.pressed.connect(func() -> void: _cancelled = true)
-	box.add_child(back)
+	var dialog := NightDialog.new("Mon compte Empire World", "", 480.0, func(view: NightDialog) -> void:
+		view.body.add_child(NightKit.paragraph("Le formulaire s’ouvre dans ton navigateur. Reviens ici quand tu as fini.", NightKit.px(16.0, 14.0) * view.k, UiNight.TEXT))
+		view.add_action("Revenir au jeu", "neutral", func() -> void: _cancelled = true)
+		view.add_action("Ouvrir le formulaire", "gold", func() -> void: _open(url, false)))
+	dialog.dismissed.connect(func() -> void: _cancelled = true)
+	add_child(dialog)
 
 func _open(url: String, modal: bool) -> void:
 	if not OS.has_feature("web"):

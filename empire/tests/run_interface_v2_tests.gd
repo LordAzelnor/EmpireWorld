@@ -139,7 +139,7 @@ func _run() -> void:
 	game._close_market()
 	game._open_notifications()
 	await capture("notifications")
-	game._notif_panel.close_dialog()
+	game._notif_panel.close()
 	game._open_settings()
 	await capture("parametres")
 	game._close_info()

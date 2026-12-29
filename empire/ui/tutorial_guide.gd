@@ -62,11 +62,11 @@ func _ready() -> void:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0, 0, 0, 0)
 	sb.set_border_width_all(4)
-	sb.border_color = UiTheme.A_ACTION
+	sb.border_color = UiNight.GOLD
 	sb.set_corner_radius_all(4)
 	_ring.add_theme_stylebox_override("panel", sb)
 	_root.add_child(_ring)
-	_arrow = UiTheme.a_label("▼", 34, UiTheme.A_ACTION, true)
+	_arrow = UiTheme.a_label("▼", 34, UiNight.GOLD, true)
 	_arrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_arrow.visible = false
 	_root.add_child(_arrow)
@@ -128,44 +128,21 @@ func card() -> Control:
 func show_welcome(title: String, text: String) -> void:
 	close_welcome()
 	clear_step()
-	_welcome = Control.new()
-	_welcome.name = "TutorialWelcome"
-	_welcome.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_root.add_child(_welcome)
-	var dim := ModalBackdrop.new()
-	dim.dismissed.connect(close_welcome)
-	dim.color = Color(0.03, 0.07, 0.08, 0.82)
-	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_welcome.add_child(dim)
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_welcome.add_child(center)
-	var card := PanelContainer.new()
-	dim.panel = card
-	card.add_theme_stylebox_override("panel", UiTheme.a_box(UiTheme.A_PANEL, UiTheme.A_ACTION, 0, 4, UiTheme.sp(22)))
-	center.add_child(card)
-	var v := VBoxContainer.new()
-	v.custom_minimum_size = Vector2(minf(720.0, UiTheme.window_size().x * 0.86 * UiTheme.design_k()), 0)
-	v.add_theme_constant_override("separation", UiTheme.sp(12))
-	card.add_child(v)
-	var t: Label = UiTheme.a_label(title, UiTheme.fs(34, 20), UiTheme.GOLD, true)
-	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(t)
-	var body: Label = UiTheme.a_label(text, UiTheme.fs(22, 13), UiTheme.A_TEXT)
-	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(body)
-	var go: Button = _button("Commencer le tutoriel", "primary", func() -> void:
-		close_welcome()
-		welcome_chosen.emit(true))
-	go.name = "TutorialStart"
-	v.add_child(go)
-	var no: Button = _button("Passer le tutoriel", "secondary", func() -> void:
-		close_welcome()
-		welcome_chosen.emit(false))
-	no.name = "TutorialSkipAll"
-	v.add_child(no)
+	var dialog := NightDialog.new(title, "", 520.0, func(view: NightDialog) -> void:
+		view.body.add_child(NightKit.paragraph(text, NightKit.px(17.0, 14.0) * view.k, UiNight.TEXT))
+		var no := view.add_action("Passer le tutoriel", "neutral", func() -> void:
+			close_welcome()
+			welcome_chosen.emit(false))
+		no.name = "TutorialSkipAll"
+		var go := view.add_action("Commencer le tutoriel", "gold", func() -> void:
+			close_welcome()
+			welcome_chosen.emit(true))
+		go.name = "TutorialStart"
+		go.size_flags_stretch_ratio = 1.3)
+	dialog.name = "TutorialWelcome"
+	dialog.dismissed.connect(close_welcome)
+	_welcome = dialog
+	_root.add_child(dialog)
 	_hide_marks()
 
 
@@ -178,14 +155,17 @@ func close_welcome() -> void:
 # --- Carte d'instruction -----------------------------------------------------------------------------------------
 
 func _button(text: String, role: String, cb: Callable) -> Button:
-	var b := Button.new()
-	b.text = text
-	var h: float = maxf(UiTheme.tap(), 44.0)
-	b.custom_minimum_size = Vector2(0, h)
-	UiTheme.atlas_button(b, role, h, UiTheme.fs(20, 12))
-	b.alignment = HORIZONTAL_ALIGNMENT_CENTER
-	b.pressed.connect(cb)
+	var b := UiNight.button(text, role, _k(), cb)
+	b.add_theme_font_size_override("font_size", roundi(NightKit.px(15.0, 13.0) * _k()))
+	for state: String in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+		var face := b.get_theme_stylebox(state)
+		face.content_margin_left = 10.0 * _k()
+		face.content_margin_right = 10.0 * _k()
 	return b
+
+
+func _k() -> float:
+	return UiNight.unit()
 
 
 func _build_card() -> void:
@@ -194,52 +174,39 @@ func _build_card() -> void:
 	_card = PanelContainer.new()
 	_card.name = "TutorialCard"
 	_card.add_theme_stylebox_override("panel", _card_face())
-	var compact: bool = UiTheme.compact_mode()
+	var k := _k()
 	var view := UiTheme.view_size()
-	var w: float = 470.0 if not compact else minf(view.x * (0.46 if view.x > view.y else 0.86), UiTheme.sp(280))
+	var w: float = 380.0 * k if not UiNight.phone() else minf(view.x * (0.46 if view.x > view.y else 0.86), 300.0 * k)
 	var v := VBoxContainer.new()
 	v.custom_minimum_size = Vector2(w, 0)
-	v.add_theme_constant_override("separation", UiTheme.sp(6))
+	v.add_theme_constant_override("separation", roundi(NightKit.px(8.0, 5.0) * k))
 	_card.add_child(v)
-	var head: Label = UiTheme.a_label("Tutoriel · étape %d / %d" % [_idx + 1, _total], UiTheme.fs(16, 10), UiTheme.A_FOCUS, true)
+	var head := UiNight.label("Tutoriel, étape %d sur %d" % [_idx + 1, _total], NightKit.px(13.0, 12.0) * k, UiNight.SOFT)
 	head.name = "TutorialHead"
 	v.add_child(head)
-	var bar := ProgressBar.new()
-	bar.show_percentage = false
-	bar.min_value = 0.0
-	bar.max_value = float(maxi(_total, 1))
-	bar.value = float(_idx + 1)
-	bar.custom_minimum_size = Vector2(0, UiTheme.sp(6))
-	var fill := StyleBoxFlat.new()
-	fill.bg_color = UiTheme.A_ACTION
-	var back := StyleBoxFlat.new()
-	back.bg_color = UiTheme.A_BG
-	bar.add_theme_stylebox_override("fill", fill)
-	bar.add_theme_stylebox_override("background", back)
+	var bar := NightKit.Meter.new(4.0 * k, UiNight.GOLD)
+	bar.show_part(float(_idx + 1) / maxi(_total, 1))
 	v.add_child(bar)
-	var title: Label = UiTheme.a_label(str(_step.get("title", "")), UiTheme.fs(26, 15), UiTheme.GOLD, true)
+	var title := NightKit.paragraph(str(_step.get("title", "")), NightKit.px(21.0, 17.0) * k, UiNight.TEXT, UiNight.PLAYFAIR)
 	title.name = "TutorialTitle"
-	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(title)
 	var text: String = str(_step.get("wait_text", "")) if _waiting else str(_step.get("text", ""))
-	var body: Label = UiTheme.a_label(text, UiTheme.fs(20, 12), UiTheme.A_TEXT)
+	var body := NightKit.paragraph(text, NightKit.px(15.0, 13.0) * k, UiNight.TEXT)
 	body.name = "TutorialText"
-	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(body)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", UiTheme.sp(8))
 	v.add_child(row)
 	var manual: bool = str(_step.get("check", "")) == "manual"
-	var main_btn: Button = _button("OK" if manual else "Passer l'étape", "primary" if manual else "secondary", func() -> void:
+	var main_btn: Button = _button("OK" if manual else "Passer l'étape", "gold" if manual else "neutral", func() -> void:
 		if manual:
 			next_pressed.emit()
 		else:
 			skip_pressed.emit())
 	main_btn.name = "TutorialNext" if manual else "TutorialSkip"
 	main_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	main_btn.custom_minimum_size.x = UiTheme.sp(96)
 	row.add_child(main_btn)
-	var quit: Button = _button("Quitter le tutoriel", "secondary", func() -> void: quit_pressed.emit())
+	var quit: Button = _button("Quitter le tutoriel", "bare", func() -> void: quit_pressed.emit())
 	quit.name = "TutorialQuit"
 	quit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(quit)
@@ -247,10 +214,8 @@ func _build_card() -> void:
 	_last_pos = Vector2(-1, -1)
 
 
-func _card_face() -> StyleBoxFlat:
-	var face := UiTheme.window_frame(UiTheme.fs(10, 9) / 10.0)
-	face.set_content_margin_all(UiTheme.sp(12))
-	return face
+func _card_face() -> StyleBox:
+	return UiNight.frame(_k(), true, NightKit.px(20.0, 15.0) * _k(), NightKit.px(16.0, 11.0) * _k(), NightKit.px(18.0, 12.0) * _k())
 
 
 # --- Cible : résolution et affichage -----------------------------------------------------------------------------

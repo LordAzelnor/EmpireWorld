@@ -8,7 +8,10 @@ signal closed()
 const OPEN_SECONDS := 0.2
 const GROUP := &"night_popups"
 
+var beside := false               # à gauche de son bouton, pour les raccourcis du bord droit de la carte
 var body: VBoxContainer
+var bar: HBoxContainer             # outils au-dessus de la partie qui défile ; cachée tant qu'elle est vide
+var foot: VBoxContainer           # action de la fenêtre, sous la partie qui défile ; cachée tant qu'elle est vide
 var panel: PanelContainer
 
 var _title := ""
@@ -124,7 +127,12 @@ func _build() -> void:
 	_head.add_child(_sub)
 	_close = UiNight.close_button(_k, true, close)
 	_close.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_close.set_meta("tut", "modal_close")
 	top.add_child(_close)
+	bar = HBoxContainer.new()
+	bar.name = "Bar"
+	bar.hide()
+	column.add_child(bar)
 	_scroll = ScrollContainer.new()
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	if small:   # au doigt : la dernière ligne coupée montre qu'il y a une suite
@@ -136,6 +144,10 @@ func _build() -> void:
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.add_theme_constant_override("separation", 0)
 	_scroll.add_child(body)
+	foot = VBoxContainer.new()
+	foot.name = "Actions"
+	foot.hide()
+	column.add_child(foot)
 	_fill(_k)
 	_place()
 
@@ -161,11 +173,14 @@ func _place() -> void:
 	var wide := minf(_wide * _k * (0.8 if small else 1.0), room.size.x)
 	var frame := panel.get_theme_stylebox("panel")
 	body.custom_minimum_size.x = 0.0
+	wide = minf(maxf(wide, panel.get_combined_minimum_size().x), room.size.x)   # un titre ou des filtres longs l'élargissent
 	var head := (panel.get_child(0) as Control).get_combined_minimum_size().y - _scroll.get_combined_minimum_size().y
 	var tall := minf(ceilf(head + body.get_combined_minimum_size().y + frame.get_minimum_size().y) + 1.0, room.size.y)
 	var spot := _anchor.get_global_rect()
 	var above := spot.get_center().y > view.y * 0.5
 	var at := Vector2(clampf(spot.get_center().x - wide * 0.5, room.position.x, room.end.x - wide), room.end.y - tall if above else room.position.y)
+	if beside:
+		at = NightDialog.beside(spot, Vector2(wide, tall), room, (6.0 if small else 10.0) * _k)
 	at.y += _slide * 12.0 * _k
 	var wanted := Rect2(at.round(), Vector2(wide, tall).round())
 	if panel.get_rect() != wanted:

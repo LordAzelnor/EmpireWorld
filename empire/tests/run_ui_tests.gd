@@ -239,7 +239,7 @@ func _notifications(scene: Node, hud: Control, bell: Button, tag: String) -> voi
 	check(center != null and not badge.visible, tag + "notifications : aucune pastille au départ")
 	bell.pressed.emit()
 	await process_frame
-	var panel: NotificationsPanel = scene.get("_notif_panel")
+	var panel: Node = scene.get("_notif_panel")
 	check(panel != null and is_instance_valid(panel) and " ".join(_texts(panel)).contains("Aucune notification"), tag + "cloche : le panneau s'ouvre (vide)")
 	center.push("production", "Production terminée", "Ferme · 3 × Blé", {})
 	center.push("sale", "Vente terminée", "12 encaissés", {"type": "menu", "id": "market"})
@@ -252,7 +252,7 @@ func _notifications(scene: Node, hud: Control, bell: Button, tag: String) -> voi
 	var cbadge: Label = companies.get_node_or_null("NavBadge")
 	check(cbadge != null and cbadge.visible and cbadge.text == "1" and (nav["market"] as Button).get_node("NavBadge").visible, tag + "pastilles sur les menus Entreprises et Marché")
 	var before: int = center.unread_total()
-	panel.close_dialog()
+	panel.close()
 	await process_frame
 	check(center.unread_total() == before, tag + "fermer le panneau ne marque rien comme lu")
 	scene.call("_on_nav_pressed", "companies")
@@ -278,7 +278,12 @@ func _mobile_panels(tag: String) -> void:
 	companies.refresh({"company": "Essai", "plots": [], "pending": {}})   # EW-069 : le stock a sa propre fenêtre
 	var info := InfoPanel.new("Essai")
 	root.add_child(info)
-	info.show_sections([{"title": "A", "rows": [["a", "b"]], "buttons": [["x", "Bouton", UiTheme.GREEN]]}])
+	info.dialog.fill = func(view: NightDialog) -> void:   # EW-069 : un devis se compose de faits et d'une action
+		var facts := NightKit.Facts.new(view.k)
+		facts.add("a", "b")
+		view.body.add_child(facts)
+		view.add_action("Bouton", "gold", info.closed.emit)
+	info.dialog.rebuild()
 	await create_timer(0.3).timeout   # la fenêtre a fini de glisser
 	for panel: Control in [companies, info]:
 		var small: Array = []
@@ -580,11 +585,12 @@ func _run(size: Vector2i) -> void:
 		scene.call("_open_land_project", pid, "orchard")
 		var details: InfoPanel = scene.get("_info_panel")
 		var selector := details.find_child("ProjectBuilding", true, false) as OptionButton
-		var target := details.find_children("*","SpinBox",true,false)[0] as SpinBox
-		target.value = 10
+		var target := details.find_child("ProjectLevel", true, false) as NightKit.Stepper   # EW-069 : la saisie commune remplace la SpinBox
+		target.edited.emit("10")
+		await process_frame
 		var summary := " ".join(_texts(details))
-		check(selector.get_item_metadata(selector.selected) == "orchard" and summary.contains(Money.format(11638000)),tag+"devis du verger du niveau 1 à 10")
-		check(summary.contains("Foncier · " + Money.format_short(0)),tag+"devis sans refacturation du terrain")
+		check(selector.get_item_metadata(selector.selected) == "orchard" and summary.contains(Money.amount(11638000, true)),tag+"devis du verger du niveau 1 à 10")
+		check(summary.contains("Terrain 0 "),tag+"devis sans refacturation du terrain")
 		scene.call("_close_info")
 		await process_frame
 		await _press(hud._nav_buttons["p:production"])
@@ -938,7 +944,7 @@ func _run_tutorial(size: Vector2i) -> void:
 	await _frames(4)
 	check(not guide.is_welcome_open() and guide.card() != null, tag + "la carte d'étape remplace la bienvenue")
 	var tx: String = " ".join(_texts(guide.card()))
-	check(tx.contains("étape 1 / 15") and tx.contains("Découvre la carte"), tag + "étape 1 / 15 affichée : " + tx.left(60))
+	check(tx.contains("étape 1 sur 15") and tx.contains("Découvre la carte"), tag + "étape 1 / 15 affichée : " + tx.left(60))
 	check(not guide.is_locked_now(), tag + "étape manuelle : rien n'est verrouillé")
 	await _press(_btn(guide, "OK"))
 	await _frames(12)

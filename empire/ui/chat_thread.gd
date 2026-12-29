@@ -53,51 +53,39 @@ func setup(authority: RemoteAuthority, destination: String, display_name: String
 	_scroll.add_child(history)
 	history.add_child(_older)
 	history.add_child(_rows)
-	_empty = UiTheme.a_label("", 14, ChatSkin.MUTED)
-	_empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_empty.add_theme_stylebox_override("normal", ChatSkin.box(ChatSkin.PAPER, 0, 15, 16))
+	_empty = NightKit.paragraph("", 14, ChatSkin.MUTED)
+	_empty.add_theme_stylebox_override("normal", ChatSkin.box(Color.TRANSPARENT, 0, 15, 12))
 	_rows.add_child(_empty)
 	_style(_latest)
-	_latest.text = "↓ Messages récents"
+	_latest.text = "Messages récents"
 	_latest.tooltip_text = "Voir les messages les plus récents"
 	_latest.pressed.connect(_bottom)
 	add_child(_latest)
 	_latest.hide()
-	_notice = UiTheme.a_label("", 13, ChatSkin.ALERT)
-	_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_notice = NightKit.paragraph("", 13, ChatSkin.ALERT)
+	_notice.add_theme_stylebox_override("normal", ChatSkin.box(Color.TRANSPARENT, 0, 15, 4))
 	add_child(_notice)
 	_notice.hide()
-	var footer_style := ChatSkin.box(ChatSkin.BAND, 16, 11, 6)
-	footer_style.corner_radius_top_left = 0
-	footer_style.corner_radius_top_right = 0
-	var footer := ChatSkin.band(self, footer_style)
-	var frame := ChatSkin.band(footer, ChatSkin.box(ChatSkin.ENTRY, 11, 4, 3, Color("#537189")))
+	var footer := ChatSkin.band(self, ChatSkin.box(Color.TRANSPARENT, 0, 12, 8))
 	var composer := HBoxContainer.new()
-	composer.add_theme_constant_override("separation", 3)
-	frame.add_child(composer)
+	composer.add_theme_constant_override("separation", 8)
+	footer.add_child(composer)
 	_edit.placeholder_text = ("Écrire…" if UiTheme.compact_mode() else "Écrire dans le général…") if channel == "global" else "Écrire à " + correspondent + "…"
 	_edit.accessibility_name = "Message pour " + correspondent
 	_edit.max_length = 500
 	_edit.size_flags_horizontal = SIZE_EXPAND_FILL
-	_edit.add_theme_font_size_override("font_size", 14)
-	_edit.add_theme_color_override("font_color", ChatSkin.INK)
-	_edit.add_theme_color_override("font_uneditable_color", ChatSkin.MUTED)
-	_edit.add_theme_color_override("font_placeholder_color", ChatSkin.MUTED)
-	_edit.add_theme_color_override("caret_color", ChatSkin.GREEN)
-	var field := ChatSkin.box(ChatSkin.ENTRY, 7, 6)
-	if channel == "global":
-		field.content_margin_left = 34
-		var at := UiTheme.a_label("@", 20, ChatSkin.GREEN, true)
+	NightKit.dress_field(_edit, 1.0, 14.0, 14.0)
+	_edit.custom_minimum_size.y = 44
+	if channel == "global":   # rappelle que l'on peut citer un joueur
+		for state: String in ["normal", "read_only", "focus"]:
+			(_edit.get_theme_stylebox(state) as StyleBoxFlat).content_margin_left = 36
+		var at := ChatSkin.label("@", 17, ChatSkin.GOLD, UiNight.SEMI)
 		_edit.add_child(at)
 		at.set_anchors_and_offsets_preset(PRESET_LEFT_WIDE)
-		at.offset_left = 6
+		at.offset_left = 13
 		at.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	for state: String in ["normal", "read_only"]:
-		_edit.add_theme_stylebox_override(state, field)
-	var focus := ChatSkin.box(Color.TRANSPARENT, 7, 0, 0, Color("#88bdde"))
-	_edit.add_theme_stylebox_override("focus", focus)
 	composer.add_child(_edit)
-	ChatSkin.button(_send, ChatSkin.GREEN, ChatSkin.ENTRY, 40)
+	ChatSkin.button(_send, "gold")
 	ChatSkin.glyph_button(_send, ChatSkin.Glyph.SEND, 20, "Envoyer le message")
 	_send.custom_minimum_size.x = 44
 	composer.add_child(_send)
@@ -128,7 +116,7 @@ func setup(authority: RemoteAuthority, destination: String, display_name: String
 	_load("")
 
 func _style(button: Button) -> void:
-	ChatSkin.button(button, ChatSkin.BAND, ChatSkin.GREEN)
+	ChatSkin.button(button)
 
 func _reconnect() -> void:
 	if _loading:
@@ -253,7 +241,7 @@ static func mention_bbcode(text: String, me: String = "") -> String:
 		var tag: String = m.get_string()
 		out += safe.substr(at, m.get_start() - at)
 		var mine: bool = me != "" and tag.substr(1).to_lower() == me.to_lower()
-		out += ("[b][color=#%s]%s[/color][/b]" % [ChatSkin.GREEN.to_html(false), tag]) if mine else "[b]%s[/b]" % tag
+		out += ("[b][color=#%s]%s[/color][/b]" % [ChatSkin.GOLD.to_html(false), tag]) if mine else "[b]%s[/b]" % tag
 		at = m.get_end()
 	return out + safe.substr(at)
 
@@ -270,7 +258,8 @@ func _body_label(text: String) -> RichTextLabel:
 	body.size_flags_horizontal = SIZE_EXPAND_FILL
 	body.add_theme_font_size_override("normal_font_size", size)
 	body.add_theme_font_size_override("bold_font_size", size)
-	body.add_theme_font_override("bold_font", UiTheme.bold_font())
+	body.add_theme_font_override("normal_font", UiNight.font(UiNight.POPPINS))
+	body.add_theme_font_override("bold_font", UiNight.font(UiNight.SEMI))
 	body.add_theme_color_override("default_color", ChatSkin.BODY)
 	body.text = mention_bbcode(text, remote.username if remote != null else "")
 	return body
@@ -301,8 +290,8 @@ class MessageRow extends VBoxContainer:
 				divider.add_child(rule)
 				if i == 0:
 					var d := day.split("-")
-					var title := "AUJOURD’HUI" if Time.get_date_string_from_system() == day else "%s/%s/%s" % [d[2], d[1], d[0]]
-					divider.add_child(UiTheme.a_label(title, 11, ChatSkin.MUTED, true))
+					var title := "Aujourd’hui" if Time.get_date_string_from_system() == day else "%s/%s/%s" % [d[2], d[1], d[0]]
+					divider.add_child(ChatSkin.label(title, 12))
 			add_child(divider)
 			move_child(divider, 0)
 		if divider != null:
@@ -331,11 +320,11 @@ func _message_row(msg: Dictionary, id: int) -> MessageRow:
 	pad.add_theme_constant_override("margin_left", 13)
 	pad.add_theme_constant_override("margin_right", 10)
 	group.add_child(pad)
-	var style := ChatSkin.box(ChatSkin.SAGE if mentioned else ChatSkin.PAPER, 7, 5, 4 if UiTheme.compact_mode() else 8)
+	var style := ChatSkin.box(Color(UiNight.GOLD, 0.1) if mentioned else Color.TRANSPARENT, 10, 6, 4 if UiTheme.compact_mode() else 8)
 	group.mention = mentioned
 	group.background = style
 	if mentioned:
-		style.border_color = Color("#80afcb")
+		style.border_color = UiNight.GOLD
 		style.border_width_left = 3
 	var row := ChatSkin.band(pad, style)
 	var line := HBoxContainer.new()
@@ -356,20 +345,21 @@ func _message_row(msg: Dictionary, id: int) -> MessageRow:
 	var head := HBoxContainer.new()
 	group.heading = head
 	col.add_child(head)
-	var who := UiTheme.a_label(author, 13, ChatSkin.INK, true)
+	head.add_theme_constant_override("separation", 6)
+	var who := ChatSkin.label(author, 14, ChatSkin.INK, UiNight.SEMI)
 	who.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	who.custom_minimum_size.x = minf(160, ceilf(UiTheme.bold_font().get_string_size(author, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x) + 1)
+	who.custom_minimum_size.x = minf(160, ceilf(UiNight.font(UiNight.SEMI).get_string_size(author, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x) + 1)
 	head.add_child(who)
 	if own:
-		head.add_child(UiTheme.a_label("VOUS", 10, ChatSkin.MUTED))
-	var stamp := UiTheme.a_label("%02d:%02d" % [local.hour, local.minute], 11, ChatSkin.MUTED)
+		head.add_child(ChatSkin.label("toi", 12))
+	var stamp := ChatSkin.label("%02d:%02d" % [local.hour, local.minute], 12)
 	stamp.size_flags_horizontal = SIZE_EXPAND_FILL
 	stamp.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	head.add_child(stamp)
 	col.add_child(body)
 	if not own and is_instance_valid(remote):
 		var report := Button.new()
-		report.flat=true
+		ChatSkin.button(report, "quiet", 0)
 		report.text="⋯"
 		report.tooltip_text="Signaler ce message"
 		report.accessibility_name=report.tooltip_text

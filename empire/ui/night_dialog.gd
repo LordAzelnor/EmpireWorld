@@ -11,6 +11,9 @@ var k := 1.0
 var body := VBoxContainer.new()
 var foot := HBoxContainer.new()
 var close_button: Button
+var anchor: Control               # bouton d'origine : la fenêtre s'ouvre à côté, sans voile
+var near := Rect2()               # fiche d'origine : la fenêtre s'ouvre à côté d'elle, sans voile
+var bars := Vector2.ZERO          # bas de la barre du haut et haut de celle du bas, si la fenêtre doit tenir entre elles
 var fill: Callable                # refait le corps et les actions : appelée à l'ouverture, puis quand la taille des textes change
 
 var _title := ""
@@ -61,6 +64,8 @@ func _init(title: String, subtitle := "", wide := 480.0, content := Callable()) 
 
 
 func _ready() -> void:
+	if anchor != null or near.has_area():
+		_shade.color = Color.TRANSPARENT
 	_fit()
 	_place()
 	close_button.grab_focus(true)
@@ -109,8 +114,10 @@ func _fit() -> void:
 	var name_label := NightKit.line(_title, (19.0 if small else 24.0) * k, UiNight.TEXT, UiNight.PLAYFAIR)
 	name_label.name = "Title"
 	words.add_child(name_label)
-	if not _sub.is_empty():
-		words.add_child(NightKit.line(_sub, (12.0 if small else 14.0) * k, UiNight.SOFT))
+	var under := NightKit.line(_sub, (12.0 if small else 14.0) * k, UiNight.SOFT)
+	under.name = "Subtitle"
+	under.visible = not _sub.is_empty()
+	words.add_child(under)
 	_head.add_child(words)
 	close_button = UiNight.close_button(k, true, dismissed.emit)
 	close_button.size_flags_vertical = SIZE_SHRINK_BEGIN
@@ -154,12 +161,19 @@ func _place() -> void:
 		return
 	var small := UiNight.phone()
 	var room := UiTheme.available_rect(size).grow(-(8.0 if small else 24.0) * k)
+	if bars.y > bars.x:
+		room = Rect2(room.position.x, bars.x + 8.0 * k, room.size.x, bars.y - bars.x - 16.0 * k)
 	var wide := minf(_wide * k * (0.92 if small else 1.0), room.size.x)
 	var frame := _panel.get_theme_stylebox("panel")
 	_panel.size.x = wide
 	var around := _stack.get_combined_minimum_size().y - _scroll.get_combined_minimum_size().y + frame.get_minimum_size().y
 	var tall := minf(ceilf(around + body.get_combined_minimum_size().y) + 1.0, room.size.y)
-	var at := room.get_center() - Vector2(wide, tall) * 0.5 + Vector2(0, _slide * 12.0 * k)
+	var at := room.get_center() - Vector2(wide, tall) * 0.5
+	if is_instance_valid(anchor) and anchor.size.x > 0.0:
+		at = beside(anchor.get_global_rect(), Vector2(wide, tall), room, 10.0 * k)
+	elif near.has_area():
+		at = alongside(near, Vector2(wide, tall), room, 10.0 * k)
+	at.y += _slide * 12.0 * k
 	var wanted := Rect2(at.round(), Vector2(wide, tall).round())
 	var aside := roundi(12.0 * k) if _scroll.get_v_scroll_bar().visible else 0
 	if _pad.get_theme_constant("margin_right") != aside:
@@ -167,6 +181,33 @@ func _place() -> void:
 	if _panel.get_rect() != wanted:
 		_panel.position = wanted.position
 		_panel.size = wanted.size
+
+
+## Change le titre d'une fenêtre ouverte.
+func set_heading(title: String, subtitle: String) -> void:
+	_title = title
+	_sub = subtitle
+	for part: Array in [["Title", title], ["Subtitle", subtitle]]:
+		var label := _head.find_child(part[0], true, false) as Label
+		if label != null:
+			label.text = part[1]
+			label.visible = not str(part[1]).is_empty()
+
+
+## Place d'une petite fenêtre à gauche d'un raccourci du bord droit, sans sortir de `room`.
+static func beside(spot: Rect2, wanted: Vector2, room: Rect2, gap: float) -> Vector2:
+	return Vector2(clampf(spot.position.x - gap - wanted.x, room.position.x, maxf(room.position.x, room.end.x - wanted.x)),
+		clampf(spot.position.y, room.position.y, maxf(room.position.y, room.end.y - wanted.y)))
+
+
+## Place d'un devis à côté de sa fiche : à droite, sinon à gauche, sinon contre le bord droit.
+static func alongside(card: Rect2, wanted: Vector2, room: Rect2, gap: float) -> Vector2:
+	var x := card.end.x + gap
+	if x + wanted.x > room.end.x:
+		x = card.position.x - gap - wanted.x
+	if x < room.position.x:
+		x = room.end.x - wanted.x
+	return Vector2(x, clampf(card.get_center().y - wanted.y * 0.5, room.position.y, maxf(room.position.y, room.end.y - wanted.y)))
 
 
 func title_text() -> String:

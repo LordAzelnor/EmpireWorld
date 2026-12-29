@@ -186,11 +186,12 @@ func run() -> void:
 	p.update_view(game._profile_info(a.state))
 	await settle()
 	check(p._row_buttons.is_empty() and p._model.identity.level == p._model.identity.max_level, "Niveau maximum et liste à venir vide")
+	await get_tree().create_timer(0.3).timeout   # la fenêtre rouverte glisse pendant 0,2 s
 	geometry(p.window)
 	if not UiTheme.phone_layout() and DisplayServer.get_name() != "headless":
 		var old := get_tree().root.size
 		get_tree().root.size = Vector2i(1000,620)
-		await settle()
+		await get_tree().create_timer(0.3).timeout
 		geometry(p.window)
 		get_tree().root.size = old
 		await settle()

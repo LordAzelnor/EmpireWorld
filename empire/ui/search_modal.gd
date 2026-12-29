@@ -1,7 +1,7 @@
 class_name SearchModal
-extends Control
-## Modale « tous les résultats » d'une famille de recherche. Elle liste TOUS les résultats du texte saisi (jamais
-## réduite à un seul aperçu), paginée par PAGE_SIZE ; chaque ligne porte son propre bouton de destination.
+extends NightDialog
+## Fenêtre « tous les résultats » d'une famille de recherche. Elle liste TOUS les résultats du texte saisi (jamais
+## réduite à un seul aperçu), paginée par PAGE_SIZE ; chaque ligne mène à sa destination.
 ## Aucun état de jeu ici : main.gd fournit les lignes et exécute la destination (go_pressed).
 
 signal go_pressed(group: String, data: Dictionary)
@@ -17,79 +17,17 @@ var items: Array = []
 var page: int = 0
 
 var _note: String = ""
-var _list: VBoxContainer
-var _title: Label
-var _sub: Label
-var _pager: HBoxContainer
-var _scroll: ScrollContainer
-var _note_label: Label
+var _list: NightKit.Rows
 var _prev_focus: Control = null
 
 
 func _init() -> void:
-	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	super("", "", 720.0, _fill)
 	name = "SearchModal"
-	var dim := ModalBackdrop.new()
-	dim.dismissed.connect(close_modal)
-	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(dim)
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(center)
-	var comp: bool = UiTheme.compact_mode()
-	var panel := PanelContainer.new()
-	dim.panel = panel
-	var unit := UiTheme.panel_unit(UiTheme.view_size())
-	var frame := UiTheme.window_frame(unit)
-	frame.set_content_margin_all(maxi(1, roundi(unit)))
-	panel.add_theme_stylebox_override("panel", frame)
-	center.add_child(panel)
-	var stack := VBoxContainer.new()
-	stack.add_theme_constant_override("separation", 0)
-	panel.add_child(stack)
-	var bar := UiTheme.window_header("", "search", unit, comp, close_modal)
-	stack.add_child(bar)
-	_title = bar.get_child(0).get_node("Title")
-	var inset := MarginContainer.new()
-	inset.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	for side: String in ["left", "right", "top", "bottom"]:
-		inset.add_theme_constant_override("margin_" + side, roundi((9 if comp else UiTheme.PC.padding) * unit))
-	stack.add_child(inset)
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", UiTheme.sp(6) if comp else 12)
-	var view := UiTheme.view_size()
-	box.custom_minimum_size = Vector2(minf(view.x * 0.9, UiTheme.sp(620)), 0) if comp else Vector2.ZERO
-	inset.add_child(box)
-	_sub = UiTheme.a_label("", UiTheme.fs(19, 13), UiTheme.A_SOFT)
-	box.add_child(_sub)
-	_note_label = UiTheme.a_label("", UiTheme.fs(20, 12), UiTheme.A_WARN, true)
-	_note_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_note_label.visible = false
-	box.add_child(_note_label)
-	_scroll = ScrollContainer.new()
-	UiTheme.touch_scroll(_scroll)
-	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_scroll.custom_minimum_size = Vector2(0, view.y * 0.52 if comp else 560.0)
-	box.add_child(_scroll)
-	if not UiTheme.phone_layout():
-		box.custom_minimum_size = Vector2.ZERO
-		_scroll.custom_minimum_size = Vector2.ZERO
-		_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		var fit := func() -> void: panel.custom_minimum_size = UiTheme.modal_rect(size).size
-		resized.connect(fit)
-		fit.call_deferred()
-	_list = VBoxContainer.new()
-	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_list.add_theme_constant_override("separation", UiTheme.sp(4) if comp else 8)
-	_scroll.add_child(_list)
-	_pager = HBoxContainer.new()
-	_pager.alignment = BoxContainer.ALIGNMENT_CENTER
-	_pager.add_theme_constant_override("separation", 12)
-	box.add_child(_pager)
+	dismissed.connect(close_modal)
 
 
-## Ouvre la modale pour une famille. `p_items` = TOUS les résultats.
+## Ouvre la fenêtre pour une famille. `p_items` = TOUS les résultats.
 func open_group(p_group: String, p_title: String, p_action: String, p_query: String, p_items: Array) -> void:
 	group_id = p_group
 	group_title = p_title
@@ -105,8 +43,7 @@ func open_group(p_group: String, p_title: String, p_action: String, p_query: Str
 func update_items(p_items: Array, note: String = "") -> void:
 	items = p_items
 	_note = note
-	var last: int = maxi(page_count() - 1, 0)
-	page = mini(page, last)
+	page = mini(page, page_count() - 1)
 	_render()
 
 
@@ -115,43 +52,40 @@ func page_count() -> int:
 
 
 func _render() -> void:
-	_title.text = "%s · %d résultat%s" % [group_title, items.size(), "s" if items.size() > 1 else ""]
-	_sub.text = "pour « %s »" % query
-	_note_label.visible = _note != ""
-	_note_label.text = _note
-	for c in _list.get_children():
-		c.queue_free()
-	for c in _pager.get_children():
-		c.queue_free()
+	set_heading(group_title, "%d résultat%s pour « %s »" % [items.size(), "s" if items.size() > 1 else "", query])
+	rebuild()
+	var first := _list.get_child(0) as NightKit.Row if _list.get_child_count() > 0 else null
+	if first != null and is_inside_tree():
+		first.button.grab_focus.call_deferred(true)
+
+
+func _fill(_dialog: NightDialog) -> void:
+	if not _note.is_empty():
+		var why := NightKit.paragraph(_note, NightKit.px(15.0, 13.0) * k, UiNight.GOLD_LIGHT)
+		why.name = "Note"
+		body.add_child(why)
+	_list = NightKit.Rows.new(k)
+	_list.name = "List"
+	body.add_child(_list)
 	if items.is_empty():
-		_list.add_child(UiTheme.a_label("Plus aucun résultat pour cette recherche.", UiTheme.fs(22, 13), UiTheme.A_SOFT))
+		body.add_child(NightKit.empty(k, "search", "Plus rien ici", "Plus aucun résultat pour cette recherche."))
+		return
 	var start: int = page * PAGE_SIZE
-	var first_btn: Button = null
-	for i in range(start, mini(start + PAGE_SIZE, items.size())):
-		var row: Control = _row(items[i] as Dictionary, i)
-		_list.add_child(row)
-		if first_btn == null:
-			first_btn = row.get_node_or_null("Go") as Button
+	var end := mini(start + PAGE_SIZE, items.size())
+	for i in range(start, end):
+		_list.add_child(_row(items[i], i))
 	if page_count() > 1:
-		var prev := Button.new()
-		prev.text = "‹ Précédent"
-		prev.name = "Prev"
-		prev.disabled = page <= 0
-		UiTheme.atlas_button(prev, "secondary", UiTheme.tap(), UiTheme.fs(20, 12))
-		prev.pressed.connect(func() -> void: _goto_page(page - 1))
-		_pager.add_child(prev)
-		var info: Label = UiTheme.a_label("Page %d / %d · %d–%d sur %d" % [page + 1, page_count(), start + 1, mini(start + PAGE_SIZE, items.size()), items.size()], UiTheme.fs(20, 12), UiTheme.A_SOFT)
-		info.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		_pager.add_child(info)
-		var nxt := Button.new()
-		nxt.text = "Suivant ›"
-		nxt.name = "Next"
-		nxt.disabled = page >= page_count() - 1
-		UiTheme.atlas_button(nxt, "secondary", UiTheme.tap(), UiTheme.fs(20, 12))
-		nxt.pressed.connect(func() -> void: _goto_page(page + 1))
-		_pager.add_child(nxt)
-	if first_btn != null and is_inside_tree():
-		first_btn.call_deferred("grab_focus")
+		var before := add_action("Précédent", "neutral", func() -> void: _goto_page(page - 1))
+		before.name = "Prev"
+		before.disabled = page <= 0
+		var info := UiNight.label("%d à %d sur %d" % [start + 1, end, items.size()], NightKit.px(15.0, 13.0) * k, UiNight.SOFT)
+		info.name = "Pages"
+		info.size_flags_horizontal = SIZE_EXPAND_FILL
+		info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		foot.add_child(info)
+		var after := add_action("Suivant", "neutral", func() -> void: _goto_page(page + 1))
+		after.name = "Next"
+		after.disabled = page >= page_count() - 1
 
 
 func _goto_page(p: int) -> void:
@@ -160,34 +94,27 @@ func _goto_page(p: int) -> void:
 	_scroll.scroll_vertical = 0
 
 
-func _row(it: Dictionary, index: int) -> Control:
-	var comp: bool = UiTheme.compact_mode()
-	var pc := PanelContainer.new()
-	pc.name = "Row%d" % index
-	pc.add_theme_stylebox_override("panel", UiTheme.a_box(Color("#263446"), UiTheme.A_BORDER, 0, UiTheme.sp(8), UiTheme.sp(8) if comp else 14))
-	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", UiTheme.sp(8) if comp else 14)
-	pc.add_child(h)
-	var col := VBoxContainer.new()
-	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	h.add_child(col)
-	var t: Label = UiTheme.a_label(str(it["title"]), UiTheme.fs(21, 14), UiTheme.A_TEXT, true)
-	t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	col.add_child(ProductPortrait.caption(str(it.product_id), t, UiTheme.fs(36, 24)) if it.has("product_id") else t)
-	var s: Label = UiTheme.a_label(str(it["sub"]), UiTheme.fs(17, 12), UiTheme.A_SOFT)
-	s.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	col.add_child(s)
-	var b := Button.new()
-	b.name = "Go"
-	b.text = action_label
-	b.custom_minimum_size = Vector2(UiTheme.sp(130) if comp else 230, UiTheme.tap())
-	UiTheme.atlas_button(b, "primary", UiTheme.tap(), UiTheme.fs(18, 13))
-	b.alignment = HORIZONTAL_ALIGNMENT_CENTER
-	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var data: Dictionary = it.duplicate()
-	b.pressed.connect(func() -> void: go_pressed.emit(group_id, data))
-	h.add_child(b)
-	return pc
+## Image d'un résultat : la marchandise si elle est connue, sinon le pictogramme de sa famille.
+static func medal(group: String, it: Dictionary, k: float) -> Control:
+	var side := NightKit.px(44.0, 38.0) * k
+	if it.has("product_id"):
+		var made := NightMedallion.make(side, 0.0, k)
+		made.show_product(ParcelArtCatalog.texture(str(it.product_id)))
+		return made
+	return NightKit.disc(k, {"parcels": "pin", "players": "people", "lines": "leaf"}.get(group, "stocks"), side, UiNight.GOLD_LIGHT)
+
+
+func _row(it: Dictionary, index: int) -> NightKit.Row:
+	var row := NightKit.Row.new(k, medal(group_id, it, k), str(it.title), str(it.sub))
+	row.name = "Row%d" % index
+	row.button.name = "Go"
+	for words: Label in [row.title, row.sub]:
+		words.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+		words.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	row.show_value(action_label, "", UiNight.GOLD_LIGHT)
+	row.value.add_theme_font_size_override("font_size", roundi(NightKit.px(15.0, 13.0) * k))
+	row.pressed.connect(func() -> void: go_pressed.emit(group_id, it.duplicate()))
+	return row
 
 
 func close_modal() -> void:
@@ -198,7 +125,7 @@ func close_modal() -> void:
 	queue_free()
 
 
-func _input(event: InputEvent) -> void:
+func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
 		close_modal()

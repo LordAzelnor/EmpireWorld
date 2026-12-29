@@ -179,16 +179,16 @@ func pc_menus() -> void:
 	for destination: String in ["companies", "finance", "employees", "market", "profile", "shop", "settings", "ranking", "notifications"]:
 		game._on_nav_pressed(destination)
 		await settle()
-		var surface: Control
+		var surface: Node   # EW-069 : les notifications sont une petite fenêtre sur leur propre couche
 		match destination:
 			"companies", "finance": surface = game._panel
 			"employees": surface = game._panel if game._emp_panel.active else null
 			"market": surface = game._market_panel
 			"notifications": surface = game._notif_panel
 			_: surface = game._info_panel
-		check(is_instance_valid(surface) and surface.is_visible_in_tree(), "Accès PC " + destination)
+		check(is_instance_valid(surface) and (surface.visible if surface is CanvasLayer else surface.is_visible_in_tree()), "Accès PC " + destination)
 		if destination == "notifications" and surface:
-			surface.close_dialog()
+			surface.close()
 		else:
 			game._close_all_screens()
 		await settle()
@@ -221,7 +221,7 @@ func compose(dlg: OrderDialog, miner: Dictionary, ids: Array) -> void:
 	check(is_instance_valid(profile), "fiche du mineur")
 	if profile:
 		await snap("fiche")
-		await hit(profile.close)
+		await hit(profile.close_button)
 	await hit(dlg._crew_accept)
 	check(dlg._crew == ids and dlg.parsed_qty() == 2 and dlg._go.is_visible_in_tree() and not dlg._go.disabled, "retour au brouillon intact")
 

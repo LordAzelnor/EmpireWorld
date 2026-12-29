@@ -61,6 +61,7 @@ var _search_layer: CanvasLayer = null
 var _search_parcel_index: Array = []   # index des données stables (types de parcelles), construit une fois
 var _emp_panel: EmployeesPanel = null
 const WorkOrder := preload("res://empire/ui/work_order.gd")
+const ParcelAuction := preload("res://empire/core/game/parcel_auction.gd")
 const WorkMaterials := preload("res://empire/core/game/work_materials.gd")
 var _info_panel: InfoPanel = null
 var _boost_layer: CanvasLayer
@@ -342,11 +343,11 @@ func _go_back() -> bool:
 	if is_instance_valid(detail):
 		detail.dismissed.emit()
 		return true
+	if is_instance_valid(_reward_view) and not _reward_view.is_queued_for_deletion():
+		_reward_view.back()
+		return true
 	if _popup() != null:
 		_popup().close()
-		return true
-	if is_instance_valid(_notif_panel) and not _notif_panel.is_queued_for_deletion():
-		_notif_panel.close_dialog()
 		return true
 	if is_instance_valid(_search) and _search.is_modal_open():
 		return _search.close_top()
@@ -354,9 +355,6 @@ func _go_back() -> bool:
 		return true
 	if is_instance_valid(_picker) and _picker.visible:
 		_fade(_show_picker.bind(false))
-		return true
-	if is_instance_valid(_reward_view) and not _reward_view.is_queued_for_deletion():
-		_reward_view.back()
 		return true
 	if _info_panel is PersonalProfile:
 		_info_panel.close_top()
@@ -774,6 +772,7 @@ func _start() -> void:
 	_search_layer.add_child(_search)
 	_search.anchor = _hud.search_slot()
 	_search.provider = Callable(self, "_search_provider")
+	_search.mine = _my_plots
 	_search.go_pressed.connect(_on_search_go)
 	_search.field().focus_entered.connect(func() -> void: _tut_flag("search"))
 	_search.bar_control().set_meta("tut", "hud_search")
@@ -931,7 +930,6 @@ func _refresh_tick_energy(tick: int) -> void:
 ## Centre de notifications : fins de production, travaux, ventes, contrats, formations, finances (cloche + badges des menus).
 var _notifications := NotificationCenter.new()
 var _notif_panel: NotificationsPanel = null
-var _notif_layer: CanvasLayer = null
 const NOTIF_MENUS: Array = ["companies", "market", "finance", "ranking"]
 
 
@@ -1062,17 +1060,12 @@ func _on_notifications_changed() -> void:
 func _open_notifications() -> void:
 	if _notif_panel != null and is_instance_valid(_notif_panel):
 		return
-	if not is_instance_valid(_notif_layer):
-		_notif_layer = CanvasLayer.new()
-		_notif_layer.layer = 39   # au-dessus de la loupe (30), du tchat (32) et des grandes fenêtres (38), d'où la cloche reste accessible
-		add_child(_notif_layer)
-	_notif_panel = NotificationsPanel.new()
-	_notif_layer.add_child(_notif_panel)
+	_notif_panel = NotificationsPanel.new(_notifications, _hud.find_child("NotificationsButton", true, false), _hud)
 	_notif_panel.activated.connect(_on_notification_activated)
-	_notif_panel.open(_notifications)
 	if is_instance_valid(_email_reminder):
 		_notif_panel.set_account_reminder(_email_reminder.text)
 		_notif_panel.account_requested.connect(_settings_account)
+	add_child(_notif_panel)
 
 
 ## Ouvre la parcelle d'un bâtiment sur une de ses lignes, ou sur un de ses rayons.
@@ -1240,8 +1233,6 @@ func _refresh_wallet(tokens: int, state: GameState = null) -> void:
 		_panel.update_wallet((state if state != null else _state()).cash(), tokens)
 	if _info_panel is SettingsPanel:
 		(_info_panel as SettingsPanel).set_wallet(Money.amount((state if state != null else _state()).cash()), Money.grouped(tokens))
-	if _info_panel is SocietyDialog:
-		_info_panel.shell.set_wallet(Money.amount((state if state != null else _state()).cash()), Money.grouped(tokens))
 	if _info_panel is PremiumShop:
 		if state == null:
 			state = _state()
@@ -1880,6 +1871,16 @@ func _search_provider(query: String) -> Dictionary:
 	return SearchRules.run(rs, st, _search_parcel_index, _all_rank_entries(st), query)
 
 
+## Parcelles du joueur, proposées avant la saisie.
+func _my_plots() -> Array:
+	var out: Array = []
+	for pid: int in _state().owners:
+		if _parcels_by_id.has(pid):
+			var plot: Dictionary = _parcels_by_id[pid]
+			out.append({"id": pid, "title": ParcelAtlas.title(plot), "sub": str((_world.regions[int(plot.region)] as Dictionary).name)})
+	return out
+
+
 ## Ferme les écrans ouverts (fiches, marché, employés, entreprises, vente) avant une destination de recherche.
 func _close_all_screens(keep_parcel_view: bool = false) -> void:
 	if _popup() != null:
@@ -2229,14 +2230,14 @@ func _show_player_sheet(pid: int, back_metric: String) -> void:
 				actions.append(["contract:" + str(pid), "Proposer un contrat", UiTheme.GOLD])
 			else:
 				actions.append(["profile", "Voir mon profil"])
-			_info_panel.show_sections([{"id":pid, "title": str(ed["name"]),
+			_info_panel.show_profile({"id":pid, "title": str(ed["name"]),
 				"land":_profile_land(ed),
 				"can_friend":Authority.is_remote and not bool(ed.simulated) and not bool(ed.is_player),
 				"logo":ed.get("avatar_texture"), "company_name":ed.get("company_name",ed.name),
 				"rows": [["Compagnie", str(ed.get("company_name",ed.name))], ["Niveau", str(ed["level"])], ["Entreprises", str(ed["enterprises"])], ["Parcelles", str(ed["parcels"])],
 					["Valeur des entreprises", Money.amount(int(ed["enterprise_value"]), true), true], ["Chiffre d'affaires", Money.amount(int(ed["sales_total"]), true), true],
 					["Fortune", Money.amount(int(ed["wealth"]), true), true]],
-				"buttons": actions}])
+				"buttons": actions})
 			return
 	_info_panel.ranking.close_profile()
 	_show_ranking(back_metric)
@@ -2297,15 +2298,55 @@ func _info_host() -> Node:
 	return _boost_layer
 
 
-func _open_boost(target: Dictionary, mode: String = "", notice: String = "") -> void:
+## Petite fenêtre de devis ou de confirmation, à côté de la fiche d'où part l'action. `fill` pose son contenu ; il est rappelé quand la
+## taille des textes change.
+func _open_form(title: String, subtitle: String, fill: Callable) -> void:
+	var near := Rect2()
+	var host := _info_host()
+	if host == self:   # aucune grande fenêtre devant : la fiche de la carte ou du bourg reste visible
+		for card: Control in [_hud._card, _parcel_view._plot_sheet if is_instance_valid(_parcel_view) else null]:
+			if card != null and card.is_visible_in_tree():
+				near = card.get_global_rect()
 	_close_info()
-	var panel := InfoPanel.new("Accélérer")
-	_info_panel = panel
-	_info_host().add_child(panel)
-	panel.closed.connect(_close_info)
-	var form := panel.form_card("Commande de production" if target.kind == "production" else "Chantier")
+	_info_panel = InfoPanel.new(title)
+	var dialog := _info_panel.dialog
+	dialog.set_heading(title, subtitle)
+	dialog.near = near
+	if near.has_area():
+		dialog.bars = Vector2(_hud.status_bottom(), _hud.nav_top())
+	dialog.fill = fill
+	_info_panel.closed.connect(_close_info)
+	host.add_child(_info_panel)
+
+
+func _form_text(dialog: NightDialog, text: String, color := UiNight.SOFT) -> Label:
+	var label := NightKit.paragraph(text, NightKit.px(14.0, 13.0) * dialog.k, color)
+	dialog.body.add_child(label)
+	return label
+
+
+func _form_facts(dialog: NightDialog) -> NightKit.Facts:
+	var facts := NightKit.Facts.new(dialog.k)
+	dialog.body.add_child(facts)
+	return facts
+
+
+## Les deux boutons d'une confirmation : renoncer, puis l'action en doré, qui dit ce qu'elle fait.
+func _form_actions(dialog: NightDialog, title: String, action: Callable) -> Button:
+	dialog.add_action("Annuler", "neutral", _close_info)
+	var go := dialog.add_action(title, "gold", action)
+	go.size_flags_stretch_ratio = 2.0
+	return go
+
+
+func _open_boost(target: Dictionary, mode: String = "", notice: String = "") -> void:
+	_open_form("Accélérer", "Commande de production" if target.kind == "production" else "Chantier", _fill_boost.bind(target, mode, notice))
+
+
+## Devis d'une accélération : gagner un quart d'heure ou terminer, avec le gain et le prix en jetons.
+func _fill_boost(dialog: NightDialog, target: Dictionary, mode: String, notice: String) -> void:
 	if notice != "":
-		_form_text(form, notice).add_theme_color_override("font_color", UiTheme.GOLD)
+		_form_text(dialog, notice, UiNight.SELL)
 	var st := _state()
 	var tick_ms := roundi(GameClock.tick_real_seconds() * 1000)
 	var phase_ms := GameClock.tick_phase_ms(st.tick)
@@ -2316,7 +2357,7 @@ func _open_boost(target: Dictionary, mode: String = "", notice: String = "") -> 
 		var q := sim.project_boost(target, option, phase_ms, [])
 		if q.has("error"):
 			if option == "short" and q.error != "no_time_gain":
-				_form_text(form, _reason_text(q.error))
+				_form_text(dialog, _reason_text(q.error), UiNight.ALERT)
 				return
 			continue
 		if option == "short" and q.finished:
@@ -2324,49 +2365,58 @@ func _open_boost(target: Dictionary, mode: String = "", notice: String = "") -> 
 		if option == "finish" and not choices.is_empty() and choices[0].gain_ms == q.gain_ms:
 			continue
 		choices.append(q)
+	if choices.is_empty():
+		_form_text(dialog, "Aucun temps à gagner pour l’instant.")
+		return
+	var chosen: Dictionary = choices[0]
+	for q: Dictionary in choices:
+		if q.mode == mode:
+			chosen = q
+	if mode != "" and chosen.mode != mode:
+		_form_text(dialog, "Le devis a changé.", UiNight.SELL)
+	var entries := []
 	for q: Dictionary in choices:
 		var caption := "Terminer" if q.mode == "finish" else "Gagner %d min" % (window / 60)
 		if q.limited or (q.mode == "short" and q.gain_ms != window * 1000):
-			caption = "Gagner " + ProductionRules.real_text(q.gain_ms / 1000.0)
-		if mode == "":
-			_form_button(form, "%s · %d jetons" % [caption, q.price], _open_boost.bind(target, q.mode))
-		elif q.mode == mode:
-			var rows := PackedStringArray()
-			rows.append("Temps restant · " + (ProductionRules.real_text(q.remaining_ms / 1000.0) if q.remaining_ms >= 0 else "En continu"))
-			rows.append("Temps gagné · " + ProductionRules.real_text(q.gain_ms / 1000.0))
-			var due := "Maintenant"
-			if q.after_ms < 0:
-				due = "En continu"
-			elif q.after_ms > 0:
-				var local_time := int(Time.get_unix_time_from_system()) + int(Time.get_time_zone_from_system().bias) * 60
-				due = Time.get_datetime_string_from_unix_time(local_time + ceili(q.after_ms / 1000.0), true)
-			rows.append("Nouvelle échéance · " + due + (" (hors pauses)" if q.limited else ""))
-			if target.kind == "production":
-				rows.append("%d unité(s) livrable(s)" % q.units)
-			if q.limited:
-				rows.append(_reason_text(q.blocked_by))
-			rows.append("Coût · %d jetons" % q.price)
-			rows.append(("Solde après achat · %d jetons" % q.after_tokens) if q.after_tokens >= 0 else "Solde de jetons insuffisant.")
-			_form_text(form, "\n".join(rows))
-			var confirm := _form_button(form, "Confirmer", func() -> void:
-				if _boost_pending or _info_panel != panel:
-					return
-				_boost_pending = true
-				Authority.send(GameCommand.make("AccelerateTask", q), func(res: CommandResult) -> void:
-					_boost_pending = false
-					if _info_panel == panel:
-						if res.accepted:
-							_close_info()
-						else:
-							_open_boost(target, "", _reason_text(res.reason_code))
-					_refresh_all()
-					_hud.toast("Accélération confirmée" if res.accepted else _reason_text(res.reason_code))))
-			confirm.disabled = q.after_tokens < 0 or _boost_pending
+			caption = "Gagner " + ActivityFeed.short(q.gain_ms / 1000.0)
+		entries.append([q.mode, caption])
+	if entries.size() > 1:
+		dialog.body.add_child(NightKit.pills(dialog.k, entries, chosen.mode, func(picked: String) -> void:
+			dialog.fill = _fill_boost.bind(target, picked, "")
+			dialog.rebuild()))
+	var facts := _form_facts(dialog)
+	facts.add("Temps restant", ActivityFeed.short(chosen.remaining_ms / 1000.0) if chosen.remaining_ms >= 0 else "En continu")
+	facts.add("Temps gagné", ActivityFeed.short(chosen.gain_ms / 1000.0), UiNight.MAKE)
+	var due := "tout de suite"
+	if chosen.after_ms < 0:
+		due = "en continu"
+	elif chosen.after_ms > 0:
+		due = ActivityFeed.ends(chosen.after_ms / 1000.0).trim_prefix("fini ")
+	facts.add("Fini", due, UiNight.TEXT, null, "hors pauses" if chosen.limited else "")
+	if target.kind == "production":
+		facts.add("À livrer", ActivityFeed.unit(int(chosen.units), "unité", "unités"))
+	facts.add("Prix", Money.grouped(chosen.price), UiNight.GOLD_LIGHT, NightKit.TOKEN)
+	if chosen.after_tokens >= 0:
+		facts.add("Il te restera", Money.grouped(chosen.after_tokens), UiNight.TEXT, NightKit.TOKEN)
+	if chosen.limited:
+		_form_text(dialog, _reason_text(chosen.blocked_by))
+	if chosen.after_tokens < 0:
+		_form_text(dialog, "Il te manque %s." % ActivityFeed.unit(-int(chosen.after_tokens), "jeton", "jetons"), UiNight.ALERT)
+	var panel := _info_panel
+	var go := _form_actions(dialog, "%s pour %s" % ["Terminer" if chosen.mode == "finish" and not chosen.limited else "Accélérer", ActivityFeed.unit(int(chosen.price), "jeton", "jetons")], func() -> void:
+		if _boost_pending or _info_panel != panel:
 			return
-	if mode != "" and not choices.is_empty():
-		_open_boost(target, "", "Le devis a changé.")
-	elif choices.is_empty():
-		_form_text(form, "Aucun gain réalisable.")
+		_boost_pending = true
+		Authority.send(GameCommand.make("AccelerateTask", chosen), func(res: CommandResult) -> void:
+			_boost_pending = false
+			if _info_panel == panel:
+				if res.accepted:
+					_close_info()
+				else:
+					_open_boost(target, "", _reason_text(res.reason_code))
+			_refresh_all()
+			_hud.toast("Accélération confirmée" if res.accepted else _reason_text(res.reason_code))))
+	go.disabled = chosen.after_tokens < 0 or _boost_pending
 
 
 func _open_settings() -> void:
@@ -2557,17 +2607,17 @@ func _offline_summary(rep: Dictionary) -> void:
 	var rs: Ruleset = DataRegistry.ruleset
 	var hrs: int = int(rep["real_seconds"] / 3600.0)
 	var mins: int = int(rep["real_seconds"] / 60.0) % 60
-	var lines: Array = ["Absence : %s" % ("%d h %02d" % [hrs, mins] if hrs > 0 else "%d min" % mins)]
+	var lines: Array = ["Durée : %s" % ("%d h %02d" % [hrs, mins] if hrs > 0 else "%d min" % mins)]
 	var gain: int = int(rep["cash_delta"])
-	lines.append("Trésorerie : %s%s" % ["+" if gain >= 0 else "", Money.format_short(gain)])
+	lines.append("Ducats : %s%s" % ["+" if gain >= 0 else "", Money.amount(gain, true)])
 	var shown: int = 0
 	for k in (rep["stock"] as Dictionary):
 		var q: int = int((rep["stock"] as Dictionary)[k])
 		if shown < 5 and q != 0:
-			lines.append("%s %d %s" % ["+" if q > 0 else "", q, rs.product_name(str(k))])
+			lines.append("%s : %s%s" % [rs.product_name(str(k)), "+" if q > 0 else "", Money.grouped(q)])
 			shown += 1
 	if int(rep["level_ups"]) > 0:
-		lines.append("Niveau +%d" % int(rep["level_ups"]))
+		lines.append("Niveaux : +%d" % int(rep["level_ups"]))
 	_hud.show_modal("Pendant ton absence", "\n".join(lines), [["daily", "Continuer", UiTheme.GREEN]])
 
 
@@ -2596,7 +2646,8 @@ func _refresh_missions() -> void:
 	var claimed: bool = str(st.society.get("last_claim", "")) == _reward_date()
 	var streak: int = maxi(int(st.society.get("streak", 1)), 1)
 	var cur: int = (streak - 1) % rs.daily_days()
-	if _info_panel is SocietyDialog and _info_panel.title_text() == "Récompenses quotidiennes":
+	var daily := _popup() as DailyPopup
+	if daily != null:
 		var days := []
 		for i in rs.daily_days():
 			var state := 0 if i < cur or (i == cur and claimed) else (1 if i == cur else 2)
@@ -2605,13 +2656,13 @@ func _refresh_missions() -> void:
 				lot=st.society.daily_entitlement
 			var gifts := WorldRewards.daily_items(lot, st.level(), rs) if lot.has("items") else []
 			var amount := rs.daily_amount(int(lot.get("base",0)),st.level(),int(lot.get("bonus",0)))
-			days.append({"cash": Money.format_short(amount), "xp": int(lot.get("xp",0)),
-				"energy": lot.get("full",false), "state": state, "label": ["✓ Récupéré", "Disponible", "À venir"][state]
-			}.merged(SocietyDialog.describe(rs, gifts)))
+			days.append({"cash": Money.amount(amount, true), "short": UiNight.short_number(amount / 100), "xp": int(lot.get("xp",0)),
+				"energy": lot.get("full",false), "state": state
+			}.merged(DailyPopup.describe(rs, gifts)))
 		for lot: Dictionary in st.society.get("pending_daily",{}).values():
-			days.append({"cash":"","xp":0,"energy":false,"state":1,"label":"En attente","day":lot.day
-			}.merged(SocietyDialog.describe(rs, WorldRewards.daily_items(lot, st.level(), rs))))
-		_info_panel.update_view({"cash": Money.amount(st.cash()), "tokens": Money.grouped(st.empire_tokens), "days": days,
+			days.append({"cash":"","xp":0,"energy":false,"state":1,"day":lot.day
+			}.merged(DailyPopup.describe(rs, WorldRewards.daily_items(lot, st.level(), rs))))
+		daily.update_view({"days": days,
 			"current": cur, "streak": streak, "error": _daily_error, "pending": _daily_wait})
 	var sections: Array = []
 	var gift_available := false
@@ -2649,7 +2700,9 @@ func _new_reward(caption: String, compact := false) -> RecruitReveal:
 		_reward_layer = CanvasLayer.new()
 		_reward_layer.layer = 42
 		add_child(_reward_layer)
-	_reward_view = RecruitReveal.new(caption, compact)
+	_reward_view = RecruitReveal.new(caption, compact, _missions_dock.shortcut("gift") if compact else null)
+	if compact:
+		_reward_view.bars = Vector2(_hud.status_bottom(), _hud.nav_top())
 	_reward_layer.add_child(_reward_view)
 	return _reward_view
 
@@ -2743,25 +2796,6 @@ func _finish_reveal(dialog: RecruitReveal, roster: bool, shop: bool) -> void:
 		_open_employees()
 	elif shop and _info_panel is PremiumShop:
 		_resume_shop_receipt()
-
-
-func _contract_panel(title: String) -> void:
-	var back := {}
-	if is_instance_valid(_info_panel):
-		back = _info_panel.ranking.context() if _info_panel.ranking != null else _info_panel.get_meta("rank_return", {})
-	_close_info()
-	if title == "Récompenses quotidiennes":
-		_info_panel = SocietyDialog.new(title)
-		_info_panel.set_meta("restore_search", _search_layer.visible)
-		_search_layer.hide()
-	else:
-		_info_panel = InfoPanel.new(title)
-	add_child(_info_panel)
-	if not back.is_empty():
-		_info_panel.set_meta("rank_return", back)
-		_search_layer.hide()
-		_hud.highlight_nav("ranking")
-	_info_panel.closed.connect(_back_info)
 
 
 ## Ouvre l'onglet Contrats du marché, avec une proposition prête si `target` (un joueur du classement) est donné.
@@ -2871,8 +2905,9 @@ func _on_mission_action(id: String) -> void:
 		return
 	if id == "daily":
 		_daily_error = ""
-		_contract_panel("Récompenses quotidiennes")
-		_info_panel.action_pressed.connect(_on_mission_action)
+		var calendar := DailyPopup.new(_missions_dock.shortcut("daily"), _hud)
+		calendar.action_pressed.connect(_on_mission_action)
+		add_child(calendar)
 		_refresh_missions()
 		return
 	if id.begins_with("claim:"):
@@ -2905,7 +2940,6 @@ func _reveal_grant(key: String) -> void:
 		_show_recruit_result(key,employees,false)
 
 
-const SocietyDialog := preload("res://empire/ui/society_dialog.gd")
 var _daily_wait := false
 var _daily_error := ""
 var _deal_wait := {}
@@ -2951,169 +2985,178 @@ func _on_action_pressed(kind: String, parcel_id: int) -> void:
 		_fade(_open_parcel_view.bind(parcel_id))
 
 
-func _land_form(title: String, pid: int) -> VBoxContainer:
-	_close_info()
-	_info_panel = InfoPanel.new(title)
-	_info_host().add_child(_info_panel)
-	_info_panel.closed.connect(_close_info)
-	return _info_panel.form_card(ParcelAtlas.title(_parcels_by_id[pid]))
-
-
-func _form_button(form: VBoxContainer, title: String, callback: Callable) -> Button:
-	var btn := Button.new()
-	btn.text = title
-	UiTheme.atlas_button(btn, "primary", UiTheme.tap(), UiTheme.fs(20, 14))
-	btn.alignment = HORIZONTAL_ALIGNMENT_CENTER
-	btn.pressed.connect(callback)
-	form.add_child(btn)
-	return btn
-
-
-func _dress_amount(box: SpinBox) -> void:
-	box.custom_minimum_size.y = maxf(UiTheme.tap(), UiTheme.fs(46, 40))
-	UiTheme.dress_spin(box, UiTheme.fs(20, 14))
-
-
-func _form_text(form: VBoxContainer, text: String) -> Label:
-	var label := UiTheme.label(text, UiTheme.fs(19, 13), UiTheme.TEXT, 0)
-	label.add_theme_font_override("font", ScreenModal.POPPINS_MEDIUM)
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	form.add_child(label)
-	return label
+## Confirmation qui porte sur un terrain : son nom sous le titre.
+func _land_form(title: String, pid: int, fill: Callable) -> void:
+	_open_form(title, ParcelAtlas.title(_parcels_by_id[pid]), fill)
 
 
 func _offer_cession(pid: int) -> void:
 	var price: int = DataRegistry.ruleset.parcel_price_cents(str(_parcels_by_id[pid].rarity))
-	var form := _land_form("Céder ce terrain nu", pid)
-	_form_text(form, "Montant crédité · " + Money.format(price))
-	_form_button(form, "Confirmer la cession", func() -> void:
-		_close_info()
-		_send("CedeParcel", {"parcel_id":pid,"price_cents":price}, "Terrain cédé"))
+	_land_form("Céder ce terrain nu", pid, func(dialog: NightDialog) -> void:
+		var facts := _form_facts(dialog)
+		facts.add("Tu reçois", Money.amount(price, true), UiNight.GOLD_LIGHT, NightKit.DUCAT)
+		facts.add("Solde après", Money.amount(_state().cash() + price, true), UiNight.TEXT, NightKit.DUCAT)
+		_form_actions(dialog, "Céder le terrain", func() -> void:
+			_close_info()
+			_send("CedeParcel", {"parcel_id":pid,"price_cents":price}, "Terrain cédé")))
 
 
 func _open_land_bid(pid: int) -> void:
+	var draft := {"text": ""}
+	_land_form("Enchère foncière", pid, _fill_land_bid.bind(pid, draft))
+
+
+func _fill_land_bid(dialog: NightDialog, pid: int, draft: Dictionary) -> void:
 	var rs: Ruleset = DataRegistry.ruleset
 	var st := _state()
 	var plot: Dictionary = _parcels_by_id[pid]
 	var reference := rs.purchase_price(plot, st.owned_count())
 	var reserve := rs.parcel_price_cents(str(plot.rarity))
 	var active: Dictionary = st.world_bids.get(str(pid), st.society.get("land_bids",{}).get(str(pid),{}))
-	var form := _land_form("Enchère foncière",pid)
 	if reference < 0:
-		_form_text(form, "Hors capacité de paiement")
+		_form_text(dialog, "Ce terrain dépasse ta capacité de paiement.", UiNight.ALERT)
+		dialog.add_action("Fermer", "neutral", _close_info)
 		return
 	var rank := st.owned_count()+1
 	var duty := maxi(0,reference-reserve)
-	_form_text(form, "Rang %d · Réserve %s · Droit d’expansion %s" % [rank,Money.format(reserve),Money.format(duty)])
 	var current := int(active.get("bid", 0))
 	var own_escrow := int(st.society.get("land_bids", {}).get(str(pid), {}).get("total", 0))
-	_form_text(form, "Mise en cours · " + Money.format(current) if current > 0 else "Première mise")
+	var facts := _form_facts(dialog)
+	if current > 0:
+		facts.add("Mise en cours", Money.amount(current), UiNight.TEXT, NightKit.DUCAT)
+	else:
+		facts.add("Mise en cours", "aucune, tu ouvres", UiNight.SOFT)
+	facts.add("Prix de réserve", Money.amount(reserve, true), UiNight.TEXT, NightKit.DUCAT)
+	facts.add("Droit d’expansion, %de terrain" % rank if rank > 1 else "Droit d’expansion, 1er terrain", Money.amount(duty, true), UiNight.TEXT, NightKit.DUCAT)
 	if not active.is_empty():
-		var elapsed := _auction_time()
-		var remaining := maxi(0, ceili(float(int(active.end_ms) - elapsed) / 60000))
-		_form_text(form, "Clôture dans environ %d h %02d min réelles" % [remaining / 60, remaining % 60])
-	_form_text(form, "Ta mise en ducats")
-	var offer := SpinBox.new()
-	offer.step = 0.01
-	offer.min_value = rs.minimum_bid(plot, current)/100.0
-	offer.editable = not UiTheme.compact_mode()
-	offer.max_value = (Ruleset.MAX_SAFE_CENTS-duty)/100.0
-	offer.value = offer.min_value
-	_dress_amount(offer)
-	form.add_child(offer)
-	var total := _form_text(form, "")
-	var refresh := func(amount: float) -> void:
-		var commitment := Money.from_units(amount) + duty
-		total.text = "Total réservé · %s\nLiquidités après engagement · %s" % [Money.format(commitment), Money.format(st.cash() + own_escrow - commitment)]
-	offer.value_changed.connect(refresh)
-	refresh.call(offer.value)
-	_form_text(form, "Une surenchère ou un changement de rang à la clôture libère tes fonds.")
-	_form_button(form,"Confirmer la mise",func() -> void:
-		var bid := Money.from_units(offer.value)
+		var remaining := maxi(0, ceili(float(int(active.end_ms) - _auction_time()) / 60000))
+		facts.add("Fin de la vente", "dans %s" % ("%d h %02d" % [remaining / 60, remaining % 60] if remaining >= 60 else "%d min" % remaining))
+	var least: int = rs.minimum_bid(plot, current)
+	var most := Ruleset.MAX_SAFE_CENTS - duty
+	if draft.text == "":
+		draft.text = ProductSheet.cents_text(least)
+	var step := NightKit.Stepper.new(dialog.k, "Ta mise", NightKit.px(30.0, 22.0), false)
+	step.name = "LandBid"
+	step.field.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER_DECIMAL
+	step.field.max_length = 17
+	step.field.text_submitted.connect(func(_said: String) -> void: step.field.release_focus())
+	step.note("au moins %s" % Money.amount(least, true))
+	dialog.body.add_child(step)
+	var sums := _form_facts(dialog)
+	var total := sums.add("Total réservé", "–", UiNight.GOLD_LIGHT, NightKit.DUCAT)
+	var left := sums.add("Il te restera", "–", UiNight.TEXT, NightKit.DUCAT)
+	_form_text(dialog, "Une surenchère, ou un changement de rang à la fin, te rend tes ducats.")
+	var warning := _form_text(dialog, "", UiNight.ALERT)
+	var go := _form_actions(dialog, "", func() -> void:
+		var bid := ParcelAuction.amount(draft.text)
 		_close_info()
 		_send("PlaceLandBid",{"parcel_id":pid,"price_cents":reference,"rank":rank,"bid_cents":bid,"last_bid_cents":current},"Mise réservée"))
+	var show := func(text: String) -> void:
+		draft.text = text
+		step.show_text(text)
+		var bid := ParcelAuction.amount(text)
+		var valid := bid > 0 and bid <= most
+		var after := st.cash() + own_escrow - bid - duty
+		total.text = Money.amount(bid + duty) if valid else "–"
+		left.text = Money.amount(after) if valid else "–"
+		left.add_theme_color_override("font_color", UiNight.TEXT if after >= 0 else UiNight.ALERT)
+		warning.text = "Écris un montant en ducats, avec 2 décimales au plus." if not valid else ("Il faut au moins %s ducats." % Money.amount(least) if bid < least else "")
+		warning.visible = warning.text != ""
+		go.disabled = warning.visible
+		go.text = "Miser %s" % Money.amount(bid, true) if not go.disabled else "Change ta mise"
+	step.edited.connect(show)
+	step.stepped.connect(func(way: int) -> void:
+		show.call(ProductSheet.cents_text(clampi(ParcelAuction.amount(draft.text) + way * maxi(100, roundi(least / 10000.0) * 100), least, most))))
+	show.call(draft.text)
 
 
 func _open_land_project(pid: int, preview: String = "") -> void:
+	var plot: Dictionary = _parcels_by_id[pid]
+	var st := _state()
+	var catalogue := DataRegistry.ruleset.parcel_catalogue(plot, st.level())
+	var groups := [catalogue.adapted, catalogue.others, DataRegistry.ruleset.hq_kinds()]
+	var built := st.building_on(pid, _activity_slot if pid == _parcel_view_id else 0)
+	var kind := preview if not preview.is_empty() else str(built.get("type",""))
+	if kind.is_empty():
+		kind = str(catalogue.recommended.get("id", ""))
+	var draft := {"group": 0, "kind": kind, "level": 1}
+	for gi in groups.size():
+		if groups[gi].any(func(def: Dictionary) -> bool: return def.id == kind):
+			draft.group = gi
+			break
+	_land_form("Devis de travaux", pid, _fill_land_project.bind(pid, built, groups, draft))
+
+
+## Simulation d'un projet : le bâtiment, le niveau visé, puis le détail de ce que cela coûterait. Rien n'est lancé d'ici.
+func _fill_land_project(dialog: NightDialog, pid: int, built: Dictionary, groups: Array, draft: Dictionary) -> void:
 	var rs: Ruleset = DataRegistry.ruleset
 	var st := _state()
-	var form := _land_form("Devis de travaux",pid)
 	var plot: Dictionary = _parcels_by_id[pid]
-	var slot := _activity_slot if pid == _parcel_view_id else 0
-	var built := st.building_on(pid,slot)
-	var selected_kind := preview if not preview.is_empty() else str(built.get("type",""))
 	var eid := int(st.owners.get(pid,-1))
 	var discount := mini(500,EmployeeRules.manager_bonus_permille(rs,st.manager_of(eid),"upgrade_cost"))
 	var land_cost := 0 if eid >= 0 else rs.purchase_price(plot,st.owned_count())
-	var catalogue := rs.parcel_catalogue(plot, st.level())
-	var groups := [catalogue.adapted, catalogue.others, rs.hq_kinds()]
-	var group := OptionButton.new()
-	for title in ["Bâtiments adaptés", "Autres activités autorisées", "Gestion · emplacements réservés"]:
-		group.add_item(title)
-	form.add_child(group)
-	var choice := OptionButton.new()
-	choice.name = "ProjectBuilding"
-	if selected_kind.is_empty():
-		selected_kind = str(catalogue.recommended.get("id", ""))
+	var titles := ["Bâtiments adaptés", "Autres activités autorisées", "Gestion, emplacements réservés"]
+	var sections := []
 	for gi in groups.size():
-		if groups[gi].any(func(def: Dictionary) -> bool: return def.id == selected_kind):
-			group.select(gi)
-			break
-	var fill_choices := func(gi: int) -> void:
-		choice.clear()
-		for def: Dictionary in groups[gi]:
-			var title := str(def.name)
-			if gi < 2:
-				title += " · niv. %d" % rs.building_required_level(def)
-			choice.add_item(title)
-			choice.set_item_metadata(choice.item_count - 1, def.id)
-			if def.id == selected_kind:
-				choice.select(choice.item_count - 1)
-	for option: OptionButton in [group, choice]:
-		option.custom_minimum_size.y = maxf(UiTheme.tap(), UiTheme.fs(46, 40))
-		option.clip_text = true
-		option.fit_to_longest_item = false
-		UiTheme.dress_options(option, UiTheme.fs(19, 13))
-	fill_choices.call(group.selected)
-	form.add_child(choice)
-	_form_text(form, "Niveau visé")
-	var level := SpinBox.new()
-	level.min_value = 1
-	level.step = 1
-	_dress_amount(level)
-	form.add_child(level)
-	var detail := _form_text(form, "")
-	var render := func() -> void:
-		if choice.selected < 0:
-			detail.text = "Aucun bâtiment dans cette catégorie."
-			return
-		var kind := str(choice.get_item_metadata(choice.selected))
-		var def := rs.building(kind)
-		var management := def.is_empty()
-		var current := int(built.get("level",0)) if built.get("type","") == kind else 0
-		if management and eid >= 0:
-			current = st.service_level(pid, kind)
-		level.max_value = rs.hq_max_level() if management else rs.building_max_level()
-		level.min_value = maxi(1,current)
-		level.set_value_no_signal(clampi(int(level.value), int(level.min_value), int(level.max_value)))
-		var quote := rs.works_quote(kind,current,int(level.value),discount)
-		var lines := PackedStringArray(["Foncier · " + _land_price_text(land_cost)])
+		sections.append([str(gi), titles[gi]])
+	dialog.body.add_child(NightKit.options(dialog.k, sections, str(draft.group), func(id: String) -> void:
+		draft.group = int(id)
+		var first: Array = groups[draft.group]
+		draft.kind = "" if first.is_empty() else str(first[0].id)
+		dialog.rebuild()))
+	if groups[draft.group].is_empty():
+		_form_text(dialog, "Aucun bâtiment dans cette catégorie.")
+		return
+	var kinds := []
+	for def: Dictionary in groups[draft.group]:
+		kinds.append([def.id, str(def.name) + (", niveau %d" % rs.building_required_level(def) if draft.group < 2 else "")])
+	var choice := NightKit.options(dialog.k, kinds, draft.kind, func(id: String) -> void:
+		draft.kind = id
+		dialog.rebuild())
+	choice.name = "ProjectBuilding"
+	for i in kinds.size():
+		choice.set_item_metadata(i, kinds[i][0])
+	dialog.body.add_child(choice)
+	var def := rs.building(draft.kind)
+	var management := def.is_empty()
+	var current := int(built.get("level",0)) if built.get("type","") == draft.kind else 0
+	if management and eid >= 0:
+		current = st.service_level(pid, draft.kind)
+	var top: int = rs.hq_max_level() if management else rs.building_max_level()
+	var low := maxi(1,current)
+	draft.level = clampi(draft.level, low, top)
+	var step := NightKit.Stepper.new(dialog.k, "Niveau visé", NightKit.px(26.0, 20.0), false)
+	step.name = "ProjectLevel"
+	step.field.max_length = 2
+	step.note("%d au plus" % top)
+	dialog.body.add_child(step)
+	var detail := NightKit.column()
+	dialog.body.add_child(detail)
+	var show := func(text: String) -> void:
+		var asked := clampi(int(text) if text.is_valid_int() else low, low, top)
+		draft.level = asked
+		step.show_text(text)
+		step.less.disabled = asked <= low
+		step.more.disabled = asked >= top
+		NightWindow.clear_box(detail)
+		var facts := NightKit.Facts.new(dialog.k)
+		detail.add_child(facts)
+		var amount := func(caption: String, cents: int, color := UiNight.TEXT) -> void:
+			facts.add(caption, Money.amount(cents, true) if cents >= 0 else _land_price_text(cents), color, NightKit.DUCAT if cents >= 0 else null)
+		var quote := rs.works_quote(draft.kind,current,asked,discount)
+		amount.call("Terrain", land_cost)
 		for row: Dictionary in quote.steps:
-			lines.append("Niveau %d · %s" % [row.level,Money.format(row.amount)])
-		lines.append("Travaux · " + Money.format(quote.total))
-		lines.append("Total du projet · " + _land_price_text(land_cost+int(quote.total) if land_cost >= 0 and land_cost <= Ruleset.MAX_SAFE_CENTS-int(quote.total) else -1))
+			amount.call("Niveau %d" % row.level, int(row.amount), UiNight.SOFT)
+		amount.call("Travaux", int(quote.total))
+		amount.call("Total du projet", land_cost+int(quote.total) if land_cost >= 0 and land_cost <= Ruleset.MAX_SAFE_CENTS-int(quote.total) else -1, UiNight.GOLD_LIGHT)
 		if not management:
+			facts.add("Gain au niveau 1, par heure", "+" + Money.amount(roundi(rs.project_gain(plot,def)), true), UiNight.MAKE, NightKit.DUCAT)
 			var bonus := rs.site_bonus_text(plot, str(def.family))
 			if not bonus.is_empty():
-				lines.append(bonus)
-			lines.append("Gain du site pour ce bâtiment au niveau 1 · +%s/h" % Money.format(roundi(rs.project_gain(plot,def))))
-		detail.text = "\n".join(lines)
-	group.item_selected.connect(func(gi: int) -> void:
-		fill_choices.call(gi)
-		render.call())
-	choice.item_selected.connect(func(_i: int) -> void: render.call())
-	level.value_changed.connect(func(_v: float) -> void: render.call())
-	render.call()
+				detail.add_child(NightKit.paragraph(bonus, NightKit.px(14.0, 13.0) * dialog.k, UiNight.MAKE))
+	step.edited.connect(show)
+	step.stepped.connect(func(way: int) -> void: show.call(str(clampi(draft.level + way, low, top))))
+	show.call(str(draft.level))
 
 
 func _buy_parcel(parcel_id: int, quote: int, rank: int) -> void:
@@ -3139,12 +3182,14 @@ func _confirm_parcel_purchase(pid: int, price: int, rank: int) -> void:
 	if not _parcel_view.mobile_landscape():
 		_buy_parcel(pid, price, rank)
 		return
-	var form := _land_form("Acheter la parcelle", pid)
-	form.add_child(UiTheme.a_label("Prix du terrain · " + Money.format(price), UiTheme.sp(16), UiTheme.A_ACTION, true))
-	form.add_child(UiTheme.a_label("Trésorerie · " + Money.format(_state().cash()), UiTheme.sp(13)))
-	_form_button(form, "Confirmer l’achat", func() -> void:
-		_close_info()
-		_buy_parcel(pid, price, rank))
+	_land_form("Acheter la parcelle", pid, func(dialog: NightDialog) -> void:
+		var facts := _form_facts(dialog)
+		facts.add("Prix du terrain", Money.amount(price, true), UiNight.GOLD_LIGHT, NightKit.DUCAT)
+		facts.add("Ton solde", Money.amount(_state().cash(), true), UiNight.TEXT, NightKit.DUCAT)
+		facts.add("Il te restera", Money.amount(_state().cash() - price, true), UiNight.TEXT, NightKit.DUCAT)
+		_form_actions(dialog, "Confirmer l’achat", func() -> void:
+			_close_info()
+			_buy_parcel(pid, price, rank)))
 
 
 # --- Entreprises, production, vente ----------------------------------------------------------
@@ -4665,18 +4710,19 @@ func _confirm_parcel_work(pid: int, type: String, kind := "", pad := -1) -> void
 		return
 	args.cost = GameState.Land.cost(args.target)
 	var minutes := rs.work_minutes("plot", args.target)
-	var form := _land_form("Confirmer les travaux", pid)
-	form.add_child(UiTheme.label("Parcelle · niveau %d · %s · %s" % [args.target, Money.format(args.cost), GameTime.duration(minutes * GameTime.MINUTE_MS)], 24))
-	form.add_child(UiTheme.label("Solde après travaux · " + Money.format(st.cash() - int(args.cost)), 22))
-	_form_button(form, "Confirmer", func() -> void:
-		_close_info()
-		if not is_instance_valid(view) or view != _parcel_view or _parcel_view_id != pid or _activity_slot != slot:
-			return
-		Authority.send(GameCommand.make(type, args), func(result: CommandResult) -> void:
-			_hud.toast("Chantier lancé" if result.accepted else _reason_text(result.reason_code))
-			if result.accepted and is_instance_valid(view) and view == _parcel_view:
-				view.refresh(_parcel_view_info(_state(), pid, _activity_slot))))
-	_form_button(form, "Annuler", _close_info)
+	_open_form("Améliorer la parcelle", "Du niveau %d au niveau %d" % [int(args.target) - 1, args.target], func(dialog: NightDialog) -> void:
+		var facts := _form_facts(dialog)
+		facts.add("Prix", Money.amount(int(args.cost), true), UiNight.GOLD_LIGHT, NightKit.DUCAT)
+		facts.add("Durée", GameTime.duration(minutes * GameTime.MINUTE_MS))
+		facts.add("Il te restera", Money.amount(st.cash() - int(args.cost), true), UiNight.TEXT, NightKit.DUCAT)
+		_form_actions(dialog, "Améliorer", func() -> void:
+			_close_info()
+			if not is_instance_valid(view) or view != _parcel_view or _parcel_view_id != pid or _activity_slot != slot:
+				return
+			Authority.send(GameCommand.make(type, args), func(result: CommandResult) -> void:
+				_hud.toast("Chantier lancé" if result.accepted else _reason_text(result.reason_code))
+				if result.accepted and is_instance_valid(view) and view == _parcel_view:
+					view.refresh(_parcel_view_info(_state(), pid, _activity_slot)))))
 
 
 ## Quitte la vue détaillée. `to_map` : la carte montre le continent de la parcelle, centrée sur les terrains du joueur,

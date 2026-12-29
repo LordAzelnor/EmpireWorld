@@ -106,7 +106,7 @@ func _check_shop(game: Node, auth: LocalAuthority, shop: PremiumShop) -> void:
 	if is_instance_valid(roster):
 		var labels: Array = reveal.find_children("*", "Label", true, false).map(func(l: Label): return l.text)
 		for emp: Dictionary in auth.state.employees.slice(team):
-			check(labels.has(emp.name) and labels.has("Rang " + str(emp.rarity)) and labels.has(auth._rs.family_name(emp.spec)), "identité et spécialité de la recrue")
+			check(labels.has(emp.name) and labels.has("%s, rang %s" % [auth._rs.family_name(emp.spec), emp.rarity]), "identité et spécialité de la recrue")
 		await snap("recrues-" + size_tag)
 		await press(roster)
 		check(is_instance_valid(game._emp_panel), "ouverture de l’effectif")
@@ -158,16 +158,15 @@ func _check_works(game: Node, auth: LocalAuthority) -> void:
 		if not game._info_panel is InfoPanel:
 			check(false, "accès au devis depuis le chantier")
 			return
-		check(find_button(game._info_panel, "Terminer") != null, "choix de terminer")
+		check(find_button(game._info_panel, "Terminer") != null, "choix de terminer")   # EW-069 : choix, devis et action dans la même fenêtre
 		await press(find_button(game._info_panel, "Gagner 15 min"))
-		check(find_button(game._info_panel, "Confirmer") != null, "devis avant accélération")
+		check(find_button(game._info_panel, "Accélérer pour") != null, "devis avant accélération")
 		await snap("acceleration-%dx%d" % [root.size.x,root.size.y])
-		await press(find_button(game._info_panel, "Confirmer"))
+		await press(find_button(game._info_panel, "Accélérer pour"))
 		var left := GameTime.work_left(auth.state.building_on(p.id))
 		check(game._info_panel == null and auth.state.empire_tokens == 16 and left <= 15*GameTime.MINUTE_MS and left > 14*GameTime.MINUTE_MS, "accélération depuis la parcelle")
 		await press(find_button(game._parcel_view, "Accélérer"))
-		await press(find_button(game._info_panel, "Terminer"))
-		await press(find_button(game._info_panel, "Confirmer"))
+		await press(find_button(game._info_panel, "Terminer pour"))
 		check(auth.state.empire_tokens == 13 and auth.state.building_on(p.id).level == 2, "fin du chantier pour trois Jetons")
 		var bid := int(auth.state.building_on(p.id).id)
 		auth.submit(GameCommand.make("AssignEmployee", {"employee_id":1000000, "building_id":bid}))
@@ -181,7 +180,7 @@ func _check_works(game: Node, auth: LocalAuthority) -> void:
 			return
 		await press(find_button(game._info_panel, "Terminer"))
 		check(game._info_panel.find_children("*","Label",true,false).any(func(l:Label)->bool: return "10 unité" in l.text), "unités livrables dans le devis")
-		await press(find_button(game._info_panel, "Confirmer"))
+		await press(find_button(game._info_panel, "Terminer pour"))
 		check(auth.state.stock("wheat") == 10 and game._info_panel == null, "livraison depuis la fiche de production")
 		return
 	check(false, "parcelle de recette")

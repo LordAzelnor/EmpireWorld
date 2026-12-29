@@ -43,7 +43,8 @@ func search_plot(query: String) -> void:
 		if labels.size() and labels[0].text.ends_with("n° 570"):
 			target = row.find_children("*", "Button", true, false)[0]
 			break
-	check(target != null and target.text == "Voir sur la carte", "résultat mondial " + query)
+	check(target != null and target.accessibility_name.ends_with("Voir sur la carte"),   # EW-069 : toute la ligne est le bouton
+		 "résultat mondial " + query)
 	await press(target)
 	check(game._selected_parcel == 570 and game._hud.is_card_open(), "recherche vers la fiche 570")
 	game._hud.hide_card()
