@@ -49,7 +49,7 @@ func act(view: ParcelView, action: String) -> Button:
 	return null
 
 
-## Onglet « Production / Stock et vente / Vue des flux » de l'en-tête de la fenêtre de production.
+## Onglet « Production / Stock et ventes / Vue des flux » de l'en-tête de la fenêtre de production.
 func sheet_tab(view: ParcelView, text: String) -> Button:
 	return button_named(view._screen, text)
 
@@ -372,12 +372,14 @@ func _run() -> void:
 	check(v.section == "production" and v._view == "prod", "Ouvrir affiche la gestion")
 	check(v._use_screen() and v._screen.visible, "la gestion de production s'ouvre en fenêtre plein écran")
 	var panel_rect: Rect2 = v._screen._panel.get_global_rect()
-	var expected := UiTheme.modal_rect(v._screen.size)
-	check(panel_rect.is_equal_approx(expected), "dimensions natives de la fenêtre de production")
-	check(v._screen.body.find_children("Line*", "PanelContainer", true, false).size() == authority._rs.building_lines(authority._rs.building_max_level()), "une carte par ligne de production, débloquée ou non")
-	for tab_name in ["Stock et vente", "Vue des flux", "Production"]:
+	# EW-069 : la fenêtre occupe tout l'écran utile du téléphone ; sur PC elle se place entre les deux barres.
+	var useful := UiTheme.available_rect(v._screen.size)
+	var fits: bool = panel_rect.size.x > useful.size.x * 0.94 and panel_rect.size.y > useful.size.y * 0.92 if v._screen.small else panel_rect.position.y >= game._hud.status_bottom() and panel_rect.end.y <= game._hud.nav_top()
+	check(useful.encloses(panel_rect) and fits, "dimensions natives de la fenêtre de production")
+	check(v._screen.left.find_children("Line*", "PanelContainer", true, false).size() == authority._rs.building_lines(authority._rs.building_max_level()), "une carte par ligne de production, débloquée ou non")
+	for tab_name in ["Stock et ventes", "Vue des flux", "Production"]:
 		await click(sheet_tab(v, tab_name))
-		check(v._view == {"Production":"prod","Stock et vente":"sale","Vue des flux":"flow"}[tab_name], "onglet de gestion · " + tab_name)
+		check(v._view == {"Production":"prod","Stock et ventes":"sale","Vue des flux":"flow"}[tab_name], "onglet de gestion · " + tab_name)
 	game._go_back()
 	await settle()
 	while v.section != "":
@@ -388,15 +390,14 @@ func _run() -> void:
 	# Parcelle possédée : la fiche du bâtiment donne accès au stock.
 	await tap(scene, site(scene, 0))
 	await click(await act(v, "manage"))
-	await click(sheet_tab(v, "Stock et vente"))
-	for product: Button in v._right.find_children("*", "Button", true, false):
-		if product.text.begins_with("Blé ·"):
+	await click(sheet_tab(v, "Stock et ventes"))
+	for product: Button in v._screen.left.find_children("*", "Button", true, false):
+		if product.accessibility_name.begins_with("Blé"):
 			await click(product)
 			break
 	check(v._view == "sale" and v._prod == "wheat", "stock du produit du champ")
-	game._go_back()
-	await settle()
-	check(v._prod.is_empty(), "retour à la liste des produits")
+	# EW-069 : la liste reste à côté de la fiche, il n'y a plus de retour intermédiaire entre les deux.
+	check(v._sheet != null and v._sheet.is_visible_in_tree() and v._screen.left.is_visible_in_tree(), "liste des produits et fiche ensemble")
 	game._go_back()
 	await settle()
 	check(v.section == "building_card", "retour à la fiche depuis le stock")
@@ -425,7 +426,8 @@ func _run() -> void:
 	v.set_section("team")
 	await settle()
 	check(v._info.building.team_text == "2/2 postes", "deux affectations réelles")
-	check_width(v._right, v._scroll.get_global_rect())
+	check_width(v._screen.left, v._screen._left_scroll.get_global_rect())
+	check_width(v._screen.side, v._screen._side_scroll.get_global_rect())
 	check(safe.encloses(v._screen.close_button.get_global_rect()), "fermeture de la fenêtre Employés")
 	v.set_section("stats")
 	await settle()

@@ -40,7 +40,7 @@ var _last_pos: Vector2 = Vector2(-1, -1)
 
 
 func _ready() -> void:
-	layer = 36
+	layer = 41   # au-dessus des grandes fenêtres (38) et de leurs devis : la consigne et le halo restent visibles dedans
 	_root = Control.new()
 	_root.name = "TutorialRoot"
 	_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

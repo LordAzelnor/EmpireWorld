@@ -25,6 +25,8 @@ const RULE := Color(0.886, 0.769, 0.553, 0.24)   # filet or des barres et des en
 const TONE := Color(1, 1, 1, 0.065)
 const TONE_UP := Color(1, 1, 1, 0.115)
 const FIELD := Color(0.024, 0.051, 0.078, 0.42)
+const ASIDE := Color(0.027, 0.055, 0.086, 0.36)   # fiche de droite des grandes fenêtres
+const PICKED := Color(0.886, 0.769, 0.553, 0.17)
 
 const BAR_TOP := [Color("#1b2c3f"), Color("#15222f")]
 const BAR_BOTTOM := [Color("#1b2c3f"), Color("#111d29")]
@@ -177,6 +179,8 @@ class Frame extends StyleBox:
 	var corner := 16.0
 	var stops: Array = WINDOW
 	var shade := 0.5
+	var aside := 0.0     # largeur de la fiche de droite, plus sombre ; 0 : aucune
+	var head := 0.0      # hauteur de l'en-tête, au-dessus de cette fiche
 
 	func _draw(item: RID, rect: Rect2) -> void:
 		var s := k * corner / 16.0
@@ -191,6 +195,11 @@ class Frame extends StyleBox:
 		var line := 1.5 * s
 		var outer := UiNight.notched(rect, line * 0.5, 17.0 * s, 16.25 * s)
 		UiNight.gradient(item, outer, rect.position.y, rect.size.y, stops)
+		if aside > 0.0:
+			var from := Vector2(rect.end.x - aside, rect.position.y + head)
+			for part: PackedVector2Array in Geometry2D.intersect_polygons(outer, PackedVector2Array([from, Vector2(rect.end.x, from.y), rect.end, Vector2(from.x, rect.end.y)])):
+				RenderingServer.canvas_item_add_polygon(item, part, PackedColorArray([ASIDE]))
+			RenderingServer.canvas_item_add_line(item, from, Vector2(from.x, rect.end.y - line), Color(1, 1, 1, 0.055), k)
 		var inner := UiNight.notched(rect, 5.5 * s, 22.0 * s, 17.0 * s)
 		for path: Array in [[outer, FRAME, line], [inner, Color(FRAME, 0.32), maxf(1.0, s)]]:
 			var closed: PackedVector2Array = path[0].duplicate()

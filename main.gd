@@ -348,12 +348,11 @@ func _go_back() -> bool:
 	if is_instance_valid(detail):
 		detail.dismissed.emit()
 		return true
-	var draft := root.get_node_or_null("OrderLayer/OrderDialog") as OrderDialog
-	if is_instance_valid(draft):
-		draft.close_dialog()
-		return true
 	if is_instance_valid(_activity_popup):
 		_activity_popup.close()
+		return true
+	if is_instance_valid(_notif_panel) and not _notif_panel.is_queued_for_deletion():
+		_notif_panel.close_dialog()
 		return true
 	if is_instance_valid(_search) and _search.is_modal_open():
 		return _search.close_top()
@@ -461,6 +460,7 @@ func _process(_dt: float) -> void:
 	_missions_dock.set_shown(world_view and not (UiTheme.compact_mode() and _hud.is_card_open()) and not is_instance_valid(_reward_view))
 	_globe.covered = not world_view
 	_search.visible = not _modal_over_search()
+	_search_layer.layer = 39 if NightWindow.between_bars(get_tree()) else 30   # ses résultats passent devant la fenêtre ouverte
 	_globe.fit_between(_hud.parcel_filter().button_bottom(), _hud.nav_top())
 	# Sur téléphone, la mini-carte se place à côté de la languette du tchat ou de la fiche.
 	_map.fit_between(_hud.parcel_filter().button_bottom(), _hud.nav_top(), maxf(_chat.tab_end(), _hud.map_left()) if UiTheme.compact_mode() else 0.0, _hud.map_right())
@@ -474,7 +474,9 @@ func _modal_over_search() -> bool:
 		if scrim.is_visible_in_tree():
 			return true
 	for dim: ModalBackdrop in get_tree().get_nodes_in_group(&"modal_backdrops"):
-		if dim.is_visible_in_tree() and not _search.is_ancestor_of(dim) and is_instance_valid(dim.panel) and not dim.get_parent() is NightPopup:
+		if dim.get_parent() is NightPopup or (dim.get_parent() is NightWindow and not UiNight.phone()):
+			continue
+		if dim.is_visible_in_tree() and not _search.is_ancestor_of(dim) and is_instance_valid(dim.panel):
 			return true
 	return false
 
@@ -1081,7 +1083,7 @@ func _open_notifications() -> void:
 		return
 	if not is_instance_valid(_notif_layer):
 		_notif_layer = CanvasLayer.new()
-		_notif_layer.layer = 36   # au-dessus de la loupe (30) et du tchat (32), sous la boutique (38)
+		_notif_layer.layer = 39   # au-dessus de la loupe (30), du tchat (32) et des grandes fenêtres (38), d'où la cloche reste accessible
 		add_child(_notif_layer)
 	_notif_panel = NotificationsPanel.new()
 	_notif_layer.add_child(_notif_panel)
@@ -1105,6 +1107,10 @@ func _open_line(b: Dictionary, li: int, sales: bool) -> void:
 ## Lignes de production (ou rayons) de la société à cet instant, en cours puis libres.
 func _activity_rows(sales: bool) -> Array:
 	return ActivityFeed.at(_activity, _activity_memory, Time.get_ticks_msec() / 1000.0).filter(func(row: Dictionary) -> bool: return row.shop == sales)
+
+
+func _sale_rate(b: Dictionary, sale: Dictionary, li: int) -> int:
+	return int(Authority.current.call("sale_rate_milli", b, sale, li))
 
 
 ## Chaque seconde : les temps restants avancent, dans la barre du bas et dans sa petite fenêtre.
@@ -1297,7 +1303,7 @@ func _refresh_all() -> void:
 	_refresh_panels(st)
 	_refresh_tutorial(st)
 	_refresh_plot_sheet()
-	_activity = ActivityFeed.all(rs, st, func(b: Dictionary, sale: Dictionary, li: int) -> int: return int(Authority.current.call("sale_rate_milli", b, sale, li))) if st.has_society() else []
+	_activity = ActivityFeed.all(rs, st, _sale_rate) if st.has_society() else []
 	_refresh_activity()
 
 
@@ -1963,6 +1969,9 @@ func _on_search_go(group: String, data: Dictionary) -> void:
 
 
 func _on_nav_pressed(id: String) -> void:
+	# Une seule grande fenêtre à la fois : celle d'un bâtiment se ferme quand la barre en ouvre une autre.
+	if is_instance_valid(_parcel_view) and _parcel_view.screen_visible() and not id in ["notifications", "p:production", "p:team"]:
+		_parcel_view.set_section("")
 	if id in ["map","companies","stocks","market","finance","ranking"] and not is_instance_valid(_parcel_view):
 		if is_instance_valid(_stocks) or is_instance_valid(_market_panel) or is_instance_valid(_panel) or is_instance_valid(_info_panel):
 			_close_all_screens(true)
@@ -2310,19 +2319,22 @@ func _buy_shop_offer(quote: Dictionary) -> void:
 			_hud.toast(message))
 
 
+## Où ouvrir un devis : au-dessus de la fenêtre d'un bâtiment (couche 38) quand elle est affichée.
+func _info_host() -> Node:
+	if not is_instance_valid(_parcel_view) or not _parcel_view.screen_visible():
+		return self
+	if not is_instance_valid(_boost_layer):
+		_boost_layer = CanvasLayer.new()
+		_boost_layer.layer = 39
+		add_child(_boost_layer)
+	return _boost_layer
+
+
 func _open_boost(target: Dictionary, mode: String = "", notice: String = "") -> void:
 	_close_info()
 	var panel := InfoPanel.new("Accélérer")
 	_info_panel = panel
-	if _parcel_view != null and is_instance_valid(_parcel_view) and _parcel_view.screen_visible():
-		# Fiche de production plein écran (téléphone en paysage, couche 38) : le devis passe au-dessus, sinon il reste caché derrière.
-		if not is_instance_valid(_boost_layer):
-			_boost_layer = CanvasLayer.new()
-			_boost_layer.layer = 39
-			add_child(_boost_layer)
-		_boost_layer.add_child(panel)
-	else:
-		add_child(panel)
+	_info_host().add_child(panel)
 	panel.closed.connect(_close_info)
 	var form := panel.form_card("Commande de production" if target.kind == "production" else "Chantier")
 	if notice != "":
@@ -2984,7 +2996,7 @@ func _on_action_pressed(kind: String, parcel_id: int) -> void:
 func _land_form(title: String, pid: int) -> VBoxContainer:
 	_close_info()
 	_info_panel = InfoPanel.new(title)
-	add_child(_info_panel)
+	_info_host().add_child(_info_panel)
 	_info_panel.closed.connect(_close_info)
 	return _info_panel.form_card(ParcelAtlas.title(_parcels_by_id[pid]))
 
@@ -4152,6 +4164,7 @@ func _parcel_view_info(st: GameState, pid: int, slot: int = 0) -> Dictionary:
 				"detail": "Recettes · " + ", ".join(choices) if order.is_empty() else "%s · %s · %s" % [line.status, order.count_text, line.output_text],
 				"ratio": line.order_ratio if not order.is_empty() else -1.0})
 	info["sale"] = _sale_overview(rs, st, built, def)
+	info["activity"] = ActivityFeed.lines(rs, st, built, _sale_rate)
 	info["parcel_label"] = ParcelAtlas.title(_parcels_by_id[pid])
 	return info
 
@@ -4172,7 +4185,7 @@ func _product_sale_info(rs: Ruleset, st: GameState, pid: String) -> Dictionary:
 			continue
 		m_reserved += int(ld["qty"])
 		listings.append({"product_id": pid, "id": int(ld["id"]), "name": pname, "qty": int(ld["qty"]), "qty0": maxi(int(ld.get("qty0", ld["qty"])), int(ld["qty"])), "sold": int(ld.get("sold", 0)),
-			"earned_text": Money.format_short(int(ld.get("earned", 0))), "unit_text": Money.format_short(int(ld["unit_cents"])),
+			"earned_text": Money.amount(int(ld.get("earned", 0))), "unit_text": Money.amount(int(ld["unit_cents"])),
 			"left_text": "expire dans %s" % GameTime.remaining(st, ld, "expires"),
 			"rate_milli": int(Authority.current.call("market_flow_rate_milli", ld))})
 	var m_ok: bool = true
@@ -4208,13 +4221,8 @@ func _product_sale_info(rs: Ruleset, st: GameState, pid: String) -> Dictionary:
 				mine = int(sale["left"])
 				s_reserved += mine
 				var rate: int = int(Authority.current.call("sale_rate_milli", b, sale, li))
-				var speed_text: String
-				if rate <= 0:
-					speed_text = "Écoulement nul : plus personne n'achète à ce prix, baisse-le."
-				else:
-					speed_text = "≈ %s unités / h · fin dans ≈ %s" % [str(snappedf(float(rate) / 1000.0, 0.1)), GameTime.duration((int(sale.left) * 1000 - int(sale.acc)) * GameTime.HOUR_MS / rate)]
 				sales.append({"product_id": pid, "parcel_id": int(b["parcel_id"]), "building_id": int(b.id), "line": li, "label": label, "name": pname, "qty0": int(sale["qty"]), "left": int(sale["left"]), "sold": int(sale["qty"]) - int(sale["left"]),
-					"unit_text": Money.format_short(int(sale["unit_cents"])), "earned_text": Money.format_short(int(sale["earned"])), "speed_text": speed_text, "speed_ok": rate > 0})
+					"unit_text": Money.amount(int(sale["unit_cents"])), "earned_text": Money.amount(int(sale["earned"])), "rate_milli": rate})
 			if compat:
 				var free: bool = sale.is_empty()
 				var capf: int = maxi(cap - reserved, 0)
@@ -4230,7 +4238,7 @@ func _product_sale_info(rs: Ruleset, st: GameState, pid: String) -> Dictionary:
 	var compatible: bool = not seller_names.is_empty()
 	var s_reason: String = ""
 	if not compatible:
-		s_reason = "%s ne se vend dans aucun commerce : seul le Marché l'accepte." % pname
+		s_reason = "Ce produit ne se vend pas en rayon : seul le marché l’accepte."
 	elif targets.is_empty():
 		s_reason = "Aucun bâtiment compatible possédé : construis un %s." % " ou un ".join(seller_names)
 	elif free_n == 0:
@@ -4306,14 +4314,14 @@ func _sale_overview(rs: Ruleset, st: GameState, built: Dictionary, def: Dictiona
 				lines_f.append({"index": li, "label": "Ligne %d" % (li + 1), "state_text": stt, "recipe": rec_idx})
 				li += 1
 		var shelf_ch: Dictionary = (sh["channels"] as Array)[1]
-		var stock_text: String = "%d disponibles" % int(sh["stock"])
+		var stock_text: String = "%s en stock" % Money.grouped(int(sh["stock"]))
 		if reserved > 0:
-			stock_text += " (+%d réservés)" % reserved
+			stock_text += ", %s en vente" % Money.grouped(reserved)
 		fviews[pid] = {"id": pid, "name": str(sh["name"]), "stock_text": stock_text, "lines": lines_f, "recipe": rec_idx,
 			"line_text": "%s · %d ligne%s" % [str(def["name"]), (built["lines"] as Array).size(), "s" if (built["lines"] as Array).size() > 1 else ""] if not lines_f.is_empty() else "Non produit dans ce bâtiment",
-			"market": {"qty": int(sh["reserved_market"]), "text": "%d en annonce" % int(sh["reserved_market"])},
+			"market": {"qty": int(sh["reserved_market"]), "text": "%d en annonce" % int(sh["reserved_market"]) if int(sh["reserved_market"]) > 0 else "Aucune annonce"},
 			"shelf": {"compatible": bool(shelf_ch["compatible"]), "qty": int(sh["reserved_shelf"]), "reason": str(shelf_ch["reason"]), "targets": shelf_ch["targets"],
-				"text": "%d en rayon" % int(sh["reserved_shelf"]) if bool(shelf_ch["compatible"]) else "%s non accepté en commerce" % str(sh["name"])}}
+				"text": "%d en rayon" % int(sh["reserved_shelf"]) if int(sh["reserved_shelf"]) > 0 else "Aucune vente en rayon"}}
 	return {"products": rows, "sheets": sheets, "tracking": {"listings": trk_l, "sales": trk_s}, "flow": {"products": fprods, "views": fviews}}
 
 
@@ -4424,6 +4432,9 @@ func _open_sale_overlay(pid: String, from_eid: int = -1) -> void:
 	add_child(_sale_overlay)
 	_sale_overlay.closed.connect(func() -> void:
 		_sale_overlay = null)
+	_sale_overlay.market_pressed.connect(func() -> void:
+		_close_all_screens()
+		_open_market())
 	_wire_sale(_sale_overlay)
 	_sale_overlay.open(pid, _product_sale_info(DataRegistry.ruleset, st, pid))
 
@@ -4470,8 +4481,9 @@ func _sales_info(info: Dictionary, rs: Ruleset, st: GameState, built: Dictionary
 			e["qty"] = int(sale["qty"])
 			e["left"] = int(sale["left"])
 			e["ratio"] = float(int(sale["qty"]) - int(sale["left"])) / float(maxi(int(sale["qty"]), 1))
-			e["price_text"] = "%s / unité (%s%d %% du cours)" % [Money.format_short(int(sale["unit_cents"])), "+" if ratio >= 1000 else "−", absi(ratio - 1000) / 10]
-			e["earned_text"] = Money.format_short(int(sale["earned"]))
+			e["price_text"] = Money.amount(int(sale["unit_cents"]))
+			e["price_gap"] = (ratio - 1000) / 10
+			e["earned_text"] = Money.amount(int(sale["earned"]))
 			if rate <= 0:
 				e["speed_text"] = "Plus personne n'achète à ce prix : baisse-le"
 				e["speed_ok"] = false
@@ -4665,16 +4677,15 @@ func _open_parcel_view(pid: int, slot: int = -1) -> void:
 	_wire_sale(_parcel_view)
 	_parcel_view.return_pressed.connect(_return_from_shelf)
 	_parcel_view.boost_requested.connect(_open_boost)
-	_parcel_view.queue_pressed.connect(func(line: int, recipe: int, count: int) -> void:
-		_send("StartProduction", {"parcel_id": _parcel_view_id, "building_id": _selected_building_id(), "line": line, "recipe": recipe, "recipe_revision":DataRegistry.ruleset.recipe_revision, "count": count}, "Production lancée !"))
 	_parcel_view.remove_order_pressed.connect(func(line: int, index: int) -> void:
 		_send("RemoveOrder", {"parcel_id": _parcel_view_id, "building_id": _selected_building_id(), "line": line, "index": index}, "Commande retirée"))
 	_parcel_view.purchase_requested.connect(_confirm_parcel_purchase)
 	_parcel_view.action_pressed.connect(func(kind: String) -> void: _on_action_pressed(kind, _parcel_view_id))
 	_parcel_view.section_changed.connect(func() -> void: _update_parcel_nav(_state()))
-	_parcel_view.market_pressed.connect(func() -> void:
+	_parcel_view.market_pressed.connect(func(tab: String) -> void:
+		_parcel_view.set_section("")
 		_open_market()
-		_market_panel.set_tab("employees"))
+		_market_panel.set_tab(tab))
 	_hud.set_parcel_mode(true)
 	_parcel_nav_mode = _parcel_mode(st, pid)
 	_parcel_view.refresh(_parcel_view_info(st, pid, _activity_slot))

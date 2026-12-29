@@ -281,7 +281,8 @@ func _initialize() -> void:
 			elif pair[1].is_valid_int():
 				val = int(pair[1])
 			if pair[0].begins_with("draft_"):
-				(scene.get("_parcel_view").call("_sale_draft", str(scene.get("_parcel_view").get("_prod"))) as Dictionary)[pair[0].substr(6)] = val
+				var drafts: Dictionary = scene.get("_parcel_view").get("_sale_drafts")
+				(drafts.get_or_add(str(scene.get("_parcel_view").get("_prod")), {}) as Dictionary)[pair[0].substr(6)] = val
 			elif pair[0] == "flow_prod":
 				(scene.get("_parcel_view").get("_flow_sel") as Dictionary)["prod"] = str(val)
 			elif pair[0] == "lock":
@@ -294,7 +295,7 @@ func _initialize() -> void:
 		await process_frame
 		await process_frame
 		if scroll_to >= 0:   # après la mise en page, sinon le conteneur n'a pas encore de hauteur à défiler
-			scene.get("_parcel_view").get("_scroll").set("scroll_vertical", scroll_to)
+			scene.get("_parcel_view").get("_screen").get("_side_scroll").set("scroll_vertical", scroll_to)
 			await process_frame
 			await process_frame
 	var hv: int = args.find("--hq-view")

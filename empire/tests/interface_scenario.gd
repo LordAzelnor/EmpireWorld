@@ -28,9 +28,10 @@ func settle() -> void:
 		await get_tree().process_frame
 
 
+## Retrouvé par son texte, ou par son nom parlé pour une ligne de liste (EW-069 : le texte est posé par-dessus le bouton).
 func button(node: Node, prefix: String) -> Button:
 	for b: Button in node.find_children("*", "Button", true, false):
-		if b.is_visible_in_tree() and not b.is_queued_for_deletion() and b.text.begins_with(prefix):
+		if b.is_visible_in_tree() and not b.is_queued_for_deletion() and (b.text.begins_with(prefix) or b.text == "" and b.accessibility_name.begins_with(prefix)):
 			return b
 	return null
 
@@ -77,7 +78,17 @@ func snap(label: String) -> void:
 func bounds(m: Control) -> void:
 	var expected := UiTheme.modal_rect(m.size)
 	var actual: Rect2
-	if m is ScreenModal:
+	if m is NightWindow:   # EW-069 : entre les deux barres sur PC, tout l'écran utile sur téléphone
+		actual = m._panel.get_rect()
+		var safe := UiTheme.available_rect(m.size)
+		if m.small:
+			expected = safe.grow_individual(-8 * m.k, -6 * m.k, -8 * m.k, -6 * m.k)
+		else:
+			var hud: Node = game._hud
+			check(actual.position.y >= hud.status_bottom() and actual.end.y <= hud.nav_top(), "Fenêtre entre les deux barres")
+			check(safe.encloses(actual) and absf(actual.get_center().x - m.size.x * 0.5) < 3, "Fenêtre centrée dans la zone sûre")
+			return
+	elif m is ScreenModal:
 		actual = m._panel.get_rect()
 	else:
 		actual = Rect2(m.frame.position,m.frame.size * m.frame.scale)
@@ -201,7 +212,7 @@ func run() -> void:
 	bounds(parcel._screen)
 	await snap("vente")
 	if physical_touch:
-		parcel._scroll.ensure_control_visible(sh._unit_edit)
+		parcel._screen._side_scroll.ensure_control_visible(sh._unit_edit)
 		await settle()
 		print("EW037 FIELD ", get_viewport().get_final_transform() * sh._unit_edit.get_global_rect().get_center())
 		# La recette Android envoie un vrai toucher ADB et vérifie le clavier système.
@@ -210,10 +221,10 @@ func run() -> void:
 			await get_tree().process_frame
 		check(DisplayServer.virtual_keyboard_get_height() > 0, "Clavier Android")
 		await get_tree().create_timer(1.0).timeout
-		print("EW037 IME ", DisplayServer.virtual_keyboard_get_height(), " · zone ", parcel._scroll.get_global_rect(), " · prix ", sh._unit_edit.get_global_rect())
+		print("EW037 IME ", DisplayServer.virtual_keyboard_get_height(), " · zone ", parcel._screen._side_scroll.get_global_rect(), " · prix ", sh._unit_edit.get_global_rect())
 		var usable := UiTheme.available_rect(parcel._screen.size).grow(3)
 		check(usable.encloses(sh._go.get_global_rect()), "Action accessible avec clavier")
-		check(parcel._scroll.get_global_rect().grow(3).encloses(sh._unit_edit.get_global_rect()), "Champ prix visible avec clavier")
+		check(parcel._screen._side_scroll.get_global_rect().grow(3).encloses(sh._unit_edit.get_global_rect()), "Champ prix visible avec clavier")
 		await snap("clavier")
 		print("EW037 KEYBOARD READY")
 		await get_tree().create_timer(4.0).timeout
@@ -230,13 +241,14 @@ func run() -> void:
 	var stock := a.state.stock("wheat")
 	await hit(sh._go)
 	check(a.state.cash() == before and a.state.stock("wheat") == stock - 3 and a.state.player_listing_count() == 1, "Réservation au succès et paiement différé")
-	sh = parcel._sheet
-	check(is_instance_valid(button(sh, "Retirer l'annonce")), "Suivi de l'annonce")
+	# EW-069 : la fiche du produit reste ouverte, l'annonce rejoint la liste « En vente » à gauche et s'ouvre au toucher.
+	await hit(parcel._screen.left.find_child("Item_l_*", true, false).button)
+	check(is_instance_valid(button(parcel._screen, "Retirer l’annonce")), "Suivi de l'annonce")
+	await hit(button(parcel._screen.left, "Blé"))
 	if not OS.has_feature("mobile"):
 		await delayed_responses(parcel)
-		sh = parcel._sheet
-	await hit(button(sh, "‹ Produits"))
-	check(parcel._prod == "", "Retour Produits")
+	# La liste des produits et la fiche sont côte à côte : plus de retour à faire pour en choisir un autre.
+	check(is_instance_valid(button(parcel._screen.left, "Blé")) and is_instance_valid(parcel._sheet) and parcel._prod == "wheat", "Liste des produits à côté de la fiche")
 	if not OS.has_feature("mobile"):
 		await commerce_route()
 	if not UiTheme.phone_layout() and DisplayServer.get_name() != "headless":
@@ -264,27 +276,28 @@ func commerce_route() -> void:
 	command("BuildBuilding", {"parcel_id":shop, "building_id":"supermarket"})
 	game._open_sale_overlay("bread")
 	var overlay: SaleOverlay = game._sale_overlay
-	check(not overlay._sheet.validate().ok, "Stock nul")
+	check(not overlay._desk.sheet.validate().ok, "Stock nul")
 	StockRules.give(a._rs, a.state, "bread", 300)
 	game._refresh_panels(a.state)
 	await settle()
-	await hit(button(overlay, "Commerce"))
-	var sh := overlay._sheet
-	await hit(button(sh, "Tout"))
+	await hit(button(overlay, "En rayon"))
+	var sh := overlay._desk.sheet
+	await hit(button(sh, "Max"))
 	await hit(button(sh, "Au cours"))
 	check(int(sh._draft.qty) == 300 and ProductSheet.parse_cents(sh._draft.unit) == int(sh._info.ref_cents), "Raccourcis stock et cours")
 	sh._draft.qty = "100"
 	sh._draft.unit = "0,95"
 	sh._update()
-	check(sh.validate().ok and sh._go.text == "Mettre en rayon", "Commerce éligible et rayon libre")
+	check(sh.validate().ok and sh._go.text == "Mettre 100 de pain en rayon", "Commerce éligible et rayon libre")
 	var cash := a.state.cash()
 	await hit(sh._go)
 	check(a.state.stock("bread") == 200 and a.state.cash() == cash, "Mise en rayon et réservation sans crédit immédiat")
 	a.advance(1)
 	game._refresh_panels(a.state)
 	await settle()
-	var sales: Array = overlay._sheet._info.sales
+	var sales: Array = overlay._desk.sheet._info.sales
 	check(not sales.is_empty() and sales[0].sold > 0 and sales[0].left > 0, "Suivi de la vente partielle")
+	await hit(overlay.window.left.find_child("Item_s_*", true, false).button)
 	check(button(overlay, "Voir le rayon") != null and button(overlay, "Retirer du rayon") != null, "Actions du rayon")
 	overlay.close_overlay()
 	await settle()

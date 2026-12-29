@@ -86,8 +86,10 @@ func _texts(n: Node) -> PackedStringArray:
 	return out
 
 
+## Bouton utilisable, par son texte ou, s'il n'en a pas (ligne de liste, étape d'un flux), par son nom parlé.
 func _btn(n: Node, prefix: String) -> Button:
-	if n is Button and (n as Button).is_visible_in_tree() and not (n as Button).disabled and (n as Button).text.begins_with(prefix) and not n.is_queued_for_deletion():
+	if n is Button and (n as Button).is_visible_in_tree() and not (n as Button).disabled and not n.is_queued_for_deletion() \
+			and ((n as Button).text.begins_with(prefix) or (n as Button).text == "" and (n as Button).accessibility_name.begins_with(prefix)):
 		return n as Button
 	for c in n.get_children():
 		var r: Button = _btn(c, prefix)
@@ -592,18 +594,15 @@ func _run(size: Vector2i) -> void:
 		await process_frame
 		await _press(hud._nav_buttons["p:production"])
 		var tx: String = " ".join(_texts(pv))
-		var stock_tab := "Stock et vente" if UiTheme.compact_mode() else "Stock et ventes"
-		var phone_sheet: bool = bool(pv.call("_use_screen"))   # téléphone en paysage : fenêtre de production, « Ligne 1 » et l'état « Libre » sont deux éléments
-		var wants: Array = ["Production", stock_tab, "Vue des flux", "Lancer la production"]
-		wants.append_array(["Ligne 1", "Libre"] if phone_sheet else ["Ligne 1 · Libre"])
-		for want: String in wants:
+		# EW-069 : même fenêtre partout ; la ligne libre porte déjà son formulaire à droite, sans seconde fenêtre.
+		var stock_tab := "Stock et ventes"
+		for want: String in ["Production", stock_tab, "Vue des flux", "Ligne 1", "Libre", "Quantité", "Équipe", "Prêt à", "Énergie", "Valeur"]:
 			check(tx.contains(want), tag + "production : « %s » affiché" % want)
 		check(not tx.contains("En production"), tag + "l'affectation d'un employé ne démarre aucune production")
 		check((((scene.call("_state").building_on(pid)["lines"] as Array)[0] as Dictionary)["queue"] as Array).is_empty(), tag + "file vide après l'affectation")
-		# démarrer une production : modale (produit, quantité, durée en direct), clics réels
-		await _press(_btn(pv, "Lancer la production"))
+		# démarrer une production : formulaire (produit, quantité, durée en direct), clics réels
 		var dlg: Node = _find_dialog(root)
-		check(dlg != null, tag + "la modale de production s'ouvre")
+		check(dlg != null, tag + "le formulaire de production est ouvert")
 		if dlg != null:
 			await _press(_btn(dlg, "Légumes"))
 			var oq: LineEdit = _line_edit(dlg, 0)
@@ -611,39 +610,39 @@ func _run(size: Vector2i) -> void:
 			if oq != null:
 				oq.text = "40"
 				oq.text_changed.emit("40")
-				tx = " ".join(_texts(dlg))
-				var live: bool = tx.contains("Durée") and tx.contains("Légumes") if bool(dlg.get("_cfg_screen")) else tx.contains("Durée :") and tx.contains("+ 40 Légumes")
-				check(live, tag + "durée et produit affichés en direct")
+				tx = " ".join(_texts(dlg.get("foot")))
+				check(tx.contains("Lancer 40 de légumes") or tx.contains("Lancer 40 légumes"), tag + "quantité et produit sur le bouton")
+				check((dlg.get("_totals") as NightKit.Totals).text(0) == ActivityFeed.clock(ProductionRules.real_seconds(int(dlg.call("validate").mh), float((dlg.get("_ctx") as Dictionary).tick_s))), tag + "heure de fin affichée en direct")
 				oq.text = "abc"
 				oq.text_changed.emit("abc")
-				check(_btn(dlg, "Lancer la production") == null, tag + "quantité invalide : lancement bloqué")
+				check(_btn(dlg.get("foot"), "Lancer") == null, tag + "quantité invalide : lancement bloqué")
 				oq = _line_edit(dlg, 0)
 				var over: String = str(int(dlg.call("_cap_time")) + 1)
 				oq.text = over
 				oq.text_changed.emit(over)
-				check(_btn(dlg, "Lancer la production") == null, tag + "plus de 24 h : lancement bloqué")
-				check(" ".join(_texts(dlg)).contains("Trop long"), tag + "plus de 24 h : explication")
+				check(_btn(dlg.get("foot"), "Lancer") == null, tag + "plus de 24 h : lancement bloqué")
+				check(" ".join(_texts(dlg.get("foot"))).contains("Trop long"), tag + "plus de 24 h : explication")
 				await _press(_btn(dlg, "Blé"))
 				oq = _line_edit(dlg, 0)
 				var e_over: String = str(int(dlg.call("_cap")) + 1)   # une unité de plus que l'énergie disponible ne le permet
 				oq.text = e_over
 				oq.text_changed.emit(e_over)
-				check(_btn(dlg, "Lancer la production") == null, tag + "énergie insuffisante : lancement bloqué")
-				check(" ".join(_texts(dlg)).contains("Énergie insuffisante"), tag + "énergie insuffisante : explication")
+				check(_btn(dlg.get("foot"), "Lancer") == null, tag + "énergie insuffisante : lancement bloqué")
+				check(" ".join(_texts(dlg.get("foot"))).contains("Énergie insuffisante"), tag + "énergie insuffisante : explication")
 				oq.text = "40"
 				oq.text_changed.emit("40")
 			var cash_q: int = int(scene.call("_state").cash())
-			await _press(_btn(dlg, "Lancer la production"))
+			await _press(_btn(dlg.get("foot"), "Lancer 40 de blé"))
 			var q: Array = ((scene.call("_state").building_on(pid)["lines"] as Array)[0] as Dictionary)["queue"]
 			check(q.size() == 1, tag + "un seul ordre lancé (%d)" % q.size())
 			check(q.size() == 1 and int((q[0] as Dictionary)["left"]) <= 40 and int((q[0] as Dictionary)["recipe"]) == 0, tag + "40 blés en production")
 			check(int(scene.call("_state").cash()) == cash_q, tag + "lancer une production ne coûte rien")
 			await process_frame
 			await process_frame
-			check(_find_dialog(root) == null, tag + "la modale se ferme au lancement")
+			check(_find_dialog(root) == null, tag + "le formulaire laisse la place à la ligne lancée")
 		tx = " ".join(_texts(pv))
-		check(tx.contains("En production") and tx.contains("Arrêter") and tx.contains("Ligne 1" if phone_sheet else "Ligne 1 · En production"), tag + "ligne en production avec « Arrêter »")
-		check(_btn(pv, "Lancer la production") == null, tag + "ligne occupée : pas de second démarrage")
+		check(tx.contains("En production") and tx.contains("Arrêter") and tx.contains("sur 40"), tag + "ligne en production avec « Arrêter »")
+		check(_btn(pv, "Lancer") == null, tag + "ligne occupée : pas de second démarrage")
 		var employee_result: CommandResult = auth.submit(GameCommand.make("AssignEmployee", {"employee_id":1000000,"building_id":0}))
 		check(employee_result.reason_code == "employee_producing" and not employee_result.detail.is_empty(),tag + "ordre en cours protégé")
 		check(" ".join(_texts(pv)).contains("En production"),tag + "production intacte après refus")
@@ -660,11 +659,11 @@ func _run(size: Vector2i) -> void:
 		await process_frame
 		await process_frame
 		tx = " ".join(_texts(pv))
-		check(tx.contains("En pause · Blé manquant") and tx.contains("Ligne 1" if phone_sheet else "Ligne 1 · En pause · Blé manquant"), tag + "intrant manquant : état")
-		check(tx.contains("Blé manquant : 12"), tag + "intrant manquant : quantité")
+		check(tx.contains("En pause"), tag + "intrant manquant : état")
+		check(tx.contains("Manque 12 de blé"), tag + "intrant manquant : quantité")
 		await _press(_btn(pv, "Voir le stock"))
 		check(str(pv.get("_view")) == "sale" and str(pv.get("_prod")) == "wheat", tag + "« Voir le stock » ouvre le produit manquant")
-		await _press(_btn(pv, "← Retour"))
+		await _press(_btn(pv, "Retour"))
 		check(str(pv.get("_view")) == "prod", tag + "le retour retrouve la ligne")
 		# --- Stock et ventes : fiche du blé
 		StockRules.give(rs, auth.current.state, "wheat", 200)
@@ -673,19 +672,20 @@ func _run(size: Vector2i) -> void:
 		await _press(_btn(pv, stock_tab))
 		await _press(_btn(pv, "Blé"))
 		tx = " ".join(_texts(pv))
-		check(tx.contains("Marché") and tx.contains("Commerce · indisponible"), tag + "canaux : Marché autorisé, Commerce indisponible pour le blé")
-		await _press(_btn(pv, "Commerce"))
-		check(" ".join(_texts(pv)).contains("seul le Marché l'accepte"), tag + "raison de l'indisponibilité")
-		await _press(_btn(pv, "Marché"))
+		check(tx.contains("Au marché") and tx.contains("En rayon"), tag + "canaux : marché et rayon proposés")
+		await _press(_btn(pv, "En rayon"))
 		tx = " ".join(_texts(pv))
-		check(tx.contains("Net estimé"), tag + "total encaissé affiché")
+		check(tx.contains("seul le marché l’accepte") and tx.contains("Ne se vend pas en rayon") and _btn(pv, "Ne se vend") == null, tag + "raison de l'indisponibilité, vente en rayon bloquée")
+		await _press(_btn(pv, "Au marché"))
+		tx = " ".join(_texts(pv))
+		check(tx.contains("Tu reçois"), tag + "total encaissé affiché")
 		var qty_edit: LineEdit = _line_edit(pv, 0)
 		var unit_edit: LineEdit = _line_edit(pv, 1)
 		check(qty_edit != null and unit_edit != null, tag + "champs quantité et prix")
 		if qty_edit != null and unit_edit != null:
 			qty_edit.text = "99999"
 			qty_edit.text_changed.emit("99999")
-			check(" ".join(_texts(pv)).contains("Quantité maximale"), tag + "quantité au-delà du stock refusée avec explication")
+			check(" ".join(_texts(pv)).contains("%s au maximum" % Money.grouped(int(scene.call("_state").stock("wheat")))), tag + "quantité au-delà du stock refusée avec explication")
 			qty_edit.text = "50"
 			qty_edit.text_changed.emit("50")
 			unit_edit.text = "0,655"
@@ -693,7 +693,7 @@ func _run(size: Vector2i) -> void:
 			check(" ".join(_texts(pv)).contains("2 décimales"), tag + "prix à 3 décimales refusé avec explication")
 			unit_edit.text = "0,65"
 			unit_edit.text_changed.emit("0,65")
-			check(" ".join(_texts(pv)).contains("32,50" + Money.NBSP + "ducats"), tag + "50 blés à 0,65 ducat : total potentiel 32,50 ducats")
+			check(" ".join(_texts(pv)).contains("32,50"), tag + "50 blés à 0,65 ducat : total potentiel 32,50 ducats")
 			# stabilité de la saisie pendant un tick
 			qty_edit.grab_focus()
 			qty_edit.caret_column = 1
@@ -704,27 +704,28 @@ func _run(size: Vector2i) -> void:
 			check(fo is LineEdit and (fo as LineEdit).text == "50", tag + "le champ en cours de saisie garde focus et texte après un tick")
 			var stock_w: int = int(scene.call("_state").stock("wheat"))
 			var cash_w: int = int(scene.call("_state").cash())
-			await _press(_btn(pv, "Publier l'annonce"))
+			await _press(_btn(pv, "Mettre 50 de blé au marché"))
 			var st2: GameState = scene.call("_state")
 			check(int(st2.stock("wheat")) == stock_w - 50, tag + "le stock disponible baisse de 50")
 			check(int(st2.cash()) == cash_w, tag + "la publication seule rapporte 0 $")
 			check(st2.player_listing_count() == 1, tag + "une seule annonce publiée")
 			tx = " ".join(_texts(pv))
-			check(tx.contains("Suivi des ventes · 1 en cours") and tx.contains("Retirer l'annonce"), tag + "annonce active visible avec son action")
-			check(tx.contains("Vendu 0 sur 50"), tag + "suivi : vendu / publié")
-			await _press(_btn(pv, "Retirer l'annonce"))
+			check(tx.contains("En vente") and tx.contains("1 vente en cours"), tag + "annonce active visible")
+			check(tx.contains("0 sur 50 vendus"), tag + "suivi : vendu / publié")
+			await _press(pv.find_child("Item_l_*", true, false).button)
+			await _press(_btn(pv, "Retirer l’annonce"))
 			check(int(scene.call("_state").stock("wheat")) == stock_w, tag + "retrait : le stock est rendu")
 		# --- Vue des flux : parcours et retour
 		await _press(_btn(pv, "Vue des flux"))
 		tx = " ".join(_texts(pv))
-		check(tx.contains("Ligne de production") and tx.contains("Stock de la société") and tx.contains("Marché") and tx.contains("Commerce"), tag + "flux : les quatre étapes")
-		check(tx.contains("non accepté en commerce"), tag + "flux : canal incompatible nommé par un texte")
+		check(tx.contains("Champ") and tx.contains("Stock commun") and tx.contains("Marché") and tx.contains("Rayons"), tag + "flux : les quatre étapes")
+		check(tx.contains("ne se vend pas en rayon"), tag + "flux : canal incompatible nommé par un texte")
 		await _press(_btn(pv, "Légumes"))
-		await _press(_btn(pv, "Stock de la société"))
+		await _press(_btn(pv.get("_screen"), "Stock commun"))
 		check(str(pv.get("_view")) == "sale" and str(pv.get("_prod")) == "vegetables", tag + "l'étape ouvre le stock du produit présélectionné")
-		await _press(_btn(pv, "← Retour"))
+		await _press(_btn(pv, "Retour"))
 		check(str(pv.get("_view")) == "flow" and str((pv.get("_flow_sel") as Dictionary)["prod"]) == "vegetables", tag + "le retour retrouve le flux et le produit")
-		await _press(_btn(pv, "Ligne de production"))
+		await _press(_btn(pv.get("_screen"), "Champ"))
 		check(str(pv.get("_view")) == "prod", tag + "l'étape Ligne ouvre la production")
 		scene.call("_go_back")
 		await process_frame

@@ -185,19 +185,20 @@ func terrain_test() -> void:
 	command("AssignEmployee", {"employee_id":LocalAuthority.STARTER_ID,"building_id":a.state.building_on(pid,1).id})
 	game._open_parcel_view(pid,1)
 	await settle()
-	var info: Dictionary = game._parcel_view._info.building
-	game._parcel_view._open_production_dialog(info, info.lines[0])
+	game._parcel_view.focus_line(0)
 	await settle()
-	var dialog := root.get_node_or_null("OrderLayer/OrderDialog") as OrderDialog
+	# EW-069 : le formulaire est dans la fenêtre du bâtiment ; matières et produit y sont des médaillons.
+	var dialog: OrderDialog = game._parcel_view._desk.form
 	check(dialog != null, "modale de recette")
 	if dialog != null:
-		var recipe_icons := portraits(dialog)
-		var result_art := dialog.find_child("RecipePortrait", true, false) as TextureRect
-		if result_art != null:
-			recipe_icons["components"] = result_art.texture
+		var recipe_icons := {}
+		for medal: NightMedallion in dialog.find_children("*", "", true, false).filter(func(n: Node) -> bool: return n is NightMedallion):
+			if medal.has_meta("product"):
+				recipe_icons[medal.get_meta("product")] = medal.picture
+		var choice: Button = dialog._choices.find_children("*", "Button", true, false)[0]
+		recipe_icons["components"] = choice.find_children("*", "", true, false).filter(func(n: Node) -> bool: return n is NightMedallion)[0].picture
 		for id in ["aluminium","copper","plastic","components"]:
 			check(recipe_icons.get(id) == ParcelArtCatalog.texture(id), "portrait de recette " + id)
-		dialog.close_dialog()
 	print("Taïga D n° ", ids.D, " · taïga C n° ", pid, " · 0 à 3 bâtiments")
 
 

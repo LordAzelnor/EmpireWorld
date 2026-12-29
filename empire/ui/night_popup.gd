@@ -30,7 +30,7 @@ var _slide := 0.0:
 
 
 func _init(title: String, wide: float, anchor: Control, hud: Hud) -> void:
-	layer = 34   # au-dessus de la recherche (30) et du tchat (32), sous les grandes fenêtres
+	layer = 39   # au-dessus des grandes fenêtres (38), dont les barres restent utilisables sur PC
 	_title = title
 	_wide = wide
 	_anchor = anchor

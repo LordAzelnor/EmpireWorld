@@ -47,6 +47,7 @@ func _run() -> void:
 	await _docks()
 	await _popups()
 	await _keyboard()
+	await _building_window()
 	await _long_values()
 	print("EW-069 ", root.size, " · ", errors, " échec(s)")
 	quit(1 if errors else 0)
@@ -231,6 +232,108 @@ func _keyboard() -> void:
 		else:
 			check(not is_instance_valid(game._activity_popup) and dock.has_focus(), "Échap ferme et rend le clavier au bouton")
 	dock.release_focus()
+
+
+## Une grande fenêtre : sa place, la taille des cibles et des textes, rien qui dépasse ni ne soit coupé.
+func _window(window: NightWindow, label: String) -> void:
+	await settle()
+	var rect: Rect2 = window._panel.get_global_rect()
+	var phone := UiTheme.phone_layout()
+	check(hud.get_viewport_rect().encloses(rect) and (phone or rect.position.y >= hud.status_bottom() and rect.end.y <= hud.nav_top()), label + " · place de la fenêtre " + str(rect))
+	for control: Control in window._panel.find_children("*", "Control", true, false):
+		if not control.is_visible_in_tree() or not control is Button and not control is Label:
+			continue
+		var at := control.get_global_rect()
+		var text := str(control.get("text"))
+		var strip := control.get_parent().get_parent() if control.get_parent() != null else null
+		while strip != null and strip.name != "Strip":
+			strip = strip.get_parent()
+		if strip == null:   # une rangée qui défile coupe exprès son dernier élément
+			check(at.position.x >= rect.position.x - 1 and at.end.x <= rect.end.x + 1, "%s · « %s » dans la fenêtre" % [label, text])
+		if control is Button:
+			var least := 43.9 if phone else 23.9
+			check(_logical(control).y >= least and _logical(control).x >= least, "%s · cible « %s » %s" % [label, text if text != "" else control.accessibility_name, _logical(control)])
+		elif text != "":
+			check(not phone or control.get_theme_font_size("font_size") / UiNight.pixel() >= 11.5, "%s · texte « %s » lisible" % [label, text])
+			check(control.autowrap_mode != TextServer.AUTOWRAP_OFF or control.get_minimum_size().x <= control.size.x + 1, "%s · « %s » entier" % [label, text])
+
+
+## Lancer une production sans quitter la fenêtre, puis l'arrêter en deux appuis.
+func _building_window() -> void:
+	game._open_parcel_view(1091, 0)
+	await settle()
+	var view: ParcelView = game._parcel_view
+	view.set_section("production")
+	await _window(view._screen, "production")
+	check(view._desk is LinesView and view._desk.line == 1, "la première ligne libre est déjà choisie")
+	var form: OrderDialog = view._desk.form
+	check(form._go.disabled and form._go.text == "Choisis un employé", "le bouton dit ce qui manque")
+	var hired := EmployeeRules.starter(a._rs, "agriculture", 900001, "Ana Prats")
+	a.state.employees.append(hired)
+	game._refresh_all()
+	await settle()
+	await press(form._faces.find_child("Face900001", true, false))
+	form._set_qty(40)
+	await settle()
+	check(not form._go.disabled and form._go.text == "Lancer 40 de blé", "le bouton dit ce qu’il va faire · " + form._go.text)
+	check(int(a.state.employee(900001).assigned) == 0 and farm.lines[1].queue.is_empty(), "rien ne part tant que le bouton doré n’est pas touché")
+	check(form._totals.text(0) != "–" and form._totals.text(1) != "–" and form._totals.text(2) != "–", "prêt à, énergie et valeur en direct")
+	await _window(view._screen, "lancer")
+	await snap("lancer")
+	await press(form._go)
+	check(farm.lines[1].queue.size() == 1 and int(farm.lines[1].queue[0].left) + int(farm.lines[1].queue[0].get("made", 0)) <= 40 and int(a.state.employee(900001).assigned) == int(farm.id), "production lancée avec son équipe")
+	check(not is_instance_valid(form) or form.is_queued_for_deletion(), "la fiche de la ligne remplace le formulaire")
+	await _window(view._screen, "ligne en marche")
+	await snap("en-marche")
+	var stop: Button = view._screen.foot.find_child("Stop", true, false)
+	await press(stop)
+	check(stop.text == "Confirmer" and farm.lines[1].queue.size() == 1, "premier appui : rien n’est arrêté")
+	stop._process(4.1)
+	check(stop.text == "Arrêter", "sans second appui, le bouton revient à « Arrêter »")
+	await press(stop)
+	await press(stop)
+	check(farm.lines[1].queue.is_empty(), "second appui : la ligne est arrêtée")
+	await settle()
+	check(is_instance_valid(view._desk.form), "la ligne libérée propose de relancer")
+	for tab: Array in [["sale", "stock et ventes"], ["flow", "vue des flux"]]:
+		await press(view._screen.tab_button(tab[0]))
+		check(view._view == tab[0], "onglet · " + tab[1])
+		await _window(view._screen, tab[1])
+		await snap(tab[0])
+	view.set_section("team")
+	await _window(view._screen, "équipe")
+	await snap("equipe")
+	if not UiTheme.phone_layout():   # les barres restent utilisables, et une seule grande fenêtre est ouverte à la fois
+		await press(hud.find_child("NotificationsButton", true, false))
+		check(is_instance_valid(game._notif_panel) and view.screen_visible(), "les notifications s’ouvrent au-dessus de la fenêtre")
+		game._go_back()
+		await settle()
+		game._on_nav_pressed("finance")
+		await settle()
+		check(not view.screen_visible(), "une autre fenêtre remplace celle du bâtiment")
+		game._close_all_screens()
+	game._close_parcel_view()
+	# Au supermarché : vendre depuis la même fenêtre.
+	game._open_parcel_view(66, 0)
+	await settle()
+	view = game._parcel_view
+	view.set_section("production")
+	await _window(view._screen, "rayons")
+	form = view._desk.form
+	form._set_qty(30)
+	await settle()
+	check(form._go.text == "Vendre 30 légumes", "vente : le bouton dit ce qu’il va faire · " + form._go.text)
+	var stock := a.state.stock("vegetables")
+	await press(form._go)
+	check(a.state.stock("vegetables") == stock - 30, "mise en rayon")
+	await _window(view._screen, "rayon occupé")
+	await snap("rayon")
+	stop = view._screen.foot.find_child("Stop", true, false)
+	await press(stop)
+	await press(stop)
+	check(a.state.stock("vegetables") > stock - 30, "vente arrêtée, invendus rendus")
+	game._close_parcel_view()
+	await settle()
 
 
 func _long_values() -> void:

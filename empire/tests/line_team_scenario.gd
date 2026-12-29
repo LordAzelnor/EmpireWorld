@@ -149,17 +149,17 @@ func run() -> void:
 	check(view.screen_visible(), "gestion du bâtiment")
 	await snap("lignes")
 	await open_order(view)
-	var dlg := get_tree().root.get_node_or_null("OrderLayer/OrderDialog") as OrderDialog
+	var dlg: OrderDialog = view._desk.form
 	if not is_instance_valid(dlg):
 		finish()
 		return
 	await compose(dlg, miner, ids)
 	await snap("production")
-	dlg.close_dialog()
-	await settle()
+	await hit(view._screen.close_button)
 	check(int(worker.assigned) == 0 and int(miner.assigned) == 0, "annulation sans mutation")
+	view.focus_line(1)
 	await open_order(view)
-	dlg = get_tree().root.get_node("OrderLayer/OrderDialog")
+	dlg = view._desk.form
 	await compose(dlg, miner, ids)
 	dlg._set_qty(2)
 	var expected := game._project_line_team(ids, 1, 0, b.id) as Dictionary
@@ -195,12 +195,9 @@ func pc_menus() -> void:
 
 
 func open_order(view: ParcelView) -> void:
-	var launch := button(view, "Lancer la production")
-	check(is_instance_valid(launch), "action disponible sans employé")
-	if launch:
-		await hit(launch)
+	# EW-069 : une ligne libre montre son formulaire dans le panneau de droite, sans employé et sans seconde fenêtre.
 	await settle()
-	check(get_tree().root.has_node("OrderLayer/OrderDialog"), "formulaire ouvert")
+	check(view._desk is LinesView and is_instance_valid(view._desk.form) and view._desk.form.is_visible_in_tree(), "formulaire ouvert")
 
 
 func compose(dlg: OrderDialog, miner: Dictionary, ids: Array) -> void:
@@ -209,25 +206,29 @@ func compose(dlg: OrderDialog, miner: Dictionary, ids: Array) -> void:
 	await hit(dlg._crew_open)
 	var first := dlg._crew_box.find_child("Select%d" % int(ids[0]), true, false) as Button
 	await hit(first)
-	dlg._crew_modal.closed.emit()
-	await settle()
+	await hit(button(view_of(dlg), "Annuler"))
 	check(dlg._crew.is_empty() and dlg._go.disabled, "fermeture de l’affectation sans modifier le brouillon")
 	await hit(dlg._crew_open)
 	for id in ids:
 		var action := dlg._crew_box.find_child("Select%d" % int(id), true, false) as Button
 		await hit(action)
-	check(dlg._crew == ids and not dlg._go.disabled, "sélection par ligne")
+	check(dlg._crew == ids and not dlg._crew_accept.disabled, "sélection par ligne")
 	await snap("equipe")
-	var portrait: EmployeePortrait = dlg._crew_box.find_child("Portrait%d" % int(miner.id), true, false)
+	var portrait := dlg._crew_box.find_child("Portrait%d" % int(miner.id), true, false) as Control
 	if portrait:
-		await hit(portrait.get_child(0))
+		await hit(portrait.find_children("*", "Button", true, false)[0])
 	var profile := get_tree().root.get_node_or_null("EmployeeDetailLayer/EmployeeDetails")
 	check(is_instance_valid(profile), "fiche du mineur")
 	if profile:
 		await snap("fiche")
 		await hit(profile.close)
 	await hit(dlg._crew_accept)
-	check(dlg._crew == ids and dlg.parsed_qty() == 2 and dlg._screen_modal.is_visible_in_tree(), "retour au brouillon intact")
+	check(dlg._crew == ids and dlg.parsed_qty() == 2 and dlg._go.is_visible_in_tree() and not dlg._go.disabled, "retour au brouillon intact")
+
+
+## Fenêtre qui porte le formulaire : ses boutons sont au bas du panneau, hors du formulaire.
+func view_of(dlg: OrderDialog) -> Control:
+	return dlg.foot
 
 
 func finish() -> void:

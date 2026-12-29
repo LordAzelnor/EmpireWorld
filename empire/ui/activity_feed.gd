@@ -18,7 +18,7 @@ static func lines(rs: Ruleset, st: GameState, b: Dictionary, sale_rate: Callable
 	var def := rs.building(str(b.type))
 	for li in mini(b.lines.size(), rs.lines_for(def, level)):
 		var line: Dictionary = b.lines[li]
-		var row := {"line": li, "parcel": pid, "slot": int(b.get("slot", 0)), "building_id": int(b.id), "building": str(def.name), "shop": rs.is_sales(def), "left": -1.0, "ratio": 0.0, "endless": false}
+		var row := {"line": li, "rank": li, "parcel": pid, "slot": int(b.get("slot", 0)), "building_id": int(b.id), "building": str(def.name), "shop": rs.is_sales(def), "left": -1.0, "ratio": 0.0, "endless": false}
 		var sale: Dictionary = line.get("sale", {})
 		if not sale.is_empty():
 			var rate := int(sale_rate.call(b, sale, li))
@@ -109,6 +109,25 @@ static func short(seconds: float) -> String:
 	if minutes < 60:
 		return "%d min" % minutes
 	return "%d h" % (minutes / 60) if minutes % 60 == 0 else "%d h %02d" % [minutes / 60, minutes % 60]
+
+
+## Heure locale dans `seconds` secondes : « 17:10 ».
+static func clock(seconds: float) -> String:
+	var at := _local(seconds)
+	return "%02d:%02d" % [at.hour, at.minute]
+
+
+## Heure de fin en mots : « fini à 17:10 », « fini demain à 08:12 », « fini le 14 à 08:12 ».
+static func ends(seconds: float) -> String:
+	var at := _local(seconds)
+	var day := ""
+	if at.day != _local(0.0).day:
+		day = " demain" if at.day == _local(86400.0).day and seconds < 172800.0 else " le %d" % at.day
+	return "fini%s à %02d:%02d" % [day, at.hour, at.minute]
+
+
+static func _local(seconds: float) -> Dictionary:
+	return Time.get_datetime_dict_from_unix_time(int(Time.get_unix_time_from_system() + int(Time.get_time_zone_from_system().bias) * 60 + seconds))
 
 
 ## Temps restant d'une ligne en cours.

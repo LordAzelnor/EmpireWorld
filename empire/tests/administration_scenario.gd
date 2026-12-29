@@ -50,18 +50,18 @@ func run() -> void:
 	view.focus_line(0)
 	await settle()
 	await open_order(view)
-	var dlg := get_tree().root.get_node_or_null("OrderLayer/OrderDialog") as OrderDialog
+	var dlg: OrderDialog = view._desk.form   # EW-069 : le formulaire vit dans la fenêtre du bâtiment
 	if not is_instance_valid(dlg):
 		finish()
 		return
 	dlg._set_qty(120)
 	await settle()
 	var energy := a.state.energy_pool
-	await hit(dlg.find_child("MaterialMargin",true,false))
-	check(is_instance_valid(dlg._margin_modal) and dlg._margin.detail.size()==2,"EW066 détail de marge accessible")
+	# EW-069 : le détail de la marge est écrit sous l'équipe, sans seconde fenêtre.
+	var margin := dlg.find_child("MaterialMargin",true,false) as Label
+	check(margin != null and dlg._margin.detail.size()==2 and dlg._detail.get_child(0).get_child_count()>=6,"EW066 détail de marge accessible")
+	view._screen._side_scroll.ensure_control_visible(margin)
 	await snap("ew066-marge-"+format)
-	if is_instance_valid(dlg._margin_modal):
-		await hit(button(dlg._margin_modal,"Retour à la préparation"))
 	var entry := {"item":"bakery:bread","category":"production","version":1,
 		"value":{"inputs":[{"product":"flour","qty":90}],"qty":120,"hours":4}}
 	WorldContent.apply(a._rs,[entry],true)
