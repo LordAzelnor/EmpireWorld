@@ -123,10 +123,10 @@ func report(format: String) -> void:
 	var remote := ReportRemote.new(self,"")
 	preload("res://empire/ui/report_dialog.gd").open(self,remote,2,"Atelier de test",123)
 	await settle()
-	var prompt := get_child(-1).get_child(0) as ScreenModal
+	var prompt := get_child(-1).get_child(0) as NightDialog   # EW-069 : boîte commune, le bouton dit ce qui manque
 	var send := button(prompt,"Envoyer")
 	check(send.disabled,"Signalement vide refusé")
-	var field := prompt.body.get_child(-1) as TextEdit
+	var field := prompt.find_child("Reason",true,false) as TextEdit
 	field.text="Message indésirable"
 	field.text_changed.emit()
 	await settle()

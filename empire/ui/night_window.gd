@@ -238,10 +238,16 @@ func _process(_delta: float) -> void:
 func area() -> Rect2:
 	var safe := UiTheme.available_rect(size)
 	if small:
-		return Rect2(safe.position + Vector2(8, 6) * k, safe.size - Vector2(16, 12) * k)
+		return phone_area(size, safe, k)
 	var bars := bar_limits()
 	var wide := minf(1180.0 * k, minf(size.x - 200.0 * k, safe.size.x - 32.0 * k))
 	return Rect2((size.x - wide) * 0.5, bars.x + 14.0 * k, wide, bars.y - bars.x - 28.0 * k)
+
+
+## Sur téléphone, tout l'écran utile : la marge ne s'ajoute pas à celle du poinçon, le clavier n'est retiré qu'une fois.
+static func phone_area(view: Vector2, safe: Rect2, unit: float) -> Rect2:
+	var low := safe.position.max(Vector2(8, 6) * unit)
+	return Rect2(low, (safe.end.min(view - Vector2(8, 6) * unit) - low).max(Vector2.ONE))
 
 
 ## Bas de la barre du haut et haut de celle du bas ; tout l'écran quand il n'y a pas de barres.

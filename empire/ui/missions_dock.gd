@@ -1,9 +1,8 @@
 class_name MissionsDock
 extends Control
 ## Accès indépendants de la carte. La petite fenêtre « Missions » ne contient que les autres missions du catalogue.
-const S := preload("res://empire/ui/management_style.gd")
 const M := preload("res://empire/ui/screen_modal.gd")
-const D := S.D
+const D := 3   # dessinés trois fois plus grands, puis réduits : textes et traits nets sur un écran dense
 signal action_pressed(id: String)
 
 var _hud: Hud
@@ -27,9 +26,15 @@ func _init(hud: Hud = null) -> void:
 	_gift = _shortcut("Employé offert", preload("res://empire/ui/employee_gift.svg"), "gift")
 	_gift.set_meta("tut", "gift_shortcut")
 	_other = _shortcut("Missions", UiIcon.atlas_texture(UiIcon.Kind.TROPHY), "other")
-	_badge = S.label("1", 11, M.INK, M.POPPINS_SEMI)
+	_badge = Label.new()
+	_badge.text = "1"
+	_badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_badge.add_theme_font_override("font", M.POPPINS_SEMI)
+	_badge.add_theme_font_size_override("font_size", (12 if UiTheme.phone_layout() or UiTheme.compact_mode() else 11) * D)
+	_badge.add_theme_constant_override("line_spacing", 0)
+	_badge.add_theme_color_override("font_color", M.INK)
 	_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_badge.add_theme_stylebox_override("normal", S.box(M.GOLD, M.GOLD_EDGE, 8, 3))
+	_badge.add_theme_stylebox_override("normal", _box(M.GOLD, M.GOLD_EDGE, 8, 3))
 	_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_badge.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	_badge.offset_left = -16 * D
@@ -63,6 +68,19 @@ func _layout_shortcuts() -> void:
 	shortcuts.position = Vector2(safe.end.x - 56 * unit, bottom + 12 * unit)
 
 
+static func _box(fill: Color, edge: Color, radius: int, x: int, y := 0) -> StyleBoxFlat:
+	var face := StyleBoxFlat.new()
+	face.bg_color = fill
+	face.border_color = edge
+	face.set_border_width_all(D)
+	face.set_corner_radius_all(radius * D)
+	face.content_margin_left = x * D
+	face.content_margin_right = x * D
+	face.content_margin_top = y * D
+	face.content_margin_bottom = y * D
+	return face
+
+
 func _shortcut(caption: String, icon: Texture2D, id: String) -> Button:
 	var btn := Button.new()
 	btn.text = caption
@@ -76,7 +94,7 @@ func _shortcut(caption: String, icon: Texture2D, id: String) -> Button:
 	btn.add_theme_font_override("font", M.POPPINS_MEDIUM)
 	btn.add_theme_font_size_override("font_size", 12 * D)
 	for key: String in ["normal","hover","pressed","focus"]:
-		btn.add_theme_stylebox_override(key, S.box(M.RAISED if key != "normal" else M.BAR, M.GOLD_EDGE if id == "gift" or key == "focus" else M.LINE, 5, 9, 2))
+		btn.add_theme_stylebox_override(key, _box(M.RAISED if key != "normal" else M.BAR, M.GOLD_EDGE if id == "gift" or key == "focus" else M.LINE, 5, 9, 2))
 	btn.add_theme_color_override("font_color", M.GOLD if id == "gift" else M.TEXT)
 	btn.pressed.connect(func() -> void:
 		if id == "other":

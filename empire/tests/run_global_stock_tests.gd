@@ -1,6 +1,5 @@
 extends "res://empire/tests/gameplay_ui_test.gd"
 ## Recette du stock unique. Les montants, produits et parcelles viennent du monde de test.
-const EconomyWindow := preload("res://empire/ui/economy_window.gd")
 var game: Node
 var a: LocalAuthority
 
@@ -17,11 +16,11 @@ func run() -> void:
 		root.size = Vector2i(844, 390)   # sans écran, la fenêtre fait 64x64 : téléphone en paysage
 	var screen := Vector2(844,390)
 	for safe: Rect2 in [Rect2(45,0,799,390), Rect2(0,0,792,390)]:
-		var bounds := EconomyWindow.frame_rect(screen,safe,Vector2.ONE,true)
-		check(safe.encloses(bounds) and bounds.position.y == 7 and bounds.end.y == 383, "zone sûre en paysage")
+		var bounds := NightWindow.phone_area(screen, safe, 1.0)   # EW-069 : cadre commun des grandes fenêtres, à 6 px des bords
+		check(safe.encloses(bounds) and bounds.position.y == 6 and bounds.end.y == 384, "zone sûre en paysage")
 		check(bounds.position.x == maxf(8,safe.position.x) and bounds.end.x == minf(836,safe.end.x), "aucune marge doublée au poinçon")
 	var keyboard := Rect2(0,0,844,235)
-	check(EconomyWindow.frame_rect(screen,keyboard,Vector2.ONE,true).end.y == keyboard.end.y, "clavier virtuel déduit une seule fois")
+	check(NightWindow.phone_area(screen, keyboard, 1.0).end.y == keyboard.end.y, "clavier virtuel déduit une seule fois")
 	var fees := Ruleset.new()
 	fees.sales = {"buyer_fee_bps":100, "seller_fee_bps":100}
 	var purchase := TradeRules.settlement(fees, 10 * 51)

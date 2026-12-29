@@ -3248,12 +3248,6 @@ func _energy_text(milli: int) -> String:
 	return str(snappedf(float(milli) / 1000.0, 0.1)).replace(".", ",")
 
 
-func _hours_text(h: int) -> String:
-	if h >= 24:
-		return "%d j %d h" % [h / 24, h % 24] if h % 24 != 0 else "%d j" % (h / 24)
-	return "%d h" % h
-
-
 const HQ_SHORT: Dictionary = {"management": "Gestion", "warehouse": "Entrepôt", "logistics": "Logistique"}
 
 
@@ -3580,10 +3574,6 @@ func _market_sale_status(st: GameState, employee: Dictionary) -> String:
 	return ""
 
 
-func _market_quote(payment: Dictionary) -> String:
-	return "%s + %s f." % [Money.amount(payment.gross), Money.amount(payment.buyer_fee)]
-
-
 func _market_info(st: GameState) -> Dictionary:
 	var rs: Ruleset = DataRegistry.ruleset
 	var payroll := EmployeeRules.payroll(rs, st)
@@ -3597,14 +3587,11 @@ func _market_info(st: GameState) -> Dictionary:
 		if str(ld["seller"]) != "player":
 			if kind == "product":
 				var ref: int = int(_product_cours(rs, st, str(ld["product"]))["price"])
-				var small: int = mini(10, int(ld["qty"])) * int(ld["unit_cents"])
 				var lot_price := TradeRules.settlement(rs, total)
-				var small_price := TradeRules.settlement(rs, small)
 				offers_p.append({"product": ld.product, "listing_id": int(ld["id"]), "family": rs.product_family(str(ld["product"]), true), "price_cents": int(ld["unit_cents"]), "name": rs.product_name(str(ld["product"])), "seller": str(ld["seller_name"]), "qty": int(ld["qty"]),
 					"remaining": GameTime.duration((24 - st.tick % 24) * GameTime.HOUR_MS - st.phase_ms) if str(ld.seller) == "npc" else GameTime.remaining(st, ld, "expires"), "total_cents": lot_price.debit,
-					"unit_text": Money.format_short(int(ld["unit_cents"])), "total_text": Money.format_short(lot_price.debit), "quote": _market_quote(lot_price), "small_quote": _market_quote(small_price),
-					"delta_pct": (float(ld["unit_cents"]) / float(maxi(ref, 1)) - 1.0) * 100.0, "affordable": st.cash() >= int(lot_price.debit), "left_text": _npc_left_text(st) if str(ld["seller"]) == "npc" else "Expire dans %s" % GameTime.remaining(st, ld, "expires"),
-					"small_text": Money.format_short(small_price.debit), "small_affordable": st.cash() >= int(small_price.debit)})
+					"unit_text": Money.format_short(int(ld["unit_cents"])),
+					"delta_pct": (float(ld["unit_cents"]) / float(maxi(ref, 1)) - 1.0) * 100.0, "affordable": st.cash() >= int(lot_price.debit), "left_text": _npc_left_text(st) if str(ld["seller"]) == "npc" else "Expire dans %s" % GameTime.remaining(st, ld, "expires")})
 			else:
 				var emp: Dictionary = ld["employee"]
 				var card: Dictionary = _employee_card(rs, st, emp)
@@ -3851,7 +3838,7 @@ func _parcel_view_info(st: GameState, pid: int, slot: int = 0) -> Dictionary:
 	var eid: int = int(st.owners.get(pid, -1))
 	var owner_family: String = str(st.enterprise(eid).get("family", ""))
 	var info: Dictionary = {
-		"tick_s": GameClock.tick_real_seconds(), "max_hours": rs.max_order_hours(), "cash_text": Money.amount(st.cash()), "tokens_text": Money.grouped(st.empire_tokens),
+		"tick_s": GameClock.tick_real_seconds(), "max_hours": rs.max_order_hours(), "cash_text": Money.amount(st.cash()),
 		"id": pid, "title": ParcelAtlas.title(parcel), "place_name": parcel.get("name", ParcelAtlas.title(parcel)),
 		"coords": _coords_text(parcel), "region": str((regions[int(parcel["region"])] as Dictionary)["name"]),
 		"enterprise_family": rs.family_name(owner_family) if eid >= 0 else "",
@@ -3861,7 +3848,7 @@ func _parcel_view_info(st: GameState, pid: int, slot: int = 0) -> Dictionary:
 		"rarity": rarity, "rarity_color": WorldMapView.RARITY_COLORS.get(rarity, UiTheme.GREY),
 		"owner_text": str(st.enterprise(eid).get("name", "?")), "filters": _family_filters(), "built": false, "bonuses": _parcel_bonuses(rs, parcel), "pool": [],
 		"can_auction":Authority.is_remote and (not st.building_on(pid).is_empty() or not st.plot_state(pid).services.is_empty()), "owned": eid >= 0, "foreign_owner": st.taken_by_other(pid), "has_activity": not st.building_on(pid).is_empty(), "rows": _parcel_sheet_rows(rs, st, parcel), "rank":st.owned_count()+1, "price": rs.purchase_price(parcel, st.owned_count()), "price_text": _land_price_text(rs.purchase_price(parcel, st.owned_count())),
-		"action": "owned", "blocked_text": "", "biome_key": parcel.get("biome_key", "temperate"), "family_id": str(parcel["family"]) if eid < 0 else owner_family,
+		"action": "owned", "blocked_text": "", "biome_key": parcel.get("biome_key", "temperate"),
 	}
 	if eid < 0:
 		var act: Dictionary = _acquire_action(rs, st, parcel)
@@ -4066,7 +4053,7 @@ func _parcel_view_info(st: GameState, pid: int, slot: int = 0) -> Dictionary:
 		var can_add: bool = queue_out.size() < LocalAuthority.MAX_QUEUE
 		lines_out.append({"index": li, "staff": staff, "queue": queue_out, "status": status_l, "running": running_l, "ratio": ratio_l, "order_ratio": order_ratio, "output_text": cur_out,
 			"can_add": can_add, "state": state_l, "missing_name": miss_name, "missing_id": miss_id, "max_queue": LocalAuthority.MAX_QUEUE, "missing_qty": miss_qty, "amount": amount_n, "amount_name": amount_name,
-			"unit_pct": unit_pm / 10, "mult": mult_l, "rate_milli": rate_milli, "unit_secs": unit_secs, "yield_pct": y_l / 10, "mult_pct": mult_l / 10})
+			"mult": mult_l, "rate_milli": rate_milli, "unit_secs": unit_secs, "yield_pct": y_l / 10, "mult_pct": mult_l / 10})
 		li += 1
 	var yield_text: String = "Niveau %d : vitesse de production ×%.2f · %d ligne%s · %d poste%s" % [level, float(mult) / 1000.0, lines_out.size(), "s" if lines_out.size() > 1 else "", slots, "s" if slots > 1 else ""]
 	var up: Dictionary = {}
@@ -4274,7 +4261,7 @@ func _product_sale_info(rs: Ruleset, st: GameState, pid: String) -> Dictionary:
 		"help": "« Mettre en rayon » réserve la quantité dans un emplacement libre. Les clients achètent au fil des heures ; l'argent rentre à chaque vente."}
 	var eid_m: int = StockRules.default_enterprise(rs, st, pid)
 	return {"id": pid, "name": pname, "stock": st.stock(pid), "ref_cents": cours, "tick_s": GameClock.tick_real_seconds(), "max_hours": rs.max_order_hours(), "speed_steps": rs.sales.get("price_speed_permille", []), "market_flow_milli": rs.market_flow_milli(pid), "market_quality": ProductionRules.sales_quality(rs, st, eid_m),
-		"market_revenue": ProductionRules.sales_revenue_permille(rs, st, eid_m), "ref_text": Money.format_short(cours) + " / u.", "max_unit": cours * ListingRules.MAX_PRICE_FACTOR,
+		"max_unit": cours * ListingRules.MAX_PRICE_FACTOR,
 		"pending": _sale_wait.has(pid), "error": _sale_errors.get(pid, ""), "cash": Money.amount(st.cash()), "tokens": Money.grouped(st.empire_tokens),
 		"holders_text": _holders_text(st, pid), "channels": [m_ch, s_ch], "listings": listings, "sales": sales, "reserved_market": m_reserved, "reserved_shelf": s_reserved,
 		"channels_text": "Marché" + (" · Commerce" if compatible else "")}
@@ -4341,7 +4328,6 @@ func _sale_overview(rs: Ruleset, st: GameState, built: Dictionary, def: Dictiona
 		if reserved > 0:
 			stock_text += ", %s en vente" % Money.grouped(reserved)
 		fviews[pid] = {"id": pid, "name": str(sh["name"]), "stock_text": stock_text, "lines": lines_f, "recipe": rec_idx,
-			"line_text": "%s · %d ligne%s" % [str(def["name"]), (built["lines"] as Array).size(), "s" if (built["lines"] as Array).size() > 1 else ""] if not lines_f.is_empty() else "Non produit dans ce bâtiment",
 			"market": {"qty": int(sh["reserved_market"]), "text": "%d en annonce" % int(sh["reserved_market"]) if int(sh["reserved_market"]) > 0 else "Aucune annonce"},
 			"shelf": {"compatible": bool(shelf_ch["compatible"]), "qty": int(sh["reserved_shelf"]), "reason": str(shelf_ch["reason"]), "targets": shelf_ch["targets"],
 				"text": "%d en rayon" % int(sh["reserved_shelf"]) if int(sh["reserved_shelf"]) > 0 else "Aucune vente en rayon"}}

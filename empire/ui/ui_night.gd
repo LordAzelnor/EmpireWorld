@@ -10,7 +10,6 @@ const PLAYFAIR := preload("res://empire/fonts/PlayfairDisplay.ttf")
 
 const GOLD := Color("#e2c48d")
 const GOLD_LIGHT := Color("#f6e0b4")
-const GOLD_DARK := Color("#c39b59")
 const FRAME := Color("#d3b277")
 const INK := Color("#1b1c1e")
 const TEXT := Color("#f4f6f8")

@@ -75,29 +75,16 @@ func snap(label: String) -> void:
 		check(get_viewport().get_texture().get_image().save_png(output.path_join(label + ".png")) == OK, label)
 
 
-func bounds(m: Control) -> void:
-	var expected := UiTheme.modal_rect(m.size)
-	var actual: Rect2
-	if m is NightWindow:   # EW-069 : entre les deux barres sur PC, tout l'écran utile sur téléphone
-		actual = m._panel.get_rect()
-		var safe := UiTheme.available_rect(m.size)
-		if m.small:
-			expected = safe.grow_individual(-8 * m.k, -6 * m.k, -8 * m.k, -6 * m.k)
-		else:
-			var hud: Node = game._hud
-			check(actual.position.y >= hud.status_bottom() and actual.end.y <= hud.nav_top(), "Fenêtre entre les deux barres")
-			check(safe.encloses(actual) and absf(actual.get_center().x - m.size.x * 0.5) < 3, "Fenêtre centrée dans la zone sûre")
-			return
-	elif m is ScreenModal:
-		actual = m._panel.get_rect()
-	else:
-		actual = Rect2(m.frame.position,m.frame.size * m.frame.scale)
-		if UiTheme.narrow_layout() or UiTheme.phone_layout():
-			var unit := m.size / UiTheme.window_size()
-			var safe := UiTheme.available_rect(m.size)
-			var low := safe.position.max(Vector2(8,7)*unit)
-			var high := safe.end.min(m.size-Vector2(8,7)*unit)
-			expected = Rect2(low,high-low)
+func bounds(m: NightWindow) -> void:   # EW-069 : entre les deux barres sur PC, tout l'écran utile sur téléphone
+	var actual := m._panel.get_rect()
+	var safe := UiTheme.available_rect(m.size)
+	if not m.small:
+		var hud: Node = game._hud
+		check(actual.position.y >= hud.status_bottom() and actual.end.y <= hud.nav_top(), "Fenêtre entre les deux barres")
+		check(safe.encloses(actual) and absf(actual.get_center().x - m.size.x * 0.5) < 3, "Fenêtre centrée dans la zone sûre")
+		return
+	var low := safe.position.max(Vector2(8, 6) * m.k)
+	var expected := Rect2(low, safe.end.min(m.size - Vector2(8, 6) * m.k) - low)
 	print("EW037 RECT ", get_tree().root.size, " ", actual, " attendu ", expected)
 	check(actual.position.distance_to(expected.position) < 3 and actual.size.distance_to(expected.size) < 3, "Dimensions de la modale")
 

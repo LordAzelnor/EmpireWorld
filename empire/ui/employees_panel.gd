@@ -270,11 +270,6 @@ func update_picker(choices: Array) -> void:
 	_show()
 
 
-func hide_picker() -> void:
-	if mode == "assign":
-		back()
-
-
 func is_picking() -> bool:
 	return mode == "assign"
 
