@@ -1,7 +1,7 @@
 class_name SaleDesk
 extends Node
 ## « Stock et ventes » : à gauche les produits en stock et ce qui est en vente, à droite la fiche du produit choisi ou le suivi d'une
-## vente. Sert à la fenêtre d'un bâtiment et à celle ouverte depuis le stock ou le marché. `asked` porte le nom du signal à relayer.
+## vente. Sert à la fenêtre d'un bâtiment, aux stocks et au marché. `asked` porte le nom du signal à relayer.
 
 signal asked(kind: String, args: Array)
 
@@ -9,7 +9,9 @@ var product := ""                 # produit montré à droite
 var tracked := ""                 # vente suivie à droite : « l:12 » (annonce) ou « s:4:1 » (rayon), vide sinon
 var lock := {}                    # rayon imposé : {parcel_id, building_id, line}
 var with_flow := true             # la vue des flux existe (fenêtre d'un bâtiment)
+var box: VBoxContainer            # où dessiner la liste : la colonne de gauche, sauf si l'écran y ajoute ses outils
 var sheet: ProductSheet
+var form: PriceForm               # nouveau prix d'une annonce, à la place de la fiche
 var _w: NightWindow
 var _drafts := {}                 # produit → saisie, gardée par l'appelant
 var _sale := {}
@@ -23,10 +25,29 @@ var _live := {}
 func _init(window: NightWindow, drafts: Dictionary) -> void:
 	_w = window
 	_drafts = drafts
+	box = window.left
 	_w.split(true)
 
 
-## `sale` : {products, sheets, tracking: {listings, sales}, places: [occupées, total]}.
+## Fixer un prix à droite ; `cancelled` revient à la fiche.
+func show_price(cfg: Dictionary) -> PriceForm:
+	form = PriceForm.new()
+	form.setup(cfg)
+	form.cancelled.connect(close_price)
+	_show_right()
+	return form
+
+
+func close_price() -> bool:
+	if form == null:
+		return false
+	form = null
+	_right_key = []
+	_show_right()
+	return true
+
+
+## `sale` : {products, sheets, tracking: {listings, sales}, places: [occupées, total], note, empty: repère et texte d'une liste vide}.
 func refresh(sale: Dictionary, back: bool) -> void:
 	_sale = sale
 	_back = back
@@ -73,7 +94,7 @@ func _left(row: Dictionary) -> float:
 
 func _show_left() -> void:
 	var tracks := _tracks()
-	var key := [_w.k, _w.small, _back, lock, product if tracked == "" else tracked, _offered(), tracks.map(func(row: Dictionary) -> String: return row.id)]
+	var key := [_w.k, _w.small, _back, lock, product if tracked == "" else tracked, _offered(), _sale.get("empty", ""), tracks.map(func(row: Dictionary) -> String: return row.id)]
 	if key != _left_key:
 		_left_key = key
 		_build_left(tracks)
@@ -94,35 +115,37 @@ func _show_left() -> void:
 
 func _build_left(tracks: Array) -> void:
 	var k := _w.k
-	NightWindow.clear_box(_w.left)
+	NightWindow.clear_box(box)
 	_items = {}
 	if _back:
-		_w.left.add_child(NightKit.small_button(k, "Retour", "left", asked.emit.bind("back", [])))
-		_w.left.add_child(NightKit.gap(NightKit.px(14.0, 6.0) * k))
+		box.add_child(NightKit.small_button(k, "Retour", "left", asked.emit.bind("back", [])))
+		box.add_child(NightKit.gap(NightKit.px(14.0, 6.0) * k))
 	if not lock.is_empty():
-		_w.left.add_child(NightKit.heading(k, "Rayon %d choisi" % (int(lock.line) + 1), "produits compatibles seulement"))
-		_w.left.add_child(NightKit.small_button(k, "Choisir un autre rayon", "", asked.emit.bind("unlock", [])))
-		_w.left.add_child(NightKit.gap(NightKit.px(14.0, 8.0) * k))
+		box.add_child(NightKit.heading(k, "Rayon %d choisi" % (int(lock.line) + 1), "produits compatibles seulement"))
+		box.add_child(NightKit.small_button(k, "Choisir un autre rayon", "", asked.emit.bind("unlock", [])))
+		box.add_child(NightKit.gap(NightKit.px(14.0, 8.0) * k))
 	var places: Array = _sale.get("places", [])
-	_w.left.add_child(NightKit.heading(k, "Produits", "" if places.is_empty() else "%s sur %s places" % [Money.grouped(int(places[0])), Money.grouped(int(places[1]))]))
-	_w.left.add_child(NightKit.gap(NightKit.px(10.0, 4.0) * k))
+	box.add_child(NightKit.heading(k, "Produits", str(_sale.get("note", "")) if places.is_empty() else "%s sur %s places" % [Money.grouped(int(places[0])), Money.grouped(int(places[1]))]))
+	box.add_child(NightKit.gap(NightKit.px(10.0, 4.0) * k))
 	var list := NightKit.Rows.new(k)
-	_w.left.add_child(list)
+	box.add_child(list)
 	for row: Dictionary in _sale.products:
 		if not _offered().has(str(row.id)):
 			continue
 		var medal := NightMedallion.make(NightKit.px(54.0, 42.0) * k, 0.0, k)
 		medal.show_product(ParcelArtCatalog.texture(str(row.id)))
 		_add(list, str(row.id), medal, str(row.name), tracked == "" and product == str(row.id), func() -> void: _choose(str(row.id), ""))
+	if list.get_child_count() > 0:
+		(list.get_child(0) as NightKit.Row).button.set_meta("tut", "sell_product")
 	if list.get_child_count() == 0:
-		_w.left.add_child(NightKit.paragraph("Aucun produit en stock pour ce rayon." if not lock.is_empty() else "Ton stock est vide.", NightKit.px(15.0, 13.0) * k))
+		box.add_child(NightKit.paragraph("Aucun produit en stock pour ce rayon." if not lock.is_empty() else str(_sale.get("empty", "Ton stock est vide.")), NightKit.px(15.0, 13.0) * k))
 	if tracks.is_empty():
 		return
-	_w.left.add_child(NightKit.gap(NightKit.px(16.0, 6.0) * k))
-	_w.left.add_child(NightKit.heading(k, "En vente", ActivityFeed.unit(tracks.size(), "vente en cours", "ventes en cours")))
-	_w.left.add_child(NightKit.gap(NightKit.px(10.0, 4.0) * k))
+	box.add_child(NightKit.gap(NightKit.px(16.0, 6.0) * k))
+	box.add_child(NightKit.heading(k, "En vente", ActivityFeed.unit(tracks.size(), "vente en cours", "ventes en cours")))
+	box.add_child(NightKit.gap(NightKit.px(10.0, 4.0) * k))
 	var sold := NightKit.Rows.new(k)
-	_w.left.add_child(sold)
+	box.add_child(sold)
 	for row: Dictionary in tracks:
 		_add(sold, row.id, NightMedallion.make(NightKit.px(54.0, 42.0) * k, NightKit.px(4.0, 3.0) * k, k), row.name, tracked == row.id, func() -> void: _choose(row.product, row.id))
 
@@ -138,8 +161,9 @@ func _add(list: NightKit.Rows, id: String, medal: Control, title: String, picked
 
 
 func _choose(pid: String, track: String) -> void:
-	if pid == product and track == tracked:
+	if pid == product and track == tracked and form == null:
 		return
+	form = null
 	product = pid
 	tracked = track
 	asked.emit("product", [pid])
@@ -150,8 +174,10 @@ func _choose(pid: String, track: String) -> void:
 # --- Fiche ---------------------------------------------------------------------------------------------------
 
 func _show_right() -> void:
-	var key := [_w.k, _w.small, product, tracked, lock]
+	var key := [_w.k, _w.small, product, tracked, lock, form]
 	if key == _right_key and (product != "" or tracked != ""):
+		if form != null:
+			return
 		if tracked != "":
 			_update_track()
 		elif is_instance_valid(sheet):
@@ -163,7 +189,10 @@ func _show_right() -> void:
 	_w.scroll_to_top(true)
 	sheet = null
 	_live = {}
-	if tracked != "":
+	if form != null:
+		_w.side.add_child(form)
+		_w.foot.add_child(form.foot)
+	elif tracked != "":
 		_build_track(_track(tracked))
 		_update_track()
 	elif product == "":
@@ -203,7 +232,7 @@ func _build_track(row: Dictionary) -> void:
 	var d: Dictionary = row.data
 	var place := [] if market else [int(d.parcel_id), int(d.building_id), int(d.line)]
 	var off := UiNight.button("Retirer l’annonce" if market else "Retirer du rayon", "danger", k, func() -> void: asked.emit("cancel_listing_pressed" if market else "cancel_sale_pressed", [int(d.id)] if market else place))
-	var other := UiNight.button("Remettre en vente" if market else "Voir le rayon", "neutral", k, func() -> void: asked.emit("relist_pressed" if market else "open_shelf_pressed", [int(d.id)] if market else place))
+	var other := UiNight.button("Changer le prix" if market else "Voir le rayon", "neutral", k, func() -> void: asked.emit("relist_pressed" if market else "open_shelf_pressed", [int(d.id)] if market else place))
 	for button: Button in [off, other]:
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.clip_text = true

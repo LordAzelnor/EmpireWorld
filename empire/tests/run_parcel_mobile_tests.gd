@@ -157,15 +157,16 @@ func check_resource_destinations() -> void:
 	check(count[0] <= 1, "une seule destination à la jonction des raccourcis")
 	game._hud.energy_pressed.disconnect(hit)
 	game._hud.properties_pressed.disconnect(hit)
-	if game._info_panel is PropertyPanel:
+	if game._popup() != null or is_instance_valid(game._panel):
 		game._go_back()
 		await settle()
 	for name_text: String in ["EnergyPill", "ParcelPill"]:
 		await click(game._hud.find_child(name_text, true, false))
-		var panel := game._info_panel as PropertyPanel
-		check(panel != null and panel.energy_only == (name_text == "EnergyPill"), "destination du bandeau %s · parcelle %d" % [name_text, game._parcel_view_id])
-		if panel != null:
-			check(panel.title_text() == ("Énergie" if panel.energy_only else "Mes parcelles"), "titre unique")
+		# EW-069 : Énergie est une petite fenêtre ancrée, les parcelles s'ouvrent dans la grande fenêtre Parcelles.
+		var energy_popup: Node = game._popup()
+		var ok: bool = energy_popup != null and energy_popup._title == "Énergie" and not is_instance_valid(game._panel) if name_text == "EnergyPill" else energy_popup == null and is_instance_valid(game._panel) and game._panel.window.title_text() == "Parcelles"
+		check(ok, "destination du bandeau %s · parcelle %d" % [name_text, game._parcel_view_id])
+		if ok:
 			game._go_back()
 			await settle()
 
@@ -405,15 +406,15 @@ func _run() -> void:
 	check(v.section == "" and v._scene == scene and v._info.activity_slot == 0, "retour du stock au bourg")
 	await click(game._hud._nav_buttons["p:parcels"])
 	var listing: Dictionary = game._companies_info(authority.state)
-	listing.enterprises[0].plots[0].name = "Équateur et plaines des hauts plateaux · Forêt au nord (3.88°N, 21.38°E) · n° 1774"
+	listing.plots[0].name = "Équateur et plaines des hauts plateaux · Forêt au nord (3.88°N, 21.38°E) · n° 1774"
 	var panel: CompaniesPanel = game._panel
 	panel.refresh(listing)
 	await settle()
 	var safe := UiTheme.safe_rect(v.size)
 	var open_plot := panel._box.find_child("Terrain", true, false) as Button
 	check(open_plot != null and safe.encloses(open_plot.get_global_rect()), "nom long : terrain dans la zone sûre")
-	check_width(panel._box, panel._company_scroll.get_global_rect())
-	var close_list := button_named(panel, "×")
+	check_width(panel._box, panel._scroll.get_global_rect())
+	var close_list := panel.window.close_button
 	check(close_list != null and safe.encloses(close_list.get_global_rect()), "fermeture de Parcelles accessible")
 	await click(close_list)
 	await check_resource_destinations()
@@ -458,11 +459,12 @@ func _run() -> void:
 	check_width(game._panel._box, game._panel._scroll.get_global_rect())
 	game._open_panel("employees")
 	await settle()
-	check_width(game._emp_panel._box, game._panel._scroll.get_global_rect())
-	var train := button_named(game._emp_panel, "Former")
+	var staff: NightWindow = game._panel.window
+	check_width(staff.left, staff._left_scroll.get_global_rect())
+	check_width(staff.side, staff._side_scroll.get_global_rect())
+	check_width(staff.foot, staff._panel.get_global_rect())
+	var train := button_named(staff.foot, "Former")
 	if train:
-		game._panel._scroll.ensure_control_visible(train)
-		await settle()
 		await click(train)
 		check(game._emp_panel.is_training_open(), "action Former accessible depuis la fiche étroite")
 	else:

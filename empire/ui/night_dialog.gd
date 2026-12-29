@@ -1,0 +1,148 @@
+class_name NightDialog
+extends Control
+## Petite fenêtre centrée « nuit et or » (maquette EW-069) : titre, corps qui défile, actions en bas. Elle se pose devant l'écran qui
+## l'ouvre et prend la hauteur de son contenu. Croix et appui à côté émettent `dismissed` ; Échap et Retour passent par l'appelant.
+
+signal dismissed()
+
+const OPEN_SECONDS := 0.2
+
+var k := 1.0
+var body := VBoxContainer.new()
+var foot := HBoxContainer.new()
+var close_button: Button
+var fill: Callable                # refait le corps et les actions : appelée à l'ouverture, puis quand la taille des textes change
+
+var _title := ""
+var _sub := ""
+var _wide := 480.0                # largeur de la maquette
+var _shade := ModalBackdrop.new()
+var _panel := PanelContainer.new()
+var _stack := VBoxContainer.new()
+var _head := HBoxContainer.new()
+var _scroll := ScrollContainer.new()
+var _pad := MarginContainer.new()  # le texte s'écarte de la barre de défilement quand elle est là
+var _fitted := []
+var _slide := 0.0:
+	set(value):
+		_slide = value
+		_place()
+
+
+func _init(title: String, subtitle := "", wide := 480.0, content := Callable()) -> void:
+	_title = title
+	_sub = subtitle
+	_wide = wide
+	fill = content
+	mouse_filter = MOUSE_FILTER_IGNORE
+	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	_shade.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	_shade.color = Color(0.024, 0.047, 0.078, 0.62)
+	_shade.panel = _panel
+	_shade.dismissed.connect(dismissed.emit)
+	add_child(_shade)
+	_panel.name = "Popup"
+	_panel.mouse_filter = MOUSE_FILTER_STOP
+	add_child(_panel)
+	_panel.add_child(_stack)
+	_stack.add_child(_head)
+	_stack.add_child(_scroll)
+	_stack.add_child(foot)
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll.size_flags_vertical = SIZE_EXPAND_FILL
+	_scroll.follow_focus = true
+	UiTheme.touch_scroll(_scroll)
+	_scroll.add_child(_pad)
+	_pad.size_flags_horizontal = SIZE_EXPAND_FILL
+	_pad.add_child(body)
+	body.size_flags_horizontal = SIZE_EXPAND_FILL
+	foot.name = "Actions"
+	foot.alignment = BoxContainer.ALIGNMENT_END
+
+
+func _ready() -> void:
+	_fit()
+	_place()
+	close_button.grab_focus(true)
+	if UiNight.still():
+		return
+	_panel.modulate.a = 0.0
+	_slide = 1.0
+	var rise := create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	rise.tween_property(_panel, "modulate:a", 1.0, OPEN_SECONDS)
+	rise.tween_property(self, "_slide", 0.0, OPEN_SECONDS)
+
+
+## Refait le contenu, sans toucher au défilement.
+func rebuild() -> void:
+	NightWindow.clear_box(body)
+	NightWindow.clear_box(foot)
+	if fill.is_valid():
+		fill.call(self)
+	foot.visible = foot.get_child_count() > 0
+	_place.call_deferred()
+
+
+## Bouton du bas : le doré est l'action, à droite des autres.
+func add_action(text: String, role: String, action: Callable) -> Button:
+	var made := UiNight.button(text, role, k, action)
+	made.size_flags_horizontal = SIZE_EXPAND_FILL
+	made.clip_text = true
+	foot.add_child(made)
+	return made
+
+
+func _fit() -> void:
+	k = UiNight.unit()
+	var small := UiNight.phone()
+	if _fitted == [k, small]:
+		return
+	_fitted = [k, small]
+	_panel.add_theme_stylebox_override("panel", UiNight.frame(k, true, (18.0 if small else 26.0) * k, (13.0 if small else 22.0) * k, (15.0 if small else 24.0) * k))
+	_stack.add_theme_constant_override("separation", roundi((8.0 if small else 14.0) * k))
+	body.add_theme_constant_override("separation", roundi((6.0 if small else 10.0) * k))
+	foot.add_theme_constant_override("separation", roundi(10.0 * k))
+	NightKit.dress_scroll(_scroll, k)
+	NightWindow.clear_box(_head)
+	var words := NightKit.column()
+	words.alignment = BoxContainer.ALIGNMENT_CENTER
+	var name_label := NightKit.line(_title, (19.0 if small else 24.0) * k, UiNight.TEXT, UiNight.PLAYFAIR)
+	name_label.name = "Title"
+	words.add_child(name_label)
+	if not _sub.is_empty():
+		words.add_child(NightKit.line(_sub, (12.0 if small else 14.0) * k, UiNight.SOFT))
+	_head.add_child(words)
+	close_button = UiNight.close_button(k, true, dismissed.emit)
+	close_button.size_flags_vertical = SIZE_SHRINK_BEGIN
+	close_button.set_meta("tut", "modal_close")
+	_head.add_child(close_button)
+	rebuild()
+
+
+func _process(_delta: float) -> void:
+	_fit()
+	_place()
+
+
+func _place() -> void:
+	if not is_inside_tree() or size.x < 2.0 or _fitted.is_empty():
+		return
+	var small := UiNight.phone()
+	var room := UiTheme.available_rect(size).grow(-(8.0 if small else 24.0) * k)
+	var wide := minf(_wide * k * (0.92 if small else 1.0), room.size.x)
+	var frame := _panel.get_theme_stylebox("panel")
+	_panel.size.x = wide
+	var around := _stack.get_combined_minimum_size().y - _scroll.get_combined_minimum_size().y + frame.get_minimum_size().y
+	var tall := minf(ceilf(around + body.get_combined_minimum_size().y) + 1.0, room.size.y)
+	var at := room.get_center() - Vector2(wide, tall) * 0.5 + Vector2(0, _slide * 12.0 * k)
+	var wanted := Rect2(at.round(), Vector2(wide, tall).round())
+	var aside := roundi(12.0 * k) if _scroll.get_v_scroll_bar().visible else 0
+	if _pad.get_theme_constant("margin_right") != aside:
+		_pad.add_theme_constant_override("margin_right", aside)
+	if _panel.get_rect() != wanted:
+		_panel.position = wanted.position
+		_panel.size = wanted.size
+
+
+func title_text() -> String:
+	return _title

@@ -725,7 +725,7 @@ func _push() -> void:
 ## Retour d'un cran : liste de l'équipe, vue précédente de l'exploitation, puis fiche, puis bourg. Faux depuis le bourg,
 ## ou quand un rayon ouvert depuis une autre parcelle doit y ramener.
 func go_back() -> bool:
-	if _desk is LinesView and _desk.back():
+	if _desk is LinesView and _desk.back() or _desk is SaleDesk and _desk.close_price():
 		pass
 	elif not _hist.is_empty():
 		_back_context()
@@ -909,6 +909,11 @@ func _on_sale(kind: String, args: Array) -> void:
 		"market": market_pressed.emit("products")
 		_:
 			callv("emit_signal", [kind] + args)
+
+
+## Nouveau prix d'une annonce, dans la fiche de droite de « Stock et ventes ».
+func show_price(cfg: Dictionary) -> PriceForm:
+	return _desk.show_price(cfg) if _desk is SaleDesk else null
 
 
 func _on_flow_step(kind: String, data: Dictionary) -> void:

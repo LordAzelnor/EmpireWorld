@@ -158,13 +158,16 @@ func run() -> void:
 	game._refresh_all()
 	game._open_contracts()
 	await settle()
-	var dialog: InfoPanel = game._info_panel
+	# EW-069 : les contrats sont un onglet de la fenêtre Marché.
+	var market: MarketPanel = game._market_panel
+	var contracts := market.contracts
 	await snap("contrats")
-	bounds(dialog.shell)
-	check(is_instance_valid(button(dialog,"Proposer un contrat")), "Choisir un partenaire")
-	await hit(button(dialog,"Refuser"))
-	check(is_instance_valid(dialog.overlay), "Confirmation avant le refus")
-	await hit(button(dialog.overlay,"Annuler"))
+	bounds(market.window)
+	check(is_instance_valid(button(market,"Proposer un contrat")), "Choisir un partenaire")
+	await hit((market.window.left.find_child("Deal%d" % seller.id, true, false) as NightKit.Row).button)
+	await hit(button(market.window.foot,"Refuser"))
+	check(is_instance_valid(contracts._dialog), "Confirmation avant le refus")
+	await hit(button(contracts._dialog,"Annuler"))
 	check(a._deal(seller.id).status == "proposed","Annuler le refus conserve la proposition")
 	game._on_contract_action("ans:999999:1")
 	await settle()
@@ -172,18 +175,18 @@ func run() -> void:
 	game._on_contract_action("ans:%d:0" % seller.id)
 	game._on_contract_action("ans:%d:1" % buyer.id)
 	await settle()
-	await hit(button(dialog, "Actifs"))
-	check(dialog.tab == "active" and a._deal(buyer.id).status == "active" and a._deal(seller.id).is_empty(), "Acceptation, refus et onglet actifs")
-	await hit(button(dialog,"Résilier le contrat"))
-	check(is_instance_valid(button(dialog.overlay,"Résilier")), "Confirmation de résiliation")
-	await hit(button(dialog.overlay,"Annuler"))
+	await hit(market.window.left.find_child("active", true, false))
+	check(contracts.tab == "active" and a._deal(buyer.id).status == "active" and a._deal(seller.id).is_empty(), "Acceptation, refus et onglet actifs")
+	await hit(button(market.window.foot,"Résilier le contrat"))
+	check(is_instance_valid(button(contracts._dialog,"Résilier")), "Confirmation de résiliation")
+	await hit(button(contracts._dialog,"Garder"))
 	game._on_contract_action("cancel:%d" % buyer.id)
 	await settle()
-	check(is_instance_valid(button(dialog,"Historique")), "Historique")
-	game._back_info()
+	check(market.window.left.find_child("ended", true, false) != null, "Historique")
+	game._go_back()
 	game._on_mission_action("daily")
 	await settle()
-	dialog = game._info_panel
+	var dialog: InfoPanel = game._info_panel
 	bounds(dialog.shell)
 	await snap("recompenses")
 	check(dialog._model.days.size() == a._rs.daily_days() and dialog._model.days[0].state == 0 and dialog._model.days[2].state == 1 and dialog._model.days[3].state == 2, "Cycle et états")
@@ -256,7 +259,7 @@ func run() -> void:
 		for desktop_size: Vector2i in [Vector2i(1420, 800), Vector2i(960, 540)]:
 			get_tree().root.size = desktop_size
 			await settle()
-			bounds(game._info_panel.shell)
+			bounds(game._market_panel.window)
 	finish()
 
 
@@ -274,14 +277,21 @@ func commerce_route() -> void:
 				break
 	check(shop > 0, "Parcelle de commerce")
 	command("BuildBuilding", {"parcel_id":shop, "building_id":"supermarket"})
-	game._open_sale_overlay("bread")
-	var overlay: SaleOverlay = game._sale_overlay
-	check(not overlay._desk.sheet.validate().ok, "Stock nul")
+	# EW-069 : la vente d'un produit se fait dans l'onglet Vendre du marché (même fiche que Stocks et Production).
+	StockRules.give(a._rs, a.state, "bread", 300)
+	game._open_market("sell")
+	await settle()
+	var overlay: MarketPanel = game._market_panel
+	await hit((overlay.window.left.find_child("Item_bread", true, false) as NightKit.Row).button)
+	StockRules.take(a.state, "bread", 300)
+	overlay.desk.sheet.refresh(game._product_sale_info(a._rs, a.state, "bread"))
+	check(not overlay.desk.sheet.validate().ok, "Stock nul")
 	StockRules.give(a._rs, a.state, "bread", 300)
 	game._refresh_panels(a.state)
 	await settle()
+	await hit((overlay.window.left.find_child("Item_bread", true, false) as NightKit.Row).button)
 	await hit(button(overlay, "En rayon"))
-	var sh := overlay._desk.sheet
+	var sh := overlay.desk.sheet
 	await hit(button(sh, "Max"))
 	await hit(button(sh, "Au cours"))
 	check(int(sh._draft.qty) == 300 and ProductSheet.parse_cents(sh._draft.unit) == int(sh._info.ref_cents), "Raccourcis stock et cours")
@@ -295,11 +305,11 @@ func commerce_route() -> void:
 	a.advance(1)
 	game._refresh_panels(a.state)
 	await settle()
-	var sales: Array = overlay._desk.sheet._info.sales
+	var sales: Array = overlay.desk.sheet._info.sales
 	check(not sales.is_empty() and sales[0].sold > 0 and sales[0].left > 0, "Suivi de la vente partielle")
 	await hit(overlay.window.left.find_child("Item_s_*", true, false).button)
 	check(button(overlay, "Voir le rayon") != null and button(overlay, "Retirer du rayon") != null, "Actions du rayon")
-	overlay.close_overlay()
+	game._close_market()
 	await settle()
 
 
@@ -332,9 +342,9 @@ func delayed_responses(parcel: ParcelView) -> void:
 	game._on_contract_action("ans:177:1")
 	game._on_contract_action("ans:177:0")
 	check(stub.count == 3, "Une seule réponse au même contrat")
-	game._back_info()
+	game._go_back()
 	stub.reply.call(CommandResult.rejected("unknown_deal"))
-	check(game._info_panel == null, "Une réponse tardive respecte la fermeture")
+	check(game._info_panel == null and not is_instance_valid(game._market_panel), "Une réponse tardive respecte la fermeture")
 	auth.current = a
 	await settle()
 

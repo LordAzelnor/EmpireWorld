@@ -94,8 +94,8 @@ func views() -> void:
 	await press(game._hud._nav_buttons.market)
 	check(is_instance_valid(game._market_panel), "ouverture du Marché")
 	if is_instance_valid(game._market_panel):
-		check_faces(game._market_panel._tab_products)
-		check_faces(game._market_panel._tab_employees)
+		for pill: Button in game._market_panel.window.left.find_child("Tabs", true, false).get_children():
+			check_faces(pill)
 	await snap("02-marche")
 	game._go_back()
 	await settle()

@@ -120,35 +120,30 @@ func run() -> void:
 	var before := JSON.stringify(game._state().society.get("deals",[]))
 	var cash: int = game._state().cash()
 	await press(_button(view,"Contrat"))
-	var contracts: Control = game._info_panel
-	check(contracts.title_text() == "Contrats" and int(contracts.target.id) == int(peer.id),"partenaire stable transmis")
-	if contracts.title_text() != "Contrats":
+	# EW-069 : les contrats sont un onglet de la fenêtre Marché ; la proposition s'écrit dans la fiche de droite.
+	if not is_instance_valid(game._market_panel) or game._market_panel.mode != "contracts":
+		check(false, "ouverture des contrats")
 		quit(1)
 		return
-	check(contracts.overlay == null and game._market_panel == null,"une seule fenêtre, formulaire fermé")
+	var contracts: MarketContracts = game._market_panel.contracts
+	var shell: NightWindow = game._market_panel.window
+	check(int(contracts.target.id) == int(peer.id),"partenaire stable transmis")
+	check(not contracts.proposing and game._info_panel == null,"une seule fenêtre, formulaire fermé")
 	check(JSON.stringify(game._state().society.get("deals",[])) == before and game._state().cash() == cash,"navigation sans mutation")
 	await snap("02_Contrats_profil")
-	await press(_button(contracts,"Proposer à %s" % peer.name))
-	check(is_instance_valid(contracts.overlay),"formulaire explicite")
+	await press(_button(shell,"Proposer à %s" % peer.name))
+	check(contracts.proposing and is_instance_valid(contracts._submit),"formulaire explicite")
 	await snap("03_Proposition")
-	await press(_button(contracts.overlay,"Annuler"))
-	check(contracts.overlay == null and game._state().cash() == cash,"annulation sans mutation")
-	var clear_target: Button
-	for item: Button in contracts.shell.body.find_children("*","Button",true,false):
-		if item.text == "×":
-			clear_target = item
-	await press(clear_target)
+	await press(_button(shell.foot,"Annuler"))
+	check(not contracts.proposing and game._state().cash() == cash,"annulation sans mutation")
+	await press(shell.left.find_child("ClearTarget",true,false))
 	check(contracts.target.is_empty(),"sélecteur de partenaire effaçable")
 	await snap("04_Contrats")
 	for spec: Array in [["Actifs","active","05_Actifs"],["Historique","ended","06_Historique"]]:
-		var filter: Button
-		for candidate: Button in contracts.shell.body.find_children("*","Button",true,false):
-			if candidate.text.begins_with(spec[0]):
-				filter = candidate
-		await press(filter)
+		await press(shell.left.find_child(spec[1],true,false))
 		check(contracts.tab == spec[1],"filtre " + str(spec[0]))
 		await snap(spec[2])
-	await press(_button(contracts,"Proposer un contrat"))
+	await press(_button(shell,"Proposer un contrat"))
 	view = game._info_panel.ranking
 	check(view != null, "choix de partenaire dans Social")
 	for id: String in ["sales_total","wealth"]:
@@ -161,19 +156,19 @@ func run() -> void:
 	if args.has("--verify-proposal"):
 		await press(view.players[peer.id])
 		await press(_button(view,"Contrat"))
-		contracts = game._info_panel
-		await press(_button(contracts,"Proposer à %s" % peer.name))
-		await press(_button(contracts.overlay,"Envoyer la proposition"))
+		contracts = game._market_panel.contracts
+		await press(_button(game._market_panel.window,"Proposer à %s" % peer.name))
+		await press(contracts._submit)
 		var deadline := Time.get_ticks_msec()+8000
-		while Time.get_ticks_msec() < deadline and contracts.overlay != null:
+		while Time.get_ticks_msec() < deadline and contracts.proposing:
 			await process_frame
-		check(contracts.overlay == null and game._deal_error.is_empty(),"envoi depuis le formulaire")
+		check(not contracts.proposing and game._deal_error.is_empty(),"envoi depuis le formulaire")
 		var sent := false
 		for d: Dictionary in game._state().society.deals:
 			if int(d.get("peer_id",0)) == int(peer.id) and d.proposer == "player" and d.status == "proposed":
 				sent = true
 		check(sent and game._state().cash() == cash,"envoi explicite en attente sans débit")
-		game._back_info()
+		game._go_back()
 		await settle()
 		view = game._info_panel.ranking
 	if args.has("--verify-owner"):

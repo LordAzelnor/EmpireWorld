@@ -96,7 +96,7 @@ static func between_bars(tree: SceneTree) -> bool:
 
 # --- Contenu -------------------------------------------------------------------------------------------
 
-## `tabs` : [[id, texte], …].
+## `tabs` : [[id, texte, repère du tutoriel facultatif], …].
 func setup(title: String, subtitle := "", tabs: Array = [], active := "") -> void:
 	_head = [title, subtitle, tabs, active, _head[4]]
 	_fit()
@@ -105,7 +105,14 @@ func setup(title: String, subtitle := "", tabs: Array = [], active := "") -> voi
 
 ## Solde près de la croix, sur téléphone, là où l'on dépense ; sur PC la barre du haut le montre déjà.
 func set_wallet(cash: String) -> void:
+	if cash == _head[4]:
+		return
+	var purse := _header.find_child("Purse", true, false) if is_instance_valid(_header) else null
 	_head[4] = cash
+	if purse != null and not cash.is_empty():   # même en-tête : seul le montant change
+		purse.get_node("Text").text = cash
+		_head_key[4] = cash
+		return
 	_show_header()
 
 
@@ -162,6 +169,9 @@ func _show_header() -> void:
 	_stack.move_child(_header, 0)
 	close_button = _header.find_child("Close", true, false)
 	close_button.set_meta("tut", "modal_close")
+	for i in (_head[2] as Array).size():
+		if _head[2][i].size() > 2:
+			_header.get_node("Tabs").get_child(i).set_meta("tut", _head[2][i][2])
 	if small and not str(_head[4]).is_empty():
 		var tools := _header.get_node("Tools") as HBoxContainer
 		var purse := NightKit.coin_label(str(_head[4]), 15.0 * k, UiNight.TEXT, k)

@@ -42,9 +42,9 @@ var _selected_parcel: int = -1
 var _bought_parcel := -1   # achat fait depuis la carte : sa fiche annonce la réussite
 var _founding: FoundingDialog = null
 const ParcelVisuals := preload("res://empire/ui/parcel_visuals.gd")
-const StockPanel := preload("res://empire/ui/stock_panel.gd")
 var _stocks: StockPanel
 var _panel: CompaniesPanel = null
+var _window_layer: CanvasLayer = null
 var _market_panel: MarketPanel = null
 var _parcel_view: ParcelView = null
 var _parcel_view_id: int = -1
@@ -52,9 +52,6 @@ var _activity_slot := 0
 var _return_to_properties: Dictionary = {}
 var _parcel_nav_mode: int = -1
 var _parcel_nav_section: String = ""
-var _price_dialog: Control = null
-var _sale_overlay: SaleOverlay = null
-var _sell_from_eid: int = -1   # entrepôt d'origine d'une vente lancée depuis la fiche d'une entreprise (-1 : au plus simple)
 var _return_stack: Array = []
 var _search: SearchBar = null
 var _activity_popup: ActivityPopup = null    # petite fenêtre « Productions » ou « Ventes »
@@ -208,8 +205,8 @@ func _enter_online(url: String, known: Dictionary = {}) -> void:
 func _show_login(remote: RemoteAuthority, prefill: String = "", notice: String = "") -> void:
 	_close_panel()
 	_return_to_properties = {}
-	if _info_panel is PropertyPanel:
-		_close_info()
+	if _popup() != null:
+		_popup().close()
 	var login_layer := CanvasLayer.new()
 	login_layer.layer = 100
 	add_child(login_layer)
@@ -348,8 +345,8 @@ func _go_back() -> bool:
 	if is_instance_valid(detail):
 		detail.dismissed.emit()
 		return true
-	if is_instance_valid(_activity_popup):
-		_activity_popup.close()
+	if _popup() != null:
+		_popup().close()
 		return true
 	if is_instance_valid(_notif_panel) and not _notif_panel.is_queued_for_deletion():
 		_notif_panel.close_dialog()
@@ -381,29 +378,18 @@ func _go_back() -> bool:
 		return true
 	if _search != null and is_instance_valid(_search) and _search.close_top():
 		return true
-	if _sale_overlay != null and is_instance_valid(_sale_overlay):
-		_sale_overlay.close_overlay()
-		return true
-	if _price_dialog != null and is_instance_valid(_price_dialog):
-		_price_dialog.queue_free()
-		_price_dialog = null
-		return true
 	if _info_panel != null and is_instance_valid(_info_panel):
 		_back_info()
 		return true
 	if _market_panel != null and is_instance_valid(_market_panel):
-		if not _market_panel.close_dialog():
-			_close_market()
+		if not _market_panel.back():
+			_leave_market()
 		return true
-	if is_instance_valid(_emp_panel):
-		if is_instance_valid(_emp_panel._picker):
-			_emp_panel.hide_picker()
-			return true
-		if _emp_panel.is_training_open():
-			_emp_panel.hide_training(true)
-			return true
+	if is_instance_valid(_emp_panel) and _emp_panel.active and _emp_panel.back():
+		return true
 	if is_instance_valid(_stocks):
-		_close_stocks()
+		if not _stocks.back():
+			_close_stocks()
 		return true
 	if _panel != null and is_instance_valid(_panel):
 		_close_panel()
@@ -652,7 +638,7 @@ func _shade_veil(progress: float, to_black: bool) -> void:
 func _map_only_view(include_terrain := false, beside_sheet := false) -> bool:
 	if is_instance_valid(_parcel_view) and (not include_terrain or _parcel_view.screen_visible() or (UiTheme.compact_mode() and _parcel_view.is_open())):
 		return false
-	for node: Variant in [_reward_view, _stocks, _panel, _info_panel, _market_panel, _emp_panel, _sale_overlay, _price_dialog, _notif_panel]:
+	for node: Variant in [_reward_view, _stocks, _panel, _info_panel, _market_panel, _emp_panel, _notif_panel]:
 		if is_instance_valid(node):   # variante : une fenêtre déjà libérée ne doit pas être typée en Node
 			return false
 	if _relogin_open or _verification_open or is_instance_valid(_founding) and _founding.visible or is_instance_valid(_picker) and _picker.visible:
@@ -753,7 +739,7 @@ func _start() -> void:
 	add_child(_map)
 	_globe = GlobeView.new()
 	_globe.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_globe.keys_allowed = func() -> bool: return _map_only_view() and not is_instance_valid(_activity_popup)
+	_globe.keys_allowed = func() -> bool: return _map_only_view() and _popup() == null
 	_globe.continent_chosen.connect(_open_continent)
 	add_child(_globe)
 	_hud = Hud.new()
@@ -826,8 +812,8 @@ func _start() -> void:
 	_map.parcel_selected.connect(_on_parcel_selected)
 	_map.empty_tapped.connect(_hud.hide_card)
 	_map.describe = _plot_tip
-	_map.keys_allowed = func() -> bool: return _map_only_view(false, true) and not is_instance_valid(_activity_popup)
-	_hud.energy_pressed.connect(_open_properties.bind({}, true))
+	_map.keys_allowed = func() -> bool: return _map_only_view(false, true) and _popup() == null
+	_hud.energy_pressed.connect(_open_energy)
 	_hud.properties_pressed.connect(_open_properties)
 	_hud.activity_pressed.connect(_open_activity)
 	var second := Timer.new()   # temps restants de la barre du bas et de sa petite fenêtre
@@ -1050,8 +1036,6 @@ func _refresh_idle(st: GameState) -> void:
 				snapshot[int(b.id)] = {"type": "idle", "id": int(b.id), "parcel": pid, "sales": sales,
 					"name": def.name, "place": str(_parcels_by_id[pid].name).get_slice(" · ", 0), "lines": inactive}
 	_notifications.sync_idle(snapshot)
-	if _info_panel is PropertyPanel and not _info_panel.energy_only:
-		_info_panel.show_pending(_notifications.pending_plots())
 
 
 func _sync_invites(relations: Array) -> void:
@@ -1257,8 +1241,6 @@ func _refresh_wallet(tokens: int, state: GameState = null) -> void:
 	_hud.set_empire_tokens(tokens)
 	if is_instance_valid(_panel) and _panel.finance:
 		_panel.update_wallet((state if state != null else _state()).cash(), tokens)
-	if is_instance_valid(_market_panel):
-		_market_panel.update_wallet((state if state != null else _state()).cash(), tokens)
 	if _info_panel is SettingsPanel:
 		(_info_panel as SettingsPanel).set_wallet(Money.amount((state if state != null else _state()).cash()), Money.grouped(tokens))
 	if _info_panel is PersonalProfile:
@@ -1793,67 +1775,69 @@ func _plot_tip(parcel: Dictionary) -> String:
 # --- HUD -> commandes -------------------------------------------------------------------
 
 ## Fiche de détail de l'énergie commune : solde, plafond, régénération par heure et contribution de chaque entreprise.
-func _energy_detail(st: GameState) -> String:
+## Réserve d'énergie de la société, en millièmes.
+func _energy_info(st: GameState) -> Dictionary:
 	var rs: Ruleset = DataRegistry.ruleset
-	var lines: PackedStringArray = PackedStringArray()
-	lines.append("Solde : %d / %d" % [EnergyRules.now_milli(rs, st) / 1000, EnergyRules.total_cap_milli(rs, st) / 1000])
-	var regen: float = float(EnergyRules.total_regen_milli(rs, st)) / 1000.0
-	lines.append("Régénération : +%s par heure de jeu" % ("%.1f" % regen).replace(".", ","))
-	lines.append("Une seule réserve alimente toutes tes entreprises.")
-	return "\n".join(lines)
+	return {"now": EnergyRules.now_milli(rs, st), "cap": EnergyRules.total_cap_milli(rs, st), "regen": EnergyRules.total_regen_milli(rs, st)}
 
 
-func _open_properties(saved: Dictionary = {}, energy: bool = false) -> void:
-	_close_info()
-	var panel := PropertyPanel.new(energy)
-	panel.set_meta("restore_search", _search_layer.visible)
-	_search_layer.hide()
-	_info_panel = panel
-	add_child(panel)
-	panel.closed.connect(_close_info)
-	if energy:
-		_tut_flag("energy")
-	panel.first_requested.connect(func() -> void:
+## Compteur de parcelles de la barre du haut : la fenêtre Parcelles, à la place où elle était si `saved` le dit.
+func _open_properties(saved: Dictionary = {}) -> void:
+	_close_all_screens(true)
+	_show_panel("companies")
+	if not saved.is_empty():
+		_panel.parcels.restore(saved)
+
+
+func _open_energy() -> void:
+	add_child(EnergyPopup.new(_energy_info(_state()), _hud.find_child("EnergyPill", true, false), _hud))
+	_tut_flag("energy")
+
+
+## Petite fenêtre ouverte, ou null : une seule à la fois.
+func _popup() -> NightPopup:
+	return get_tree().get_first_node_in_group(NightPopup.GROUP) as NightPopup
+
+
+## Gestes de l'onglet Parcelles. En quittant une parcelle ouverte d'ici, on retrouve la liste à la même place.
+func _on_parcel_asked(kind: String, args: Array) -> void:
+	if kind == "first":
 		_close_all_screens()
 		_map.go_home()
 		_hud.parcel_filter().only_buyable()
 		if not _state().has_society():
-			_show_founding())
-	panel.attention_chosen.connect(func(target: Dictionary) -> void:
-		var restore := panel.context()
-		_on_notification_activated({"target":target})
-		if is_instance_valid(_parcel_view):
-			_return_to_properties = restore)
-	panel.parcel_chosen.connect(func(pid: int) -> void:
-		var st := _state()
-		if not st.owners.has(pid):
-			_refresh_properties(st)
+			_show_founding()
+		return
+	var pid := int(args[0])
+	var st := _state()
+	if not st.owners.has(pid):
+		_refresh_management(st)
+		return
+	if kind == "auction" or st.for_sale(pid):
+		_on_action_pressed("auction", pid)
+		return
+	var restore: Dictionary = _panel.parcels.context()
+	match kind:
+		"parcel":
+			_fade(func() -> void:
+				_close_all_screens()
+				_open_parcel_view(pid)
+				_return_to_properties = restore)
 			return
-		if st.for_sale(pid):
-			_on_action_pressed("auction",pid)
-			return
-		var restore := panel.context()
-		_fade(func() -> void:
+		"line":
+			var b := st.building_on(pid, int(args[1]))
+			if b.is_empty():
+				return
+			_open_line(b, int(args[2]), DataRegistry.ruleset.is_sales(DataRegistry.ruleset.building(str(b.type))))
+		"slot":
+			_close_all_screens()
+			_open_parcel_view(pid, int(args[1]))
+			_parcel_view.set_section("upgrade" if int(args[1]) >= st.available_sites(pid) else "building_card")
+		"warehouse":
 			_close_all_screens()
 			_open_parcel_view(pid)
-			_return_to_properties = restore))
-	_refresh_properties(_state())
-	panel.restore(saved)
-
-
-func _refresh_properties(st: GameState) -> void:
-	if not _info_panel is PropertyPanel:
-		return
-	var panel := _info_panel as PropertyPanel
-	if panel.energy_only:
-		panel.set_energy(_energy_detail(st))
-		return
-	panel.show_pending(_notifications.pending_plots())
-	var works := _parcel_works(st)
-	if panel.owners != st.owners or works.size() != panel.works.size() or not works.has_all(panel.works.keys()):
-		panel.set_properties(_owned_parcels_list(st, DataRegistry.ruleset, _parcel_view_id), st.owners, works)
-	else:
-		panel.update_works(works)
+			_parcel_view.open_service_pad(int(args[1]))
+	_return_to_properties = restore
 
 
 ## Un chantier est soit une amélioration d'activité, soit le chantier localisé d'un siège.
@@ -1903,14 +1887,8 @@ func _search_provider(query: String) -> Dictionary:
 
 ## Ferme les écrans ouverts (fiches, marché, employés, entreprises, vente) avant une destination de recherche.
 func _close_all_screens(keep_parcel_view: bool = false) -> void:
-	if is_instance_valid(_activity_popup):
-		_activity_popup.close()
-	if _sale_overlay != null and is_instance_valid(_sale_overlay):
-		_sale_overlay.queue_free()
-		_sale_overlay = null
-	if _price_dialog != null and is_instance_valid(_price_dialog):
-		_price_dialog.queue_free()
-		_price_dialog = null
+	if _popup() != null:
+		_popup().close()
 	_close_info()
 	_close_market()
 	_close_employees()
@@ -2023,8 +2001,6 @@ func _on_nav_pressed(id: String) -> void:
 
 
 func _back_info() -> void:
-	if _info_panel is MarketContracts and _info_panel.close_top():
-		return
 	if _info_panel.ranking != null and _info_panel.ranking.leave_land():
 		return
 	if _info_panel.ranking != null and _ranking_player >= 0:
@@ -2040,7 +2016,7 @@ func _back_info() -> void:
 
 func _close_info() -> void:
 	if _info_panel != null and is_instance_valid(_info_panel):
-		if _info_panel is MarketContracts or _info_panel.ranking != null or _info_panel.has_meta("rank_return"):
+		if _info_panel.ranking != null or _info_panel.has_meta("rank_return"):
 			_hud.highlight_nav()
 			if not is_instance_valid(_market_panel) and not is_instance_valid(_panel):
 				_search_layer.show()
@@ -2319,9 +2295,9 @@ func _buy_shop_offer(quote: Dictionary) -> void:
 			_hud.toast(message))
 
 
-## Où ouvrir un devis : au-dessus de la fenêtre d'un bâtiment (couche 38) quand elle est affichée.
+## Où ouvrir un devis : au-dessus des grandes fenêtres (couche 38) quand l'une d'elles est affichée.
 func _info_host() -> Node:
-	if not is_instance_valid(_parcel_view) or not _parcel_view.screen_visible():
+	if not get_tree().get_nodes_in_group(NightWindow.GROUP).any(func(window: Control) -> bool: return window.is_visible_in_tree()):
 		return self
 	if not is_instance_valid(_boost_layer):
 		_boost_layer = CanvasLayer.new()
@@ -2797,32 +2773,24 @@ func _contract_panel(title: String) -> void:
 	_info_panel.closed.connect(_back_info)
 
 
-const MarketContracts := preload("res://empire/ui/market_contracts.gd")
-
+## Ouvre l'onglet Contrats du marché, avec une proposition prête si `target` (un joueur du classement) est donné.
 func _open_contracts(target: Dictionary = {}) -> void:
-	var st := _state()
-	if not st.has_society():
+	if not _state().has_society():
 		return
-	if not _info_panel is MarketContracts:
-		var back := {}
-		if is_instance_valid(_info_panel) and _info_panel.ranking != null:
-			back = _info_panel.ranking.context()
-		_close_market()
+	var back := {}
+	if is_instance_valid(_info_panel) and _info_panel.ranking != null:
+		back = _info_panel.ranking.context()
+	_deal_error = ""
+	if not is_instance_valid(_market_panel) or _market_panel.mode != "contracts":
 		_close_info()
-		var view := MarketContracts.new()
-		_info_panel = view
-		add_child(view)
-		if not back.is_empty():
-			view.set_meta("rank_return",back)
-		view.closed.connect(_back_info)
-		view.action_pressed.connect(_on_contract_action)
-		view.proposal_requested.connect(_submit_proposal)
-		_deal_error = ""
-		_hud.highlight_nav("market")
-		_search_layer.hide()
+		_open_market("contracts")
+	if not back.is_empty():
+		_market_panel.set_meta("rank_return", back)
 	if not target.is_empty():
-		_info_panel.target = target.duplicate()
-		_info_panel.target["company_name"] = target.get("company_name",target.name)
+		_market_panel.contracts.address(target)
+
+
+func _contracts_info(st: GameState) -> Dictionary:
 	var rs := DataRegistry.ruleset
 	var deals: Array = []
 	for original: Dictionary in st.society.get("deals",[]):
@@ -2832,53 +2800,54 @@ func _open_contracts(target: Dictionary = {}) -> void:
 		var ref := MarketRules.price_cents(rs,st,SEED,pid)
 		var delta := Money.div_round((int(d.unit_cents) - ref) * 100, maxi(ref,1))
 		var amount := int(d.qty) * int(d.unit_cents)
-		var stat: Array = [["Par livraison","%d unités" % d.qty],["Fréquence",{"once":"Ponctuelle","daily":"Tous les jours","weekly":"Chaque semaine"}.get(d.get("recurrence","daily"),"Tous les jours")],["Prix unitaire",Money.amount(int(d.unit_cents)) + " d."],["Marché","Au cours" if delta == 0 else "%+d %% du cours" % delta]]
+		var stat: Array = [["Par livraison","%d unités" % d.qty],["Fréquence",{"once":"Ponctuelle","daily":"Tous les jours","weekly":"Chaque semaine"}.get(d.get("recurrence","daily"),"Tous les jours")],["Prix unitaire",Money.amount(int(d.unit_cents)) + " ducats"],["Marché","Au cours" if delta == 0 else "%+d %% du cours" % delta]]
 		var badge := "Envoyée" if d.has("peer_id") and d.proposer == "player" else "Reçue"
 		var hint := "En attente de la décision du partenaire." if badge == "Envoyée" else "Première livraison dès l’acceptation."
 		if d.status == "proposed":
 			if seller:
 				stat.append_array([["Stock disponible",Money.grouped(st.stock(pid))],["Énergie requise","%d / %d" % [int(Authority.current.call("deal_energy_cost",d)),EnergyRules.now_milli(rs,st) / 1000]]])
 			else:
-				stat.append_array([["Places libres",Money.grouped(StockRules.room(rs,st,st.company_id(),pid))],["Solde disponible",Money.amount(st.cash())+" d."]])
+				stat.append_array([["Places libres",Money.grouped(StockRules.room(rs,st,st.company_id(),pid))],["Solde disponible",Money.amount(st.cash())+" ducats"]])
 		else:
-			stat.append_array([["Quantité livrée","%d unités" % d.delivered],["Bilan cumulé",("+" if int(d.balance) > 0 else "") + Money.amount(int(d.balance)) + " d."]])
+			stat.append_array([["Quantité livrée","%d unités" % d.delivered],["Bilan cumulé",("+" if int(d.balance) > 0 else "") + Money.amount(int(d.balance)) + " ducats"]])
 			if d.status == "active":
 				badge = "Actif"
-				hint = "Prochaine livraison · Dans " + GameTime.remaining(st, d, "next")
+				hint = "Prochaine livraison dans " + GameTime.remaining(st, d, "next")
 				if int(d.get("fails",0)) > 0:
-					hint += " · %d report(s)" % d.fails
+					hint += ", %d fois reportée" % d.fails
 			else:
 				badge = {"done":"Terminé","refused":"Refusé","resigned":"Résilié"}.get(str(d.get("end_reason","")),"Annulé")
 				hint = "Contrat " + badge.to_lower()
-		d.merge({"stats":stat,"amount":("+" if seller else "−") + Money.amount(amount) + " d.","seller":seller,"product_name":rs.product_name(pid),"badge":badge,"hint":hint})
+		d.merge({"stats":stat,"amount":("+" if seller else "−") + Money.amount(amount),"seller":seller,"product_name":rs.product_name(pid),"badge":badge,"hint":hint})
 		deals.append(d)
 	var products: Array = []
 	for p: Dictionary in rs.products:
 		products.append({"id":p.id,"name":p.name,"stock":st.stock(str(p.id)),"price":MarketRules.price_cents(rs,st,SEED,str(p.id))})
-	_info_panel.update_view({"deals":deals,"cash":st.cash(),"tokens":st.empire_tokens,"products":products,"pending":_deal_wait.duplicate(),"error":_deal_error})
+	return {"deals":deals,"products":products,"pending":_deal_wait.duplicate(),"error":_deal_error}
+
+
+func _refresh_contracts() -> void:
+	if is_instance_valid(_market_panel) and _market_panel.mode == "contracts":
+		_market_panel.refresh(_market_info(_state()))
 
 
 func _submit_proposal(payload: Dictionary) -> void:
 	if _deal_wait.has(-1):
 		return
 	_deal_wait[-1] = true
-	var origin: WeakRef = weakref(_info_panel)
+	var origin: WeakRef = weakref(_market_panel)
 	Authority.send(GameCommand.make("ProposeDeal",payload),func(res: CommandResult) -> void:
 		_deal_wait.erase(-1)
 		_deal_error = "" if res.accepted else _reason_text(res.reason_code)
 		_hud.toast(("Proposition envoyée" if payload.has("partner_id") else "Première livraison effectuée") if res.accepted else _deal_error)
-		if origin.get_ref() == _info_panel and _info_panel is MarketContracts:
-			_info_panel.proposal_completed(res.accepted,_deal_error)
-		if _info_panel is MarketContracts:
-			_open_contracts())
+		if origin.get_ref() == _market_panel and is_instance_valid(_market_panel):
+			_market_panel.contracts.proposal_completed(res.accepted, _deal_error)
+		_refresh_contracts())
 
 
 func _on_contract_action(id: String) -> void:
-	if id.begins_with("market:"):
-		_close_info()
-		_open_market(id.substr(7))
-		return
 	if id == "choose_partner":
+		_close_market()
 		_open_ranking(_ranking_metric)
 		return
 	var cmd: GameCommand = null
@@ -2891,20 +2860,18 @@ func _on_contract_action(id: String) -> void:
 		cmd = GameCommand.make("CancelDeal", {"id": int(id.substr(7))})
 		ok_text = "Contrat résilié"
 	if cmd == null:
-		_open_contracts()
 		return
 	var deal_id := int(id.split(":")[1])
 	if _deal_wait.has(deal_id):
 		return
 	_deal_wait[deal_id] = true
 	_deal_error = ""
-	_open_contracts()
+	_refresh_contracts()
 	Authority.send(cmd, func(res: CommandResult) -> void:
 		_deal_wait.erase(deal_id)
 		_deal_error = "" if res.accepted else (res.detail if not res.detail.is_empty() else _reason_text(res.reason_code))
 		_hud.toast(ok_text if res.accepted else _deal_error)
-		if _info_panel is MarketContracts:
-			_open_contracts())
+		_refresh_contracts())
 
 
 func _on_mission_action(id: String) -> void:
@@ -3343,49 +3310,35 @@ func _holders_text(st: GameState, pid: String) -> String:
 	return " · ".join(parts)
 
 
-## Lignes de stock de l'entrepôt d'une entreprise : [{id, name, qty, price_text, value_text}].
+## Toutes les parcelles du joueur : bâtiments, ce qui tourne, chantiers, énergie et entrepôt.
 func _companies_info(st: GameState) -> Dictionary:
 	var rs: Ruleset = DataRegistry.ruleset
-	var ents: Array = []
-	for e in st.enterprises:
-		var ed: Dictionary = e
-		var plots: Array = []
-		var families := {}
-		var units := {}
-		for building: Dictionary in st.buildings:
-			if int(building.enterprise_id) != int(ed.id):
+	var works := _parcel_works(st)
+	var units := {}
+	var rows := {}
+	var regen := {}
+	for building: Dictionary in st.buildings:
+		var pid := int(building.parcel_id)
+		var def := rs.building(str(building.type))
+		units.get_or_add(pid, {})[int(building.get("slot", 0))] = {"name": def.name, "type": building.type, "level": building.level, "works": int(building.upgrade_to) > 0}
+		rows.get_or_add(pid, []).append_array(ActivityFeed.lines(rs, st, building, _sale_rate))
+		regen[pid] = int(regen.get(pid, 0)) + EnergyRules.regen_milli(rs, st, building)
+	var plots := []
+	var families := {}
+	var company := PackedStringArray()
+	for ed: Dictionary in st.enterprises:
+		company.append(str(ed.name))
+		families[str(ed.family)] = true
+		for pid: int in st.parcels_of(int(ed.id)):
+			if not _parcels_by_id.has(pid):
 				continue
-			var pid := int(building.parcel_id)
-			var def := rs.building(str(building.type))
-			families[def.family] = true
-			if not units.has(pid):
-				units[pid] = {}
-			var status := str(_building_info(rs, st, building).status)
-			if rs.is_sales(def) and int(building.upgrade_to) == 0:
-				# Un rayon en vente n'a pas de file de production.
-				status = "Aucune vente"
-				for li in building.lines.size():
-					if not building.lines[li].get("sale", {}).is_empty():
-						status = "Vente en pause"
-						if _idle_reason(rs, st, building, li, true).is_empty():
-							status = "En vente"
-							break
-			units[pid][int(building.get("slot", 0))] = {"name": def.name, "type": building.type,
-				"level": building.level, "status": status,
-				"idle": _notifications.idle_detail(int(building.id))}
-		for parcel_id in st.parcels_of(int(ed.id)):
-			if not _parcels_by_id.has(parcel_id):
-				continue
-			var parcel: Dictionary = _parcels_by_id[parcel_id]
+			var parcel: Dictionary = _parcels_by_id[pid]
 			families[parcel.family] = true
-			var warehouse := st.service(parcel_id, "warehouse")
-			plots.append({"id": parcel_id, "name": parcel.name, "region": _world.regions[int(parcel.region)].name,
-				"level": st.plot_level(parcel_id), "open_sites": st.available_sites(parcel_id),
-				"units": units.get(parcel_id, {}), "warehouse_slot": int(warehouse.get("slot", -1)),
-				"warehouse_level": int(warehouse.get("level", 0))})
-		ents.append({"id": int(ed["id"]), "name": str(ed["name"]), "family_id": str(ed["family"]), "family_name": "Multi-activités" if families.size() > 1 else rs.family_name(str(families.keys()[0] if not families.is_empty() else ed.family)), "color": _family_color(str(ed["family"])),
-			"parcel_count": plots.size(), "plots": plots})
-	return {"cash_amount":Money.amount(st.cash()), "tokens":st.empire_tokens, "enterprises":ents}
+			var warehouse := st.service(pid, "warehouse")
+			plots.append({"id": pid, "enterprise": int(ed.id), "name": parcel.name, "region": _world.regions[int(parcel.region)].name, "continent": parcel.continent,
+				"family": rs.family_name(parcel.family), "level": st.plot_level(pid), "sale": st.for_sale(pid), "units": units.get(pid, {}), "rows": rows.get(pid, []),
+				"works": works.get(pid, []), "regen": int(regen.get(pid, 0)), "warehouse_slot": int(warehouse.get("slot", -1)), "warehouse_level": int(warehouse.get("level", 0))})
+	return {"plots": plots, "pending": _notifications.pending_plots(), "company": "Entreprise %s%s" % [", ".join(company), ", multi-activités" if families.size() > 1 else ", " + rs.family_name(str(families.keys()[0])).to_lower() if not families.is_empty() else ""]}
 
 
 func _stock_info(st: GameState) -> Dictionary:
@@ -3414,7 +3367,24 @@ func _stock_info(st: GameState) -> Dictionary:
 	return {"cash":st.cash(), "tokens":st.empire_tokens, "products":products, "plots":plots,
 		"value":value, "used":StockRules.used(st), "base":rs.warehouse_capacity(0),
 		"capacity":StockRules.capacity(rs, st), "step":rs.warehouse_capacity(1) - rs.warehouse_capacity(0),
-		"depots":depots}
+		"depots":depots, "opens":int(GameState.Land.rules.service_levels.warehouse), "sale":_stock_sale(rs, st)}
+
+
+## Comptoir de vente du stock commun : chaque produit en stock ou en vente, sa fiche et le suivi des ventes.
+func _stock_sale(rs: Ruleset, st: GameState) -> Dictionary:
+	var rows := []
+	var sheets := {}
+	var tracking := {"listings": [], "sales": []}
+	for item: Dictionary in rs.products:
+		var sheet := _product_sale_info(rs, st, str(item.id))
+		var reserved := int(sheet.reserved_market) + int(sheet.reserved_shelf)
+		if int(sheet.stock) <= 0 and reserved <= 0:
+			continue
+		sheets[sheet.id] = sheet
+		rows.append({"id": sheet.id, "name": sheet.name, "stock": sheet.stock, "reserved": reserved, "sellable_here": true})
+		tracking.listings.append_array(sheet.listings)
+		tracking.sales.append_array(sheet.sales)
+	return {"products": rows, "sheets": sheets, "tracking": tracking}
 
 
 func _open_inventory(_eid: int = -1, product: String = "") -> void:
@@ -3424,11 +3394,16 @@ func _open_inventory(_eid: int = -1, product: String = "") -> void:
 		return
 	if not is_instance_valid(_stocks):
 		_close_all_screens(true)
-		_search_layer.hide()
 		_stocks = StockPanel.new()
-		add_child(_stocks)
+		_window_host().add_child(_stocks)
 		_stocks.closed.connect(_close_stocks)
-		_stocks.sell_product.connect(_ask_price_product)
+		_wire_sale(_stocks)
+		_stocks.market_pressed.connect(func() -> void:
+			_close_all_screens(true)
+			_open_market())
+		_stocks.parcel_pressed.connect(func(pid: int) -> void: _fade(func() -> void:
+			_close_all_screens()
+			_open_parcel_view(pid)))
 	_stocks.refresh(_stock_info(st))
 	_stocks.focus_product(product)
 	_hud.highlight_nav("stocks")
@@ -3442,40 +3417,41 @@ func _close_stocks() -> void:
 	_stocks.queue_free()
 	_stocks = null
 	_hud.highlight_nav()
-	_search_layer.show()
+
+
+## Couche des grandes fenêtres : au-dessus de la recherche et du tchat, sous le guide et les petites fenêtres.
+func _window_host() -> CanvasLayer:
+	if not is_instance_valid(_window_layer):
+		_window_layer = CanvasLayer.new()
+		_window_layer.layer = 38
+		add_child(_window_layer)
+	return _window_layer
 
 
 func _open_panel(tab: String = "companies") -> void:
 	if tab == "stocks":
 		_open_inventory()
 		return
-	_close_stocks()
-	var st := _state()
-	if not st.has_society():
+	if not _state().has_society():
 		_show_founding()
 		return
+	_show_panel(tab)
+
+
+func _show_panel(tab: String) -> void:
+	_close_stocks()
 	var finance := tab in ["evolution", "transactions"]
 	if not is_instance_valid(_panel) or _panel.finance != finance:
 		_close_panel()
-		_search_layer.hide()
 		_panel = CompaniesPanel.new(finance)
-		add_child(_panel)
+		if finance:
+			_search_layer.hide()
+			add_child(_panel)
+		else:
+			_window_host().add_child(_panel)
+			_panel.parcel_asked.connect(_on_parcel_asked)
 		_panel.closed.connect(_close_panel)
 		_panel.tab_requested.connect(_open_panel)
-		_panel.attention_chosen.connect(func(target: Dictionary) -> void: _on_notification_activated({"target":target}))
-		_panel.locate_pressed.connect(func(pid: int) -> void:
-			var slot := _panel.location_slot
-			_close_panel()
-			_open_parcel_view(pid, slot)
-			if slot >= 0 and is_instance_valid(_parcel_view):
-				if slot >= _state().available_sites(pid):
-					_parcel_view.set_section("upgrade")
-				else:
-					_parcel_view.set_section("build" if _state().building_on(pid, slot).is_empty() else "building_card"))
-		_panel.warehouse_requested.connect(func(pid: int, slot: int) -> void:
-			_close_panel()
-			_open_parcel_view(pid)
-			_parcel_view.open_service_pad(slot))
 	if tab == "employees":
 		_notifications.mark_menu_read("employees")
 		if _emp_panel == null:
@@ -3485,7 +3461,7 @@ func _open_panel(tab: String = "companies") -> void:
 	var destination := "p:parcels" if is_instance_valid(_parcel_view) else "companies"
 	_hud.highlight_nav("finance" if finance else destination)
 	_panel.select_tab(tab)
-	_refresh_management(st)
+	_refresh_management(_state())
 
 func _close_panel() -> void:
 	if is_instance_valid(_panel):
@@ -3507,7 +3483,7 @@ func _refresh_management(st: GameState) -> void:
 		"transactions":
 			_panel.journal.refresh(st, Authority.current as RemoteAuthority)
 		"companies":
-			_panel.refresh(_companies_info(st).merged({"pending":_notifications.pending_plots()}))
+			_panel.refresh(_companies_info(st))
 		"employees":
 			_emp_panel.refresh(_employees_info(st))
 
@@ -3518,24 +3494,23 @@ func _refresh_panels(st: GameState) -> void:
 			_info_panel.update_view(_profile_info(st))
 		else:
 			_close_info()
-	_refresh_properties(st)
+	if _popup() is EnergyPopup:
+		(_popup() as EnergyPopup).refresh(_energy_info(st))
 	if is_instance_valid(_stocks):
 		_stocks.refresh(_stock_info(st))
 	_refresh_management(st)
 	_refresh_public_sheet()
-	if _info_panel is MarketContracts:
-		_open_contracts()
 	if _market_panel != null and is_instance_valid(_market_panel):
 		_market_panel.refresh(_market_info(st))
-	if _emp_panel != null and is_instance_valid(_emp_panel):
+	if is_instance_valid(_emp_panel) and _emp_panel.active:
 		if _emp_panel.is_training_open():
-			var tinfo: Dictionary = _training_info(st, int(_emp_panel._train_info.get("employee_id", -1)))
+			var tinfo: Dictionary = _training_info(st, _emp_panel.person)
 			if tinfo.is_empty():
-				_emp_panel.hide_training(true)
+				_emp_panel.hide_training()
 			else:
 				_emp_panel.show_training(tinfo)
-	if _sale_overlay != null and is_instance_valid(_sale_overlay):
-		_sale_overlay.refresh(_product_sale_info(DataRegistry.ruleset, st, _sale_overlay_pid()))
+		elif _emp_panel.is_picking():
+			_emp_panel.update_picker(_assign_choices(st, _emp_panel.person))
 	if _parcel_view != null and is_instance_valid(_parcel_view):
 		_parcel_view.refresh(_parcel_view_info(st, _parcel_view_id, _activity_slot))
 		_update_parcel_nav(st)
@@ -3647,11 +3622,16 @@ func _market_info(st: GameState) -> Dictionary:
 		var card := _employee_card(rs, st, e)
 		card.sale_status = _market_sale_status(st, e)
 		team.append(card)
-	return {"used": StockRules.used(st), "capacity": StockRules.capacity(rs, st), "cash": st.cash(), "tokens": st.empire_tokens, "offers_products": offers_p, "offers_employees": offers_e, "stock": stock, "team": team,
+	var extra := {}   # ce qui coûte cher n'est calculé que pour l'onglet ouvert
+	if _market_panel.mode == "contracts":
+		extra.contracts = _contracts_info(st)
+	elif _market_panel.mode == "sell" and _market_panel.tab == "products":
+		extra.sale = _stock_sale(rs, st)
+	return extra.merged({"used": StockRules.used(st), "capacity": StockRules.capacity(rs, st), "cash": st.cash(), "tokens": st.empire_tokens, "offers_products": offers_p, "offers_employees": offers_e, "stock": stock, "team": team,
 		"auction_data":{"state":st,"rs":rs,"parcels":_parcels_by_id,"regions":_world.regions,
 			"status":(Authority.current as RemoteAuthority).status if Authority.is_remote else "solo",
 			"clock":_auction_time},
-		"my_listings": mine, "filters": _family_filters(), "count_text": "%d/%d" % [st.employees.size(), rs.max_employees(st.level())]}
+		"my_listings": mine, "filters": _family_filters(), "count_text": "%d/%d" % [st.employees.size(), rs.max_employees(st.level())]})
 
 
 func _sale_status(st: GameState, pid: int, info: Dictionary) -> void:
@@ -3682,13 +3662,16 @@ func _open_market(mode: String = "buy") -> void:
 		return
 	_close_market()
 	_hud.highlight_nav("market")
-	_search_layer.hide()
 	_market_panel = MarketPanel.new()
-	add_child(_market_panel)
-	_market_panel.closed.connect(_close_market)
-	_market_panel.contracts_pressed.connect(_open_contracts)
+	_window_host().add_child(_market_panel)
+	_market_panel.closed.connect(_leave_market)
+	_market_panel.view_changed.connect(func() -> void: _market_panel.refresh(_market_info(_state())))
 	_market_panel.auction_requested.connect(_auction_request)
-	_market_panel.set_mode(mode)
+	_market_panel.map_pressed.connect(func(pid: int) -> void:
+		_close_all_screens()
+		_map.focus_parcel_by_id(pid))
+	_market_panel.contracts.action_pressed.connect(_on_contract_action)
+	_market_panel.contracts.proposal_requested.connect(_submit_proposal)
 	_market_panel.buy_pressed.connect(func(lid: int, qty: int) -> void:
 		var panel := _market_panel
 		var payload := {"listing_id": lid, "qty": qty, "expected_unit_cents": panel.confirmed_unit}
@@ -3696,21 +3679,30 @@ func _open_market(mode: String = "buy") -> void:
 			if is_instance_valid(panel):
 				panel.purchase_finished()
 			_hud.toast("Achat effectué !" if res.accepted else (res.detail if not res.detail.is_empty() else _reason_text(res.reason_code)))))
-	_market_panel.cancel_pressed.connect(func(lid: int) -> void: _send("CancelListing", {"listing_id": lid}, "Annonce retirée"))
-	_market_panel.relist_pressed.connect(_ask_relist)
-	_market_panel.sell_product_pressed.connect(_ask_price_product)
+	_wire_sale(_market_panel)
+	_market_panel.market_pressed.connect(func() -> void: _market_panel.set_mode("buy"))
 	_market_panel.sell_employee_pressed.connect(_ask_price_employee)
-	_market_panel.refresh(_market_info(st))
-	if _market_panel.mode == "buy" and _market_panel.tab == "products":
+	_market_panel.set_mode(mode)
+	if mode == "buy":
 		_tut_flag("market")
 
 
 func _close_market() -> void:
-	if _market_panel != null and is_instance_valid(_market_panel):
+	if is_instance_valid(_market_panel):
 		_hud.highlight_nav()
+		_market_panel.hide()
 		_market_panel.queue_free()
-		_search_layer.show()
 	_market_panel = null
+
+
+## Croix et Retour : arrivé du classement pour proposer un contrat, on y retourne.
+func _leave_market() -> void:
+	var back: Dictionary = _market_panel.get_meta("rank_return", {})
+	_close_market()
+	if not back.is_empty():
+		_open_ranking(back.metric)
+		if is_instance_valid(_info_panel) and _info_panel.ranking != null:
+			_info_panel.ranking.restore(back)
 
 
 ## Les offres PNJ sont renouvelées chaque jour de jeu (à minuit).
@@ -3720,49 +3712,50 @@ func _npc_left_text(st: GameState) -> String:
 
 func _ask_relist(listing_id: int) -> void:
 	var rs: Ruleset = DataRegistry.ruleset
-	var l: Dictionary = _state().listing(listing_id)
+	var st := _state()
+	var l: Dictionary = st.listing(listing_id)
 	if l.is_empty():
 		return
-	var is_emp: bool = str(l["kind"]) == "employee"
-	var ref: int = EmployeeRules.value_cents(rs, l["employee"]) if is_emp else int(_product_cours(rs, _state(), str(l["product"]))["price"])
-	_show_price_dialog({"title": "Nouveau prix", "confirm": "Modifier le prix", "current_cents": int(l.unit_cents), "product": l.product, "card": _employee_card(rs,_state(),l.employee) if is_emp else {}, "name": str(l.employee.name) if is_emp else rs.product_name(str(l.product)), "subtitle": "Remise en vente pour %s avec le prix choisi." % GameTime.duration(rs.listing_hours() * GameTime.HOUR_MS),
-		"ref_cents": ref, "qty_max": 0, "market_goods": not is_emp, "fixed_qty": int(l["qty"]), "ref_label": "Au cours" if not is_emp else "À la valeur estimée"}, func(unit: int, _q: int) -> void:
-			_send("RelistListing", {"listing_id": listing_id, "price_cents": unit}, "Annonce remise en vente !"))
-
-
-## Fenêtre de prix pour une matière première puis commande ListProduct.
-func _ask_price_product(product_id: String) -> void:
-	var rs: Ruleset = DataRegistry.ruleset
-	var st: GameState = _state()
-	var qty: int = st.stock(product_id)
-	if qty <= 0 or _sale_wait.has(product_id):
-		return
-	_show_price_dialog({"title": "Stock et vente", "product": product_id, "name": rs.product_name(product_id), "subtitle": "%s unités disponibles" % Money.grouped(qty), "full": st.player_listing_count() >= ListingRules.MAX_PLAYER_LISTINGS,
-		"ref_cents": MarketRules.price_cents(rs, st, SEED, product_id), "qty_max": qty, "market_goods": true}, func(unit: int, q: int) -> void:
-			_submit_product(null, product_id, GameCommand.make("ListProduct", {"product": product_id, "qty": q, "unit_cents": unit}), "Annonce publiée !"))
+	var staff: bool = str(l.kind) == "employee"
+	var ref: int = EmployeeRules.value_cents(rs, l.employee) if staff else MarketRules.price_cents(rs, st, SEED, str(l.product))
+	_ask_price({"card": _employee_card(rs, st, l.employee) if staff else {}, "product": str(l.get("product", "")), "name": str(l.employee.name) if staff else rs.product_name(str(l.product)),
+		"subtitle": "Nouveau prix", "confirm": "Changer le prix", "current_cents": int(l.unit_cents), "ref_cents": ref, "ref_label": "À la valeur estimée" if staff else "Au cours", "market_goods": not staff, "fixed_qty": int(l.qty)},
+		func(unit: int) -> GameCommand: return GameCommand.make("RelistListing", {"listing_id": listing_id, "price_cents": unit}), "Annonce remise en vente !")
 
 
 func _ask_price_employee(employee_id: int) -> void:
 	var rs: Ruleset = DataRegistry.ruleset
-	var e: Dictionary = _state().employee(employee_id)
+	var st := _state()
+	var e: Dictionary = st.employee(employee_id)
 	if e.is_empty():
 		return
-	_show_price_dialog({"title": "Vendre un employé", "card": _employee_card(rs,_state(),e), "name": str(e.name), "full": _state().player_listing_count() >= ListingRules.MAX_PLAYER_LISTINGS, "subtitle": "Carte %s · estimée %s" % [str(e["rarity"]), Money.format_short(EmployeeRules.value_cents(rs, e))],
-		"ref_cents": EmployeeRules.value_cents(rs, e), "qty_max": 0, "ref_label": "À la valeur estimée"}, func(unit: int, _q: int) -> void:
-			_send("ListEmployee", {"employee_id": employee_id, "price_cents": unit}, "Carte mise en vente !"))
+	var worth := EmployeeRules.value_cents(rs, e)
+	_ask_price({"card": _employee_card(rs, st, e), "name": str(e.name), "full": st.player_listing_count() >= ListingRules.MAX_PLAYER_LISTINGS, "subtitle": "Rang %s, estimé %s" % [str(e.rarity), Money.amount(worth)],
+		"ref_cents": worth, "ref_label": "À la valeur estimée", "confirm": "Mettre en vente"}, func(unit: int) -> GameCommand:
+			return GameCommand.make("ListEmployee", {"employee_id": employee_id, "price_cents": unit}), "Employé mis en vente !")
 
 
-func _show_price_dialog(cfg: Dictionary, on_ok: Callable) -> void:
-	if _price_dialog != null and is_instance_valid(_price_dialog):
-		_price_dialog.queue_free()
-	var d := PriceDialog.new()
-	_price_dialog = d
-	add_child(d)
-	d.setup(cfg)
-	d.cancelled.connect(func() -> void: d.queue_free())
-	d.confirmed.connect(func(unit: int, q: int) -> void:
-		d.queue_free()
-		on_ok.call(unit, q))
+## Prix à fixer dans la fiche de droite de la fenêtre ouverte (Employés ou Marché). En cas de refus, la saisie reste.
+func _ask_price(cfg: Dictionary, command: Callable, done: String) -> void:
+	var form: PriceForm
+	if is_instance_valid(_emp_panel) and _emp_panel.active:
+		form = _emp_panel.show_price(cfg)
+	elif is_instance_valid(_market_panel):
+		form = _market_panel.show_price(cfg)
+	elif is_instance_valid(_stocks):
+		form = _stocks.show_price(cfg)
+	elif is_instance_valid(_parcel_view):
+		form = _parcel_view.show_price(cfg)
+	if form == null:
+		return
+	form.confirmed.connect(func(unit: int, _qty: int) -> void:
+		Authority.send(command.call(unit), func(result: CommandResult) -> void:
+			_hud.toast(done if result.accepted else (result.detail if not result.detail.is_empty() else _reason_text(result.reason_code)))
+			if is_instance_valid(form):
+				if result.accepted:
+					form.cancelled.emit()
+				else:
+					form.release()))
 
 
 # --- Vue de la parcelle --------------------------------------------------------------------------
@@ -4346,15 +4339,6 @@ func _sale_refusal_text(code: String, pid: String) -> String:
 	return _reason_text(code)
 
 
-## Branche une vue qui émet les signaux de vente (parcelle ou fenêtre du marché) aux commandes de l'autorité.
-## Charge utile d'une annonce : si la vente est lancée depuis un entrepôt qui détient encore le produit, il passe en premier.
-func _listing_payload(pid: String, qty: int, unit: int) -> Dictionary:
-	var payload: Dictionary = {"product": pid, "qty": qty, "unit_cents": unit}
-	if _sell_from_eid > 0 and StockRules.in_enterprise(_state(), _sell_from_eid, pid) > 0:
-		payload["enterprise_id"] = _sell_from_eid
-	return payload
-
-
 func _submit_product(obj: Object, pid: String, cmd: GameCommand, success: String) -> void:
 	if _sale_wait.has(pid):
 		return
@@ -4373,9 +4357,10 @@ func _submit_product(obj: Object, pid: String, cmd: GameCommand, success: String
 		_refresh_panels(_state()))
 
 
+## Branche un écran qui émet les signaux de vente (bâtiment, stocks, marché) aux commandes de l'autorité.
 func _wire_sale(obj: Object) -> void:
 	obj.connect("publish_pressed", func(pid: String, qty: int, unit: int) -> void:
-		_submit_product(obj, pid, GameCommand.make("ListProduct", _listing_payload(pid, qty, unit)), "Annonce publiée · paiement à chaque achat"))
+		_submit_product(obj, pid, GameCommand.make("ListProduct", {"product": pid, "qty": qty, "unit_cents": unit}), "Annonce publiée · paiement à chaque achat"))
 	obj.connect("shelve_pressed", func(pid: String, parcel_id: int, building_id: int, line: int, qty: int, unit: int) -> void:
 		_submit_product(obj, pid, GameCommand.make("StartSale", {"parcel_id": parcel_id, "building_id": building_id, "line": line, "product": pid, "qty": qty, "unit_cents": unit}), "Produit mis en rayon"))
 	obj.connect("cancel_listing_pressed", func(lid: int) -> void: _send("CancelListing", {"listing_id": lid}, "Annonce retirée : le reliquat est revenu en stock"))
@@ -4390,9 +4375,6 @@ func _open_shelf(parcel_id: int, building_id: int, line: int) -> void:
 	var target := _state().building_by_id(building_id)
 	if target.is_empty() or int(target.parcel_id) != parcel_id:
 		return
-	if _sale_overlay != null and is_instance_valid(_sale_overlay):
-		_sale_overlay.queue_free()
-		_sale_overlay = null
 	if _parcel_view != null and is_instance_valid(_parcel_view) and _parcel_view_id == parcel_id and _activity_slot == int(target.slot):
 		_parcel_view.focus_rack(line)
 		return
@@ -4414,29 +4396,6 @@ func _return_from_shelf() -> void:
 	_return_stack = keep
 	_parcel_view.restore(e["ctx"])
 	_parcel_view.set_can_return(not _return_stack.is_empty())
-
-
-func _sale_overlay_pid() -> String:
-	return _sale_overlay.pid()
-
-
-## Fiche produit en fenêtre (depuis le stock du Marché) : même composant que dans la parcelle.
-func _open_sale_overlay(pid: String, from_eid: int = -1) -> void:
-	var st: GameState = _state()
-	if not st.has_society():
-		return
-	_sell_from_eid = from_eid
-	if _sale_overlay != null and is_instance_valid(_sale_overlay):
-		_sale_overlay.queue_free()
-	_sale_overlay = SaleOverlay.new()
-	add_child(_sale_overlay)
-	_sale_overlay.closed.connect(func() -> void:
-		_sale_overlay = null)
-	_sale_overlay.market_pressed.connect(func() -> void:
-		_close_all_screens()
-		_open_market())
-	_wire_sale(_sale_overlay)
-	_sale_overlay.open(pid, _product_sale_info(DataRegistry.ruleset, st, pid))
 
 
 ## Un contrat actif concerne-t-il un produit fabriqué, consommé ou vendu par ce bâtiment ? (camion décoratif)
@@ -4905,25 +4864,47 @@ func _training_info(st: GameState, employee_id: int) -> Dictionary:
 			effect = "Poste occupé (ligne %d) : l'employé le quitte pendant la formation ; au retour, rendement de la ligne %d %% → %d %% (équipe de la ligne)." % [int(pv["line"]) + 1, int(pv["yield_before"]) / 10, int(pv["yield_after"]) / 10]
 		skills.append({"id": str(f), "name": rs.family_name(str(f)), "from": int(pv["from"]), "to": int(pv["to"]), "block": EmployeeRules.training_block(rs, e, str(f)),
 			"effect": effect, "end_text": _game_date_ms(GameTime.elapsed(st) + rs.training_minutes() * GameTime.MINUTE_MS)})
-	return {"employee_id": employee_id, "name": str(e["name"]), "level": int(e.get("train_level", 1)), "cost_text": Money.format_short(EmployeeRules.training_cost_cents(rs, e)),
+	return {"employee_id": employee_id, "name": str(e["name"]), "level": int(e.get("train_level", 1)), "cost_cents": EmployeeRules.training_cost_cents(rs, e),
 		"hours_text": GameTime.duration(rs.training_minutes() * GameTime.MINUTE_MS), "skills": skills}
 
 
 func _employees_info(st: GameState) -> Dictionary:
 	var rs: Ruleset = DataRegistry.ruleset
 	var team: Array = []
+	var rows := {}
 	for e: Dictionary in st.employees:
 		var card := _employee_card(rs, st, e)
-		card.suspended = e.suspended
+		card.merge({"suspended": e.suspended, "place": "Libre", "town": "", "job": "", "shop": false, "post": {}, "row": {}})
+		var b := st.building_by_id(int(e.assigned)) if int(e.assigned) != 0 else {}
+		if not b.is_empty():
+			var pid := int(b.parcel_id)
+			var li := int(e.get("line", 0))
+			var def := rs.building(str(b.type))
+			card.shop = rs.is_sales(def)
+			card.town = str(_parcels_by_id[pid].name).get_slice(" · ", 0) if _parcels_by_id.has(pid) else "Parcelle"
+			card.place = "%s, %s" % [def.name, card.town]
+			card.job = "%s%s" % [def.name, ", %s %d" % ["rayon" if card.shop else "ligne", li + 1] if b.lines.size() > 1 else ""]
+			card.post = {"building_id": int(b.id), "line": li, "parcel": pid, "slot": int(b.slot)}
+			if not rows.has(int(b.id)):
+				rows[int(b.id)] = ActivityFeed.lines(rs, st, b, _sale_rate)
+			for row: Dictionary in rows[int(b.id)]:
+				if int(row.line) == li:
+					card.row = row
+		elif int(card.manager_level) > 0 and int(e.get("enterprise", 0)) != 0:
+			card.place = "Entreprise %s" % str(st.enterprise(int(e.enterprise)).get("name", "?"))
+			card.job = card.place
+		if card.training:
+			var lesson: Dictionary = e.training
+			card.place = "%s %d → %d, encore %s" % [rs.family_name(str(lesson.skill)), int(lesson.from), int(lesson.to), GameTime.remaining(st, lesson, "end")]
 		team.append(card)
-	return {"count_text": "%d/%d employés" % [st.employees.size(), rs.max_employees(st.level())], "team": team, "filters": _family_filters()}
+	return {"count": st.employees.size(), "cap": rs.max_employees(st.level()), "team": team, "filters": _family_filters()}
 
 
 func _open_employees() -> void:
 	_open_panel("employees")
 
 func _attach_employees() -> void:
-	_emp_panel = EmployeesPanel.new(_panel)
+	_emp_panel = EmployeesPanel.new(_panel.window)
 	_panel.attach_employees(_emp_panel)
 	_emp_panel.market_pressed.connect(func() -> void:
 		_close_employees()
@@ -4931,6 +4912,7 @@ func _attach_employees() -> void:
 		_market_panel.set_tab("employees"))
 	_emp_panel.sell_pressed.connect(_ask_price_employee)
 	_emp_panel.assign_pressed.connect(_on_assign_request)
+	_emp_panel.line_pressed.connect(func(pid: int, slot: int, line: int) -> void: _on_parcel_asked("line", [pid, slot, line]))
 	_emp_panel.unassign_pressed.connect(func(id: int) -> void:
 		if EmployeeRules.is_manager(_state().employee(id)):
 			_send("AssignManager", {"employee_id": id, "enterprise_id": 0}, "Manager libéré")
@@ -4941,17 +4923,17 @@ func _attach_employees() -> void:
 		_emp_panel.show_training(_training_info(_state(), id)))
 	_emp_panel.train_confirmed.connect(func(id: int, skill: String) -> void:
 		Authority.send(GameCommand.make("TrainEmployee", {"employee_id": id, "skill": skill}), func(res: CommandResult) -> void:
-			var panel_open: bool = _emp_panel != null and is_instance_valid(_emp_panel)
+			var panel_open: bool = is_instance_valid(_emp_panel) and _emp_panel.active and _emp_panel.is_training_open() and _emp_panel.person == id
 			if res.accepted:
 				if panel_open:
-					_emp_panel.hide_training(true)
+					_emp_panel.hide_training()
 				_hud.toast("Formation lancée : fin prévue %s" % _game_date_ms(GameTime.deadline((res.events[0] as GameEvent).payload, "end")))
 			else:
 				_hud.toast((res.detail if not res.detail.is_empty() else _reason_text(res.reason_code)))   # la fiche reste ouverte : on explique ce qui a changé
 				if panel_open:
 					var fresh: Dictionary = _training_info(_state(), id)
 					if fresh.is_empty():
-						_emp_panel.hide_training(true)
+						_emp_panel.hide_training()
 					else:
 						_emp_panel.show_training(fresh)))
 
@@ -4968,24 +4950,43 @@ func _send(type: String, payload: Dictionary, ok_text: String) -> void:
 
 func _on_assign_request(employee_id: int) -> void:
 	var st: GameState = _state()
-	var rs: Ruleset = DataRegistry.ruleset
-	var choices: Array = []
-	if EmployeeRules.is_manager(st.employee(employee_id)):
-		for en in st.enterprises:
-			var end: Dictionary = en
-			choices.append(["m:%d:%d" % [employee_id, int(end["id"])], "%s (%s)" % [str(end["name"]), rs.family_name(str(end["family"]))]])
-		if choices.is_empty():
-			_hud.toast("Fonde d'abord une entreprise.")
-			return
-		_emp_panel.show_picker("Manager de…", choices)
-		return
-	for b in st.buildings:
-		var bd: Dictionary = b
-		choices.append(["%d:%d" % [employee_id, int(bd["id"])], "%s · parcelle n° %d (%d/%d)" % [str(rs.building(str(bd["type"]))["name"]), int(bd["parcel_id"]), st.team_of(int(bd["id"])).size(), rs.staff_slots(int(bd["level"]))]])
+	var choices := _assign_choices(st, employee_id)
 	if choices.is_empty():
-		_hud.toast("Construis d'abord un bâtiment.")
+		_hud.toast("Fonde d'abord une entreprise." if EmployeeRules.is_manager(st.employee(employee_id)) else "Construis d'abord un bâtiment.")
 		return
-	_emp_panel.show_picker("Affecter à…", choices)
+	_emp_panel.show_picker(choices)
+
+
+## Où un employé peut aller : chaque ligne de chaque bâtiment ; pour un manager, chaque entreprise.
+func _assign_choices(st: GameState, employee_id: int) -> Array:
+	var rs: Ruleset = DataRegistry.ruleset
+	var e := st.employee(employee_id)
+	var choices := []
+	if e.is_empty():
+		return choices
+	if EmployeeRules.is_manager(e):
+		for firm: Dictionary in st.enterprises:
+			choices.append({"id": "m:%d:%d" % [employee_id, int(firm.id)], "title": str(firm.name), "detail": rs.family_name(str(firm.family)), "value": "", "closed": false,
+				"here": int(e.get("enterprise", 0)) == int(firm.id), "product": ""})
+		return choices
+	for b: Dictionary in st.buildings:
+		var pid := int(b.parcel_id)
+		var def := rs.building(str(b.type))
+		var slots := rs.staff_slots(int(b.level))
+		var used := st.team_of(int(b.id)).size()
+		var place := str(_parcels_by_id[pid].name).get_slice(" · ", 0) if _parcels_by_id.has(pid) else "Parcelle"
+		for li in b.lines.size():
+			var here: bool = int(e.assigned) == int(b.id) and int(e.get("line", 0)) == li
+			var full: bool = used >= slots and int(e.assigned) != int(b.id)
+			var crew := st.team_of_line(int(b.id), li).size()
+			var making: Dictionary = b.lines[li].get("sale", {})
+			var product := str(making.get("product", ""))
+			if product.is_empty() and not (b.lines[li].queue as Array).is_empty():
+				product = str(ProductionRules.order_recipe(rs, b, b.lines[li].queue[0]).outputs[0].product)
+			choices.append({"id": "%d:%d:%d" % [employee_id, int(b.id), li], "title": "%s%s" % [def.name, ", %s %d" % ["rayon" if rs.is_sales(def) else "ligne", li + 1] if b.lines.size() > 1 else ""],
+				"detail": "%s, n° %d, %s" % [place, pid, "tous les postes sont pris" if full else "%d sur %d postes pris" % [used, slots]],
+				"value": "Personne" if crew == 0 else ActivityFeed.unit(crew, "personne", "personnes"), "closed": full, "here": here, "product": product})
+	return choices
 
 
 func _on_picker_chosen(choice_id: String) -> void:
@@ -4993,4 +4994,4 @@ func _on_picker_chosen(choice_id: String) -> void:
 	if parts[0] == "m":
 		_send("AssignManager", {"employee_id": int(parts[1]), "enterprise_id": int(parts[2])}, "Manager affecté")
 		return
-	_send("AssignEmployee", {"employee_id": int(parts[0]), "building_id": int(parts[1])}, "Employé affecté")
+	_send("AssignEmployee", {"employee_id": int(parts[0]), "building_id": int(parts[1]), "line": int(parts[2])}, "Employé affecté")

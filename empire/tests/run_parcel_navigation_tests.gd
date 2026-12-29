@@ -16,14 +16,14 @@ func check_list() -> void:
 	check(is_instance_valid(panel) and panel.tab == "companies", "annuaire ouvert depuis les deux menus")
 	if not is_instance_valid(panel):
 		return
-	check(panel._tabs.companies.text == "Parcelles" and panel._tabs.employees.text == "Employés", "libellés des onglets")
-	check(panel._info.enterprises == game._companies_info(a.state).enterprises, "modèle identique")
+	check(panel.window.tab_button("companies").text == "Parcelles" and panel.window.tab_button("employees").text == "Employés", "libellés des onglets")
+	check(panel._info.plots.map(func(plot: Dictionary) -> int: return int(plot.id)) == game._companies_info(a.state).plots.map(func(plot: Dictionary) -> int: return int(plot.id)), "modèle identique")
 	for pid in [plot_a, plot_b]:
 		check(panel.find_child("Plot%d" % pid, true, false) != null, "parcelle %d présente" % pid)
-	var frame: Control = panel.get_child(1)
-	var rendered: Rect2 = root.get_final_transform() * frame.get_global_rect()
-	var expected := UiTheme.modal_rect(Vector2(root.size))
-	check(rendered.size.distance_to(expected.size) < 3 and rendered.get_center().distance_to(expected.get_center()) < 3, "dimensions et centrage de la modale")
+	await create_timer(0.25).timeout   # la fenêtre a fini de glisser
+	var frame := panel.window._panel.get_global_rect()
+	var bars := panel.window.bar_limits()   # EW-069 : entre les deux barres sur PC, toute la hauteur utile sur téléphone
+	check(root.get_visible_rect().grow(1).encloses(frame) and absf(frame.get_center().x - panel.size.x * 0.5) < 3 and (UiNight.phone() or frame.position.y >= bars.x - 1 and frame.end.y <= bars.y + 1), "dimensions et centrage de la fenêtre")
 
 
 func run() -> void:
@@ -72,15 +72,18 @@ func run() -> void:
 	var world: Button = game._hud._nav_buttons.companies
 	check(world.find_child("Caption", true, false).text == "Parcelles" and world.accessibility_name.begins_with("Parcelles"), "libellé sur la carte")
 	await press(world)
-	check_list()
+	await check_list()
 	var panel: CompaniesPanel = game._panel
-	await press(panel._tabs.employees)
+	await press(panel.window.tab_button("employees"))
 	check(is_instance_valid(game._emp_panel) and panel.tab == "employees", "onglet Employés préservé")
-	await press(panel._tabs.companies)
+	await press(panel.window.tab_button("companies"))
 	var row := panel.find_child("Plot%d" % plot_a, true, false)
-	await press(row.find_child("Activity1", true, false))
+	await press(row.find_child("Line1_0", true, false).button)
 	check(game._parcel_view_id == plot_a and game._activity_slot == 1, "verger de la première parcelle")
 	var view: ParcelView = game._parcel_view
+	if UiNight.phone():   # EW-069 : la fenêtre de la ligne prend tout l'écran du téléphone
+		game._go_back()
+		await settle()
 	await press(game._hud._nav_buttons["p:stats"])
 	check(view.section == "stats" and view._plot_sheet.visible and not is_instance_valid(game._panel), "Entreprise ouvre la fiche locale")
 	var here := stats("Cette parcelle")
@@ -90,7 +93,7 @@ func run() -> void:
 	check(here.get("Places apportées au stock commun") == Money.grouped(capacity_a) and stats("Services de la parcelle").get("Entrepôt") == "Niv. 3", "contribution de l’entrepôt de A au stock commun")
 	check(stats("Ce bâtiment").get("Type") == "Verger", "bâtiment sélectionné")
 	await press(game._hud._nav_buttons["p:parcels"])
-	check_list()
+	await check_list()
 	game._go_back()
 	await settle()
 	check(game._parcel_view == view and view.section == "stats" and game._activity_slot == 1 and not is_instance_valid(game._panel), "retour au même endroit")
@@ -98,6 +101,7 @@ func run() -> void:
 	panel = game._panel
 	row = panel.find_child("Plot%d" % plot_b, true, false)
 	await press(row.find_child("Terrain", true, false))
+	await create_timer(0.8).timeout   # fondu entre la liste et le bourg
 	check(game._parcel_view_id == plot_b, "changement de terrain")
 	await press(game._hud._nav_buttons["p:stats"])
 	here = stats("Cette parcelle")
@@ -107,13 +111,13 @@ func run() -> void:
 	check(stats("Ce bâtiment").is_empty() and stats("Toute l’entreprise").get("Parcelles") == "2", "totaux globaux séparés")
 	await press(game._hud._nav_buttons["p:parcels"])
 	row = game._panel.find_child("Plot%d" % plot_a, true, false)
-	await press(row.find_child("Warehouse", true, false))
+	await press(row.find_child("Warehouse", true, false).button)
 	check(game._parcel_view_id == plot_a and game._parcel_view.hq_slot == 1, "accès à l’entrepôt de la parcelle choisie")
 	game._open_parcel_view(1629)
 	await settle()
 	check(not game._hud._nav_buttons.has("p:stats"), "aucun accès aux statistiques d’un terrain libre")
 	await press(game._hud._nav_buttons["p:parcels"])
-	check_list()
+	await check_list()
 	game._go_back()
 	await settle()
 	check(game._parcel_view_id == 1629, "retour au terrain libre")

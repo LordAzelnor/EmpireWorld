@@ -1,439 +1,474 @@
-extends InfoPanel
+class_name MarketContracts
+extends Node
+## Onglet « Contrats » du marché : les contrats à gauche, le contrat choisi ou la proposition à droite. Affichage et saisie : main.gd
+## fournit le modèle (`_contracts_info`) et envoie les commandes portées par `action_pressed` et `proposal_requested`.
+
+signal action_pressed(id: String)
 signal proposal_requested(payload: Dictionary)
 
-const S := preload("res://empire/ui/management_style.gd")
-const M := preload("res://empire/ui/screen_modal.gd")
-const W := preload("res://empire/ui/economy_window.gd")
-const V := preload("res://empire/ui/economy_detail.gd")
-const Ranks := preload("res://empire/ui/rank_banners/bandeau_classement.gd")
-var shell := W.new()
+const FILTERS := [["all", "Tous"], ["proposed", "Propositions"], ["active", "Actifs"], ["ended", "Historique"]]
+const ROLES := ["seller", "buyer"]
+const TIMES := [["once", "Ponctuelle"], ["daily", "Tous les jours"], ["weekly", "Chaque semaine"]]
+
+var active := false
 var tab := "all"
 var selected := -1
-var target := {}
+var target := {}                  # partenaire choisi dans le classement
 var model := {}
-var list: ScrollContainer
-var overlay: ModalBackdrop
-var dialog: PanelContainer
-var inputs: GridContainer
-var _form_scroll: ScrollContainer
-var _compact := false
-var _dialog_form := false
+var proposing := false            # la proposition est ouverte à droite
+var _w: NightWindow
+var _dialog: NightDialog
+var _draft := {}                  # {role, product, times, qty, unit}
 var _sending := false
+var _error := ""
+var _left_key := []
+var _right_key := []
+var _qty: NightKit.Stepper
+var _unit: NightKit.Stepper
+var _total: Label
+var _hint: Label
 var _submit: Button
-var _form_hint: Label
 
-func _init() -> void:
-	super("", false)
-	add_child(shell)
-	shell.setup("Marché","market",{"buy":"Acheter","sell":"Vendre","auctions":"Enchères","contracts":"Contrats"})
-	shell.select_tab("contracts")
-	shell.tab_requested.connect(func(key: String) -> void:
-		if key != "contracts":
-			action_pressed.emit("market:" + key))
-	shell.closed.connect(closed.emit)
-	_compact = V.compact()
-	shell.metrics_changed.connect(_spacing)
-	shell.metrics_changed.connect(_layout_dialog,CONNECT_DEFERRED)
-	_spacing()
-	resized.connect(_resize,CONNECT_DEFERRED)
 
-func title_text() -> String:
-	return "Contrats"
+func _init(window: NightWindow) -> void:
+	_w = window
+
+
+func activate(on: bool) -> void:
+	active = on
+	_left_key = []
+	_right_key = []
+	if not on:
+		_dismiss()
+		proposing = false
+		target = {}
+
 
 func update_view(data: Dictionary) -> void:
-	if model == data:
-		return
 	model = data
-	shell.update_wallet(int(data.cash),int(data.tokens))
-	_draw()
+	draw()
 
-func _spacing() -> void:
-	var compact := V.compact()
-	shell.body.add_theme_constant_override("separation",0)
-	shell._body_margin.add_theme_constant_override("margin_top",(2 if compact else 10) * S.D)
-	shell._body_margin.add_theme_constant_override("margin_bottom",(7 if compact else 11) * S.D)
 
-func _resize() -> void:
-	if _compact != V.compact():
-		_compact = V.compact()
-		_draw()
-	_layout_dialog()
+## Montre les contrats avec un joueur choisi dans le classement ; rien n'est proposé tant qu'on ne le demande pas.
+func address(partner: Dictionary) -> void:
+	target = partner.duplicate()
+	target.company_name = partner.get("company_name", partner.name)
+	tab = "all"
+	proposing = false
+	draw()
+
+
+func back() -> bool:
+	if _dismiss():
+		return true
+	if proposing:
+		close_form()
+		return true
+	return false
+
 
 func _matches(d: Dictionary) -> bool:
 	if target.is_empty():
 		return true
 	if not target.simulated:
-		return int(d.get("peer_id",0)) == int(target.id)
-	return int(d.get("simulated_id",0)) == int(target.id) or (not d.has("peer_id") and not d.has("simulated_id") and str(d.partner) == str(target.name))
+		return int(d.get("peer_id", 0)) == int(target.id)
+	return int(d.get("simulated_id", 0)) == int(target.id) or (not d.has("peer_id") and not d.has("simulated_id") and str(d.partner) == str(target.name))
 
-func _draw() -> void:
-	if model.is_empty():
+
+func _deals() -> Array:
+	return model.deals.filter(_matches).filter(func(d: Dictionary) -> bool: return tab == "all" or d.status == tab)
+
+
+func draw() -> void:
+	if not active or model.is_empty():
 		return
-	var before := list.scroll_vertical if is_instance_valid(list) else 0
-	S.clear(shell.body)
-	var bar := S.row(2 if _compact else 8)
-	shell.body.add_child(bar)
-	bar.custom_minimum_size.y = (36 if _compact else 37) * S.D
-	var filtered: Array = model.deals.filter(_matches)
-	for pair: Array in [["all","Tous"],["proposed","Propositions"],["active","Actifs"],["ended","Historique"]]:
-		var key := str(pair[0])
-		var count := filtered.size() if key == "all" else filtered.filter(func(d: Dictionary)->bool: return d.status == key).size()
-		var choice := V.choice(str(pair[1]),tab == key,func() -> void:
-			tab = key
-			list.scroll_vertical = 0
-			_draw())
-		var badge := S.panel(Color("#38495d"),Color.TRANSPARENT,3,4,0)
-		badge.mouse_filter = MOUSE_FILTER_IGNORE
-		badge.add_child(V.text(str(count),10,12,M.TEXT,M.POPPINS_SEMI))
-		bar.add_child(choice)
-		choice.add_child(badge)
-		var needed := badge.get_combined_minimum_size()
-		var label_w := choice.get_theme_font("font").get_string_size(choice.text,HORIZONTAL_ALIGNMENT_LEFT,-1,choice.get_theme_font_size("font_size")).x
-		choice.custom_minimum_size.x = label_w + needed.x + 16 * S.D
-		choice.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		badge.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-		badge.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
-		badge.offset_left = -needed.x-4*S.D
-		badge.offset_right = -4*S.D
-		badge.offset_top = -needed.y/2 - 1.5*S.D   # le soulignement remonte le texte
-		badge.offset_bottom = needed.y/2 - 1.5*S.D
-	var spacer := Control.new()
-	S.expand(spacer)
-	bar.add_child(spacer)
-	var propose := V.choice("Proposer un contrat" if target.is_empty() else "Proposer à %s" % target.name,false,func() -> void:
+	var deals := _deals()
+	if not deals.any(func(d: Dictionary) -> bool: return int(d.id) == selected):
+		selected = int(deals[0].id) if not deals.is_empty() else -1
+	_w.split(proposing or model.deals.any(_matches))
+	_draw_left(deals)
+	_draw_right(deals)
+
+
+# --- Liste ---------------------------------------------------------------------------------------------------
+
+func _draw_left(deals: Array) -> void:
+	var k := _w.k
+	var key := [k, _w.small, tab, selected, proposing, target.get("id", 0), target.get("name", ""), model.deals]
+	if key == _left_key:
+		return
+	_left_key = key.duplicate(true)
+	var kept := _w._left_scroll.scroll_vertical
+	NightWindow.clear_box(_w.left)
+	var all: Array = model.deals.filter(_matches)
+	if all.is_empty() and not proposing:
+		if not target.is_empty():
+			var bar_top := HBoxContainer.new()
+			_who(bar_top)
+			_w.left.add_child(bar_top)
+		_w.left.add_child(_filler())
+		_w.left.add_child(NightKit.empty(k, "contract", "Aucun contrat" if target.is_empty() else "Aucun contrat avec %s" % target.name, "Un contrat livre des marchandises à un autre joueur, ou en reçoit, à un prix convenu d’avance.", _propose_button("gold")))
+		_w.left.add_child(_filler())
+		return
+	var bar := HBoxContainer.new()
+	bar.add_theme_constant_override("separation", roundi(6.0 * k))
+	_w.left.add_child(bar)
+	var entries := FILTERS.map(func(entry: Array) -> Array:
+		return [entry[0], entry[1], all.size() if entry[0] == "all" else all.filter(func(d: Dictionary) -> bool: return d.status == entry[0]).size()])
+	var pills := NightKit.pills(k, entries, tab, _set_tab)
+	pills.name = "Groups"
+	bar.add_child(pills)
+	for i in FILTERS.size():
+		pills.get_child(i).name = str(FILTERS[i][0])
+	_w.left.add_child(NightKit.gap(NightKit.px(10.0, 6.0) * k))
+	var tools := HBoxContainer.new()
+	tools.add_theme_constant_override("separation", roundi(8.0 * k))
+	_w.left.add_child(tools)
+	_who(tools)
+	if not proposing:
+		tools.add_child(_propose_button("neutral"))
+	_w.left.add_child(NightKit.gap(NightKit.px(12.0, 6.0) * k))
+	var rows := NightKit.Rows.new(k)
+	_w.left.add_child(rows)
+	for d: Dictionary in deals:
+		var medal := NightMedallion.make(NightKit.px(54.0, 42.0) * k, 0.0, k)
+		medal.show_product(ParcelArtCatalog.texture(str(d.product)))
+		var row := NightKit.Row.new(k, medal, str(d.partner), "%s, %s" % ["Tu vends" if d.seller else "Tu achètes", ActivityFeed.amount(int(d.qty), str(d.product_name))])
+		row.name = "Deal%d" % int(d.id)
+		row.show_value(str(d.amount), str(d.badge), UiNight.MAKE if d.seller else UiNight.SELL, true)
+		row.note.add_theme_color_override("font_color", _tint(d))
+		row.pressed.connect(func() -> void:
+			selected = int(d.id)
+			proposing = false
+			draw())
+		row.pick(not proposing and int(d.id) == selected)
+		rows.add_child(row)
+	if deals.is_empty():
+		_w.left.add_child(NightKit.paragraph("Aucun contrat%s dans cette liste." % ("" if target.is_empty() else " avec %s" % target.name), NightKit.px(15.0, 13.0) * k))
+	await _w.get_tree().process_frame
+	if active:
+		_w._left_scroll.scroll_vertical = kept
+
+
+## Avec qui : tous les joueurs, ou celui choisi dans le classement et sa croix.
+func _who(row: HBoxContainer) -> void:
+	var k := _w.k
+	row.add_child(NightKit.line("Avec tous les joueurs" if target.is_empty() else "Avec %s" % target.name, NightKit.px(15.0, 13.0) * k, UiNight.SOFT if target.is_empty() else UiNight.GOLD_LIGHT))
+	if target.is_empty():
+		return
+	var clear := UiNight.round_button("x", "Voir tous les joueurs", NightKit.px(40.0, 44.0) * k, NightKit.px(15.0, 14.0) * k)
+	clear.name = "ClearTarget"
+	clear.pressed.connect(func() -> void:
+		target = {}
+		proposing = false
+		draw())
+	row.add_child(clear)
+
+
+func _filler() -> Control:
+	var made := Control.new()
+	made.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	return made
+
+
+func _tint(d: Dictionary) -> Color:
+	return UiNight.MAKE if d.status == "active" else (UiNight.GOLD if d.status == "proposed" else UiNight.SOFT)
+
+
+func _propose_button(role: String) -> Button:
+	var made: Button
+	var text := "Proposer un contrat" if target.is_empty() else "Proposer à %s" % target.name
+	var act := func() -> void:
 		if target.is_empty():
 			action_pressed.emit("choose_partner")
 		else:
-			open_form())
-	propose.clip_text = true
-	propose.custom_minimum_size.x = mini((195 if _compact else 240),ceili(propose.get_theme_font("font").get_string_size(propose.text, HORIZONTAL_ALIGNMENT_LEFT, -1,propose.get_theme_font_size("font_size")).x / S.D) + 12) * S.D
-	propose.tooltip_text = propose.text
-	if target.is_empty() and not shell.tiny:
-		propose.icon = preload("res://empire/atlas/pictogrammes/people.svg")
-		propose.add_theme_constant_override("icon_max_width",15*S.D)
-		propose.add_theme_color_override("icon_normal_color",M.GOLD)
-		propose.custom_minimum_size.x += 24*S.D
-	propose.add_theme_color_override("font_color",M.GOLD)
-	bar.add_child(propose)
-	if not target.is_empty():
-		bar.add_child(V.choice("×",false,func() -> void:
-			target = {}
-			_draw()))
-	V.rule(shell.body)
-	var gap := Control.new()
-	gap.custom_minimum_size.y = (7 if _compact else 11) * S.D
-	shell.body.add_child(gap)
-	var layout := V.split(shell.body)
-	list = layout.scroll
-	var visible_deals: Array = filtered.filter(func(d: Dictionary)->bool: return tab == "all" or d.status == tab)
-	var idx := visible_deals.find_custom(func(d: Dictionary)->bool: return int(d.id) == selected)
-	if idx < 0:
-		idx = 0 if not visible_deals.is_empty() else -1
-	selected = int(visible_deals[idx].id) if idx >= 0 else -1
-	for d: Dictionary in visible_deals:
-		_draw_row(layout.list,d)
-	if idx >= 0:
-		_draw_detail(layout.right,visible_deals[idx])
-	else:
-		layout.right.add_child(V.text("Aucun contrat" if target.is_empty() else "Aucun contrat avec %s" % target.name,14,18,M.TEXT,M.PLAYFAIR))
-		var hint := V.text("Un contrat livre des marchandises à un autre joueur, ou en reçoit. Touche « Proposer » pour commencer.",12,13,M.SOFT)
-		hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		layout.right.add_child(hint)
-	list.set_deferred("scroll_vertical",before)
+			open_form()
+	made = UiNight.button(text, "gold", _w.k, act) if role == "gold" else NightKit.small_button(_w.k, text, "", act)
+	made.name = "Propose"
+	return made
 
-func _badge(d: Dictionary) -> Control:
-	var status := str(d.badge)
-	var ink := V.POSITIVE if d.status == "active" else (M.GOLD if d.status == "proposed" else M.SOFT)
-	var p := S.panel(ink.darkened(0.73),ink.darkened(0.5),4,5,1)
-	p.size_flags_horizontal = Control.SIZE_SHRINK_END
-	p.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	p.add_child(V.text(status,10,12,ink,M.POPPINS_MEDIUM))
-	return p
 
-func _draw_row(parent: Control, d: Dictionary) -> void:
-	var pair := V.item(parent,int(d.id) == selected,56 if _compact else 82,func() -> void:
-		selected = int(d.id)
-		_draw())
-	var b: Button = pair[0]
-	var row: HBoxContainer = pair[1]
-	b.tooltip_text = "%s · %s · %s" % [d.partner,d.product_name,d.amount]
-	b.accessibility_name = b.tooltip_text
-	var icon := S.panel(Color("#e1e0d9"),M.LINE,4,1,1)
-	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(icon)
-	icon.add_child(S.picture(ParcelArtCatalog.texture(str(d.product)),30 if _compact else 40))
-	var namebox := S.col(1)
-	namebox.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	S.expand(namebox)
-	row.add_child(namebox)
-	namebox.add_child(V.clipped(V.text(str(d.partner),13,15,M.TEXT,M.POPPINS_SEMI)))
-	namebox.add_child(V.clipped(V.text("%s · %d × %s" % ["Vente" if d.seller else "Achat", d.qty,d.product_name],11,13,M.SOFT)))
-	var amount := S.col(2)
-	amount.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(amount)
-	amount.add_child(V.text(d.amount,13,15,V.POSITIVE if d.seller else V.NEGATIVE,M.POPPINS_SEMI))
-	amount.add_child(_badge(d))
-	row.add_child(V.text("›",11,14,M.SOFT))
-	for child: Control in row.find_children("*","Control",true,false):
-		child.mouse_filter = MOUSE_FILTER_IGNORE
+func _set_tab(id: String) -> void:
+	tab = id
+	proposing = false
+	_w.scroll_to_top()
+	draw()
 
-func _draw_detail(right: Control, d: Dictionary) -> void:
-	var sc := S.scroll()
-	right.add_child(sc)
-	var col := S.col(4 if _compact else 10)
-	S.expand(col)
-	sc.add_child(col)
-	var title := S.row(4)
-	col.add_child(title)
-	var titles := S.col(0)
-	S.expand(titles)
-	title.add_child(titles)
-	titles.add_child(V.clipped(V.text(d.partner,11,13,M.SOFT)))
-	titles.add_child(V.clipped(V.text("%s · %s" % ["Tu vends" if d.seller else "Tu achètes",d.product_name],16,22,M.TEXT,M.PLAYFAIR)))
-	title.add_child(_badge(d))
-	V.rule(col)
-	V.stats(col,d.stats)
-	var box := S.panel(Color("#1b2837"),M.LINE,5,7 if _compact else 12,4 if _compact else 10)
-	col.add_child(box)
-	var amount := S.row(5)
-	box.add_child(amount)
-	var legend := V.text("Reçu par livraison" if d.seller else "Payé par livraison",11,13,M.SOFT)
-	S.expand(legend)
-	amount.add_child(legend)
-	amount.add_child(V.text(d.amount,14,16,V.POSITIVE if d.seller else V.NEGATIVE,M.POPPINS_SEMI))
-	col.add_child(V.text(d.hint,11,13,M.SOFT))
-	if not str(model.error).is_empty():
-		col.add_child(V.text(model.error,11,13,V.NEGATIVE))
-	var actions := S.row(8)
-	right.add_child(actions)
-	if d.status == "proposed" and d.badge == "Reçue":
-		var decline := V.action(actions,"Refuser",func() -> void: confirm_action(d,false))
-		var accept := V.action(actions,"Accepter",action_pressed.emit.bind("ans:%d:1"%d.id),true)
-		decline.disabled = model.pending.has(int(d.id))
-		accept.disabled = decline.disabled
-	elif d.status == "active":
-		V.action(actions,"Résilier le contrat",func() -> void: confirm_action(d,true)).disabled = model.pending.has(int(d.id))
 
-func close_top() -> bool:
-	if not is_instance_valid(overlay):
-		return false
-	remove_child(overlay)
-	overlay.queue_free()
-	overlay = null
-	dialog = null
-	inputs = null
-	_form_scroll = null
+# --- Contrat choisi --------------------------------------------------------------------------------------------
+
+func _draw_right(deals: Array) -> void:
+	var chosen := {}
+	for d: Dictionary in deals:
+		if int(d.id) == selected:
+			chosen = d
+	var key := [_w.k, _w.small, proposing, target.get("id", 0)] + ([] if proposing else [chosen, model.pending, model.error])
+	if key == _right_key:
+		if proposing:
+			_update_form()
+		return
+	_right_key = key.duplicate(true)
+	NightWindow.clear_box(_w.side)
+	NightWindow.clear_box(_w.foot)
 	_submit = null
-	_form_hint = null
-	shell.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_INHERITED
+	if proposing:
+		_build_form()
+	elif not chosen.is_empty():
+		_build_deal(chosen)
+
+
+func _build_deal(d: Dictionary) -> void:
+	var k := _w.k
+	var medal := NightMedallion.make(NightKit.px(96.0, 52.0) * k, 0.0, k)
+	medal.show_product(ParcelArtCatalog.texture(str(d.product)))
+	_w.side.add_child(NightKit.hero(k, medal, str(d.product_name), "%s à %s" % ["Tu vends" if d.seller else "Tu achètes", d.partner]))
+	_w.side.add_child(NightKit.gap(NightKit.px(14.0, 6.0) * k))
+	var facts := NightKit.Facts.new(k)
+	_w.side.add_child(facts)
+	facts.add("État", str(d.badge), _tint(d))
+	facts.add("Reçu par livraison" if d.seller else "Payé par livraison", str(d.amount), UiNight.MAKE if d.seller else UiNight.SELL, NightKit.DUCAT)
+	for pair: Array in d.stats:
+		facts.add(str(pair[0]), str(pair[1]))
+	_w.side.add_child(NightKit.gap(8.0 * k))
+	_w.side.add_child(NightKit.paragraph(str(d.hint), NightKit.px(14.0, 12.0) * k))
+	if not str(model.error).is_empty():
+		var said := NightKit.paragraph(str(model.error), NightKit.px(14.0, 12.0) * k, UiNight.ALERT)
+		said.name = "Error"
+		_w.foot.add_child(said)
+	var waiting: bool = model.pending.has(int(d.id))
+	var pair_box := HBoxContainer.new()
+	pair_box.add_theme_constant_override("separation", roundi(10.0 * k))
+	if d.status == "proposed" and d.badge == "Reçue":
+		for part: Array in [["Refuser", "neutral", _confirm.bind(d, false)], ["Accepter", "gold", action_pressed.emit.bind("ans:%d:1" % d.id)]]:
+			var made := UiNight.button(part[0], part[1], k, part[2])
+			made.name = "Accept" if part[1] == "gold" else "Refuse"
+			made.disabled = waiting
+			made.custom_minimum_size.y = NightKit.px(54.0, 46.0) * k
+			made.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			pair_box.add_child(made)
+		_w.foot.add_child(pair_box)
+	elif d.status == "active":
+		var stop := UiNight.button("Résilier le contrat", "danger", k, _confirm.bind(d, true))
+		stop.name = "Cancel"
+		stop.disabled = waiting
+		_w.foot.add_child(stop)
+
+
+func _confirm(d: Dictionary, cancel: bool) -> void:
+	_dismiss()
+	_dialog = NightDialog.new("Résilier le contrat ?" if cancel else "Refuser la proposition ?", "", 480.0, func(box: NightDialog) -> void:
+		box.body.add_child(NightKit.paragraph("%s, %s. %s" % [d.partner, ActivityFeed.amount(int(d.qty), str(d.product_name)), "Les livraisons s’arrêtent tout de suite." if cancel else "Ton partenaire en sera averti."], NightKit.px(15.0, 13.0) * box.k))
+		box.add_action("Garder" if cancel else "Annuler", "neutral", _dismiss)
+		box.add_action("Résilier" if cancel else "Refuser", "sure", func() -> void:
+			_dismiss()
+			action_pressed.emit(("cancel:%d" if cancel else "ans:%d:0") % d.id)).name = "Confirm")
+	_dialog.dismissed.connect(_dismiss)
+	_w.get_parent().add_child(_dialog)
+
+
+func _dismiss() -> bool:
+	if not is_instance_valid(_dialog):
+		return false
+	_dialog.hide()
+	_dialog.queue_free()
+	_dialog = null
 	return true
 
-func _dialog(caption: String, form: bool) -> VBoxContainer:
-	close_top()
-	_dialog_form = form
-	shell.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
-	overlay = ModalBackdrop.new()
-	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(overlay)
-	dialog = S.panel(Color("#223040"),M.GOLD_EDGE,10,12 if _compact else 16,6 if _compact else 16)
-	dialog.oversampling_with_scale = OVERSAMPLING_WITH_SCALE_ENABLED
-	overlay.panel = dialog
-	overlay.add_child(dialog)
-	overlay.dismissed.connect(close_top)
-	var col := S.col(5 if _compact else 10)
-	dialog.add_child(col)
-	var top := S.row(4)
-	col.add_child(top)
-	var mark := S.panel(Color("#303e4e"),M.GOLD_EDGE,5,4,4)
-	mark.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	top.add_child(mark)
-	var icon := S.picture(preload("res://empire/atlas/pictogrammes/market.svg"),13 if _compact else 15)
-	icon.modulate = M.GOLD
-	mark.add_child(icon)
-	var title := V.text(caption,18,21,M.TEXT,M.PLAYFAIR)
-	S.expand(title)
-	top.add_child(title)
-	var close := S.close(close_top)
-	top.add_child(close)
-	close.grab_focus()
-	V.rule(col)
-	_layout_dialog.call_deferred()
-	return col
 
-func _layout_dialog() -> void:
-	if not is_instance_valid(dialog):
-		return
-	var area := UiTheme.modal_rect(size)
-	var scale_factor := shell.frame.scale
-	dialog.scale = scale_factor
-	var allowed := area.size / scale_factor
-	var width := (710 if _compact and _dialog_form else 580) * S.D
-	var height := ((270 if _compact else 435) if _dialog_form else 175) * S.D
-	if is_instance_valid(inputs):
-		inputs.columns = 4 if _compact else 2
-	dialog.size = allowed.min(Vector2(width,height))
-	dialog.position = area.get_center() - dialog.size * dialog.scale * 0.5
-	var focus := get_viewport().gui_get_focus_owner()
-	if is_instance_valid(_form_scroll) and focus is LineEdit and _form_scroll.is_ancestor_of(focus):
-		_form_scroll.ensure_control_visible.call_deferred(focus)
-
-func confirm_action(d: Dictionary, cancel: bool) -> void:
-	var col := _dialog("Résilier le contrat" if cancel else "Refuser la proposition",false)
-	col.add_child(V.text("%s · %s" % [d.partner,d.product_name],14,16))
-	var spacer := Control.new()
-	V.stretch(spacer)
-	col.add_child(spacer)
-	var row := S.row(8)
-	col.add_child(row)
-	V.action(row,"Annuler",close_top)
-	V.action(row,"Résilier" if cancel else "Refuser",func() -> void:
-		close_top()
-		action_pressed.emit(("cancel:%d" if cancel else "ans:%d:0") % d.id),true)
-
-func _options(items: Array) -> OptionButton:
-	var option := OptionButton.new()
-	option.fit_to_longest_item = false
-	option.clip_text = true
-	for item: Variant in items:
-		option.add_item(str(item))
-	_style_input(option)
-	return option
-
-func _style_input(node: Control) -> void:
-	node.custom_minimum_size.y = (35 if _compact else 39) * S.D
-	node.add_theme_font_override("font",M.POPPINS_MEDIUM)
-	node.add_theme_font_size_override("font_size",(12 if _compact else 14) * S.D)
-	node.add_theme_stylebox_override("normal",S.box(Color("#19293b"),Color("#425771"),5,8,2))
-	if node is OptionButton:
-		UiTheme.dress_options(node, (12 if _compact else 14) * S.D)
-
-func _field(title: String, node: Control) -> void:
-	var col := S.col(2)
-	S.expand(col)
-	inputs.add_child(col)
-	col.add_child(V.text(title,11,14))
-	col.add_child(node)
+# --- Proposition ------------------------------------------------------------------------------------------------
 
 func open_form() -> void:
-	if target.is_empty() or model.products.is_empty():
+	if target.is_empty() or (not model.is_empty() and model.products.is_empty()):
 		return
-	var col := _dialog("Proposer un contrat",true)
-	col.add_theme_constant_override("separation",(6 if _compact else 13) * S.D)
-	var sc := S.scroll()
-	_form_scroll = sc
-	col.add_child(sc)
-	var form := S.col(4 if _compact else 10)
-	S.expand(form)
-	sc.add_child(form)
-	var identity := S.row(8)
-	form.add_child(identity)
-	if target.get("avatar_texture") != null:
-		var ring := S.panel(M.BAR,M.GOLD_EDGE,28,1,1)
-		ring.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		identity.add_child(ring)
-		var portrait := S.picture(target.avatar_texture,32 if _compact else 52)
-		var mask := ShaderMaterial.new()
-		mask.shader = Ranks.MASQUE
-		portrait.material = mask
-		ring.add_child(portrait)
+	proposing = true
+	_sending = false
+	_error = ""
+	_draft = {"role": "seller", "product": "", "times": "daily", "qty": "1", "unit": ""}
+	_right_key = []
+	_w.scroll_to_top(true)
+	draw()
+
+
+func close_form() -> void:
+	proposing = false
+	_right_key = []
+	draw()
+
+
+func _product() -> Dictionary:
+	for p: Dictionary in model.products:
+		if str(p.id) == _draft.product:
+			return p
+	return {}
+
+
+func _build_form() -> void:
+	var k := _w.k
+	if _product().is_empty():   # d'abord ce que tu as en stock
+		var best: Dictionary = model.products[0]
+		for p: Dictionary in model.products:
+			if int(p.stock) > int(best.stock):
+				best = p
+		_draft.product = str(best.id)
+		_draft.unit = ProductSheet.cents_text(int(best.price))
+	var portrait := Portrait.new(target.get("avatar_texture"), str(target.name), NightKit.px(80.0, 48.0) * k)
+	_w.side.add_child(NightKit.hero(k, portrait, str(target.name), str(target.company_name)))
+	_w.side.add_child(NightKit.gap(NightKit.px(14.0, 6.0) * k))
+	var roles := HBoxContainer.new()
+	roles.name = "Role"
+	roles.add_theme_constant_override("separation", roundi(8.0 * k))
+	_w.side.add_child(roles)
+	for role: String in ROLES:
+		var pill := NightKit.pill(k, "Je vends" if role == "seller" else "J’achète", _draft.role == role, func() -> void:
+			_draft.role = role
+			_right_key = []
+			draw())
+		pill.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		roles.add_child(pill)
+	_w.side.add_child(NightKit.gap(NightKit.px(10.0, 6.0) * k))
+	var product := NightKit.options(k, model.products.map(func(p: Dictionary) -> Array: return [str(p.id), str(p.name)]), str(_draft.product), func(id: String) -> void:
+		_draft.product = id
+		_draft.unit = ProductSheet.cents_text(int(_product().price))
+		_update_form())
+	product.name = "Product"
+	product.accessibility_name = "Produit"
+	_w.side.add_child(product)
+	_w.side.add_child(NightKit.gap(NightKit.px(8.0, 6.0) * k))
+	var times := NightKit.options(k, TIMES, str(_draft.times), func(id: String) -> void:
+		_draft.times = id
+		_update_form())
+	times.name = "Times"
+	times.accessibility_name = "Fréquence"
+	_w.side.add_child(times)
+	_w.side.add_child(NightKit.gap(NightKit.px(12.0, 6.0) * k))
+	_qty = NightKit.Stepper.new(k, "Quantité par livraison" if not _w.small else "Quantité", NightKit.px(30.0, 22.0), false)
+	_qty.field.name = "Quantity"
+	_qty.edited.connect(func(text: String) -> void:
+		_draft.qty = text
+		_update_form())
+	_qty.stepped.connect(func(way: int) -> void:
+		_draft.qty = str(maxi(1, _count() + way * (1 if _count() < 20 else 10)))
+		_update_form())
+	_w.side.add_child(_qty)
+	_unit = NightKit.Stepper.new(k, "Prix à l’unité", NightKit.px(30.0, 22.0), false)
+	_unit.field.name = "Unit"
+	_unit.field.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER_DECIMAL
+	_unit.edited.connect(func(text: String) -> void:
+		_draft.unit = text
+		_update_form())
+	_unit.stepped.connect(func(way: int) -> void:
+		_draft.unit = ProductSheet.cents_text(maxi(1, maxi(ProductSheet.parse_cents(str(_draft.unit)), 0) + way * maxi(1, roundi(int(_product().price) / 100.0))))
+		_update_form())
+	_w.side.add_child(_unit)
+	_w.side.add_child(NightKit.gap(NightKit.px(8.0, 2.0) * k))
+	var facts := NightKit.Facts.new(k)
+	_w.side.add_child(facts)
+	_total = facts.add("", "–", UiNight.GOLD_LIGHT, NightKit.DUCAT)
+	_total.set_meta("caption", _total.get_parent().get_child(0))
+	_w.side.add_child(NightKit.gap(6.0 * k))
+	_w.side.add_child(NightKit.paragraph(("Première livraison dès que %s accepte. Rien ne part à l’envoi." if not target.simulated else "%s évalue le prix et les ressources à l’envoi.") % target.name, NightKit.px(14.0, 12.0) * k))
+	_hint = NightKit.paragraph("", NightKit.px(14.0, 12.0) * k, UiNight.ALERT)
+	_hint.name = "Error"
+	_w.foot.add_child(_hint)
+	var pair := HBoxContainer.new()
+	pair.add_theme_constant_override("separation", roundi(8.0 * k))
+	_w.foot.add_child(pair)
+	var no := UiNight.button("Annuler", "neutral", k, close_form)
+	no.name = "CancelForm"
+	pair.add_child(no)
+	_submit = UiNight.button("", "gold", k, _send)
+	_submit.name = "Submit"
+	_submit.clip_text = true
+	_submit.custom_minimum_size.y = NightKit.px(54.0, 46.0) * k
+	_submit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pair.add_child(_submit)
+	_update_form()
+
+
+func _count() -> int:
+	var text := str(_draft.qty).strip_edges()
+	return maxi(int(text), 0) if text.is_valid_int() and text.length() <= 15 else 0
+
+
+func _update_form() -> void:
+	if not is_instance_valid(_submit):
+		return
+	var p := _product()
+	var qty := _count()
+	var cents := ProductSheet.parse_cents(str(_draft.unit))
+	var most := int(p.price) * ListingRules.MAX_PRICE_FACTOR
+	var why := ""
+	if qty < 1:
+		why = "Écris une quantité : un nombre entier, au moins 1."
+	elif cents < 1:
+		why = "Écris un prix en ducats, avec 2 décimales au plus (0,65 par exemple)."
+	elif cents > most:
+		why = "Prix trop élevé : %s au maximum." % Money.amount(most)
+	elif qty > 9007199254740991 / maxi(1, cents):
+		why = "Quantité trop grande."
+	_qty.show_text(str(_draft.qty))
+	_qty.note("%s en stock" % Money.grouped(int(p.stock)))
+	_unit.show_text(str(_draft.unit))
+	_unit.note("cours %s" % ProductSheet.cents_text(int(p.price)))
+	(_total.get_meta("caption") as Label).text = "Reçu par livraison" if _draft.role == "seller" else "Payé par livraison"
+	_total.text = Money.amount(qty * cents) if why.is_empty() else "–"
+	_hint.text = _error if why.is_empty() else why
+	_hint.visible = not _hint.text.is_empty()
+	_submit.disabled = _sending or not why.is_empty()
+	_submit.text = "Envoi en cours…" if _sending else ("Proposer" if _w.small else "Envoyer la proposition")
+
+
+func _send() -> void:
+	if _submit.disabled:
+		return
+	var payload := {"role": _draft.role, "product": _draft.product, "qty": _count(), "unit_cents": ProductSheet.parse_cents(str(_draft.unit)), "recurrence": _draft.times}
+	if target.simulated:
+		payload.merge({"partner": target.name, "simulated_id": target.id})
 	else:
-		var avatar := S.panel(M.BAR,M.GOLD_EDGE,27,3,1)
-		avatar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		identity.add_child(avatar)
-		var initial := V.text(str(target.name).left(1),15,21,M.GOLD)
-		initial.custom_minimum_size = Vector2.ONE * (32 if _compact else 49) * S.D
-		initial.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		avatar.add_child(initial)
-	var labels := S.col(0)
-	S.expand(labels)
-	identity.add_child(labels)
-	labels.add_child(V.clipped(V.text(str(target.name),17,23,M.TEXT,M.PLAYFAIR)))
-	labels.add_child(V.clipped(V.text(str(target.company_name),11,14,M.SOFT)))
-	var role := _options(["Je vends","J’achète"])
-	role.custom_minimum_size.x = (92 if _compact else 110) * S.D
-	identity.add_child(role)
-	inputs = GridContainer.new()
-	inputs.columns = 4 if _compact else 2
-	inputs.add_theme_constant_override("h_separation",6 * S.D)
-	inputs.add_theme_constant_override("v_separation",5 * S.D)
-	form.add_child(inputs)
-	var product := _options(model.products.map(func(p: Dictionary)->String: return p.name))
-	_field("Produit",product)
-	var freq := _options(["Ponctuelle","Tous les jours","Chaque semaine"])
-	freq.select(1)
-	_field("Fréquence",freq)
-	var qty := LineEdit.new()
-	qty.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
-	qty.text = "1"
-	_style_input(qty)
-	_field("Quantité par livraison",qty)
-	var unit := LineEdit.new()
-	unit.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER_DECIMAL
-	_style_input(unit)
-	_field("Prix unitaire en ducats",unit)
-	var summary := S.panel(Color("#1b2938"),M.LINE,5,8,3 if _compact else 9)
-	form.add_child(summary)
-	var summary_row := S.row(4)
-	summary.add_child(summary_row)
-	var text := V.clipped(V.text("",11,13,M.SOFT))
-	S.expand(text)
-	summary_row.add_child(text)
-	var total := V.text("",13,15,V.POSITIVE,M.POPPINS_SEMI)
-	summary_row.add_child(total)
-	_form_hint = V.clipped(V.text(("Première livraison si %s accepte. Aucun transfert à l’envoi." if not target.simulated else "%s évaluera le prix et les ressources à l’envoi.") % target.name,11,13,M.SOFT))
-	form.add_child(_form_hint)
-	var actions := S.row(9)
-	col.add_child(actions)
-	V.action(actions,"Annuler",close_top)
-	var submit := V.action(actions,"Envoyer la proposition",func() -> void:
-		var p: Dictionary = model.products[product.selected]
-		var payload := {"role":"seller" if role.selected == 0 else "buyer","product":p.id,"qty":int(qty.text),"unit_cents":_cents(unit.text),"recurrence":["once","daily","weekly"][freq.selected]}
-		if target.simulated:
-			payload.merge({"partner":target.name,"simulated_id":target.id})
-		else:
-			payload.partner_id = target.id
-		_sending = true
-		_submit.disabled = true
-		proposal_requested.emit(payload),true)
-	_submit = submit
-	var update := func(_change: Variant = null) -> void:
-		var p: Dictionary = model.products[product.selected]
-		var q := int(qty.text) if qty.text.is_valid_int() and qty.text.length() <= 15 else 0
-		var cents := _cents(unit.text)
-		submit.disabled = _sending or q <= 0 or cents <= 0 or cents > int(p.price) * ListingRules.MAX_PRICE_FACTOR or q > 9007199254740991 / maxi(1,cents)
-		text.text = "Stock · %d u.   ·   Cours · %s d." % [p.stock,Money.amount(p.price)]
-		total.text = "%s%s d. / livraison" % ["+" if role.selected == 0 else "−",Money.amount(q*cents) if not submit.disabled else "—"]
-		total.add_theme_color_override("font_color",V.POSITIVE if role.selected == 0 else V.NEGATIVE)
-	var choose := func(index: int) -> void:
-		unit.text = ("%.2f" % (int(model.products[index].price) / 100.0)).replace(".",",")
-		update.call()
-	product.item_selected.connect(choose)
-	role.item_selected.connect(update)
-	qty.text_changed.connect(update)
-	unit.text_changed.connect(update)
-	choose.call(0)
-	_layout_dialog.call_deferred()
+		payload.partner_id = target.id
+	_sending = true
+	_error = ""
+	_update_form()
+	proposal_requested.emit(payload)
+
 
 func proposal_completed(accepted: bool, error: String) -> void:
 	_sending = false
-	if not is_instance_valid(_submit):
+	_error = error
+	if not proposing:
 		return
 	if accepted:
-		close_top()
+		close_form()
 	else:
-		_form_hint.text = error
-		_form_hint.tooltip_text = error
-		_form_hint.add_theme_color_override("font_color",V.NEGATIVE)
-		_submit.disabled = false
+		_update_form()
 
 
-func _cents(value: String) -> int:
-	var parts := value.strip_edges().replace(",",".").split(".")
-	if parts.size() > 2 or not parts[0].is_valid_int() or parts[0].length() > 10:
-		return 0
-	var minor := ""
-	if parts.size() == 2:
-		minor = parts[1]
-		if minor.length() > 2 or (not minor.is_empty() and not minor.is_valid_int()) or minor.contains("-") or minor.contains("+"):
-			return 0
-	return int(parts[0]) * 100 + int(minor.rpad(2,"0"))
+## Portrait d'un joueur, ou son initiale.
+class Portrait extends Control:
+	var _image: Texture2D
+	var _letter := ""
+
+	func _init(image: Texture2D, player: String, side: float) -> void:
+		_image = image
+		_letter = player.left(1).to_upper()
+		custom_minimum_size = Vector2.ONE * side
+		size_flags_vertical = SIZE_SHRINK_CENTER
+		mouse_filter = MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var centre := size * 0.5
+		var radius := minf(size.x, size.y) * 0.5
+		var outline := PackedVector2Array()
+		var spots := PackedVector2Array()
+		for i in 48:
+			var way := Vector2.from_angle(TAU * i / 48.0)
+			outline.append(centre + way * (radius - 1.0))
+			spots.append(Vector2(0.5, 0.5) + way * 0.5)
+		if _image != null:
+			draw_polygon(outline, PackedColorArray([Color.WHITE]), spots, _image)
+		else:
+			draw_colored_polygon(outline, Color("#0d1722"))
+			var face := UiNight.font(UiNight.PLAYFAIR)
+			var height := roundi(radius)
+			draw_string(face, Vector2(centre.x - radius, centre.y + (face.get_ascent(height) - face.get_descent(height)) * 0.5), _letter, HORIZONTAL_ALIGNMENT_CENTER, radius * 2.0, height, UiNight.GOLD_LIGHT)
+		draw_arc(centre, radius - 1.0, 0.0, TAU, 48, UiNight.GOLD, maxf(1.5, radius * 0.05), true)

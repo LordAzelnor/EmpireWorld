@@ -48,6 +48,7 @@ func _run() -> void:
 	await _popups()
 	await _keyboard()
 	await _building_window()
+	await _large_windows()
 	await _long_values()
 	print("EW-069 ", root.size, " · ", errors, " échec(s)")
 	quit(1 if errors else 0)
@@ -237,6 +238,8 @@ func _keyboard() -> void:
 ## Une grande fenêtre : sa place, la taille des cibles et des textes, rien qui dépasse ni ne soit coupé.
 func _window(window: NightWindow, label: String) -> void:
 	await settle()
+	var golden := window._panel.find_children("*", "Button", true, false).filter(func(b: Button) -> bool: return b.is_visible_in_tree() and b.get_meta("night_role", "") == "gold")
+	check(golden.size() <= 1, "%s · un seul bouton doré, %d trouvés" % [label, golden.size()])
 	var rect: Rect2 = window._panel.get_global_rect()
 	var phone := UiTheme.phone_layout()
 	check(hud.get_viewport_rect().encloses(rect) and (phone or rect.position.y >= hud.status_bottom() and rect.end.y <= hud.nav_top()), label + " · place de la fenêtre " + str(rect))
@@ -333,6 +336,64 @@ func _building_window() -> void:
 	await press(stop)
 	check(a.state.stock("vegetables") > stock - 30, "vente arrêtée, invendus rendus")
 	game._close_parcel_view()
+	await settle()
+
+
+## Toutes les fenêtres du lot 3, avec des listes assez longues pour défiler.
+func _large_windows() -> void:
+	for i in 14:
+		var spec: String = ["agriculture", "commerce", "extraction", "transformation"][i % 4]
+		var person := EmployeeRules.starter(a._rs, spec, 910000 + i, ["Ana Prats", "Maximilien de la Tour", "Ilse Vogt"][i % 3])
+		a.state.employees.append(person)
+	for product: String in ["fruit", "wood", "eggs", "milk"]:
+		StockRules.give(a._rs, a.state, product, 120)
+	game._refresh_all()
+	await press(hud.find_child("EnergyPill", true, false))
+	check(game._popup() != null and says(game._popup(), "Recharge"), "énergie dans sa petite fenêtre")
+	_inside(game._popup())
+	await snap("energie")
+	game._go_back()
+	await settle()
+	game._open_properties()
+	await _window(game._panel.window, "parcelles")
+	await snap("parcelles")
+	await press(game._panel.window.left.find_child("AttentionFilter", true, false))
+	await _window(game._panel.window, "parcelles à traiter")
+	await press(game._panel.window.tab_button("employees"))
+	await _window(game._panel.window, "employés")
+	await snap("employes")
+	game._emp_panel.focus_employee(910002)
+	await settle()
+	for action: String in ["Affecter", "Former", "Vendre"]:
+		var button: Button = null
+		for b: Button in game._panel.window.foot.find_children("*", "Button", true, false):
+			if b.text.begins_with(action) and not b.is_queued_for_deletion():
+				button = b
+		check(button != null and not button.disabled, "employés · action " + action)
+		if button != null and not button.disabled:
+			await press(button)
+			await _window(game._panel.window, "employés, " + action)
+			await snap("employes-" + action.to_lower())
+			game._go_back()
+			await settle()
+	game._open_inventory()
+	await _window(game._stocks.window, "stocks")
+	await snap("stocks")
+	await press(game._stocks.window.tab_button("warehouses"))
+	await _window(game._stocks.window, "entrepôts")
+	await snap("entrepots")
+	game._open_market()
+	await _window(game._market_panel.window, "marché, acheter")
+	await snap("marche-acheter")
+	for tab: String in ["employees", "sell", "auctions", "contracts"]:
+		var target: Button = game._market_panel.window.tab_button(tab) if tab != "employees" else game._market_panel.window.left.find_child("Tabs", true, false).get_node(tab)
+		await press(target)
+		await _window(game._market_panel.window, "marché, " + tab)
+		await snap("marche-" + tab)
+	game._market_panel.contracts.open_form()
+	await _window(game._market_panel.window, "nouveau contrat")
+	await snap("contrat-nouveau")
+	game._close_all_screens()
 	await settle()
 
 

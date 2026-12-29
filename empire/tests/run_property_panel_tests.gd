@@ -8,9 +8,25 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 
-func meta_button(panel: PropertyPanel, key: String, value: Variant) -> Button:
-	for b in panel._box.get_children():
-		if b is Button and b.has_meta(key) and b.get_meta(key) == value:
+## EW-069 : « Mes parcelles » est l'onglet Parcelles de la grande fenêtre ; une rangée par parcelle, groupées par continent et
+## activité au-delà de dix. Énergie est une petite fenêtre ancrée au compteur.
+func row_of(panel: CompaniesPanel, id: int) -> Button:
+	var row := panel._box.find_child("Plot%d" % id, true, false)
+	return row.find_child("Terrain", true, false) if row != null else null
+
+
+## Vignette du bâtiment : le milieu de la rangée porte des pastilles qui ont leur propre destination.
+func picture_of(row: Button) -> Control:
+	return row.get_parent().find_children("*", "Control", true, false).filter(func(node: Node) -> bool: return node is NightKit.Vignette)[0]
+
+
+func owned(panel: CompaniesPanel) -> Array:
+	return panel._info.plots.map(func(plot: Dictionary) -> int: return int(plot.id))
+
+
+func group_button(panel: CompaniesPanel, title: String) -> Button:
+	for b: Button in panel._box.find_children("*", "Button", true, false):
+		if str(b.get_meta("group", "")) == title and not b.is_queued_for_deletion():
 			return b
 	return null
 
@@ -41,6 +57,8 @@ func command(kind: String, payload: Dictionary) -> void:
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
+	if DisplayServer.get_name() == "headless" and root.size.x <= 64:
+		root.size = Vector2i(844, 390)   # sans écran, la fenêtre fait 64x64 : téléphone en paysage
 	var pos := args.find("--capture-dir")
 	if pos >= 0:
 		output = args[pos + 1]
@@ -60,13 +78,13 @@ func _run() -> void:
 	await search_plot("Fonte Boa")
 	var pill: Control = game._hud.find_child("ParcelPill", true, false)
 	await press(pill)
-	var panel: PropertyPanel = game._info_panel
+	var panel: CompaniesPanel = game._panel
 	check(panel != null, "pointeur vers la liste")
 	if panel == null:
 		quit(1)
 		return
-	check(panel.owners.is_empty() and panel._box.get_child(0).text == "Tu ne possèdes pas encore de parcelle", "visiteur sans parcelles")
-	await press(panel._box.get_child(1))
+	check(owned(panel).is_empty() and says(panel, "Tu ne possèdes pas encore de parcelle"), "visiteur sans parcelles")
+	await press(panel._box.find_children("*", "Button", true, false)[0])
 	check(game._hud.parcel_filter().hidden().state.has("auction"), "premier achat filtré")
 
 	command("ResetGame", {})
@@ -74,19 +92,19 @@ func _run() -> void:
 	command("AcquireParcel", {"parcel_id":570, "price_cents":157467, "rank":1})
 	await settle()
 	await press(pill)
-	panel = game._info_panel
+	panel = game._panel
 	if panel == null:
 		check(false, "raccourci Mes parcelles")
 		quit(1)
 		return
-	check(panel.owners.has(570), "parcelle nue présente dès l’achat")
+	check(owned(panel).has(570) and row_of(panel, 570) != null, "parcelle nue présente dès l’achat")
 	command("CedeParcel", {"parcel_id":570,"price_cents":150000})
 	await settle()
-	check(panel.owners.is_empty(), "cession actualisée dans la fenêtre ouverte")
+	check(owned(panel).is_empty() and row_of(panel, 570) == null, "cession actualisée dans la fenêtre ouverte")
 	command("AcquireParcel", {"parcel_id":570, "price_cents":157467, "rank":1})
 	await settle()
-	check(panel.owners.has(570), "nouvel achat actualisé")
-	game._close_info()
+	check(owned(panel).has(570) and row_of(panel, 570) != null, "nouvel achat actualisé")
+	game._close_panel()
 
 	# Ancien site mixte et exploitation équipée. Les titres supplémentaires exercent la longue liste.
 	a.state.society.level = 15
@@ -103,51 +121,48 @@ func _run() -> void:
 	await settle()
 	await snap("01-eclair")
 	await press(game._hud.find_child("EnergyPill", true, false))
-	panel = game._info_panel
-	check(panel._energy_label != null and panel._energy_label.text.contains("Régénération"), "onglet énergie et solde du HUD")
-	check(panel._box.get_child_count() == 1, "fenêtre réservée à l’énergie")
-	game._close_info()
+	var energy: Node = game._popup()
+	check(energy != null and says(energy, "Recharge") and says(energy, "%d sur %d" % [EnergyRules.now_milli(a._rs, a.state) / 1000, EnergyRules.total_cap_milli(a._rs, a.state) / 1000]), "énergie, recharge et réserve du HUD")
+	check(not is_instance_valid(game._panel), "fenêtre réservée à l’énergie")
+	energy.close()
 	await settle()
 	await press(pill)
-	panel = game._info_panel
+	panel = game._panel
 	var parcel: Dictionary = game._parcels_by_id[570]
 	var continent := str(parcel.continent)
-	var family := continent + "/" + a._rs.family_name(parcel.family)
-	var cont_button := meta_button(panel, "group", continent)
-	if UiTheme.compact_mode():
-		check(cont_button.get_global_rect().position.x >= game._chat._tab.get_global_rect().end.x, "languette hors des rangées")
-	if not panel._expanded.get(continent, false):
-		await press(cont_button)
-	if not panel._expanded.get(family, false):
-		await press(meta_button(panel, "group", family))
-	var row := meta_button(panel, "parcel_id", 570)
+	var group: String = "%s, %s" % [continent, a._rs.family_name(parcel.family).to_lower()]
+	var row := row_of(panel, 570)
 	if row == null:
-		check(false, "ligne 570 · groupes %s · travaux %s" % [panel._groups.keys(), panel.works.keys()])
+		check(false, "rangée 570")
 		quit(1)
 		return
-	check(row.text.strip_edges() == "Fonte Boa · Forêt du nord-ouest, n° 570", "nom et numéro")
+	if UiTheme.compact_mode() and not UiNight.phone():
+		check(row.get_global_rect().position.x >= game._chat._tab.get_global_rect().end.x, "languette hors des rangées")
+	check(says(row.get_parent(), "Fonte Boa") and says(row.get_parent(), "n° 570") and row.tooltip_text == "Fonte Boa · Forêt du nord-ouest, n° 570", "nom et numéro")
 	panel._scroll.ensure_control_visible(row)
 	await settle()
 	await snap("02-proprietes")
-	await press(row)
+	await press(picture_of(row))
 	await create_timer(0.8).timeout   # fondu entre la liste et le bourg
 	check(game._parcel_view_id == 570 and game._parcel_view._scene != null, "ouverture isométrique directe")
 	await snap("03-exploitation")
 	game._go_back()
 	await create_timer(0.8).timeout   # fondu entre la liste et le bourg
 	await settle()
-	panel = game._info_panel
+	panel = game._panel
 	for plot: Dictionary in a.world().parcels:
 		if plot.id != 570 and plot.continent == continent and plot.family == "agriculture":
 			a.state.owners[plot.id] = firm.id
 	game._refresh_all()
 	await settle()
-	row = meta_button(panel, "parcel_id", 570)
+	if row_of(panel, 570) == null:   # longue liste : les groupes sont repliés
+		await press(group_button(panel, group))
+	row = row_of(panel, 570)
 	var occurrences := 0
 	var last := ""
 	var previous_id := -1
-	for item in panel._box.get_children():
-		if item.has_meta("parcel_id"):
+	for item: Node in panel._box.find_children("Terrain", "Button", true, false):
+		if not item.is_queued_for_deletion():
 			var id := int(item.get_meta("parcel_id"))
 			var plot_name: String = game._parcels_by_id[id].name
 			occurrences += int(id == 570)
@@ -155,18 +170,18 @@ func _run() -> void:
 			check(cmp < 0 or (cmp == 0 and previous_id < id), "tri des lignes par nom et numéro")
 			last = plot_name
 			previous_id = id
-	check(occurrences == 1 and panel.owners.size() > 40, "une ligne pour la parcelle mixte, plusieurs parcelles")
+	check(occurrences == 1 and owned(panel).size() > 40, "une ligne pour la parcelle mixte, plusieurs parcelles")
 	panel._scroll.ensure_control_visible(row)
 	await settle()
 	var saved_y := panel._scroll.scroll_vertical
 	check(saved_y > 0, "défilement sur la longue liste")
-	await press(row)
+	await press(picture_of(row))
 	await create_timer(0.8).timeout   # fondu entre la liste et le bourg
 	check(game._parcel_view_id == 570 and game._parcel_view._scene != null, "ouverture depuis une longue liste")
 	game._go_back()
 	await create_timer(0.8).timeout   # fondu entre la liste et le bourg
 	await settle()
-	panel = game._info_panel
-	check(panel != null and panel._expanded.get(family,false) and absi(panel._scroll.scroll_vertical - saved_y) <= 2, "retour au groupe et à la position de lecture")
+	panel = game._panel
+	check(panel != null and row_of(panel, 570) != null and absi(panel._scroll.scroll_vertical - saved_y) <= 2, "retour au groupe et à la position de lecture")
 	print("EW-003 ", root.size, " · ", a.state.owned_count(), " titres · position ", saved_y, " · ", errors, " échec(s)")
 	quit(0 if errors == 0 else 1)

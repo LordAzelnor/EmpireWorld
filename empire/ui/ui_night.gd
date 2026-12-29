@@ -253,6 +253,7 @@ static func dress(button: Button, role: String, k: float, px: float = 0.0) -> Bu
 	var small := phone()
 	var pad := (16.0 if small else 22.0) * k
 	button.custom_minimum_size.y = maxf(button.custom_minimum_size.y, (44.0 if small else 48.0) * k)
+	button.set_meta("night_role", role)
 	button.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	button.focus_mode = Control.FOCUS_ALL

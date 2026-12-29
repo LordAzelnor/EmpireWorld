@@ -182,7 +182,7 @@ func pc_menus() -> void:
 		var surface: Control
 		match destination:
 			"companies", "finance": surface = game._panel
-			"employees": surface = game._emp_panel
+			"employees": surface = game._panel if game._emp_panel.active else null
 			"market": surface = game._market_panel
 			"notifications": surface = game._notif_panel
 			_: surface = game._info_panel

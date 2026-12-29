@@ -333,17 +333,20 @@ func _initialize() -> void:
 			scene.get("_market_panel").call("set_tab", "employees")
 		var flt: int = args.find("--filter")
 		if flt >= 0:
-			scene.get("_market_panel").set("filter", args[flt + 1])
-			scene.get("_market_panel").call("_render")
+			var market: MarketPanel = scene.get("_market_panel")
+			market._state.category = args[flt + 1]
+			market._forget()
+			market._show()
 		await process_frame
 		await process_frame
 	var ovl: int = args.find("--overlay")
 	if ovl >= 0:
-		scene.call("_open_sale_overlay", args[ovl + 1])
+		scene.call("_open_inventory")
+		scene.get("_stocks").call("focus_product", args[ovl + 1])
 		await process_frame
 		await process_frame
 	if args.has("--price"):
-		scene.call("_ask_price_product", "wheat")
+		scene.call("_open_market", "sell")
 		await process_frame
 		await process_frame
 	if args.has("--tuto"):
@@ -363,12 +366,12 @@ func _initialize() -> void:
 		scene.call("_open_employees")
 		await process_frame
 		await process_frame
-		var tp: Control = scene.get("_emp_panel")
+		var tp: Node = scene.get("_emp_panel")
 		tp.call("show_training", scene.call("_training_info", scene.call("_state"), 1000000))
 		await process_frame
 		await process_frame
 	if args.has("--energy"):
-		scene.call("_show_energy_detail")
+		scene.call("_open_energy")
 		await process_frame
 		await process_frame
 	var sq: int = args.find("--search")

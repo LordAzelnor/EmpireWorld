@@ -91,14 +91,9 @@ static func empty(k: float, icon: String, title: String, text: String, action: B
 	box.alignment = BoxContainer.ALIGNMENT_CENTER
 	box.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var side := px(84.0, 54.0) * k
-	var disc := PanelContainer.new()
-	disc.custom_minimum_size = Vector2.ONE * side
-	disc.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	disc.add_theme_stylebox_override("panel", UiNight.box(UiNight.TONE, side * 0.5))
-	var sign := UiNight.icon(icon, side * 0.42, UiNight.SOFT)
-	sign.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	disc.add_child(sign)
-	box.add_child(disc)
+	var badge := disc(k, icon, side)
+	badge.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	box.add_child(badge)
 	for words: Label in [paragraph(title, px(24.0, 19.0) * k, UiNight.TEXT, UiNight.PLAYFAIR), paragraph(text, px(15.0, 13.0) * k)]:
 		words.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		box.add_child(words)
@@ -297,6 +292,119 @@ class Row extends PanelContainer:
 		if said != _spoken:
 			_spoken = said
 			button.accessibility_name = said
+
+
+## Pastille d'une rangée : médaillon, titre court, détail. Un bouton à elle seule.
+class Chip extends PanelContainer:
+	signal pressed()
+
+	var button := Button.new()
+	var title: Label
+	var sub: Label
+	var _spoken := ""
+
+	func _init(k: float, medal: Control, text: String, detail: String, color := UiNight.TEXT) -> void:
+		var small := UiNight.phone()
+		mouse_filter = MOUSE_FILTER_IGNORE
+		custom_minimum_size.y = (44.0 if small else 52.0) * k
+		add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+		button.name = "Button"
+		button.mouse_default_cursor_shape = CURSOR_POINTING_HAND
+		button.pressed.connect(pressed.emit)
+		for state: String in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+			button.add_theme_stylebox_override(state, UiNight.box(Color.TRANSPARENT if state in ["normal", "disabled"] else UiNight.TONE_UP, 26.0 * k))
+		button.add_theme_stylebox_override("focus", UiNight.focus(k, 24.0 * k))
+		add_child(button)
+		var pad := MarginContainer.new()
+		pad.mouse_filter = MOUSE_FILTER_IGNORE
+		pad.add_theme_constant_override("margin_left", roundi(3.0 * k))
+		pad.add_theme_constant_override("margin_right", roundi((6.0 if small else 10.0) * k))
+		add_child(pad)
+		var row := HBoxContainer.new()
+		row.mouse_filter = MOUSE_FILTER_IGNORE
+		row.add_theme_constant_override("separation", roundi((7.0 if small else 11.0) * k))
+		pad.add_child(row)
+		medal.size_flags_vertical = SIZE_SHRINK_CENTER
+		row.add_child(medal)
+		var words := VBoxContainer.new()
+		words.mouse_filter = MOUSE_FILTER_IGNORE
+		words.alignment = BoxContainer.ALIGNMENT_CENTER
+		words.add_theme_constant_override("separation", roundi(-2.0 * k))
+		row.add_child(words)
+		title = UiNight.label(text, (13.0 if small else 15.0) * k, color, UiNight.SEMI)
+		words.add_child(title)
+		sub = UiNight.label(detail, (12.0 if small else 14.0) * k, UiNight.SOFT)
+		words.add_child(sub)
+		speak()
+
+	func show_title(text: String, color := UiNight.TEXT) -> void:
+		title.text = text
+		title.add_theme_color_override("font_color", color)
+		speak()
+
+	func speak() -> void:
+		var said := "%s, %s" % [title.text, sub.text]
+		if said != _spoken:
+			_spoken = said
+			button.accessibility_name = said
+
+
+## Petite image d'un bâtiment sur fond de prairie ; sans bâtiment, un pictogramme.
+class Vignette extends Control:
+	static var _meadow: GradientTexture2D
+	var _k := 1.0
+
+	func _init(k: float, room: Vector2, image: Texture2D, icon: String) -> void:
+		_k = k
+		custom_minimum_size = room * k
+		size_flags_vertical = SIZE_SHRINK_CENTER
+		mouse_filter = MOUSE_FILTER_IGNORE
+		var shown := NightKit.picture(image, 0.0) if image != null else UiNight.icon(icon, room.y * 0.3 * k, Color(1, 1, 1, 0.75))
+		add_child(shown)
+		shown.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+		if image != null:
+			shown.offset_left = room.x * 0.06 * k
+			shown.offset_right = -shown.offset_left
+			shown.offset_top = 2.0 * k
+			shown.offset_bottom = -2.0 * k
+		else:
+			var half := room.y * 0.21 * k
+			shown.set_anchors_preset(PRESET_CENTER)
+			shown.offset_left = -half
+			shown.offset_top = -half
+			shown.offset_right = half
+			shown.offset_bottom = half
+
+	func _draw() -> void:
+		if _meadow == null:
+			var shades := Gradient.new()
+			shades.offsets = PackedFloat32Array([0.0, 0.55, 1.0])
+			shades.colors = PackedColorArray([Color("#5b8a46"), Color("#2c5142"), Color("#1c3548")])
+			_meadow = GradientTexture2D.new()
+			_meadow.gradient = shades
+			_meadow.width = 128
+			_meadow.height = 128
+			_meadow.fill = GradientTexture2D.FILL_RADIAL
+			_meadow.fill_from = Vector2(0.5, 1.0)
+			_meadow.fill_to = Vector2(1.45, 1.0)
+		var outline := UiNight.rounded(Rect2(Vector2.ZERO, size), 12.0 * _k)
+		var spots := PackedVector2Array()
+		for point in outline:
+			spots.append(point / size)
+		draw_polygon(outline, PackedColorArray([Color.WHITE]), spots, _meadow)
+
+
+## Pictogramme dans un disque discret.
+static func disc(k: float, icon: String, side: float, tint := UiNight.SOFT) -> PanelContainer:
+	var made := PanelContainer.new()
+	made.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	made.custom_minimum_size = Vector2.ONE * side
+	made.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	made.add_theme_stylebox_override("panel", UiNight.box(UiNight.TONE, side * 0.5))
+	var sign := UiNight.icon(icon, side * 0.46, tint)
+	sign.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	made.add_child(sign)
+	return made
 
 
 ## Couples « libellé, valeur » séparés d'un filet.

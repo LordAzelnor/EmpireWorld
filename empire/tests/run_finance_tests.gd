@@ -133,13 +133,13 @@ func _run() -> void:
 	game._go_back()
 	await press(nav.companies)
 	panel = game._panel
-	await press(panel._tabs.employees)
-	check(is_instance_valid(game._emp_panel) and game._emp_panel.is_visible_in_tree() and panel == game._panel, "employés dans la même fenêtre")
-	await press(panel._tabs.companies)
+	await press(panel.window.tab_button("employees"))
+	check(is_instance_valid(game._emp_panel) and game._emp_panel.active and panel == game._panel, "employés dans la même fenêtre")
+	await press(panel.window.tab_button("companies"))
 	game._go_back()
 	game._on_notification_activated({"target":{"type":"menu","id":"employees","employee_id":1000000}})
 	await settle()
-	check(game._panel.tab == "employees" and game._emp_panel._box.has_node("Employee1000000"), "notification vers l'employé")
+	check(game._panel.tab == "employees" and game._emp_panel.person == 1000000 and game._emp_panel._box.find_child("Employee1000000", true, false) != null, "notification vers l'employé")
 	game._go_back()
 	var search: SearchBar = game._search
 	search.set_text("blé")
@@ -151,11 +151,10 @@ func _run() -> void:
 	if not buttons.is_empty():
 		await press(buttons[0])
 		check(is_instance_valid(game._stocks) and game._stocks.is_visible_in_tree(), "inventaire depuis la recherche")
-		var sale_buttons: Array = game._stocks.find_children("*","Button",true,false).filter(func(b: Button) -> bool: return b.is_visible_in_tree() and b.text.begins_with("Vendre"))
-		check(not sale_buttons.is_empty(), "vente du produit de la recherche")
-		if not sale_buttons.is_empty():
-			await press(sale_buttons[0])
-			check(is_instance_valid(game._price_dialog) and game._price_dialog.is_visible_in_tree(), "formulaire partagé de vente sur le stock sélectionné")
+		# EW-069 : la fiche de vente du produit cherché est ouverte à droite, sans bouton « Vendre » à toucher d'abord.
+		var sheet: ProductSheet = game._stocks.desk.sheet
+		check(sheet != null and sheet._info.id == game._stocks.desk.product, "vente du produit de la recherche")
+		check(sheet != null and sheet._go.is_visible_in_tree() and sheet._qty_edit.is_visible_in_tree(), "formulaire partagé de vente sur le stock sélectionné")
 
 	print("EW-005 · EW-033 ", root.size, " · ", errors, " échec(s)")
 	quit(0 if errors == 0 else 1)
