@@ -220,8 +220,8 @@ static func frame(k: float, small: bool, pad_x: float = 0.0, pad_top: float = 0.
 
 ## Bouton doré : dégradé, reflet en haut, ombre en bas.
 class GoldFace extends StyleBox:
-	var k := 1.0
-	var lift := 0.0
+	@export_storage var k := 1.0      # enregistrés : une copie du fond garde son arrondi et son survol
+	@export_storage var lift := 0.0
 
 	func _draw(item: RID, rect: Rect2) -> void:
 		var under := UiNight.box(GOLD_FILL[1][1].lightened(lift), 10.0 * k)
