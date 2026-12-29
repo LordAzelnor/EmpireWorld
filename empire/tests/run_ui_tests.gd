@@ -431,7 +431,7 @@ func _run(size: Vector2i) -> void:
 	filter.show_all()
 	await _press(shortcuts.finance)
 	check(scene._panel.tab == "evolution", tag+"finance ouvre Évolution")
-	check(not scene._panel._tabs.has("stocks") and scene._panel._tabs.has("transactions"), tag+"destinations Finance")
+	check(scene._panel.window.tab_button("stocks") == null and scene._panel.window.tab_button("transactions") != null, tag+"destinations Finance")
 	scene.call("_close_panel")
 	await _frames(3)
 	await _press(shortcuts.stocks)

@@ -1,18 +1,19 @@
-extends VBoxContainer
+class_name FinanceJournal
+extends Node
+## Onglet « Transactions » : le journal à gauche, le reçu de l'opération choisie à droite.
 
-const S := preload("res://empire/ui/management_style.gd")
-const WindowStyle := preload("res://empire/ui/economy_window.gd")
-const M := preload("res://empire/ui/screen_modal.gd")
-const GREEN := Color("#83daca")
-const RED := Color("#ffa28b")
-const MODE_LABELS := {"hand":"Manuelle", "auto":"Automatique", "away":"Hors ligne"}
-const PERIODS := [1,-1,5,15,30,90]
+const MODE_LABELS := {"hand": "Manuelle", "auto": "Automatique", "away": "Hors ligne"}
+const MONTHS := ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"]
+const FACTS := {"qty": "Quantité", "unit_cents": "Prix à l’unité", "gross": "Montant brut", "fees": "Frais du marché", "bonus": "Bonus", "level": "Niveau", "parcel_id": "Parcelle", "skill": "Compétence"}
+const PEOPLE := ["Salaires", "Recrutement", "Cession d’employé"]
 
 var days := 1
 var mode := "all"
 var flow := "all"
 var selected := -1
+var active := false
 var entries: Array = []
+var _w: NightWindow
 var _income := 0
 var _expenses := 0
 var _since := 0
@@ -23,38 +24,28 @@ var _loading := false
 var _error := ""
 var _state: GameState
 var _remote: RemoteAuthority
-var _shell: WindowStyle
-var _popup: Control
-var _receipt: PanelContainer
-var _buttons := {}
-var _scroll: ScrollContainer
+var _buttons := {}                # séquence → bouton de la ligne
 var _day := ""
 
 
-func setup(shell: WindowStyle) -> void:
-	_shell = shell
-	size_flags_vertical = SIZE_EXPAND_FILL
-	shell.metrics_changed.connect(_layout_changed)
-	visibility_changed.connect(func() -> void:
-		if not visible:
-			close_detail())
+func _init(window: NightWindow) -> void:
+	_w = window
+
+
+func _ready() -> void:
 	var timer := Timer.new()
 	timer.wait_time = 1.0
 	timer.autostart = true
 	timer.timeout.connect(func() -> void:
-		if is_visible_in_tree() and _state != null:
+		if active and _w.is_visible_in_tree() and _state != null:
 			refresh(_state, _remote))
-	shell.add_child(timer)
+	add_child(timer)
 
 
-func _layout_changed() -> void:
-	if not is_visible_in_tree():
-		return
-	var open := is_instance_valid(_popup)
-	close_detail()
-	_draw_rows()
-	if open and _shell.phone:
-		_choose(selected, true)
+func activate(on: bool) -> void:
+	active = on
+	if on:
+		draw()
 
 
 func refresh(st: GameState, remote: RemoteAuthority) -> void:
@@ -73,7 +64,9 @@ func refresh(st: GameState, remote: RemoteAuthority) -> void:
 func _filter(key: String, value: Variant) -> void:
 	set(key, value)
 	selected = -1
+	_w.scroll_to_top()
 	refresh(_state, _remote)
+	draw()
 
 
 func _local_page(cursor: Dictionary) -> Dictionary:
@@ -119,123 +112,7 @@ func _fetch(append: bool) -> void:
 		_expenses = int(result.expenses)
 		_since = int(result.get("since_ms", 0))
 		_more = result.more
-	_draw_rows()
-
-
-func _button(text: String, callback: Callable, active := false) -> Button:
-	var b := S.button(text, callback, "selected_tab" if active else "tab")
-	b.add_theme_font_size_override("font_size", _shell.font_px*S.D)
-	b.custom_minimum_size.y = (31 if _shell.tiny else (35 if _shell.phone else 37)) * S.D
-	return b
-
-
-func _field(parent: Control, labels: Array, values: Array, key: String) -> void:
-	var opt := OptionButton.new()
-	for item: String in labels:
-		opt.add_item(item)
-	opt.selected = values.find(get(key))
-	opt.add_theme_stylebox_override("normal", S.box(Color("#263548"), M.LINE, 5, 9, 3))
-	opt.add_theme_font_override("font", M.POPPINS_MEDIUM)
-	opt.add_theme_font_size_override("font_size", _shell.font_px * S.D)
-	opt.item_selected.connect(func(i: int) -> void: _filter(key, values[i]))
-	opt.custom_minimum_size.x = ((135 if key == "mode" else 112) if _shell.phone and not _shell.tiny else (148 if key == "mode" else 120)) * S.D
-	UiTheme.dress_options(opt, _shell.font_px * S.D)
-	opt.accessibility_name = "Période" if key == "days" else "Mode de transaction"
-	parent.add_child(opt)
-
-
-static func _date_fr(iso: String) -> String:
-	var months := ["janvier","février","mars","avril","mai","juin","juillet","août","septembre","octobre","novembre","décembre"]
-	return "%d %s %s" % [int(iso.substr(8,2)), months[clampi(int(iso.substr(5,2))-1,0,11)], iso.left(4)]
-
-
-static func _signed(cents: int) -> String:
-	return ("+" if cents > 0 else "") + Money.amount(cents)
-
-
-func _chip(parent: Control, value: String, color: Color) -> Label:
-	var label := S.label(value, _shell.font_px, color, M.POPPINS_MEDIUM)
-	parent.add_child(label)
-	return label
-
-
-func _draw_rows() -> void:
-	var scroll_y := _scroll.scroll_vertical if is_instance_valid(_scroll) else 0
-	for c in get_children():
-		remove_child(c)
-		c.queue_free()
-	_receipt = null
-	_buttons.clear()
-	add_theme_constant_override("separation", _shell.gap * S.D)
-	var figures := S.panel(Color("#263548"), M.LINE, 7, 4)
-	figures.custom_minimum_size.y = (_shell.font_px * (3 if _shell.phone else 3.6)) * S.D
-	add_child(figures)
-	var row := S.row(0)
-	figures.add_child(row)
-	for spec in [["Entrées", _income, GREEN], ["Sorties", _expenses, RED], ["Variation nette", _income+_expenses, M.GOLD]]:
-		var group := S.row(6)
-		S.expand(group)
-		group.alignment = BoxContainer.ALIGNMENT_CENTER
-		row.add_child(group)
-		_chip(group, spec[0], M.TEXT)
-		group.add_child(S.picture(M.DUCAT, 16))
-		group.add_child(S.label(_signed(spec[1]), _shell.font_px + 2, spec[2], M.POPPINS_SEMI))
-	var filters := S.row(6)
-	add_child(filters)
-	for key: String in ["all","in","out"]:
-		var button := _button({"all":"Toutes","in":"Entrées","out":"Sorties"}[key], _filter.bind("flow", key), key == flow)
-		button.custom_minimum_size.x = (66 if _shell.phone else 75) * S.D
-		filters.add_child(button)
-	var stretch := Control.new()
-	S.expand(stretch)
-	filters.add_child(stretch)
-	_field(filters, ["Tous les modes","Automatiques","Hors ligne","Manuelles"], ["all","auto","away","hand"], "mode")
-	_field(filters, ["Aujourd’hui","Hier","5 jours","15 jours","30 jours","90 jours"], PERIODS, "days")
-	var cols := S.row(_shell.gap+6)
-	cols.size_flags_vertical = SIZE_EXPAND_FILL
-	add_child(cols)
-	_scroll = S.scroll()
-	S.expand(_scroll, 1.8)
-	cols.add_child(_scroll)
-	var list := S.col(0)
-	S.expand(list)
-	_scroll.add_child(list)
-	if _error != "":
-		list.add_child(S.label(_error))
-		list.add_child(_button("Réessayer", _fetch.bind(not entries.is_empty())))
-	if entries.is_empty() and _error.is_empty():
-		list.add_child(S.label("Chargement…" if _loading else "Aucune transaction pour ces filtres", _shell.font_px))
-		if _since > 0:
-			list.add_child(S.label("Journal disponible depuis le " + _date_fr(Time.get_date_string_from_unix_time(_since / 1000)), 11, M.SOFT))
-		list.add_child(_button("Réinitialiser les filtres", _reset))
-	var previous := ""
-	for tx: Dictionary in entries:
-		var date := Time.get_date_string_from_unix_time(int(tx.at_ms) / 1000)
-		if date != previous:
-			var heading := S.panel(Color("#283749"), M.LINE, 4, 9, 3)
-			heading.custom_minimum_size.y = (23 if _shell.phone else 30) * S.D
-			list.add_child(heading)
-			var line := S.row(4)
-			heading.add_child(line)
-			var name_label := _chip(line, "Aujourd’hui" if date == _day else _date_fr(date), M.TEXT)
-			S.expand(name_label)
-			_chip(line, "Montant en ducats", M.SOFT)
-			previous = date
-		_add_row(list, tx)
-	if not _more and not entries.is_empty() and _since > 0:
-		var period_start := Time.get_unix_time_from_datetime_string(_day+"T00:00:00") - (1 if days == -1 else days-1)*86400
-		if _since/1000 > period_start:
-			list.add_child(S.label("Journal disponible depuis le " + _date_fr(Time.get_date_string_from_unix_time(_since/1000)),11,M.SOFT))
-	if _more:
-		list.add_child(_button("Afficher la suite", func() -> void:
-			if not _loading:
-				_fetch(true)))
-	if not _shell.phone and not entries.is_empty():
-		_receipt = S.panel(Color("#243344"), M.LINE, 7, 12, 10)
-		S.expand(_receipt)
-		cols.add_child(_receipt)
-	_choose(selected, false)
-	_scroll.set_deferred("scroll_vertical", scroll_y)
+	draw()
 
 
 func _reset() -> void:
@@ -244,191 +121,195 @@ func _reset() -> void:
 	_filter("flow", "all")
 
 
-func _tag(id: String) -> Control:
-	var tint := Color("#b7c5d6") if id == "hand" else (GREEN if id == "auto" else Color("#cec4f1"))
-	var badge := S.panel(tint.darkened(.78), tint.darkened(.58), 4, 5, 2)
-	badge.size_flags_vertical = SIZE_SHRINK_CENTER
-	badge.add_child(S.label(("☾ " if id == "away" else "") + MODE_LABELS.get(id,"Manuelle"), _shell.font_px-2, tint, M.POPPINS_MEDIUM))
-	return badge
+static func _date_fr(iso: String) -> String:
+	return "%d %s %s" % [int(iso.substr(8, 2)), MONTHS[clampi(int(iso.substr(5, 2)) - 1, 0, 11)], iso.left(4)]
 
 
-func _art(tx: Dictionary, size_px: int) -> Control:
-	var product := str(tx.details.get("product", ""))
-	var texture: Texture2D = ParcelArtCatalog.texture(product) if product != "" else null
-	var pic := S.panel(Color("#e1e1dc") if texture else M.RAISED, M.LINE, 5, 3, 3)
-	pic.size_flags_vertical = SIZE_SHRINK_CENTER
-	pic.add_child(S.picture(texture if texture else UiIcon.atlas_texture(UiIcon.Kind.PERSON if tx.reason in ["Salaires","Formation","Recrutement","Cession d’employé"] else UiIcon.Kind.COINS), size_px))
-	return pic
+static func _tint(cents: int) -> Color:
+	return UiNight.MAKE if cents > 0 else UiNight.TEXT
 
 
 func _title(tx: Dictionary) -> String:
-	var name := str(tx.reason)
-	if tx.details.has("product"):
-		name += " · " + str(get_node("/root/DataRegistry").ruleset.product_name(str(tx.details.product)))
-	return name
+	return str(tx.reason).replace(" · ", ", ")
 
 
-func _add_row(list: Control, tx: Dictionary) -> void:
-	var button := Button.new()
-	button.custom_minimum_size.y = (43 if _shell.tiny else (50 if _shell.phone else 57)) * S.D
-	button.pressed.connect(_choose.bind(int(tx.seq), true))
-	button.accessibility_name = "%s · %s · %s" % [_title(tx), tx.source, _signed(int(tx.net))]
-	button.tooltip_text = button.accessibility_name
-	list.add_child(button)
-	_buttons[int(tx.seq)] = button
-	var row := S.row(7)
-	button.add_child(row)
-	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	row.offset_left = 8 * S.D
-	row.offset_right = -8 * S.D
-	var time := Time.get_time_string_from_unix_time(int(tx.at_ms) / 1000).left(5)
-	var hour := S.label(time, _shell.font_px-2, M.SOFT)
-	hour.custom_minimum_size.x = (45 if _shell.phone else 43) * S.D
-	row.add_child(hour)
-	row.add_child(_art(tx, 30))
-	var desc := S.col(0)
-	S.expand(desc)
-	row.add_child(desc)
-	for spec in [[_title(tx), M.TEXT, M.POPPINS_SEMI], [tx.source, M.SOFT, M.POPPINS]]:
-		var lab := S.label(str(spec[0]), _shell.font_px if spec[1] == M.TEXT else _shell.font_px-1, spec[1], spec[2])
-		lab.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		desc.add_child(lab)
-	desc.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_child(_tag(tx.mode))
-	var money := S.label(_signed(int(tx.net)), _shell.font_px+1, GREEN if int(tx.net)>0 else RED, M.POPPINS_SEMI)
-	money.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	money.custom_minimum_size.x = (96 if _shell.phone and not _shell.tiny else 78) * S.D
-	row.add_child(money)
-	row.add_child(S.label("›", 16, M.GOLD))
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	for child in row.find_children("*","Control",true,false):
-		child.mouse_filter = Control.MOUSE_FILTER_IGNORE
+func _source(tx: Dictionary) -> String:
+	return str(tx.source).replace(" · ", ", ")
 
 
-func _choose(id: int, clicked: bool) -> void:
+func _product(tx: Dictionary) -> String:
+	return str((tx.details as Dictionary).get("product", ""))
+
+
+## Ce que montre l'opération : le produit, ou un pictogramme.
+func _medal(tx: Dictionary, side: float) -> Control:
+	if not _product(tx).is_empty():
+		var medal := NightMedallion.make(side, 0.0, _w.k)
+		medal.show_product(ParcelArtCatalog.texture(_product(tx)))
+		return medal
+	var reason := str(tx.reason)
+	return NightKit.disc(_w.k, "people" if reason in PEOPLE else ("training" if reason == "Formation" else "coin"), side)
+
+
+func draw() -> void:
+	if not active:
+		return
+	var k := _w.k
+	var kept := _w._left_scroll.scroll_vertical
+	var path := NodePath()
+	var focus := get_viewport().gui_get_focus_owner() if is_inside_tree() else null
+	if focus != null and _w.left.is_ancestor_of(focus):
+		path = _w.left.get_path_to(focus)
+	NightWindow.clear_box(_w.left)
+	_buttons.clear()
+	var bar := HBoxContainer.new()
+	bar.add_theme_constant_override("separation", roundi(NightKit.px(10.0, 6.0) * k))
+	_w.left.add_child(bar)
+	var pills := NightKit.pill_row(k, [["all", "Toutes"], ["in", "Entrées"], ["out", "Sorties"]], flow, func(id: String) -> void: _filter("flow", id))
+	pills.name = "Flow"
+	bar.add_child(pills)
+	var stretch := Control.new()
+	stretch.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stretch.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.add_child(stretch)
+	for spec: Array in [["mode", [["all", "Modes" if _w.small else "Tous les modes"], ["auto", "Auto" if _w.small else "Automatiques"], ["away", "Hors ligne"], ["hand", "Manuelles"]], "Mode de transaction"],
+			["days", [["1", "Aujourd’hui"], ["-1", "Hier"], ["5", "5 jours"], ["15", "15 jours"], ["30", "30 jours"], ["90", "90 jours"]], "Période"]]:
+		var key: String = spec[0]
+		var menu := NightKit.options(k, spec[1], str(get(key)), func(id: String) -> void: _filter(key, int(id) if key == "days" else id))
+		menu.name = key.capitalize()
+		menu.accessibility_name = spec[2]
+		menu.size_flags_horizontal = Control.SIZE_SHRINK_END
+		menu.custom_minimum_size.x = NightKit.px(180.0 if key == "mode" else 158.0, 105.0 if key == "mode" else 117.0) * k
+		bar.add_child(menu)
+	_w.left.add_child(NightKit.gap(NightKit.px(16.0, 6.0) * k))
+	var totals := NightKit.Totals.new(k, [["Entrées", NightKit.DUCAT], ["Sorties", NightKit.DUCAT], ["Variation nette", NightKit.DUCAT]])
+	totals.name = "Totals"
+	_w.left.add_child(totals)
+	var sums := [_income, _expenses, _income + _expenses]
+	var show_sums := func() -> void:
+		for i in 3:
+			totals.show_part(i, FinanceReport.money(sums[i], true), "", UiNight.MAKE if sums[i] > 0 else UiNight.TEXT)
+	show_sums.call()
+	totals.resized.connect(show_sums)
+	_w.left.add_child(NightKit.gap(NightKit.px(6.0, 4.0) * k))
+	if not _error.is_empty():
+		_w.left.add_child(NightKit.empty(k, "coin", "Journal indisponible", _error, UiNight.button("Réessayer", "gold", k, _fetch.bind(not entries.is_empty()))))
+	elif entries.is_empty():
+		if _loading:
+			_w.left.add_child(NightKit.empty(k, "clock", "Chargement…", "Le journal arrive."))
+		else:
+			var plain := days == 1 and mode == "all" and flow == "all"
+			var text := "Rien n’est entré ni sorti aujourd’hui. Choisis une période plus longue pour revoir les jours passés." if plain else "Aucune transaction pour ces filtres."
+			_w.left.add_child(NightKit.empty(k, "coin", "Aucune transaction", text,
+				UiNight.button("Voir les 30 derniers jours", "gold", k, _filter.bind("days", 30)) if plain else UiNight.button("Réinitialiser les filtres", "gold", k, _reset)))
+			if _since > 0:
+				_w.left.add_child(_since_note())
+	_list(k)
+	_show_receipt()
+	if not path.is_empty():
+		var again := _w.left.get_node_or_null(path) as Control
+		if again != null:
+			again.grab_focus.call_deferred(true)
+	await get_tree().process_frame
+	if active:
+		_w._left_scroll.scroll_vertical = kept
+
+
+func _since_note() -> Label:
+	return NightKit.paragraph("Journal disponible depuis le " + _date_fr(Time.get_date_string_from_unix_time(_since / 1000)), NightKit.px(14.0, 12.0) * _w.k)
+
+
+func _list(k: float) -> void:
+	var previous := ""
+	var rows: NightKit.Rows
+	for tx: Dictionary in entries:
+		var date := Time.get_date_string_from_unix_time(int(tx.at_ms) / 1000)
+		if date != previous:
+			_w.left.add_child(NightKit.heading(k, "Aujourd’hui" if date == _day else _date_fr(date), "heure UTC" if previous.is_empty() else ""))
+			rows = NightKit.Rows.new(k)
+			_w.left.add_child(rows)
+			previous = date
+		var product := _product(tx)
+		var detail := _source(tx) if product.is_empty() else "%s, %s" % [_product_name(product), _source(tx)]
+		var row := NightKit.Row.new(k, _medal(tx, NightKit.px(52.0, 40.0) * k), _title(tx), detail)
+		row.name = "Entry%d" % int(tx.seq)
+		var hour := Time.get_time_string_from_unix_time(int(tx.at_ms) / 1000).left(5)
+		row.show_value(FinanceReport.money(int(tx.net), true), hour + {"auto": ", automatique", "away": ", hors ligne"}.get(str(tx.mode), ""), _tint(int(tx.net)))
+		row.pressed.connect(_choose.bind(int(tx.seq)))
+		rows.add_child(row)
+		_buttons[int(tx.seq)] = row.button
 	if entries.is_empty():
 		return
-	var index := entries.find_custom(func(tx: Dictionary) -> bool: return int(tx.seq) == id)
+	if _more:
+		var next := UiNight.button("Chargement…" if _loading else "Afficher la suite", "neutral", k, func() -> void:
+			if not _loading:
+				_fetch(true))
+		next.name = "More"
+		next.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		_w.left.add_child(NightKit.gap(8.0 * k))
+		_w.left.add_child(next)
+	elif _since > 0 and _since / 1000 > Time.get_unix_time_from_datetime_string(_day + "T00:00:00") - (1 if days == -1 else days - 1) * 86400:
+		_w.left.add_child(NightKit.gap(8.0 * k))
+		_w.left.add_child(_since_note())
+
+
+func _product_name(id: String) -> String:
+	return str(get_node("/root/DataRegistry").ruleset.product_name(id))
+
+
+func _choose(id: int) -> void:
+	selected = id
+	_w.scroll_to_top(true)
+	_show_receipt()
+
+
+func _show_receipt() -> void:
+	NightWindow.clear_box(_w.side)
+	_w.split(not entries.is_empty())
+	if entries.is_empty():
+		return
+	var index := entries.find_custom(func(tx: Dictionary) -> bool: return int(tx.seq) == selected)
 	var tx: Dictionary = entries[maxi(0, index)]
 	selected = int(tx.seq)
 	for seq: int in _buttons:
-		var chosen := not _shell.phone and seq == selected
-		var face := S.box(M.RAISED if chosen else Color.TRANSPARENT, M.LINE, 1)
-		face.set_border_width_all(0)
-		face.border_width_bottom = S.D
-		if chosen:
-			face.border_width_left = 3*S.D
-			face.border_color = M.GOLD_EDGE
-		for state: String in ["normal","hover","pressed","focus"]:
-			_buttons[seq].add_theme_stylebox_override(state, face)
-	if _shell.phone:
-		if clicked:
-			_show_popup(tx)
-	elif is_instance_valid(_receipt):
-		for child in _receipt.get_children():
-			_receipt.remove_child(child)
-			child.queue_free()
-		_receipt.add_child(_slip(tx, false))
-
-
-func _fact(box: Control, key: String, val: String, color := M.TEXT) -> void:
-	var row := S.row(6)
-	box.add_child(row)
-	var title := S.label(key, _shell.font_px - 1, M.SOFT, M.POPPINS, true)
-	row.add_child(title)
-	var number := S.label(val, _shell.font_px, color, M.POPPINS_SEMI)
-	number.tooltip_text = val
-	row.add_child(number)
-
-
-func _slip(tx: Dictionary, compact: bool) -> ScrollContainer:
-	var scroll := S.scroll()
-	var cols := S.row(14)
-	S.expand(cols)
-	scroll.add_child(cols)
-	var left := S.col(9)
-	S.expand(left)
-	cols.add_child(left)
-	var right := left
-	if compact:
-		right = S.col(4)
-		S.expand(right)
-		cols.add_child(right)
-	var title := S.row(7)
-	left.add_child(title)
-	title.add_child(_art(tx, 31))
-	var identity := S.col(0)
-	S.expand(identity)
-	title.add_child(identity)
-	identity.add_child(S.label(_title(tx), _shell.font_px+1, M.TEXT, M.POPPINS_SEMI, true))
-	identity.add_child(S.label(str(tx.source), _shell.font_px-1, M.SOFT, M.POPPINS, true))
-	var date := Time.get_datetime_string_from_unix_time(int(tx.at_ms)/1000,true)
-	var stamp := S.row(5)
-	left.add_child(stamp)
-	var date_label := S.label("%s · %s UTC" % [_date_fr(date.left(10)), date.substr(11,5)], _shell.font_px-1, M.SOFT)
-	S.expand(date_label)
-	stamp.add_child(date_label)
-	stamp.add_child(_tag(tx.mode))
+		var row := (_buttons[seq] as Button).get_parent() as NightKit.Row
+		if row.picked != (seq == selected):
+			row.pick(seq == selected)
+	var k := _w.k
+	var net := int(tx.net)
+	_w.side.add_child(NightKit.hero(k, _medal(tx, NightKit.px(96.0, 52.0) * k), _title(tx), _source(tx)))
+	_w.side.add_child(NightKit.gap(NightKit.px(14.0, 4.0) * k))
+	var sum := HBoxContainer.new()
+	sum.add_theme_constant_override("separation", roundi(8.0 * k))
+	_w.side.add_child(sum)
+	var figure := UiNight.label(FinanceReport.money(net, true), NightKit.px(32.0, 23.0) * k, _tint(net), UiNight.SEMI)
+	figure.name = "Net"
+	sum.add_child(figure)
+	var unit := UiNight.label("ducats encaissés" if net > 0 else "ducats dépensés", NightKit.px(15.0, 13.0) * k, UiNight.SOFT)
+	unit.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	sum.add_child(unit)
+	_w.side.add_child(NightKit.gap(NightKit.px(8.0, 2.0) * k))
+	var facts := NightKit.Facts.new(k)
+	facts.name = "Receipt"
+	_w.side.add_child(facts)
+	var date := Time.get_datetime_string_from_unix_time(int(tx.at_ms) / 1000, true)
+	facts.add("Date", _date_fr(date.left(10)))
+	facts.add("Heure", date.substr(11, 5), UiNight.TEXT, null, "UTC")
+	facts.add("Mode", MODE_LABELS.get(str(tx.mode), "Manuelle"))
 	var details: Dictionary = tx.details
+	if not _product(tx).is_empty():
+		facts.add("Produit", _product_name(_product(tx)))
 	for person: Dictionary in details.get("employees", []):
-		_fact(right, str(person.name), _signed(-int(person.wage))+" d.")
-	for k: String in ["qty","unit_cents","gross","fees","bonus","level","parcel_id","skill"]:
-		if not details.has(k) or (k == "bonus" and int(details.bonus) == 0) or (k == "gross" and details.has("employees") and int(details.get("bonus",0)) == 0):
+		facts.add(str(person.name), FinanceReport.money(-int(person.wage)), UiNight.TEXT, NightKit.DUCAT)
+	for key: String in FACTS:
+		if not details.has(key) or (key == "bonus" and int(details.bonus) == 0) or (key == "gross" and details.has("employees") and int(details.get("bonus", 0)) == 0):
 			continue
-		var labels := {"qty":"Quantité","unit_cents":"Prix unitaire","gross":"Montant brut","fees":"Frais du marché","bonus":"Bonus","level":"Niveau","parcel_id":"Parcelle","skill":"Compétence"}
-		var val := str(details[k])
-		if k in ["unit_cents","gross","fees","bonus"]:
-			val = Money.amount(int(details[k]))+" d."
-			if k == "fees":
-				val = _signed(-int(details[k]))+" d."
-			elif k == "bonus":
-				val = _signed(int(details[k]))+" d."
-		_fact(right, labels[k], val)
-	var net := S.panel(Color("#293b4e"), M.LINE, 5, 7, 7)
-	left.add_child(net)
-	_fact(net, "Net encaissé" if int(tx.net)>0 else "Net débité", _signed(int(tx.net))+" ducats", GREEN if int(tx.net)>0 else RED)
-	_fact(right, "Solde avant", Money.amount(int(tx.before_cents))+" d.")
-	_fact(right, "Solde après", Money.amount(int(tx.after_cents))+" d.", M.GOLD)
-	return scroll
-
-
-func close_detail() -> bool:
-	if not is_instance_valid(_popup):
-		return false
-	_popup.hide()
-	_popup.queue_free()
-	_popup = null
-	return true
-
-
-func _show_popup(tx: Dictionary) -> void:
-	close_detail()
-	var dim := ModalBackdrop.new()
-	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	dim.color = Color("#07121ed9")
-	_shell.add_child(dim)
-	_popup = dim
-	dim.dismissed.connect(close_detail)
-	var frame := S.panel(M.BODY, M.GOLD_EDGE, 10, 1, 1)
-	dim.panel = frame
-	dim.add_child(frame)
-	frame.scale = _shell.frame.scale
-	var area := _shell.frame.size
-	frame.size = Vector2(minf(570*S.D, area.x-16*S.D), minf(204*S.D,area.y-16*S.D))
-	frame.position = _shell.frame.position + (area-frame.size)*frame.scale/2
-	var stack := S.col(0)
-	frame.add_child(stack)
-	var bar := S.panel(M.BAR, M.LINE, 5, 10, 3)
-	stack.add_child(bar)
-	var header := S.row(7)
-	bar.add_child(header)
-	header.add_child(UiIcon.make(UiIcon.Kind.CHART, 16*S.D))
-	var title := S.label("Détail de la transaction",18,M.TEXT,M.PLAYFAIR)
-	S.expand(title)
-	header.add_child(title)
-	var close := S.close(close_detail)
-	header.add_child(close)
-	var body := S.panel(M.CARD, Color.TRANSPARENT,0,12,8)
-	body.size_flags_vertical = SIZE_EXPAND_FILL
-	stack.add_child(body)
-	body.add_child(_slip(tx,true))
+		match key:
+			"unit_cents", "gross": facts.add(FACTS[key], FinanceReport.money(int(details[key])), UiNight.TEXT, NightKit.DUCAT)
+			"fees": facts.add(FACTS[key], FinanceReport.money(-int(details[key])), UiNight.TEXT, NightKit.DUCAT)
+			"bonus": facts.add(FACTS[key], FinanceReport.money(int(details[key]), true), UiNight.MAKE, NightKit.DUCAT)
+			"qty": facts.add(FACTS[key], Money.grouped(int(details[key])))
+			"parcel_id": facts.add(FACTS[key], "n° %s" % str(details[key]))
+			_: facts.add(FACTS[key], str(details[key]))
+	facts.add("Solde avant", FinanceReport.money(int(tx.before_cents)), UiNight.TEXT, NightKit.DUCAT)
+	facts.add("Solde après", FinanceReport.money(int(tx.after_cents)), UiNight.GOLD_LIGHT, NightKit.DUCAT)

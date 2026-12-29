@@ -183,7 +183,7 @@ func _destinations(eid: int) -> void:
 	game._go_back()
 	await settle()
 	await press(game._hud._nav_buttons.finance)
-	check(game._panel.tab == "evolution" and game._panel.report.is_visible_in_tree(), "Finance · Évolution")
+	check(game._panel.tab == "evolution" and game._panel.report.active and game._panel.report.chart.is_visible_in_tree(), "Finance · Évolution")
 	game._go_back()
 	await settle()
 	game._on_search_go("stock", {"enterprise_id":eid, "product_id":"wheat"})

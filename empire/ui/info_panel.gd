@@ -7,8 +7,6 @@ signal closed()
 signal setting_changed(key: String, value: Variant)
 signal action_pressed(id: String)
 
-const RankingView := preload("res://empire/ui/ranking_view.gd")
-
 var ranking: RankingView
 
 ## Pictogramme de l'en-tête selon le titre ; un bâtiment par défaut.

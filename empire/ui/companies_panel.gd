@@ -1,27 +1,21 @@
 class_name CompaniesPanel
 extends Control
-## Fenêtre « Parcelles » : onglets Parcelles (ParcelsView) et Employés (EmployeesPanel) dans la même grande fenêtre. Avec `is_finance`,
-## l'écran Finance. Aucun état de jeu ici : main.gd fournit les données et reçoit les gestes.
-
-const S := preload("res://empire/ui/management_style.gd")
+## Fenêtre « Parcelles », onglets Parcelles (ParcelsView) et Employés (EmployeesPanel), ou fenêtre « Finance », onglets Évolution
+## (FinanceReport) et Transactions (FinanceJournal). Aucun état de jeu ici : main.gd fournit les données et reçoit les gestes.
 
 signal closed()
 signal parcel_asked(kind: String, args: Array)   # gestes de l'onglet Parcelles (voir ParcelsView)
 signal tab_requested(tab: String)
 
+const FINANCE_TABS := [["evolution", "Évolution"], ["transactions", "Transactions"]]
+
 var finance: bool
 var tab := ""
-const WindowStyle := preload("res://empire/ui/economy_window.gd")
-const Journal := preload("res://empire/ui/finance_journal.gd")
-var shell: WindowStyle
-var journal: Journal
-var report: FinanceReport
-var window: NightWindow
+var window := NightWindow.new()
 var parcels: ParcelsView
 var staff: EmployeesPanel
-var _token_label: Label
-var _cash_label: Label
-var _tabs: Dictionary = {}
+var report: FinanceReport
+var journal: FinanceJournal
 var _info := {}
 var _read_to := {}                # onglet → position de lecture
 var _cash := 0
@@ -35,58 +29,27 @@ func _init(is_finance: bool = false) -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	finance = is_finance
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	if finance:
-		_build_finance()
-		return
-	window = NightWindow.new()
 	add_child(window)
 	window.closed.connect(closed.emit)
 	window.tab_picked.connect(func(id: String) -> void:
 		if id != tab:
 			tab_requested.emit(id))
 	window.refit.connect(_redraw)
-	parcels = ParcelsView.new(window)
-	add_child(parcels)
-	parcels.asked.connect(parcel_asked.emit)
-	select_tab("companies")
-
-
-func _build_finance() -> void:
-	shell = preload("res://empire/ui/economy_window.gd").new()
-	add_child(shell)
-	shell.setup("Finance", "chart", {"evolution":"Évolution", "transactions":"Transactions"})
-	shell.closed.connect(closed.emit)
-	shell.tab_requested.connect(tab_requested.emit)
-	_tabs = shell.tabs
-	_cash_label = shell._cash_label
-	_token_label = shell._tokens_label
-	report = FinanceReport.new()
-	report.size_flags_vertical = SIZE_EXPAND_FILL
-	shell.body.add_child(report)
-	journal = preload("res://empire/ui/finance_journal.gd").new()
-	shell.body.add_child(journal)
-	journal.setup(shell)
-	shell.metrics_changed.connect(_finance_metrics)
-	select_tab("evolution")
-
-
-func _finance_metrics() -> void:
-	var fs := shell.font_px
-	var factor := .9 if shell.tiny else 1.0
-	for key: String in _tabs:
-		var b: Button = _tabs[key]
-		var width := fs * ((6.4 if key == "evolution" else 8.5) if shell.phone else (7.4 if key == "evolution" else 9.5))
-		b.custom_minimum_size.x = width * factor * S.D
-	shell._body_margin.add_theme_constant_override("margin_bottom", (4 if shell.phone else shell.gap) * S.D)
-
-
-func update_wallet(cash: int, tokens: int) -> void:
-	_cash = cash
 	if finance:
-		_cash_label.text = Money.amount(cash)
-		_token_label.text = Money.grouped(tokens)
+		report = FinanceReport.new(window)
+		journal = FinanceJournal.new(window)
+		add_child(report)
+		add_child(journal)
 	else:
-		_show_wallet()
+		parcels = ParcelsView.new(window)
+		add_child(parcels)
+		parcels.asked.connect(parcel_asked.emit)
+	select_tab("evolution" if finance else "companies")
+
+
+func update_wallet(cash: int, _tokens: int) -> void:
+	_cash = cash
+	_show_wallet()
 
 
 ## Sur téléphone la barre du haut est cachée : le solde se lit là où l'on dépense.
@@ -101,28 +64,29 @@ func attach_employees(page: EmployeesPanel) -> void:
 
 
 func select_tab(id: String) -> void:
-	if tab == id or finance and not _tabs.has(id):
+	if tab == id:
 		return
-	if not finance:
-		_read_to[tab] = window._left_scroll.scroll_vertical
-		tab = id
-		window.clear()
-		window.split(id == "employees")
-		window.scroll_to_top()
-		parcels.activate(id == "companies", _read_to.get(id, 0))
-		if staff != null:
-			staff.activate(id == "employees", _read_to.get(id, 0))
-		_show_head()
-		_show_wallet()
-		return
+	_read_to[tab] = window._left_scroll.scroll_vertical
 	tab = id
-	shell.select_tab(id)
-	_finance_metrics()
-	journal.visible = id == "transactions"
-	report.visible = id == "evolution"
+	window.clear()
+	window.split(id == "employees")
+	window.set_scrolling(id != "evolution")   # la courbe prend toute la hauteur
+	window.scroll_to_top()
+	_show_head()
+	if finance:
+		report.activate(id == "evolution")
+		journal.activate(id == "transactions")
+		return
+	parcels.activate(id == "companies", _read_to.get(id, 0))
+	if staff != null:
+		staff.activate(id == "employees", _read_to.get(id, 0))
+	_show_wallet()
 
 
 func _show_head() -> void:
+	if finance:
+		window.setup("Finance", "", FINANCE_TABS, tab)
+		return
 	var plots: Array = _info.get("plots", [])
 	var continents := {}
 	for plot: Dictionary in plots:
@@ -141,7 +105,10 @@ func refresh(info: Dictionary) -> void:
 
 
 func _redraw() -> void:
-	if tab == "companies" and not _info.is_empty():
+	if finance:
+		report.draw()
+		journal.draw()
+	elif tab == "companies" and not _info.is_empty():
 		parcels.refresh(_info)
 	elif staff != null:
 		staff._show()

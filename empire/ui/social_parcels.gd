@@ -1,10 +1,8 @@
 extends RefCounted
+## Parcelles d'un joueur dans la fenêtre Social : la liste avec un aperçu, puis la visite en lecture seule.
 
-const S := preload("res://empire/ui/management_style.gd")
-const V := preload("res://empire/ui/economy_detail.gd")
-const M := preload("res://empire/ui/screen_modal.gd")
-const D := S.D
 const SERVICES := {"management":"Gestion","warehouse":"Entrepôt","logistics":"Logistique"}
+
 
 ## Bâtiments publics d'une parcelle, sur leurs emplacements.
 static func layout(rs: Ruleset, display: Dictionary) -> Dictionary:
@@ -27,127 +25,104 @@ static func layout(rs: Ruleset, display: Dictionary) -> Dictionary:
 		buildings.append([SERVICES[kind],int(row[2])])
 	return {"sites":sites,"hq_pads":pads,"buildings":buildings}
 
+
 static func describe(rs: Ruleset, p: Dictionary, region: String, coords: String, display: Dictionary) -> Dictionary:
 	var town := layout(rs, display)
 	var specialty := rs.family_name(str(p.family))
 	if not str(p.get("family2","")).is_empty():
-		specialty += " · " + rs.family_name(str(p.family2))
+		specialty += ", " + rs.family_name(str(p.family2))
 	return {"id":int(p.id),"title":str(p.name),"region":region,"coords":coords,"biome":rs.biome_name(int(p.biome)),
 		"biome_key":p.biome_key,"rarity":p.rarity,"specialty":specialty,"level":int(display.get("level",0)),
 		"built":false,"building":town.sites[0]}.merged(town)
 
-static func _text(caption: String, mobile: int, desktop: int, color: Color, font: Font = M.POPPINS) -> Label:
-	var label := V.clipped(V.text(caption,mobile,desktop,color,font))
-	S.expand(label)
-	return label
 
-static func _back(caption: String, cb: Callable) -> Button:
-	var b := S.button(caption,cb)
-	b.icon = preload("res://empire/atlas/pictogrammes/left.svg")
-	b.add_theme_constant_override("icon_max_width",15*D)
-	b.custom_minimum_size.y = (35 if V.compact() else 40)*D
-	return b
+static func _place(p: Dictionary) -> String:
+	return str(p.title).get_slice(" · ", 0).get_slice(" (", 0)
 
-static func draw(parent: Control, profile: Dictionary, idx: int, full: bool, go: Callable, auction := Callable()) -> ScrollContainer:
-	var mobile := V.compact()
+
+static func _head(w: NightWindow, caption: String, back: Callable, title: String, note: String) -> void:
+	var bar := HBoxContainer.new()
+	bar.add_theme_constant_override("separation", roundi(NightKit.px(16.0, 10.0) * w.k))
+	w.left.add_child(bar)
+	bar.add_child(NightKit.small_button(w.k, caption, "left", back))
+	bar.add_child(NightKit.heading(w.k, title, note))
+	bar.get_child(1).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	w.left.add_child(NightKit.gap(NightKit.px(12.0, 6.0) * w.k))
+
+
+static func _auction(w: NightWindow, p: Dictionary, role: String, act: Callable) -> void:
+	if str(p.get("sale_id", "")) != "":
+		w.foot.add_child(UiNight.button("Voir l’enchère", role, w.k, act.bind("auction:" + str(p.sale_id))))
+
+
+## Liste à gauche, aperçu à droite. `go(id, visite)` change de parcelle ; -1 revient à la fiche du joueur.
+static func show_list(w: NightWindow, profile: Dictionary, idx: int, go: Callable, act: Callable) -> void:
+	var k := w.k
 	var plots: Array = profile.land
-	var p: Dictionary = plots[idx]
-	var bar := S.row(8 if mobile else 14)
-	parent.add_child(bar)
-	bar.add_child(_back("Parcelles" if full else "Profil",go.bind(int(p.id) if full else -1,false)))
-	bar.add_child(_text(("Visite · " if full else "Parcelles de ") + str(profile.title),14,19,M.TEXT,M.POPPINS_SEMI))
-	if auction.is_valid() and p.get("sale_id","") != "":
-		bar.add_child(S.button("Aux enchères",auction.bind("auction:" + str(p.sale_id)),"gold"))
-	if full:
-		bar.add_child(V.text("Lecture seule",11,13,M.GOLD))
-	else:
-		bar.add_child(V.text("%d parcelle%s" % [plots.size(),"s" if plots.size()>1 else ""],11,13,M.SOFT))
-	var gap := Control.new()
-	gap.custom_minimum_size.y = (6 if mobile else 12)*D
-	parent.add_child(gap)
-	if full:
-		return _visit(parent,p)
-	var parts := V.split(parent)
-	parts.scroll.size_flags_stretch_ratio = 0.84
+	_head(w, "Profil", go.bind(-1, false), "Parcelles de " + str(profile.title), ActivityFeed.unit(plots.size(), "parcelle", "parcelles"))
+	var rows := NightKit.Rows.new(k)
+	w.left.add_child(rows)
 	for q: Dictionary in plots:
-		var pair := V.item(parts.list,int(q.id)==int(p.id),57 if mobile else 73,go.bind(int(q.id),false))
-		var b: Button = pair[0]
-		var row: HBoxContainer = pair[1]
-		b.name = "Parcel_%d" % int(q.id)
-		b.accessibility_name = "%s · n° %d · %s · Rang %s" % [q.title,q.id,q.region,q.rarity]
-		b.tooltip_text = b.accessibility_name
-		var art := S.picture(load("res://empire/atlas/paysages/%s_%02d.svg" % [q.biome_key,int(q.id)%3+1]),1)
-		art.custom_minimum_size = Vector2(57,36)*D if mobile else Vector2(81,45)*D
-		art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		row.add_child(art)
-		var labels := S.col(0)
-		S.expand(labels)
-		labels.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		row.add_child(labels)
-		labels.add_child(_text(str(q.title).get_slice(" · ",0),13,16,M.TEXT,M.POPPINS_SEMI))
-		labels.add_child(_text("N° %d · %s" % [q.id,q.region],10,12,M.SOFT))
-		row.add_child(V.text("Rang " + str(q.rarity),11,13,M.GOLD,M.POPPINS_MEDIUM))
-	var box: VBoxContainer = parts.right
-	var heading := S.row(6)
-	box.add_child(heading)
-	heading.add_child(_text(str(p.title).get_slice(" · ",0),18,25,M.TEXT,M.PLAYFAIR))
-	if int(p.level)>0:
-		heading.add_child(V.text("Niv. %d"%p.level,12,15,M.GOLD,M.POPPINS_SEMI))
-	var board := _board(p)
-	box.add_child(board)
-	box.add_child(_text(p.specialty + "   ·   " + p.biome,12,14,M.TEXT,M.POPPINS_MEDIUM))
-	var visit := S.button("Visiter la parcelle",go.bind(int(p.id),true),"gold")
-	visit.custom_minimum_size.y = (36 if mobile else 41)*D
-	box.add_child(visit)
-	return parts.scroll
+		var art := NightKit.Shot.new(load("res://empire/atlas/paysages/%s_%02d.svg" % [q.biome_key, int(q.id) % 3 + 1]), Vector2(NightKit.px(84.0, 62.0), NightKit.px(52.0, 40.0)) * k, NightKit.px(10.0, 8.0) * k)
+		var row := NightKit.Row.new(k, art, _place(q), "N° %d, %s" % [int(q.id), str(q.region).replace(" · ", ", ")])
+		row.button.name = "Parcel_%d" % int(q.id)
+		row.show_value("Rang " + str(q.rarity), "niveau %d" % int(q.level) if int(q.level) > 0 else "")
+		row.button.tooltip_text = "%s, n° %d" % [q.title, int(q.id)]
+		rows.add_child(row)
+		row.pick(int(q.id) == int(plots[idx].id))
+		row.pressed.connect(go.bind(int(q.id), false))
+	var p: Dictionary = plots[idx]
+	w.side.add_child(_board(p, NightKit.px(230.0, 128.0) * k))
+	w.side.add_child(NightKit.gap(NightKit.px(14.0, 6.0) * k))
+	w.side.add_child(NightKit.line(_place(p), NightKit.px(26.0, 19.0) * k, UiNight.TEXT, UiNight.PLAYFAIR))
+	var facts := NightKit.Facts.new(k)
+	w.side.add_child(facts)
+	if int(p.level) > 0:
+		facts.add("Niveau", str(p.level))
+	facts.add("Spécialité", str(p.specialty))
+	facts.add("Biome", str(p.biome))
+	_auction(w, p, "neutral", act)
+	w.foot.add_child(UiNight.button("Visiter la parcelle", "gold", k, go.bind(int(p.id), true)))
 
-static func _board(p: Dictionary) -> Control:
+
+## La parcelle en grand, sans aucun geste possible ; ses bâtiments à droite.
+static func show_visit(w: NightWindow, profile: Dictionary, idx: int, go: Callable, act: Callable) -> void:
+	var k := w.k
+	var p: Dictionary = profile.land[idx]
+	_head(w, "Parcelles", go.bind(int(p.id), false), "Visite chez " + str(profile.title), "Lecture seule")
+	w.left.add_child(_board(p, 0.0))
+	w.side.add_child(NightKit.paragraph(_place(p), NightKit.px(28.0, 20.0) * k, UiNight.TEXT, UiNight.PLAYFAIR))
+	w.side.add_child(NightKit.paragraph("N° %d, %s" % [int(p.id), str(p.region).replace(" · ", ", ")], NightKit.px(15.0, 13.0) * k))
+	w.side.add_child(NightKit.gap(NightKit.px(10.0, 4.0) * k))
+	var facts := NightKit.Facts.new(k)
+	w.side.add_child(facts)
+	facts.add("Rang", str(p.rarity))
+	if int(p.level) > 0:
+		facts.add("Niveau", str(p.level))
+	facts.add("Spécialité", str(p.specialty))
+	facts.add("Biome", str(p.biome))
+	facts.add("Position", str(p.coords).replace(" · ", ", "))
+	w.side.add_child(NightKit.gap(NightKit.px(12.0, 6.0) * k))
+	w.side.add_child(NightKit.heading(k, "Bâtiments", "" if p.buildings.is_empty() else str(p.buildings.size())))
+	if p.buildings.is_empty():
+		w.side.add_child(NightKit.paragraph("Aucun bâtiment pour l’instant." if int(p.level) > 0 else "Détail indisponible.", NightKit.px(15.0, 13.0) * k))
+	else:
+		var list := NightKit.Facts.new(k)
+		w.side.add_child(list)
+		for structure: Array in p.buildings:
+			list.add(str(structure[0]), "Niveau %d" % int(structure[1]))
+	_auction(w, p, "gold", act)
+
+
+## La vue du bourg, telle quelle, dans un cadre arrondi.
+static func _board(p: Dictionary, height: float) -> Control:
 	var scene := ParcelScene.new()
 	scene.visit_only = true
 	scene.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	scene.focus_mode = Control.FOCUS_NONE
-	V.stretch(scene)
-	scene.configure(p,0)
+	scene.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scene.custom_minimum_size.y = height
+	if height <= 0.0:
+		scene.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scene.configure(p, 0)
 	return scene
-
-static func _visit(parent: Control, p: Dictionary) -> ScrollContainer:
-	var panel := S.row(12)
-	V.stretch(panel)
-	parent.add_child(panel)
-	var board := _board(p)
-	S.expand(board,1.55)
-	panel.add_child(board)
-	var sc := S.scroll()
-	S.expand(sc)
-	panel.add_child(sc)
-	var info := S.col(4 if V.compact() else 7)
-	S.expand(info)
-	var margin := MarginContainer.new()
-	S.expand(margin)
-	margin.add_theme_constant_override("margin_right",9*D)
-	sc.add_child(margin)
-	margin.add_child(info)
-	info.add_child(S.label("%s · N° %d"%[p.region,p.id],12 if V.compact() else 14,M.GOLD,M.POPPINS_MEDIUM,true))
-	info.add_child(S.label(str(p.title).split(" (")[0],18 if V.compact() else 24,M.TEXT,M.PLAYFAIR,true))
-	info.add_child(_text(p.coords,11,13,M.SOFT))
-	V.rule(info)
-	var pairs := [["Rang",p.rarity],["Spécialité",p.specialty],["Biome",p.biome]]
-	if int(p.level) > 0:
-		pairs.insert(1,["Niveau",str(p.level)])
-	for pair: Array in pairs:
-		var line := S.row(8)
-		info.add_child(line)
-		line.add_child(V.text(str(pair[0]),11,13,M.SOFT))
-		var value := S.label(str(pair[1]),12 if V.compact() else 14,M.TEXT,M.POPPINS_MEDIUM,true)
-		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		line.add_child(value)
-	V.rule(info)
-	info.add_child(V.text("Bâtiments",13,16,M.GOLD,M.POPPINS_SEMI))
-	if p.buildings.is_empty():
-		info.add_child(_text("Aucun bâtiment" if int(p.level)>0 else "Détail indisponible",11,13,M.SOFT))
-	for structure: Array in p.buildings:
-		var line := S.row(6)
-		info.add_child(line)
-		line.add_child(S.label(str(structure[0]),11 if V.compact() else 13,M.TEXT,M.POPPINS,true))
-		line.add_child(V.text("Niv. %d"%structure[1],11,13,M.SOFT))
-	return sc

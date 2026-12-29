@@ -338,8 +338,6 @@ func _on_session_lost() -> void:
 ## Retour arrière universel (bouton Retour Android, touche Échap) : ferme la couche la plus haute.
 ## Retourne false si on est déjà au niveau le plus haut (carte du monde).
 func _go_back() -> bool:
-	if is_instance_valid(_panel) and _panel.finance and _panel.journal.close_detail():
-		return true
 	var root := get_tree().root
 	var detail := root.get_node_or_null("EmployeeDetailLayer/EmployeeDetails")
 	if is_instance_valid(detail):
@@ -2018,8 +2016,6 @@ func _close_info() -> void:
 	if _info_panel != null and is_instance_valid(_info_panel):
 		if _info_panel.ranking != null or _info_panel.has_meta("rank_return"):
 			_hud.highlight_nav()
-			if not is_instance_valid(_market_panel) and not is_instance_valid(_panel):
-				_search_layer.show()
 		if _info_panel.get_meta("restore_search", false):
 			_search_layer.show()
 		_info_panel.hide()
@@ -2127,9 +2123,8 @@ func _open_ranking(metric: String) -> void:
 		return
 	_close_info()
 	_hud.highlight_nav("ranking")
-	_search_layer.hide()
 	_info_panel = InfoPanel.new("Classement")
-	add_child(_info_panel)
+	_window_host().add_child(_info_panel)
 	_info_panel.closed.connect(_close_info)
 	_info_panel.action_pressed.connect(func(id: String) -> void:
 		if id.begins_with("metric:"):
@@ -2140,6 +2135,8 @@ func _open_ranking(metric: String) -> void:
 			_market_panel.auctions.focus_sale(id.substr(8))
 		elif id.begins_with("player:"):
 			_show_player_sheet(int(id.substr(7)), _ranking_metric)
+		elif id == "profile":
+			_open_profile()
 		elif id.begins_with("message:"):
 			for entry: Dictionary in _state().world_players:
 				if int(entry.id) == int(id.substr(8)):
@@ -2191,7 +2188,6 @@ func _show_ranking(metric: String, preferred_id: int = -1) -> void:
 			"level": int(ed["level"]), "points_text": ed.get("points_text", "—"), "avatar_texture": ed.get("avatar_texture"),
 			"metric_label": label, "company_name":ed.get("company_name",ed.name),
 			"value_text": ("niv. " + val) if metric == "level" else val, "sub_text": "Niveau %d · %d entreprise(s) · %d parcelle(s)" % [int(ed["level"]), int(ed["enterprises"]), int(ed["parcels"])]})
-	_info_panel.ranking.update_wallet(st.cash(),st.empire_tokens)
 	_info_panel.show_ranking(RankingRules.METRICS, metric, rows)
 	if not rows.is_empty():
 		var index := rows.find_custom(func(row: Dictionary) -> bool: return int(row.id) == preferred_id)
@@ -2217,7 +2213,7 @@ func _profile_land(row: Dictionary) -> Array:
 		var data: Dictionary = source[id] if mine else source[id].get("display", {})
 		result.append(preload("res://empire/ui/social_parcels.gd").describe(DataRegistry.ruleset, p, region, _coords_text(p), data))
 		if st.sale_on(int(id)) != "":
-			result.back().region += " · Aux enchères"
+			result.back().region += ", aux enchères"
 			result.back().sale_id = st.sale_on(int(id))
 	return result
 
@@ -2233,14 +2229,16 @@ func _show_player_sheet(pid: int, back_metric: String) -> void:
 			if not bool(ed.is_player):
 				if Authority.is_remote and not bool(ed.simulated):
 					actions.append(["message:" + str(pid), "Message", UiTheme.GREEN])
-				actions.append(["contract:" + str(pid), "Contrat", UiTheme.GOLD])
+				actions.append(["contract:" + str(pid), "Proposer un contrat", UiTheme.GOLD])
+			else:
+				actions.append(["profile", "Voir mon profil"])
 			_info_panel.show_sections([{"id":pid, "title": str(ed["name"]),
 				"land":_profile_land(ed),
 				"can_friend":Authority.is_remote and not bool(ed.simulated) and not bool(ed.is_player),
 				"logo":ed.get("avatar_texture"), "company_name":ed.get("company_name",ed.name),
 				"rows": [["Compagnie", str(ed.get("company_name",ed.name))], ["Niveau", str(ed["level"])], ["Entreprises", str(ed["enterprises"])], ["Parcelles", str(ed["parcels"])],
-					["Valeur des entreprises", Money.format_short(int(ed["enterprise_value"]))], ["Chiffre d'affaires", Money.format_short(int(ed["sales_total"]))],
-					["Fortune", Money.format_short(int(ed["wealth"]))]],
+					["Valeur des entreprises", Money.amount(int(ed["enterprise_value"]), true), true], ["Chiffre d'affaires", Money.amount(int(ed["sales_total"]), true), true],
+					["Fortune", Money.amount(int(ed["wealth"]), true), true]],
 				"buttons": actions}])
 			return
 	_info_panel.ranking.close_profile()
@@ -3444,12 +3442,8 @@ func _show_panel(tab: String) -> void:
 	if not is_instance_valid(_panel) or _panel.finance != finance:
 		_close_panel()
 		_panel = CompaniesPanel.new(finance)
-		if finance:
-			_search_layer.hide()
-			add_child(_panel)
-		else:
-			_window_host().add_child(_panel)
-			_panel.parcel_asked.connect(_on_parcel_asked)
+		_window_host().add_child(_panel)
+		_panel.parcel_asked.connect(_on_parcel_asked)
 		_panel.closed.connect(_close_panel)
 		_panel.tab_requested.connect(_open_panel)
 	if tab == "employees":
@@ -3466,8 +3460,6 @@ func _show_panel(tab: String) -> void:
 func _close_panel() -> void:
 	if is_instance_valid(_panel):
 		_hud.highlight_nav()
-		if not is_instance_valid(_market_panel):
-			_search_layer.show()
 		_panel.hide()
 		_panel.queue_free()
 	_panel = null

@@ -42,7 +42,7 @@ func _show(key: String) -> void:
 	var row: Dictionary = view.rows[id-1]
 	view.show_profile({"land":demo_land() if id in [2,4] else [],"id":id,"logo":row.avatar_texture,"title":row.name,"company_name":row.company_name,
 		"can_friend":id!=1,"rows":[["Compagnie",row.company_name],["Niveau",str(row.level)],["Entreprises","1"],["Parcelles","5"],["Valeur de l’entreprise","11 491,00 d."],["Chiffre d’affaires","22 461,23 d."],["Fortune","12 062,00 d."]],
-		"buttons":[] if id==1 else [["message:"+str(id),"Message"],["contract:"+str(id),"Contrat"]]})
+		"buttons":[] if id==1 else [["message:"+str(id),"Message"],["contract:"+str(id),"Proposer un contrat"]]})
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -64,13 +64,13 @@ func run() -> void:
 		rows.append({"id":n,"rank":n,"is_player":n==1,"name":player,"company_name":["The business corp","Verger du Lac","Terres du Sud","Le Fournil","Ferme des Pins"][n-1],"level":9-n,"compact":str(9-n),"metric_label":"Niveau","value_text":"Niv. %d"%(9-n),"avatar_texture":AvatarAtlas.texture(n*7)})
 	view.show_ranking(RankingRules.METRICS,"level",rows)
 	view._refresh_friends()
-	view.update_wallet(314449,0)
 	_show("player:2")
 	await settle()
-	check(_btn("Contrat")!=null and _btn("Message")!=null,"actions du profil")
-	check(view.shell.tabs.players.text == "Classement" and view.shell.tabs.friends.text == "Amis","libellés de Social")
-	check(view.shell.tabs.friends.get_index() < view.shell.tabs.players.get_index(),"Amis avant Classement")
-	var dot := view.shell.tabs.friends.get_node_or_null("IdleDot") as Panel
+	check(_btn("Proposer un contrat")!=null and _btn("Message")!=null,"actions du profil")
+	check(view.window.tab_button("players").text == "Classement" and view.window.tab_button("friends").text == "Amis","libellés de Social")
+	# EW-069 : la maquette met le classement en premier.
+	check(view.window.tab_button("players").get_index() < view.window.tab_button("friends").get_index(),"Classement avant Amis")
+	var dot := view.window.tab_button("friends").get_node_or_null("IdleDot") as Panel
 	check(is_instance_valid(dot) and dot.visible, "pastille Amis")
 	var center := NotificationCenter.new()
 	var snapshot: Array = (await remote.friend_request()).relations
@@ -113,17 +113,17 @@ func run() -> void:
 	check(view._origin==2 and _btn("Message")!=null,"retour au bon profil")
 	await press(_btn("Ajouter en ami"))
 	check(remote.called.size()==1 and remote.called[0].peer==2,"destinataire")
-	await press(view.shell.tabs.friends)
+	await press(view.window.tab_button("friends"))
 	check(view.players.has(4) and not view.players.has(1),"amis uniquement")
 	await snap("Amis")
 	await press(_btn("Parcelles"))
 	await press(_btn("Visiter la parcelle"))
 	check(view.leave_land() and view.leave_land() and view._social=="friends" and view._origin==4,"retour profil d’un ami")
 	await settle()
-	await press(_btn("Envoyées"))
+	await press(view.window.left.find_child("sent",true,false))
 	await press(_btn("Annuler la demande"))
 	check(not remote.rel.has(2),"annulation")
-	await press(_btn("Reçues"))
+	await press(view.window.left.find_child("received",true,false))
 	view.open_received(int(notice.target.peer))
 	await settle()
 	check(view._bucket == "received" and view._origin == 3,"destination de la notification")
@@ -131,23 +131,23 @@ func run() -> void:
 	await press(_btn("Accepter"))
 	check(view.players.has(3) and view._bucket=="friends","acceptation")
 	center.sync_invites((await remote.friend_request()).relations,{})
-	check(center.alerts().is_empty() and not dot.visible,"disparition après acceptation")
-	await press(view.right.find_child("Friend_confirm",true,false))
+	check(center.alerts().is_empty() and not view.window.tab_button("friends").get_node("IdleDot").visible,"disparition après acceptation")
+	await press(view.window.side.find_child("Friend_confirm",true,false))
 	await press(_btn("Garder"))
 	check(remote.rel.get(3) == "friends", "Garder préserve le lien")
-	await press(view.right.find_child("Friend_confirm",true,false))
+	await press(view.window.side.find_child("Friend_confirm",true,false))
 	await press(_btn("Retirer"))
 	check(not remote.rel.has(3),"suppression confirmée")
 	remote.rel[3] = "received"
 	view._refresh_friends()
 	await settle()
-	await press(_btn("Reçues"))
+	await press(view.window.left.find_child("received",true,false))
 	await press(_btn("Refuser"))
 	check(not remote.rel.has(3) and view.players.is_empty(), "refus et liste vide")
-	await press(view.shell.tabs.players)
+	await press(view.window.tab_button("players"))
 	await press(view.players[1])
 	check(_btn("Ajouter en ami")==null,"pas d’auto-invitation")
-	check((root.get_final_transform()*view.shell.frame.get_global_rect()).size.x<=root.size.x+1,"largeur")
+	check((root.get_final_transform()*view.window._panel.get_global_rect()).size.x<=root.size.x+1,"largeur")
 	await _check_small_layout()
 	view.queue_free()
 	remote.dispose()
@@ -160,25 +160,15 @@ func _check_small_layout() -> void:
 	player.name = "ManufacturesDuNordOuest"
 	player.company_name = "Coopérative agricole de la Côte d’Azur"
 	player.compact = "98,76 Md"
-	view.update_wallet(987654321, 7654321)
 	_show("player:2")
 	await settle()
-	var size := Vector2(root.size)
-	var unit := view.shell.size / size
-	for side in [0, 1]:
-		var hole := Rect2(side * (size.x - 39), size.y / 2 - 15, 39, 30)
-		var safe := UiTheme.cutout_safe_area(size, Rect2(Vector2.ZERO,size), [hole], 4)
-		var bounds := View.W.frame_rect(size, safe, Vector2.ONE, view.shell.phone)
-		view.shell._target = Rect2(bounds.position * unit, bounds.size * unit)
-		view.shell._fit_frame()
-		await settle()
-		var frame := root.get_final_transform() * view.shell.frame.get_global_rect()
-		check(safe.grow(1).encloses(frame), "cadre dans la zone sûre")
-		check(not view.shell._switch_box.get_global_rect().intersects(view.shell._wallet.get_global_rect()), "grands soldes et onglets séparés")
-		for title in ["Ajouter en ami", "Parcelles", "Message", "Contrat"]:
-			var b := _btn(title)
-			check(b != null and view.right.get_global_rect().grow(1).encloses(b.get_global_rect()), "action accessible avec un nom long · " + title)
-		check(view.players[2].tooltip_text.contains(player.name), "pseudo complet conservé")
+	# EW-069 : la place de la fenêtre et les poinçons sont contrôlés pour toutes les grandes fenêtres par run_night_tests.
+	var screen := Rect2(Vector2.ZERO, view.window.size)
+	check(screen.encloses(view.window._panel.get_global_rect()), "cadre dans l’écran")
+	for title in ["Ajouter en ami", "Parcelles", "Message", "Proposer un contrat"]:
+		var b := _btn(title)
+		check(b != null and view.window._aside.get_global_rect().grow(1).encloses(b.get_global_rect()), "action accessible avec un nom long, " + title)
+	check(view.players[2].tooltip_text.contains(player.name), "pseudo complet conservé")
 	await press(_btn("Parcelles"))
 	if UiTheme.preview_phone and DisplayServer.get_name() != "headless":
 		await _swipe_list()

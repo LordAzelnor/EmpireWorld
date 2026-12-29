@@ -96,7 +96,9 @@ static func empty(k: float, icon: String, title: String, text: String, action: B
 	box.add_child(badge)
 	for words: Label in [paragraph(title, px(24.0, 19.0) * k, UiNight.TEXT, UiNight.PLAYFAIR), paragraph(text, px(15.0, 13.0) * k)]:
 		words.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		words.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		box.add_child(words)
+		box.resized.connect(func() -> void: words.custom_minimum_size.x = minf(box.size.x, px(420.0, 370.0) * k))   # lignes courtes
 	if action != null:
 		action.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		box.add_child(action)
@@ -394,6 +396,86 @@ class Vignette extends Control:
 		draw_polygon(outline, PackedColorArray([Color.WHITE]), spots, _meadow)
 
 
+## Image qui remplit un rectangle aux coins arrondis.
+class Shot extends Control:
+	var image: Texture2D:
+		set(value):
+			image = value
+			queue_redraw()
+	var _radius := 12.0
+
+	func _init(texture: Texture2D, room: Vector2, radius: float) -> void:
+		image = texture
+		_radius = radius
+		custom_minimum_size = room
+		size_flags_vertical = SIZE_SHRINK_CENTER
+		mouse_filter = MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		if image == null or size.x < 1.0 or size.y < 1.0:
+			return
+		var wide := size.x / size.y / (float(image.get_width()) / image.get_height())
+		var part := Vector2(minf(wide, 1.0), minf(1.0 / wide, 1.0))   # part de l'image visible, centrée
+		var outline := UiNight.rounded(Rect2(Vector2.ZERO, size), _radius)
+		var spots := PackedVector2Array()
+		for point in outline:
+			spots.append((point / size - Vector2(0.5, 0.5)) * part + Vector2(0.5, 0.5))
+		draw_polygon(outline, PackedColorArray([Color.WHITE]), spots, image)
+
+
+## Disque d'un joueur : son avatar ou son initiale, cerclé d'or ; ou son rang, or, argent et bronze pour les trois premiers.
+class Seal extends Control:
+	const METALS := [["#f8e4bb", "#cda766"], ["#e6ebf0", "#a7b2bd"], ["#ebbb94", "#b9794c"]]
+	var _image: Texture2D
+	var _text := ""
+	var _rank := 0
+
+	func _init(side: float) -> void:
+		custom_minimum_size = Vector2.ONE * side
+		size_flags_vertical = SIZE_SHRINK_CENTER
+		mouse_filter = MOUSE_FILTER_IGNORE
+
+	static func place(side: float, rank: int) -> Seal:
+		var made := Seal.new(side)
+		made._rank = rank
+		made._text = str(rank)
+		return made
+
+	static func person(side: float, avatar: Texture2D, title: String) -> Seal:
+		var made := Seal.new(side)
+		made._image = avatar
+		made._text = title.left(1).to_upper()
+		return made
+
+	func _draw() -> void:
+		var side := minf(size.x, size.y)
+		var rect := Rect2((size - Vector2.ONE * side) * 0.5, Vector2.ONE * side)
+		var outline := UiNight.rounded(rect, side * 0.5)
+		var ink := UiNight.SOFT
+		if _rank in [1, 2, 3]:
+			var metal: Array = METALS[_rank - 1]
+			UiNight.gradient(get_canvas_item(), outline, rect.position.y, side, [[0.0, Color(metal[0])], [1.0, Color(metal[1])]])
+			ink = UiNight.INK
+		elif _rank > 0:
+			draw_colored_polygon(outline, UiNight.TONE)
+		elif _image != null:
+			var spots := PackedVector2Array()
+			for point in outline:
+				spots.append((point - rect.position) / side)
+			draw_polygon(outline, PackedColorArray([Color.WHITE]), spots, _image)
+		else:
+			draw_colored_polygon(outline, Color("#22364a"))
+			ink = UiNight.TEXT
+		if _rank == 0:
+			var edge := maxf(1.0, side * 0.035)
+			draw_arc(size * 0.5, side * 0.5 - edge * 0.5, 0.0, TAU, 64, UiNight.GOLD, edge, true)
+			if _image != null:
+				return
+		var face := UiNight.font(UiNight.SEMI)
+		var height := roundi(side * (0.4 if _text.length() < 3 else 0.3))
+		draw_string(face, Vector2(rect.position.x, size.y * 0.5 + (face.get_ascent(height) - face.get_descent(height)) * 0.5), _text, HORIZONTAL_ALIGNMENT_CENTER, side, height, ink)
+
+
 ## Pictogramme dans un disque discret.
 static func disc(k: float, icon: String, side: float, tint := UiNight.SOFT) -> PanelContainer:
 	var made := PanelContainer.new()
@@ -546,6 +628,16 @@ static func pills(k: float, entries: Array, current: String, action: Callable) -
 	return made
 
 
+## Les mêmes sur une seule ligne, jamais coupée en deux.
+static func pill_row(k: float, entries: Array, current: String, action: Callable) -> HBoxContainer:
+	var made := HBoxContainer.new()
+	made.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	made.add_theme_constant_override("separation", roundi(6.0 * k))
+	for entry: Array in entries:
+		made.add_child(pill(k, str(entry[1]), str(entry[0]) == current, action.bind(entry[0])))
+	return made
+
+
 static func pill(k: float, text: String, on: bool, action: Callable) -> Button:
 	var button := Button.new()
 	button.text = text
@@ -586,7 +678,7 @@ static func options(k: float, entries: Array, current: String, action: Callable)
 	for state: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
 		made.add_theme_color_override(state, UiNight.TEXT)
 	for state: String in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
-		var face := UiNight.box(UiNight.TONE if state in ["normal", "disabled"] else UiNight.TONE_UP, 10.0 * k, 14.0 * k)
+		var face := UiNight.box(UiNight.TONE if state in ["normal", "disabled"] else UiNight.TONE_UP, 10.0 * k, px(14.0, 10.0) * k)
 		if UiNight.phone():
 			face.expand_margin_top = -3.0 * k
 			face.expand_margin_bottom = -3.0 * k

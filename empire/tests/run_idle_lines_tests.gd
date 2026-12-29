@@ -209,7 +209,7 @@ func run() -> void:
 	a.record_cash(roll.total - 1 - a.state.cash(),"Achat de recette","Test")
 	await press(game._hud._nav_buttons.finance)
 	var report: FinanceReport = game._panel.report
-	check(report._payroll.visible and report._payroll.text.contains("suspendue") and report._payroll.text.contains("0,01"), "paie sous-financée à un centime")
+	check(report._payroll.visible and report._payroll.text.contains("s’arrête") and report._payroll.text.contains("0,01"), "paie sous-financée à un centime")
 	await snap("prochaine-paie")
 	game._close_panel()
 	game._on_game_event(GameEvent.make("FirstSaleReceived",{},a.state.tick))
