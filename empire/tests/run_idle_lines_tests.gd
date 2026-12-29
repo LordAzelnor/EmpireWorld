@@ -46,6 +46,8 @@ func run() -> void:
 		var dims := args[args.find("--viewport")+1].split("x")
 		root.borderless = true
 		root.size = Vector2i(int(dims[0]),int(dims[1]))
+	if DisplayServer.get_name() == "headless" and root.size.x <= 64:
+		root.size = Vector2i(844, 390)   # sans écran, la fenêtre fait 64x64 : téléphone en paysage
 	UiTheme.preview_phone = root.size.y <= 500
 	var auth := root.get_node("Authority")
 	auth.online_default = false

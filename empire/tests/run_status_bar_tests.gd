@@ -23,7 +23,8 @@ func check_top_layout() -> void:
 	var safe := hud.get_global_rect()
 	for rect: Rect2 in blocks:
 		check(safe.encloses(rect), "bloc entièrement dans la zone sûre · " + str(rect))
-		check(absf(rect.position.y - profile.position.y) <= 1, "trois blocs alignés en haut")
+		# EW-069 : une seule bande, chaque bloc est centré dans sa hauteur.
+		check(absf(rect.get_center().y - profile.get_center().y) <= 1, "trois blocs alignés dans la barre")
 	check(profile.end.x < search.position.x and search.end.x < strip.position.x, "carte visible entre les trois blocs")
 	check(search.size.x >= UiTheme.tap() - 1 and search.size.y >= UiTheme.tap() - 1, "cible tactile de la loupe")
 	var search_control: Control = game._search._glass if UiTheme.compact_mode() else game._search._bar
@@ -31,10 +32,11 @@ func check_top_layout() -> void:
 	var portrait: Rect2 = hud._avatar_slot.get_global_rect()
 	var name_rect: Rect2 = hud._name_label.get_global_rect()
 	var level: Rect2 = hud._level_label.get_global_rect()
-	var xp: Rect2 = hud._xp_bar.get_global_rect()
-	check(portrait.size.is_equal_approx(Vector2.ONE * UiTheme.fs(56, 36)) and name_rect.size.x >= UiTheme.fs(150, 57), "dimensions du profil d’origine")
-	check(portrait.end.x <= name_rect.position.x and name_rect.end.y <= level.position.y, "avatar à gauche, pseudo en première ligne")
-	check(level.end.x <= xp.position.x and absf(level.get_center().y - xp.get_center().y) < 2, "niveau et XP en deuxième ligne")
+	var ring: Rect2 = hud._xp_ring.get_global_rect()
+	# EW-069 : portrait et anneau d'expérience de la maquette, à la place du cartouche et de la jauge.
+	check(portrait.size.x >= 39 * UiNight.pixel() and absf(portrait.size.x - portrait.size.y) < 1 and name_rect.size.x >= 50 * UiNight.pixel(), "portrait rond et pseudo lisible")
+	check(portrait.end.x <= name_rect.position.x and name_rect.get_center().y < level.get_center().y, "avatar à gauche, pseudo en première ligne")
+	check(ring.is_equal_approx(portrait) and absf(level.position.x - name_rect.position.x) < 1, "niveau sous le pseudo, XP en anneau autour du portrait")
 	var last_x := strip.position.x
 	for item: Control in [hud._energy_label, hud._parcels_label, hud._money_label, hud._tokens_label, hud.find_child("NotificationsButton", true, false), hud.find_child("Settings", true, false)]:
 		var rect := item.get_global_rect()
@@ -85,7 +87,9 @@ func _run() -> void:
 	st.energy_pool -= 1000
 	game._refresh_tick_energy(game._energy_tick + 1)
 	check(hud._energy_label.text != before, "énergie rafraîchie au tick")
-	check(hud._money_label.text == "1" + Money.NBSP + "644,03", "centimes existants conservés dans le bandeau")
+	# EW-069 : sans les centimes sur téléphone ; le montant exact reste dans l'infobulle.
+	check(hud._money_label.text == "1" + Money.NBSP + ("644" if UiTheme.narrow_layout() else "644,03"), "solde du bandeau")
+	check(hud.find_child("DucatBalance", true, false).tooltip_text.contains("1" + Money.NBSP + "644,03"), "centimes existants conservés dans l’infobulle")
 	check(hud._parcels_label.text == "1", "nombre de parcelles détenues")
 	check(hud.find_child("ClockLabel", true, false) == null, "horloge absente du bandeau")
 	game._notifications.push("event", "Production terminée", "Champ de blé")
@@ -147,7 +151,7 @@ func _run() -> void:
 	game._refresh_all()
 	await settle()
 	check_top_layout()
-	check(hud._money_label.text == Money.amount(st.cash()) and hud._tokens_label.text == Money.grouped(st.empire_tokens), "soldes longs exacts")
+	check(hud._money_label.text == (Money.grouped(st.cash() / 100) if UiTheme.narrow_layout() else Money.amount(st.cash())) and hud._tokens_label.text == Money.grouped(st.empire_tokens), "soldes longs exacts")
 	var strip := top_blocks()[2]
 	var safe := hud.get_global_rect()
 	for ctrl: Control in hud._top_bar.find_children("*", "Button", true, false):

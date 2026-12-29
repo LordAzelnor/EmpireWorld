@@ -15,6 +15,7 @@ var provider: Callable = Callable()
 var anchor: Control = null          # emplacement stable du bouton entre profil et compteurs
 
 var _bar: PanelContainer
+var _loupe: TextureRect
 var _edit: LineEdit
 var _drop: PanelContainer
 var _drop_scroll: ScrollContainer
@@ -37,13 +38,14 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_bar = PanelContainer.new()
 	_bar.name = "Bar"
-	_bar.add_theme_stylebox_override("panel", UiTheme.a_box(Color("#1c2836"), UiTheme.A_BORDER, 0, UiTheme.sp(6) if _compact() else 8, UiTheme.sp(6)))
 	_bar.mouse_filter = Control.MOUSE_FILTER_PASS
 	add_child(_bar)
-	_glass = _Glass.new()
-	UiTheme.atlas_button(_glass, "secondary", 0, 0)
-	_glass.tooltip_text = "Rechercher"
-	_glass.accessibility_name = "Rechercher"
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bar.add_child(row)
+	_loupe = UiNight.icon("search", 19.0, UiNight.GOLD)
+	row.add_child(_loupe)
+	_glass = UiNight.round_button("search", "Rechercher", 44.0, 22.0)
 	_glass.pressed.connect(func() -> void:
 		_active = true
 		_apply_layout()
@@ -54,20 +56,21 @@ func _ready() -> void:
 	_edit.name = "Field"
 	_edit.placeholder_text = "Rechercher"
 	_edit.clear_button_enabled = true
-	_edit.add_theme_icon_override("clear", UiTheme.scaled_icon("x", UiTheme.fs(20, 16)))
 	_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_edit.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_edit.virtual_keyboard_enabled = true
 	_edit.flat = true
-	_edit.add_theme_color_override("font_color", UiTheme.A_TEXT)
-	_edit.add_theme_color_override("font_placeholder_color", UiTheme.A_SOFT)
-	_edit.add_theme_color_override("caret_color", UiTheme.A_ACTION)
-	_edit.add_theme_font_override("font", ScreenModal.POPPINS_MEDIUM)
+	for state: String in ["normal", "focus", "read_only"]:
+		_edit.add_theme_stylebox_override(state, StyleBoxEmpty.new())
+	_edit.add_theme_color_override("font_color", UiNight.TEXT)
+	_edit.add_theme_color_override("font_placeholder_color", UiNight.SOFT)
+	_edit.add_theme_color_override("caret_color", UiNight.GOLD)
+	_edit.add_theme_font_override("font", UiNight.font(UiNight.POPPINS))
 	_edit.text_changed.connect(_on_text_changed)
 	_edit.focus_entered.connect(_on_focus_in)
 	_edit.focus_exited.connect(_on_focus_out)
 	_edit.gui_input.connect(_on_edit_input)
-	_bar.add_child(_edit)
+	row.add_child(_edit)
 	_drop = PanelContainer.new()
 	_drop.name = "Suggestions"
 	_drop.visible = false
@@ -100,14 +103,32 @@ func _compact() -> bool:
 
 
 func _bar_h() -> float:
-	return UiTheme.tap() if _compact() else 56.0
+	return UiTheme.tap() if _compact() or not is_instance_valid(anchor) else anchor.size.y
+
+
+## Pastille sombre à loupe dorée. Le contour doré marque la saisie.
+func _dress_bar() -> void:
+	var u := _bar_h() / (44.0 if _compact() else 42.0)
+	if u <= 0.0:
+		return
+	var face := UiNight.box(Color("#101c29") if _compact() else UiNight.FIELD, _bar_h() * 0.5, 16.0 * u)
+	if _active:
+		face.border_color = UiNight.GOLD
+		face.set_border_width_all(maxi(1, roundi(1.5 * u)))
+	_bar.add_theme_stylebox_override("panel", face)
+	_loupe.custom_minimum_size = Vector2.ONE * 19.0 * u
+	_loupe.get_parent().add_theme_constant_override("separation", roundi(10.0 * u))
+	_edit.add_theme_font_size_override("font_size", roundi(15.0 * u))
+	_edit.add_theme_icon_override("clear", UiTheme.scaled_icon("x", roundi(18.0 * u)))
+	if _compact() and is_instance_valid(anchor):
+		UiNight.round_face(_glass, anchor.size.x, anchor.size.x * 0.5)
 
 
 func _apply_layout() -> void:
 	if _bar == null:
 		return
 	_bar.visible = not _compact() or _active or _modal != null
-	_edit.add_theme_font_size_override("font_size", UiTheme.fs(20, 14))
+	_dress_bar()
 	var width: float = UiTheme.sp(UiTheme.window_size().x * 0.9) if _compact() else (anchor.size.x if is_instance_valid(anchor) else 335.0)
 	_bar.custom_minimum_size = Vector2(width, _bar_h())
 	_bar.size = _bar.custom_minimum_size
@@ -122,15 +143,20 @@ func _follow_anchor() -> void:
 	_glass.visible = _compact()
 	var r := anchor.get_global_rect()
 	if not _compact():
-		_bar.custom_minimum_size = Vector2(maxf(1, r.size.x), _bar_h())
-		_bar.size = _bar.custom_minimum_size
+		if _bar.size != Vector2(maxf(1, r.size.x), _bar_h()):
+			_dress_bar()
+			_bar.custom_minimum_size = Vector2(maxf(1, r.size.x), _bar_h())
+			_bar.size = _bar.custom_minimum_size
 		var point := Vector2(r.position.x, r.get_center().y - _bar.size.y * 0.5)
 		if _bar.position != point:
 			_bar.position = point
 			_layout_drop()
 		return
+	if _glass.size != r.size:
+		_glass.custom_minimum_size = Vector2.ZERO
+		_glass.size = r.size
+		_dress_bar()
 	_glass.position = r.position
-	_glass.size = r.size
 	if not _bar.visible:
 		return
 	var vp := get_viewport_rect().size
@@ -502,16 +528,3 @@ func _input(event: InputEvent) -> void:
 			if _edit.has_focus():
 				_edit.release_focus()
 			_apply_layout()
-
-
-## Loupe dessinée (aucune police d'icônes requise).
-class _Glass extends Button:
-	func _init() -> void:
-		custom_minimum_size = Vector2(UiTheme.sp(18) if UiTheme.compact_mode() else 30, 0)
-		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-
-	func _draw() -> void:
-		var r: float = minf(size.x, size.y) * 0.35
-		var c: Vector2 = size * 0.5 - Vector2(r * 0.15, r * 0.15)
-		draw_arc(c, r * 0.55, 0.0, TAU, 24, UiTheme.A_ACTION, maxf(r * 0.16, 2.0), true)
-		draw_line(c + Vector2(r * 0.4, r * 0.4), c + Vector2(r * 0.85, r * 0.85), UiTheme.A_ACTION, maxf(r * 0.2, 2.5), true)

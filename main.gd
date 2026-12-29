@@ -57,6 +57,9 @@ var _sale_overlay: SaleOverlay = null
 var _sell_from_eid: int = -1   # entrepôt d'origine d'une vente lancée depuis la fiche d'une entreprise (-1 : au plus simple)
 var _return_stack: Array = []
 var _search: SearchBar = null
+var _activity_popup: ActivityPopup = null    # petite fenêtre « Productions » ou « Ventes »
+var _activity: Array = []                    # lignes de la société, calculées quand l'état du jeu change
+var _activity_memory := {}                   # temps restants déjà vus, voir ActivityFeed
 var _search_layer: CanvasLayer = null
 var _search_parcel_index: Array = []   # index des données stables (types de parcelles), construit une fois
 var _emp_panel: EmployeesPanel = null
@@ -349,6 +352,9 @@ func _go_back() -> bool:
 	if is_instance_valid(draft):
 		draft.close_dialog()
 		return true
+	if is_instance_valid(_activity_popup):
+		_activity_popup.close()
+		return true
 	if is_instance_valid(_search) and _search.is_modal_open():
 		return _search.close_top()
 	if _relogin_open:
@@ -461,13 +467,14 @@ func _process(_dt: float) -> void:
 	_chat.set_map_context(_map_only_view(true, not UiTheme.compact_mode()))
 
 
-## La recherche s'efface sous une fenêtre qui prend l'écran ; elle reste au-dessus des grandes fenêtres de bureau, hors de leur cadre.
+## La recherche s'efface sous une fenêtre qui prend l'écran ; elle reste au-dessus des grandes fenêtres de bureau, hors de leur cadre,
+## et à côté d'une petite fenêtre, qui laisse les barres libres.
 func _modal_over_search() -> bool:
 	for scrim: Control in get_tree().get_nodes_in_group(&"modal_scrims"):
 		if scrim.is_visible_in_tree():
 			return true
 	for dim: ModalBackdrop in get_tree().get_nodes_in_group(&"modal_backdrops"):
-		if dim.is_visible_in_tree() and not _search.is_ancestor_of(dim) and is_instance_valid(dim.panel):
+		if dim.is_visible_in_tree() and not _search.is_ancestor_of(dim) and is_instance_valid(dim.panel) and not dim.get_parent() is NightPopup:
 			return true
 	return false
 
@@ -674,8 +681,6 @@ func _queue_common_graphics() -> void:
 	_graphics_jobs.append(EmployeePortrait.atlas_texture)
 	if DisplayServer.get_name() != "headless":
 		_graphics_jobs.append(AvatarAtlas.prepare)
-	for id: String in Hud.NAV_ART:
-		_graphics_jobs.append(Hud.nav_texture.bind(id))
 	for kind: int in UiIcon.ATLAS_ICONS:
 		_graphics_jobs.append(UiIcon.atlas_texture.bind(kind))
 	for id: String in ParcelArtCatalog.entries():
@@ -746,7 +751,7 @@ func _start() -> void:
 	add_child(_map)
 	_globe = GlobeView.new()
 	_globe.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_globe.keys_allowed = _map_only_view
+	_globe.keys_allowed = func() -> bool: return _map_only_view() and not is_instance_valid(_activity_popup)
 	_globe.continent_chosen.connect(_open_continent)
 	add_child(_globe)
 	_hud = Hud.new()
@@ -819,9 +824,14 @@ func _start() -> void:
 	_map.parcel_selected.connect(_on_parcel_selected)
 	_map.empty_tapped.connect(_hud.hide_card)
 	_map.describe = _plot_tip
-	_map.keys_allowed = _map_only_view.bind(false, true)
+	_map.keys_allowed = func() -> bool: return _map_only_view(false, true) and not is_instance_valid(_activity_popup)
 	_hud.energy_pressed.connect(_open_properties.bind({}, true))
 	_hud.properties_pressed.connect(_open_properties)
+	_hud.activity_pressed.connect(_open_activity)
+	var second := Timer.new()   # temps restants de la barre du bas et de sa petite fenêtre
+	second.timeout.connect(_refresh_activity)
+	add_child(second)
+	second.start(1.0)
 	_hud.parcel_filter_changed.connect(_on_parcel_filter_changed)
 	var family_options: Array = []
 	for fam in DataRegistry.ruleset.families:
@@ -1082,6 +1092,50 @@ func _open_notifications() -> void:
 		_notif_panel.account_requested.connect(_settings_account)
 
 
+## Ouvre la parcelle d'un bâtiment sur une de ses lignes, ou sur un de ses rayons.
+func _open_line(b: Dictionary, li: int, sales: bool) -> void:
+	_close_all_screens()
+	_open_parcel_view(int(b.parcel_id), int(b.slot))
+	if sales:
+		_parcel_view.focus_rack(li)
+	else:
+		_parcel_view.focus_line(li)
+
+
+## Lignes de production (ou rayons) de la société à cet instant, en cours puis libres.
+func _activity_rows(sales: bool) -> Array:
+	return ActivityFeed.at(_activity, _activity_memory, Time.get_ticks_msec() / 1000.0).filter(func(row: Dictionary) -> bool: return row.shop == sales)
+
+
+## Chaque seconde : les temps restants avancent, dans la barre du bas et dans sa petite fenêtre.
+func _refresh_activity() -> void:
+	var made := _activity_rows(false)
+	var sold := _activity_rows(true)
+	_hud.set_activity(made, sold)
+	if is_instance_valid(_activity_popup):
+		_activity_popup.refresh(sold if _activity_popup.sales else made)
+
+
+## Petite fenêtre « Productions » ou « Ventes », ouverte depuis la barre du bas.
+func _open_activity(sales: bool) -> void:
+	var places := {}
+	for pid: int in _state().owners:
+		if _parcels_by_id.has(pid):
+			places[pid] = str(_parcels_by_id[pid].name).get_slice(" · ", 0)
+	_activity_popup = ActivityPopup.new(sales, _activity_rows(sales), places, _hud.activity_dock(sales), _hud)
+	_activity_popup.closed.connect(func() -> void: _activity_popup = null)
+	_activity_popup.parcels_requested.connect(func() -> void:
+		_activity_popup.close()
+		_open_properties())
+	_activity_popup.chosen.connect(func(row: Dictionary) -> void:
+		_activity_popup.close()
+		var b := _state().building_by_id(int(row.building_id))
+		if b.is_empty() or int(b.parcel_id) != int(row.parcel) or not _parcels_by_id.has(int(row.parcel)):
+			return
+		_open_line(b, int(row.line), sales))
+	add_child(_activity_popup)
+
+
 func _on_notification_activated(item: Dictionary) -> void:
 	var t: Dictionary = item.get("target", {})
 	match str(t.get("type", "")):
@@ -1111,12 +1165,7 @@ func _on_notification_activated(item: Dictionary) -> void:
 			for li: int in t.lines:
 				if li >= b.lines.size() or _idle_reason(DataRegistry.ruleset, current, b, li, t.sales).is_empty():
 					continue
-				_close_all_screens()
-				_open_parcel_view(int(b.parcel_id), int(b.slot))
-				if t.sales:
-					_parcel_view.focus_rack(li)
-				else:
-					_parcel_view.focus_line(li)
+				_open_line(b, li, t.sales)
 				return
 		"building":
 			for bv in _state().buildings:
@@ -1224,7 +1273,7 @@ func _refresh_all() -> void:
 	_refresh_missions()
 	_refresh_wallet(st.empire_tokens, st)
 	if st.has_society():
-		_hud.set_money_text(Money.amount(st.cash()))
+		_hud.set_money(st.cash())
 		_hud.set_energy_text("Énergie %d/%d" % [EnergyRules.now_milli(rs, st) / 1000, EnergyRules.total_cap_milli(rs, st) / 1000])
 		_hud.set_level(st.level(), float(int(st.society.get("xp", 0))) / float(rs.xp_to_next(st.level())))
 		if Authority.is_remote:
@@ -1238,7 +1287,7 @@ func _refresh_all() -> void:
 			_hud.set_identity(str(st.society.get("name", "")), _avatar_index())
 		_hud.set_parcels_text(str(st.owned_count()))
 	else:
-		_hud.set_money_text("—")
+		_hud.set_no_money()
 		_hud.set_energy_text("Énergie —")
 		_hud.set_level(1, 0.0)
 		_hud.set_parcels_text("0")
@@ -1248,6 +1297,8 @@ func _refresh_all() -> void:
 	_refresh_panels(st)
 	_refresh_tutorial(st)
 	_refresh_plot_sheet()
+	_activity = ActivityFeed.all(rs, st, func(b: Dictionary, sale: Dictionary, li: int) -> int: return int(Authority.current.call("sale_rate_milli", b, sale, li))) if st.has_society() else []
+	_refresh_activity()
 
 
 # --- Textes --------------------------------------------------------------------------------
@@ -1846,6 +1897,8 @@ func _search_provider(query: String) -> Dictionary:
 
 ## Ferme les écrans ouverts (fiches, marché, employés, entreprises, vente) avant une destination de recherche.
 func _close_all_screens(keep_parcel_view: bool = false) -> void:
+	if is_instance_valid(_activity_popup):
+		_activity_popup.close()
 	if _sale_overlay != null and is_instance_valid(_sale_overlay):
 		_sale_overlay.queue_free()
 		_sale_overlay = null
@@ -4548,12 +4601,12 @@ func _skills_text(rs: Ruleset, e: Dictionary) -> String:
 
 
 func _parcel_nav(mode: int) -> Array:
-	var world: Array = ["p:back", "Monde", UiIcon.Kind.MAP, "#ff4757"]
+	var world: Array = ["p:back", "Monde", UiIcon.Kind.GLOBE, "#ff4757"]
 	var parcels: Array = ["p:parcels", "Parcelles", UiIcon.Kind.PIN, "#3d9bff"]
 	if mode == 0:
 		return [world, parcels, ["p:zone", "Terrain", UiIcon.Kind.HAMMER, "#4cd137"]]
 	return [world, parcels, ["p:production", "Production", UiIcon.Kind.FACTORY, "#ff9f1c"], ["p:team", "Employés", UiIcon.Kind.PERSON, "#1dd1a1"],
-		["p:upgrade", "Améliorer", UiIcon.Kind.STAR, "#ffd32a"], ["p:stats", "Entreprise", UiIcon.Kind.CHART, "#a55eea"]]
+		["p:upgrade", "Améliorer", UiIcon.Kind.PICKAXE, "#ffd32a"], ["p:stats", "Entreprise", UiIcon.Kind.CHART, "#a55eea"]]
 
 
 func _parcel_mode(st: GameState, pid: int) -> int:

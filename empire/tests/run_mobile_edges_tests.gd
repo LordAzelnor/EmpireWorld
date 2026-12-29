@@ -77,6 +77,8 @@ func run() -> void:
 		root.size = Vector2i(int(dims[0]),int(dims[1]))
 	if args.has("--density"):
 		UiTheme._pixel_ratio = float(args[args.find("--density")+1])
+	if DisplayServer.get_name() == "headless" and root.size.x <= 64:
+		root.size = Vector2i(844, 390)   # sans écran, la fenêtre fait 64x64 : téléphone en paysage
 	UiTheme.preview_phone = true
 	var auth := root.get_node("Authority")
 	auth.online_default = false

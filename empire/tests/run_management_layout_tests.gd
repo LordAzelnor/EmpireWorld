@@ -77,6 +77,8 @@ func _setup_state() -> void:
 
 
 func _run() -> void:
+	if DisplayServer.get_name() == "headless" and root.size.x <= 64:
+		root.size = Vector2i(844, 390)   # sans écran, la fenêtre fait 64x64 : téléphone en paysage
 	UiTheme.preview_phone = root.size.y <= 500
 	var args := OS.get_cmdline_user_args()
 	if args.has("--capture-dir"):
