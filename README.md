@@ -104,7 +104,7 @@ godot --headless --path . --script res://tools/world_stats.gd -- --seed 2026 --o
 - En solo, des vendeurs et acheteurs PNJ remplacent les autres joueurs (`ListingRules`) : offres renouvelées chaque jour de jeu (8 employés + 8 lots de matières) ; les acheteurs PNJ prennent tes annonces d'autant plus vite que ton prix est proche ou sous le cours (matières) / la valeur estimée (employés). Le cours dynamique reste la référence affichée.
 - UI : `MarketPanel` (onglets Matières premières / Employés, offres à gauche, stock/équipe et annonces à droite), `PriceDialog` (quantité, prix ±1 %/±10 %, indication de rapidité de vente).
 - Vue parcelle : section « Équipe » avec 2 postes ; « + AFFECTER UN EMPLOYÉ » ouvre un menu trié par rendement dans ce bâtiment (★ = spécialiste) ; un tap sur un employé affecté le libère. L'écran Employés ne sert plus qu'à gérer ses cartes (affecter/libérer/vendre).
-- **Filtres par catégorie** : le marché (matières premières et employés) et l'écran Employés ont une barre de filtre « TOUTES / Agriculture / Extraction / … » (`FilterBar`). Un employé relève de la catégorie de son métier (spécialité) ; une matière de la famille du bâtiment qui la fabrique (`Ruleset.product_family`). Le marché propose aussi un tri : catégorie, prix croissant, prix décroissant.
+- **Filtres par catégorie** : le marché (matières premières et employés) et l'écran Employés ont une barre de filtre « TOUTES / Agriculture / Extraction / … ». Un employé relève de la catégorie de son métier (spécialité) ; une matière de la famille du bâtiment qui la fabrique (`Ruleset.product_family`). Le marché propose aussi un tri : catégorie, prix croissant, prix décroissant.
 
 ## Phase 2f — écran de la parcelle et améliorations
 - Une parcelle s'ouvre dans un **écran dédié qui remplace la carte** (`ParcelView`). La barre du haut reste et le menu du bas change (`Hud.set_nav`). Depuis EW-068, cet écran est un bourg avec des fiches : voir « EW-068 — Le monde en globe ».
@@ -120,7 +120,7 @@ Une parcelle s’ouvre comme un bourg (`ParcelView`) : terrain et bâtiments au 
 
 Le bouton « Serveur 1 · changer » du globe ouvre « Choisis ton serveur » (`ServerPicker`, `empire/ui/server_picker.gd`) : une carte par monde, avec sa vitesse, ses joueurs, ses parcelles libres et la progression du joueur. La liste vient de `GET /v1/worlds` et de la variable `WORLDS` de la passerelle.
 
-**Style des fenêtres.** Cadre, en-tête, croix, boutons, onglets et listes viennent de `UiTheme` (`empire/ui/ui_theme.gd`). Sur PC, une fenêtre principale occupe 80 % de l’écran (`UiTheme.WINDOW_SHARE`) ; une petite fenêtre (`InfoPanel`) prend la hauteur de son contenu.
+**Style des fenêtres.** Les barres et toutes les fenêtres suivent le style « nuit et or » ([EW-069](docs/EW-069.md)) : `UiNight` pour les couleurs et les boutons, `NightWindow` pour une grande fenêtre, `NightPopup` pour une petite fenêtre accrochée à son bouton, `NightDialog` pour un devis ou une confirmation, `NightKit` pour les pièces communes. `UiTheme` garde les tailles d’écran et l’habillage du monde et du bourg.
 
 Gestes, états, mesures, comparaison avec la maquette et tests : [docs/EW-068.md](docs/EW-068.md).
 

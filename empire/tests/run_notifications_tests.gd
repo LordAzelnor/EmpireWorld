@@ -2,7 +2,7 @@ extends "res://empire/tests/gameplay_ui_test.gd"
 ## EW-042 · fenêtre Notifications simplifiée : liste unique groupée par jour, messages privés isolés (Social), états vides, lecture
 ## individuelle et groupée, nouvelle alerte, réouverture, mise en page à 1280 × 720, 1920 × 1080, 844 × 390 et 915 × 412.
 ##   godot --headless --path . --script res://empire/tests/run_notifications_tests.gd -- --1280x720 | --1920x1080 | --844x390 | --915x412 [--phone] [--captures dossier]
-## --phone active l'aperçu téléphone (UiTheme.preview_phone) : fenêtre à 96 % × 94 % de la zone sûre.
+## --phone active l'aperçu téléphone (UiTheme.preview_phone) : petite fenêtre aux mesures du téléphone.
 
 var activations: Array = []
 var account_taps := 0
@@ -73,9 +73,11 @@ func _texts(node: Node) -> PackedStringArray:
 	return out
 
 
-func _rows(panel: NotificationsPanel) -> Array:
+func _rows(panel: Node) -> Array:
 	var rows: Array = []
-	for row: Node in panel._feed.get_children():
+	if not panel.body.has_node("List"):
+		return rows
+	for row: Node in panel.body.get_node("List").get_children():
 		if str(row.name).begins_with("Row"):
 			rows.append(row)
 	return rows
@@ -87,10 +89,25 @@ func _inside(inner: Control, outer: Control, label: String) -> void:
 	check(b.grow(1.5).encloses(a), label + " : dans la fenêtre")
 
 
-func _open(game: Node) -> NotificationsPanel:
+## La liste défile : ses lignes tiennent en largeur, pas forcément en hauteur.
+func _across(inner: Control, outer: Control, label: String) -> void:
+	var a := inner.get_global_rect()
+	var b := outer.get_global_rect()
+	check(a.position.x >= b.position.x - 1.5 and a.end.x <= b.end.x + 1.5, label + " : dans la largeur de la fenêtre")
+
+
+func _tool(panel: Node, id: String) -> Button:
+	return panel.bar.find_child(id, true, false)
+
+
+func _empty(panel: Node) -> Node:
+	return panel.body.get_node_or_null("Empty")
+
+
+func _open(game: Node) -> Node:
 	var bell: Button = game._hud.find_child("NotificationsButton", true, false)
 	await _tap(bell)
-	var panel: NotificationsPanel = game._notif_panel
+	var panel: Node = game._notif_panel
 	check(panel != null and is_instance_valid(panel), "la cloche ouvre la fenêtre")
 	activations.clear()
 	account_taps = 0
@@ -119,11 +136,11 @@ func _scenarios(game: Node, view: Vector2i) -> void:
 	var panel := await _open(game)
 	var shown := " ".join(_texts(panel))
 	check(shown.contains("Aucune notification") and not shown.contains("Anna") and not shown.contains("Bob"), tag + "messages seuls : état vide, aucun message dans la liste")
-	check(_rows(panel).is_empty() and not panel._tabs_frame.visible and not panel._mark.visible and panel._close.visible, tag + "état vide : seuls le titre, la croix et l'illustration")
-	check(panel._empty.find_child("Medal", true, false) != null and panel._empty.find_child("SeeAll", true, false) == null, tag + "état vide : illustration sans bouton de retour")
+	check(_rows(panel).is_empty() and not panel.bar.visible and panel._close.visible, tag + "état vide : seuls le titre, la croix et l'illustration")
+	check(_empty(panel) != null and _empty(panel).find_child("SeeAll", true, false) == null, tag + "état vide : illustration sans bouton de retour")
 	await snap("vide-" + size_tag)
-	_inside(panel._close, panel._panel, tag + "croix")
-	panel.close_dialog()
+	_inside(panel._close, panel.panel, tag + "croix")
+	panel.close()
 	await settle()
 	check(center.items.size() == 2 and center.unread_for_menu("ranking") == 2 and center.unread_total() == 2, tag + "messages seuls : conversations intactes")
 
@@ -137,35 +154,35 @@ func _scenarios(game: Node, view: Vector2i) -> void:
 	panel = await _open(game)
 	var rows := _rows(panel)
 	shown = " ".join(_texts(panel))
-	check(rows.size() == 3 and not shown.contains("Message de") and shown.contains("AUJOURD’HUI") and not shown.contains("Aucune notification"), tag + "liste mixte : 3 lignes sous « Aujourd’hui »")
-	check(panel._tabs_frame.visible and panel._mark.visible and not panel._mark.disabled and panel._unread_count.visible and panel._unread_label.text == "3", tag + "en-tête complet, compteur 3")
+	check(rows.size() == 3 and not shown.contains("Message de") and shown.contains("Aujourd’hui") and not shown.contains("Aucune notification"), tag + "liste mixte : 3 lignes sous « Aujourd’hui »")
+	check(panel.bar.visible and not _tool(panel, "MarkAllRead").disabled and _tool(panel, "Unread").text.ends_with("3") and panel._sub.text == "3 non lues", tag + "en-tête complet, compteur 3")
 	check((rows[0] as Node).name == "Row%d" % int(center.alerts()[0]["id"]), tag + "du plus récent au plus ancien")
-	check(rows[0].find_child("Chevron", true, false) == null and rows[1].find_child("Chevron", true, false) != null and rows[2].find_child("Chevron", true, false) != null, tag + "chevron réservé aux destinations")
+	check(rows[0].value.text == "" and rows[1].value.text == "Voir" and rows[2].value.text == "Voir", tag + "« Voir » réservé aux destinations")
 	await snap("liste-" + size_tag)
 	for row: Control in rows:
-		_inside(row, panel._panel, tag + "ligne")
-	for part: Control in [panel._tabs_frame, panel._mark, panel._close, panel._tab_all, panel._tab_unread]:
-		_inside(part, panel._panel, tag + "en-tête")
+		_across(row, panel.panel, tag + "ligne")
+	for part: Control in [panel.bar, _tool(panel, "MarkAllRead"), panel._close, _tool(panel, "All"), _tool(panel, "Unread")]:
+		_inside(part, panel.panel, tag + "en-tête")
 	# l'ouverture seule ne marque rien comme lu
 	check(center.alert_unread_total() == 3, tag + "l'ouverture ne marque rien comme lu")
 
 	# 3. Filtre « Non lues » et lecture individuelle (ligne sans destination : reste ouvert).
-	await _tap(panel._tab_unread)
+	await _tap(_tool(panel, "Unread"))
 	check(_rows(panel).size() == 3, tag + "Non lues : 3 lignes")
 	var event_id := int(center.alerts()[0]["id"])
-	await _tap(panel.find_child("Row%d" % event_id, true, false).find_child("Open", true, false))
+	await _tap(panel.body.find_child("Row%d" % event_id, true, false).find_child("Open", true, false))
 	check(is_instance_valid(panel) and not panel.is_queued_for_deletion() and activations.is_empty(), tag + "ligne sans destination : lue, fenêtre ouverte")
-	check(center.alert_unread_total() == 2 and badge.text == "2" and panel._unread_label.text == "2" and _rows(panel).size() == 2, tag + "lecture individuelle : compteurs à 2, ligne retirée du filtre")
+	check(center.alert_unread_total() == 2 and badge.text == "2" and _tool(panel, "Unread").text.ends_with("2") and _rows(panel).size() == 2, tag + "lecture individuelle : compteurs à 2, ligne retirée du filtre")
 	check(not (_texts(panel)).has("Niveau 5 atteint"), tag + "la ligne lue quitte « Non lues »")
-	await _tap(panel._tab_all)
+	await _tap(_tool(panel, "All"))
 	check(_rows(panel).size() == 3, tag + "Toutes : 3 lignes dont une lue")
-	var read_row: Control = panel.find_child("Row%d" % event_id, true, false)
-	var unread_row: Control = panel.find_child("Row%d" % int(center.alerts()[1]["id"]), true, false)
-	check(read_row.find_child("Subject", true, false).get_theme_font("font") == ScreenModal.POPPINS and unread_row.find_child("Subject", true, false).get_theme_font("font") == ScreenModal.POPPINS_SEMI, tag + "titre en gras seulement pour les non lues")
+	var read_row: Control = panel.body.find_child("Row%d" % event_id, true, false)
+	var unread_row: Control = panel.body.find_child("Row%d" % int(center.alerts()[1]["id"]), true, false)
+	check(read_row.title.get_theme_font("font") == UiNight.font(UiNight.POPPINS) and unread_row.title.get_theme_font("font") == UiNight.font(UiNight.SEMI), tag + "titre en gras seulement pour les non lues")
 
 	# 4. Activation d'une destination : mark_read + routage existant + fermeture.
 	var sale_id := int(center.alerts()[1]["id"])
-	await _tap(panel.find_child("Row%d" % sale_id, true, false).find_child("Open", true, false))
+	await _tap(panel.body.find_child("Row%d" % sale_id, true, false).find_child("Open", true, false))
 	check(activations.size() == 1 and int(activations[0]["id"]) == sale_id, tag + "activation : activated(item) émis")
 	await settle()
 	check(game._notif_panel == null or not is_instance_valid(game._notif_panel), tag + "activation : la fenêtre se ferme")
@@ -176,16 +193,16 @@ func _scenarios(game: Node, view: Vector2i) -> void:
 
 	# 5. Lecture groupée : alertes lues, messages intacts, action désactivée, compteurs masqués.
 	panel = await _open(game)
-	await _tap(panel._tab_unread)
-	check(_rows(panel).size() == 1 and panel._unread_label.text == "1", tag + "Non lues : une seule ligne")
-	await _tap(panel._mark)
-	check(center.alert_unread_total() == 0 and panel._mark.disabled and not panel._unread_count.visible and not badge.visible, tag + "tout marquer comme lu : alertes lues, action grisée, compteurs masqués")
+	await _tap(_tool(panel, "Unread"))
+	check(_rows(panel).size() == 1 and _tool(panel, "Unread").text.ends_with("1"), tag + "Non lues : une seule ligne")
+	await _tap(_tool(panel, "MarkAllRead"))
+	check(center.alert_unread_total() == 0 and _tool(panel, "MarkAllRead").disabled and _tool(panel, "Unread").text == "Non lues" and not badge.visible, tag + "tout marquer comme lu : alertes lues, action grisée, compteurs masqués")
 	check(center.unread_for_menu("ranking") == 2 and center.items.filter(func(it: Dictionary) -> bool: return str(it["kind"]) == "message" and not bool(it["read"])).size() == 2, tag + "tout marquer comme lu : les messages restent non lus")
 	shown = " ".join(_texts(panel))
-	check(shown.contains("Tout est lu") and panel._empty.find_child("SeeAll", true, false) != null and _rows(panel).is_empty(), tag + "Non lues vide : « Tout est lu » et retour vers Toutes")
-	check(panel._tabs_frame.visible and panel._mark.visible, tag + "filtre vide : l'en-tête reste complet")
+	check(shown.contains("Tout est lu") and _empty(panel).find_child("SeeAll", true, false) != null and _rows(panel).is_empty(), tag + "Non lues vide : « Tout est lu » et retour vers Toutes")
+	check(panel.bar.visible, tag + "filtre vide : l'en-tête reste complet")
 	await snap("tout-lu-" + size_tag)
-	await _tap(panel._empty.find_child("SeeAll", true, false))
+	await _tap(_empty(panel).find_child("SeeAll", true, false))
 	check(_rows(panel).size() == 3 and panel._scroll.visible, tag + "« Voir toutes les notifications » ramène à Toutes")
 	social_badge = social.get_node_or_null("NavBadge")
 	check(social_badge != null and social_badge.visible and social_badge.text == "2", tag + "Social garde son badge")
@@ -193,34 +210,33 @@ func _scenarios(game: Node, view: Vector2i) -> void:
 	# 6. Nouvelle alerte en direct, puis fermeture et réouverture.
 	center.push("contract", "Nouvelle proposition de contrat", "Les Frères Garnier · 70 légumes", {"type": "menu", "id": "market"})
 	await settle()
-	check(_rows(panel).size() == 4 and panel._unread_label.text == "1" and panel._unread_count.visible and not panel._mark.disabled and badge.text == "1", tag + "nouvelle alerte : ligne, compteurs et action réactivés")
-	panel.close_dialog()
+	check(_rows(panel).size() == 4 and _tool(panel, "Unread").text.ends_with("1") and not _tool(panel, "MarkAllRead").disabled and badge.text == "1", tag + "nouvelle alerte : ligne, compteurs et action réactivés")
+	panel.close()
 	await settle()
 	var before := center.alert_unread_total()
 	panel = await _open(game)
 	check(_rows(panel).size() == 4 and center.alert_unread_total() == before, tag + "réouverture : liste complète, rien de lu en route")
-	check(panel._panel.find_child("Close", true, false).get_meta("tut") == "modal_close", tag + "repère du tutoriel conservé")
+	check(panel._close.get_meta("tut") == "modal_close", tag + "repère du tutoriel conservé")
 
 	# 7. Rappel de compte conditionnel.
 	panel.set_account_reminder("Confirme ton adresse e-mail pour sécuriser ton compte.")
 	await settle()
-	check(panel._account.visible and " ".join(_texts(panel)).contains("Confirme ton adresse"), tag + "rappel de compte affiché")
+	var reminder: Control = panel.body.get_node("Account")
+	check(reminder.visible and " ".join(_texts(panel)).contains("Confirme ton adresse"), tag + "rappel de compte affiché")
 	await snap("rappel-" + size_tag)
-	await _tap(panel._account.find_child("Account", true, false))
+	await _tap(reminder.button)
 	check(account_taps == 1 and (game._notif_panel == null or not is_instance_valid(game._notif_panel)), tag + "rappel de compte : account_requested puis fermeture")
 
-	# 8. Mise en page : 80 % centré sur PC, marges de sécurité sur téléphone.
+	# 8. Mise en page (EW-069) : petite fenêtre ancrée à la cloche, entre les deux barres, dans la zone sûre.
 	panel = await _open(game)
-	var rect := panel._panel.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, panel._panel.size)
-	var avail := UiTheme.modal_rect(panel.size)
-	check(avail.encloses(rect.grow(-0.5)) or rect.size.x <= avail.size.x + 1.0, tag + "fenêtre dans la zone modale")
-	if UiTheme.phone_layout():
-		var safe := UiTheme.safe_rect(panel.size)
-		check(safe.grow(1.0).encloses(rect) and rect.position.distance_to(avail.position) < 2.0 and rect.size.distance_to(avail.size) < 2.0, tag + "téléphone · marges de la fenêtre dans la zone sûre")
-	elif view.x >= 1280:
-		check(absf(rect.size.x - panel.size.x * UiTheme.WINDOW_SHARE) < 2.0 and absf(rect.size.y - panel.size.y * UiTheme.WINDOW_SHARE) < 2.0, tag + "PC : 80 % de la largeur et de la hauteur")
-		check(absf(rect.get_center().x - panel.size.x * 0.5) < 2.0 and absf(rect.get_center().y - panel.size.y * 0.5) < 2.0, tag + "PC : centrée")
-	panel.close_dialog()
+	await create_timer(0.3).timeout
+	var rect: Rect2 = panel.panel.get_global_rect()
+	var bell_rect := (hud.find_child("NotificationsButton", true, false) as Control).get_global_rect()
+	var screen := root.get_visible_rect().size
+	check(rect.position.y >= hud.status_bottom() and rect.end.y <= hud.nav_top(), tag + "entre les deux barres")
+	check(UiTheme.available_rect(screen).grow(1.0).encloses(rect), tag + "dans la zone sûre %s dans %s" % [rect, UiTheme.available_rect(screen)])
+	check(rect.end.x >= bell_rect.position.x and rect.position.x <= bell_rect.end.x, tag + "sous la cloche")
+	panel.close()
 	await settle()
 	center.clear_all()
 	center.set_messages([])

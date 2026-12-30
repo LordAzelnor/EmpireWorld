@@ -34,14 +34,14 @@ func film(view: Reveal) -> void:
 
 
 func verify_geometry(view: Reveal, compact: bool) -> void:
-	var real := get_viewport().get_final_transform() * view.panel.get_global_rect()
+	var real := get_viewport().get_final_transform() * view._panel.get_global_rect()
 	var safe := get_viewport().get_final_transform() * UiTheme.safe_rect(view.size)
 	check(safe.grow(2).encloses(real), "Fenêtre dans la zone sûre")
 	if compact:
-		check(real.size.x <= 476 * UiTheme.pixel_ratio() and real.get_center().distance_to(safe.get_center()) < 2, "Petite fenêtre centrée")
+		var gift := get_viewport().get_final_transform() * (game._missions_dock._gift as Control).get_global_rect()   # EW-069 : à côté de son raccourci
+		check(real.size.x < safe.size.x * 0.6 and real.end.x <= gift.position.x + 2, "Petite fenêtre à côté du cadeau")
 	else:
-		var expected := get_viewport().get_final_transform() * UiTheme.modal_rect(view.size)
-		check(real.position.distance_to(expected.position) < 2 and real.size.distance_to(expected.size) < 2, "Rectangle de présentation")
+		check(real.get_center().distance_to(safe.get_center()) < 3, "Présentation centrée")   # EW-069 : à la taille de son contenu
 
 
 func run() -> void:
@@ -86,13 +86,15 @@ func run() -> void:
 	var dock: MissionsDock = game._missions_dock
 	check(dock._tab.is_visible_in_tree() and dock._badge.visible and not dock._gift.visible, "Avant éligibilité")
 	await hit(dock._tab)
-	check(game._info_panel.title_text() == "Récompenses quotidiennes" and not dock.is_open(), "Calendrier direct")
-	bounds(game._info_panel.shell)
-	check(game._info_panel._model.days.size() == a._rs.daily_days(), "Cycle configuré complet")
+	var daily: Node = game._popup()   # EW-069 : petite fenêtre à côté du calendrier
+	check(daily.title_text() == "Récompense du jour" and not dock.is_open(), "Calendrier direct")
+	await get_tree().create_timer(0.3).timeout
+	check(UiTheme.available_rect(get_viewport().get_visible_rect().size).encloses(daily.panel.get_global_rect()) and not daily.panel.get_global_rect().intersects(dock._tab.get_global_rect()), "Petite fenêtre à côté du calendrier")
+	check(daily._model.days.size() == a._rs.daily_days(), "Cycle configuré complet")
 	await snap("calendrier")
-	await hit(button(game._info_panel, "Récupérer le jour"))
+	await hit(daily.claim)
 	check(not dock._badge.visible, "Badge quotidien retiré")
-	game._close_info()
+	daily.close()
 	for candidate: Dictionary in a.world().parcels:
 		if candidate.family == "agriculture" and candidate.rarity == "H":
 			var q := AcquisitionRules.check(a._rs, a.state, candidate)

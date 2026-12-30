@@ -1,27 +1,33 @@
 class_name FinanceReport
-extends VBoxContainer
-
-const S := preload("res://empire/ui/management_style.gd")
+extends Node
+## Onglet « Évolution » : solde, variation, point haut, prochaine paie et courbe des clôtures sur 5 à 90 jours.
 
 const PERIOD_DAYS := [5, 15, 30, 90]
 
 var period := 5
+var active := false
+var chart: FinanceChart
+var _w: NightWindow
 var _history: Array = []
 var _since := ""
 var _points: Array = []
 
-var _periods := S.row(0)
-var _cards := S.row(7)
-var _metrics: Array[BoxContainer] = []
+var _periods: HBoxContainer
+var _top: HBoxContainer
+var _closing := 0
+var _change := 0
+var _pay_time := ""
 var _balance: Label
 var _variation: Label
 var _peak: Label
 var _period_label: Label
-var _detail := S.label("", 12, ScreenModal.GOLD)
-var chart := FinanceChart.new()
-var _status := S.label("", 11, ScreenModal.SOFT)
+var _pay_label: Label
+var _pay: Label
+var _payroll: Label
+var _status: Label
 var _retry: Button
-var _payroll := S.label("", 13, ScreenModal.TEXT, ScreenModal.POPPINS_MEDIUM, true)
+var _detail := ""                 # jour et montant choisis, écrits dans la bulle
+var _failed := false
 var _cash := 0
 var _day := ""
 var _loading := false
@@ -31,97 +37,98 @@ var _sequence := -1
 var _remote: RemoteAuthority
 var _selected_day := ""
 
-func _init() -> void:
-	add_theme_constant_override("separation", 8 * S.D)
-	var heading := S.row(5)
-	add_child(heading)
-	var title := S.label("Évolution de la trésorerie", 14, ScreenModal.TEXT, ScreenModal.POPPINS_SEMI)
-	S.expand(title)
-	heading.add_child(title)
-	heading.add_child(_periods)
-	_periods.add_theme_constant_override("separation", 4 * S.D)
-	for n: int in PERIOD_DAYS:
-		var b := S.button("%d j" % n, _choose_period.bind(n), "tab")
-		b.toggle_mode = true
-		b.accessibility_name = "%d jours" % n
-		_periods.add_child(b)
-	_style_periods()
-	var panel_cards := S.panel(Color("#263548"), ScreenModal.LINE, 7, 5, 5)
-	add_child(panel_cards)
-	panel_cards.add_child(_cards)
-	_balance = _metric("Solde actuel")
-	_variation = _metric("Variation", ScreenModal.GOLD)
-	_period_label = _metrics[1].get_child(0)
-	_peak = _metric("Point haut")
-	_payroll.name = "NextPayroll"
-	add_child(_payroll)
-	var panel := S.panel(Color("#1b2837"), ScreenModal.LINE, 7, 8, 7)
-	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	add_child(panel)
-	var stack := S.col(1)
-	panel.add_child(stack)
-	var badge := S.panel(ScreenModal.INK, ScreenModal.GOLD_EDGE, 5, 7, 3)
-	badge.size_flags_horizontal = SIZE_SHRINK_END
-	stack.add_child(badge)
-	badge.add_child(_detail)
-	badge.hide()
-	chart.selected.connect(_select_point)
-	stack.add_child(chart)
-	chart.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	stack.add_child(_status)
-	_retry = S.button("Réessayer", _retry_history)
-	_retry.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	stack.add_child(_retry)
-	_retry.hide()
-	resized.connect(_fit_metrics)
-	_render()
+
+func _init(window: NightWindow) -> void:
+	_w = window
+
+
+func _ready() -> void:
 	var midnight := Timer.new()
 	midnight.wait_time = 1.0
 	midnight.autostart = true
 	midnight.timeout.connect(func() -> void:
-		if is_visible_in_tree() and not _day.is_empty():
+		if active and _w.is_visible_in_tree() and not _day.is_empty():
 			refresh(_remote, _latest_cash, _state))
 	add_child(midnight)
 
 
-func _metric(caption: String, color: Color = ScreenModal.TEXT) -> Label:
-	var card := CenterContainer.new()
-	card.custom_minimum_size.y = (54 if UiTheme.narrow_layout() else 70) * S.D
-	S.expand(card)
-	_cards.add_child(card)
-	var cells := S.col(2)
-	card.add_child(cells)
-	_metrics.append(cells)
-	cells.add_child(S.label(caption, 11, ScreenModal.SOFT))
-	var pair := S.row(6)
-	cells.add_child(pair)
-	pair.add_child(S.picture(ScreenModal.DUCAT, 18))
-	var value := S.label("—", 16, ScreenModal.GOLD if color == ScreenModal.TEXT else color, ScreenModal.POPPINS_SEMI)
-	pair.add_child(value)
-	return value
+func activate(on: bool) -> void:
+	active = on
+	if on:
+		draw()
 
 
-func _fit_metrics() -> void:
-	for cells in _metrics:
-		var value: Label = cells.get_child(1).get_child(1)
-		var font := value.get_theme_font("font")
-		var w := font.get_string_size(value.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 16*S.D).x
-		value.add_theme_font_size_override("font_size", clampi(floori(16*S.D*(size.x/3-38*S.D)/maxf(1,w)),9*S.D,16*S.D))
+## Montant d'une tuile : au centime, puis abrégé quand il ne tiendrait plus.
+static func money(cents: int, signed := false) -> String:
+	var text := Money.amount(cents) if absi(cents) < 100000000000 else UiNight.short_number(cents / 100)
+	return ("+" if signed and cents > 0 else "") + text.replace("-", "−")
+
+
+func draw() -> void:
+	if not active:
+		return
+	var k := _w.k
+	NightWindow.clear_box(_w.left)
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", roundi(NightKit.px(38.0, 18.0) * k))
+	NightKit.tools(_w.left, top, k)
+	_top = top
+	(top.get_parent() if _w.small else top).resized.connect(_fit)
+	_balance = _tile(top, "Solde", true, true)[1]
+	var change := _tile(top, "", false, false)
+	_period_label = change[0]
+	_variation = change[1]
+	_peak = _tile(top, "Point haut", false, true)[1]
+	var pay := _tile(top, "Prochaine paie", false, true)
+	_pay_label = pay[0]
+	_pay = pay[1]
+	_pay.name = "NextPayroll"
+	var stretch := Control.new()
+	stretch.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stretch.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top.add_child(stretch)
+	_periods = NightKit.pill_row(k, PERIOD_DAYS.map(func(n: int) -> Array: return [str(n), ("%d j" if _w.small else "%d jours") % n]), str(period), func(id: String) -> void: _choose_period(int(id)))
+	for button: Button in _periods.get_children():
+		button.accessibility_name = "%d jours%s" % [PERIOD_DAYS[button.get_index()], ", choisi" if PERIOD_DAYS[button.get_index()] == period else ""]
+	top.add_child(_periods)
+	_w.left.add_child(NightKit.gap(NightKit.px(14.0, 4.0) * k))
+	chart = FinanceChart.new(k)
+	chart.selected.connect(_select_point)
+	_w.left.add_child(chart)
+	_w.left.add_child(NightKit.gap(NightKit.px(12.0, 2.0) * k))
+	_retry = UiNight.button("Réessayer", "gold", k, _retry_history)
+	_retry.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_status = NightKit.paragraph("", NightKit.px(14.0, 12.0) * k)
+	_payroll = NightKit.paragraph("", NightKit.px(14.0, 12.0) * k)
+	_w.left.add_child(_status)
+	_w.left.add_child(_retry)
+	_w.left.add_child(_payroll)
+	_render()
+	_show_payroll()
+
+
+## [libellé, valeur]
+func _tile(row: HBoxContainer, caption: String, large: bool, coin: bool) -> Array:
+	var k := _w.k
+	var box := NightKit.column()
+	box.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	box.alignment = BoxContainer.ALIGNMENT_BEGIN
+	row.add_child(box)
+	var title := UiNight.label(caption, NightKit.px(14.0, 12.0) * k, UiNight.SOFT)
+	box.add_child(title)
+	var size_px := NightKit.px(30.0, 21.0) if large else NightKit.px(19.0, 15.0)
+	var pair := NightKit.coin_label("–", size_px * k, UiNight.TEXT, k)
+	pair.custom_minimum_size.y = NightKit.px(42.0, 28.0) * k
+	pair.get_child(0).visible = coin
+	box.add_child(pair)
+	return [title, pair.get_node("Text")]
 
 
 func _choose_period(n: int) -> void:
 	period = n
 	_selected_day = ""
-	_style_periods()
-	_render()
-
-
-func _style_periods() -> void:
-	for button: Button in _periods.get_children():
-		var active: bool = PERIOD_DAYS[button.get_index()] == period
-		S.skin(button, "selected_tab" if active else "action")
-		button.custom_minimum_size.y = 34 * S.D
-		button.set_pressed_no_signal(active)
+	draw()
+	_periods.get_child(PERIOD_DAYS.find(n)).grab_focus.call_deferred(true)
 
 
 func _retry_history() -> void:
@@ -129,21 +136,31 @@ func _retry_history() -> void:
 	refresh(_remote, _latest_cash, _state)
 
 
+func _show_payroll() -> void:
+	if not active:
+		return
+	var known := _state != null and _state.has_society()
+	_pay_label.get_parent().visible = known
+	_payroll.visible = known
+	if not known:
+		return
+	var roll := EmployeeRules.payroll(get_node("/root/DataRegistry").ruleset as Ruleset, _state)
+	var minutes := (24 - _state.tick % 24) * 60 - _state.phase_ms / 60000
+	if _remote:
+		minutes = (23 - _remote.current_tick() % 24) * 60 + ceili(_remote.seconds_to_next_tick() / 60.0)
+	_pay_time = "%d h %02d" % [minutes / 60, minutes % 60]
+	_pay_label.text = ("Paie dans " if _w.small else "Prochaine paie, dans ") + _pay_time
+	_pay.text = money(-roll.total)
+	var late: bool = roll.balance < 0
+	_payroll.text = "Après la paie, il te manquera %s ducats : ton équipe s’arrête tant que les salaires ne sont pas payés. Remets de l’argent sur le compte avant la prochaine paie." % money(-roll.balance) if late else "Après la prochaine paie, estimée d’après ton équipe d’aujourd’hui, il te restera %s ducats." % money(roll.balance)
+	_payroll.add_theme_color_override("font_color", UiNight.ALERT if late else UiNight.SOFT)
+
+
 func refresh(remote: RemoteAuthority, cash: int, state: GameState = null) -> void:
-	_payroll.visible = state != null and state.has_society()
-	if _payroll.visible:
-		var roll := EmployeeRules.payroll(get_node("/root/DataRegistry").ruleset as Ruleset, state)
-		var minutes := (24 - state.tick % 24) * 60 - state.phase_ms / 60000
-		if remote:
-			minutes = (23 - remote.current_tick() % 24) * 60 + ceili(remote.seconds_to_next_tick() / 60.0)
-		var text := "Prochaine paie estimée · %s dans %d h %02d · Solde après paie %s" % [Money.format_short(roll.total),minutes/60,minutes%60,Money.format_short(roll.balance)]
-		if roll.balance < 0:
-			text += "\nSalaires impayés · équipe suspendue. Approvisionne le compte avant la prochaine paie pour reprendre."
-		_payroll.text = text
-		_payroll.add_theme_color_override("font_color", UiTheme.A_WARN if roll.balance < 0 else ScreenModal.TEXT)
 	_remote = remote
 	_state = state
 	_latest_cash = cash
+	_show_payroll()
 	var now := remote.server_time_seconds() if remote else Time.get_unix_time_from_system()
 	var day := Time.get_date_string_from_unix_time(int(now))
 	var sequence := int(state.society.get("cash_sequence", 0)) if state else 0
@@ -152,7 +169,7 @@ func refresh(remote: RemoteAuthority, cash: int, state: GameState = null) -> voi
 	_sequence = sequence
 	_day = day
 	_cash = cash
-	_retry.hide()
+	_failed = false
 	if not remote:
 		var points := []
 		var since := day
@@ -191,7 +208,7 @@ func refresh(remote: RemoteAuthority, cash: int, state: GameState = null) -> voi
 	if not is_inside_tree() or is_queued_for_deletion():
 		return
 	if result.has("error"):
-		_retry.show()
+		_failed = true
 		_render()
 		return
 	set_history(result)
@@ -207,29 +224,34 @@ func set_history(data: Dictionary) -> void:
 
 func _render() -> void:
 	_points = _history.slice(maxi(0, _history.size() - period))
-	_period_label.text = "Variation"
-	_period_label.tooltip_text = "Variation (%d j)" % period
-	var available := not _points.is_empty() and not _retry.visible
+	if not active:
+		return
+	_period_label.text = "Sur %d jours" % period
+	var available := not _points.is_empty() and not _failed
 	chart.visible = available
-	_detail.get_parent().visible = available and _selected_day != ""
+	_retry.visible = _failed
+	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if available else HORIZONTAL_ALIGNMENT_CENTER
+	_status.size_flags_vertical = Control.SIZE_SHRINK_BEGIN if available else Control.SIZE_EXPAND_FILL
+	_status.vertical_alignment = VERTICAL_ALIGNMENT_TOP if available else VERTICAL_ALIGNMENT_CENTER
 	if not available:
-		_balance.text = "—"
-		_variation.text = "—"
-		_peak.text = "—"
-		_status.text = "Historique indisponible." if _retry.visible else ("Chargement de la trésorerie…" if _loading else "Aucun solde disponible.")
+		for value: Label in [_balance, _variation, _peak]:
+			value.text = "–"
+		_status.text = "Historique indisponible." if _failed else ("Chargement de la trésorerie…" if _loading else "Aucun solde disponible.")
 		_status.show()
 		return
 	var first: Dictionary = _points.front()
 	var closing := int(_points.back().cents)
 	var index := _points.find_custom(func(p: Dictionary) -> bool: return p.day == _selected_day)
 	chart.series(_points, index if index >= 0 else _points.size() - 1)
-	_balance.text = Money.format_short(closing, "d.")
-	_peak.text = Money.format_short(chart.high, "d.")
-	_variation.text = "—"
+	_change = 0
+	_variation.text = "–"
 	if first.get("opening_cents") != null:
 		var change := closing - int(first.opening_cents)
-		_variation.text = ("+" if change > 0 else "") + Money.format_short(change, "d.")
-	_fit_metrics()
+		_change = change
+		_variation.text = money(change, true)
+		_variation.add_theme_color_override("font_color", UiNight.MAKE if change > 0 else (UiNight.ALERT if change < 0 else UiNight.TEXT))
+	_closing = closing
+	_fit()
 	_show_detail(chart.chosen)
 	_status.visible = not _since.is_empty() and (_points.size() < period or str(first.day) == _since)
 	if _status.visible:
@@ -238,12 +260,35 @@ func _render() -> void:
 
 func _select_point(index: int) -> void:
 	_selected_day = str(_points[index].day)
-	_detail.get_parent().show()
 	chart.chosen = index
-	chart.queue_redraw()
 	_show_detail(index)
+
+
+## Les soldes restent au centime tant qu'ils tiennent sur la rangée ; sinon le point haut, la variation, le mot « prochaine » puis le solde s'abrègent.
+func _fit() -> void:
+	if not is_instance_valid(_top) or _points.is_empty():
+		return
+	_balance.text = money(_closing)
+	_peak.text = money(chart.high)
+	if _change != 0:
+		_variation.text = money(_change, true)
+	if not _pay_time.is_empty():
+		_pay_label.text = ("Paie dans " if _w.small else "Prochaine paie, dans ") + _pay_time
+	var room: float = _top.get_parent().size.x if _w.small else _w.area().size.x - (_w._panel.size.x - _top.size.x)   # sur PC : sans les bords ni les marges de la fenêtre
+	for part: Array in [[_peak, chart.high], [_variation, _change], [_balance, _closing]]:
+		if _top.get_combined_minimum_size().x <= room or room <= 0.0:
+			return
+		if part[0] == _balance and not _pay_time.is_empty():
+			_pay_label.text = "Paie dans " + _pay_time
+			if _top.get_combined_minimum_size().x <= room:
+				return
+		if absi(part[1]) >= 100000000:
+			(part[0] as Label).text = ("+" if part[0] == _variation and part[1] > 0 else "") + UiNight.short_number(int(part[1]) / 100).replace("-", "−")
 
 
 func _show_detail(index: int) -> void:
 	var point: Dictionary = _points[index]
-	_detail.text = "%s UTC  ·  %s" % [FinanceChart.date_fr(point.day), Money.format_short(point.cents)]
+	_detail = "%s UTC, %s ducats" % [FinanceChart.date_fr(point.day), money(point.cents)]
+	chart.bubble = _detail if not _selected_day.is_empty() else ""
+	chart.accessibility_name = "Courbe de trésorerie, flèches pour parcourir les dates. " + _detail
+	chart.queue_redraw()

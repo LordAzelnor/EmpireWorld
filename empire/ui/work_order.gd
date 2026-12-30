@@ -1,14 +1,18 @@
 extends RefCounted
-## Les commandes de marché et de travaux ont des confirmations et des reçus distincts.
+## Devis de travaux dans une petite fenêtre : le chantier, ses matériaux, puis l'achat de ce qui manque. L'achat et le chantier ont
+## chacun leur confirmation et leur reçu.
 const Materials := preload("res://empire/core/game/work_materials.gd")
 
 var _game: Node
 var _panel: InfoPanel
-var _actions: HBoxContainer
+var _dialog: NightDialog
 var _view: ParcelView
 var _slot: int
 var _args: Dictionary
 var _last := {}
+var _changes := []        # [texte, couleur] : ce qui a bougé depuis le devis précédent
+var _note := ""
+var _purchase := false
 var _pending := false
 
 
@@ -17,57 +21,15 @@ func open(game: Node, args: Dictionary) -> void:
 	_view = game._parcel_view
 	_slot = game._activity_slot
 	_args = args
-	_game._land_form("Confirmer les travaux", int(args.parcel_id))
-	_panel = game._info_panel
+	_compute()
+	_game._open_form("Devis de travaux", "", _fill)
 	_panel.set_meta("work_order", self)
-	# Les offres sont défilantes, les actions restent sous le devis.
-	_actions = HBoxContainer.new()
-	_actions.add_theme_constant_override("separation", UiTheme.sp(6))
-	_panel._scroll.get_parent().add_child(_actions)
-	_review()
 
 
 func _valid() -> bool:
 	return is_instance_valid(_game) and is_instance_valid(_panel) and _game._info_panel == _panel and (
 		_view == null or (is_instance_valid(_view) and _view == _game._parcel_view and
 		_game._parcel_view_id == int(_args.parcel_id) and _game._activity_slot == _slot))
-
-
-func _label(parent: Control, message: String, color := UiTheme.TEXT) -> void:
-	var label := UiTheme.label(message, UiTheme.fs(19, 13), color)
-	label.add_theme_font_override("font", ScreenModal.POPPINS_MEDIUM)
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	parent.add_child(label)
-
-
-## `target` : cible du tutoriel, pour que la confirmation soit désignée plutôt que la croix.
-func _button(title: String, action: Callable, target := "") -> void:
-	var primary := _actions.get_child_count() == 0
-	var button := Button.new()
-	if target != "":
-		button.set_meta("tut", target)
-	button.text = title
-	button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	button.size_flags_stretch_ratio = 2.5 if primary else 1.0
-	UiTheme.atlas_button(button, "primary" if primary else "secondary", UiTheme.tap(), UiTheme.fs(20, 14))
-	button.alignment = HORIZONTAL_ALIGNMENT_CENTER
-	# Une seconde pression du même double-clic ne doit pas confirmer
-	# l’étape qui vient de remplacer le devis à cet emplacement.
-	button.gui_input.connect(func(event: InputEvent) -> void:
-		if (event is InputEventMouseButton and event.double_click) or (event is InputEventScreenTouch and event.double_tap):
-			button.accept_event())
-	button.pressed.connect(action)
-	_actions.add_child(button)
-
-
-func _new_form(name: String) -> VBoxContainer:
-	for child in _actions.get_children():
-		_actions.remove_child(child)
-		child.queue_free()
-	_panel._scroll.scroll_vertical = 0
-	return _panel.form_card(name + " · Parcelle n° %d" % _args.parcel_id)
 
 
 func _reason(code: String) -> String:
@@ -81,98 +43,142 @@ func _reason(code: String) -> String:
 		_: return _game._reason_text(code)
 
 
-func _changes(form: VBoxContainer, q: Dictionary) -> void:
-	if _last.is_empty():
-		return
+func _compute(note := "") -> void:
+	var st: GameState = _game._state()
+	_take(Materials.quote(DataRegistry.ruleset, st, _args, st.foreign_listings), false, note)
+
+
+## Retient un devis et ce qui le sépare du précédent.
+func _take(q: Dictionary, purchase: bool, note := "") -> void:
+	_note = note
+	_purchase = purchase
+	_changes = _compare(q) if q.reason == "" and not _last.is_empty() and _last.reason == "" else []
+	_last = q
+
+
+func _compare(q: Dictionary) -> Array:
+	var lines := []
 	if q.stamp != _last.stamp:
-		_label(form, "Travaux modifiés · vérifie le nouveau devis.", UiTheme.ORANGE)
+		lines.append(["Travaux modifiés : vérifie le nouveau devis.", UiNight.SELL])
 		if _last.cost != q.cost:
-			_label(form, "Coût · %s → %s" % [Money.format(_last.cost), Money.format(q.cost)])
+			lines.append(["Prix : %s → %s" % [Money.amount(_last.cost, true), Money.amount(q.cost, true)], UiNight.SOFT])
 		if _last.minutes != q.minutes:
-			_label(form, "Durée · %s → %s" % [GameTime.duration(int(_last.minutes) * 60000), GameTime.duration(int(q.minutes) * 60000)])
+			lines.append(["Durée : %s → %s" % [_time(_last.minutes), _time(q.minutes)], UiNight.SOFT])
 		var products: Dictionary = _last.needs.duplicate()
 		products.merge(q.needs)
 		for product: String in products:
 			var old := int(_last.needs.get(product, 0))
 			var amount := int(q.needs.get(product, 0))
 			if amount != old:
-				_label(form, "%s · %d → %d" % [DataRegistry.ruleset.product_name(product), old, amount])
+				lines.append(["%s : %d → %d" % [DataRegistry.ruleset.product_name(product), old, amount], UiNight.SOFT])
 	elif _last.basket != q.basket and not _last.missing.is_empty():
-		_label(form, "Offres ou stock modifiés · achats %s → %s" % [Money.format(_last.total), Money.format(q.total)], UiTheme.ORANGE)
+		lines.append(["Offres ou stock modifiés. Achats : %s → %s" % [Money.amount(_last.total, true), Money.amount(q.total, true)], UiNight.SELL])
+	return lines
+
+
+func _time(minutes: Variant) -> String:
+	return GameTime.duration(int(minutes) * GameTime.MINUTE_MS)
 
 
 func _review(note := "") -> void:
 	if not _valid():
 		return
-	var st: GameState = _game._state()
-	var q := Materials.quote(DataRegistry.ruleset, st, _args, st.foreign_listings)
-	_show(q, false, note)
+	_compute(note)
+	_redraw()
 
 
-func _show(q: Dictionary, purchase: bool, note := "") -> void:
+func _redraw() -> void:
+	_dialog._scroll.scroll_vertical = 0
+	_dialog.rebuild()
+
+
+func _text(message: String, color := UiNight.SOFT) -> void:
+	_dialog.body.add_child(NightKit.paragraph(message, NightKit.px(14.0, 13.0) * _dialog.k, color))
+
+
+## `target` : cible du tutoriel, pour que la confirmation soit désignée plutôt que la croix.
+func _button(title: String, role: String, action: Callable, target := "") -> void:
+	var button := _dialog.add_action(title, role, action)
+	if target != "":
+		button.set_meta("tut", target)
+	if role == "gold":
+		button.size_flags_stretch_ratio = 2.4
+	# Une seconde pression du même double-clic ne doit pas confirmer
+	# l’étape qui vient de remplacer le devis à cet emplacement.
+	button.gui_input.connect(func(event: InputEvent) -> void:
+		if (event is InputEventMouseButton and event.double_click) or (event is InputEventScreenTouch and event.double_tap):
+			button.accept_event())
+
+
+func _fill(dialog: NightDialog) -> void:
+	_dialog = dialog
+	_panel = _game._info_panel
+	var q := _last
 	var rs: Ruleset = DataRegistry.ruleset
 	var st: GameState = _game._state()
-	var form := _new_form("Achat des matériaux" if purchase else "Devis de travaux")
-	if note != "":
-		_label(form, note, UiTheme.ORANGE)
+	var place := "parcelle n° %d" % _args.parcel_id
 	if q.reason != "":
-		_label(form, _reason(q.reason), UiTheme.ORANGE)
-		_button("Fermer", _game._close_info)
+		dialog.set_heading("Devis de travaux", place.capitalize())
+		if _note != "":
+			_text(_note, UiNight.SELL)
+		_text(_reason(q.reason), UiNight.ALERT)
+		_button("Fermer", "neutral", _game._close_info)
 		return
 	var def := rs.hq_kind(q.kind) if _args.action == "UpgradeHq" else rs.building(q.kind)
-	_label(form, "%s · niveau %d · %s" % [def.name, q.target, GameTime.duration(int(q.minutes) * GameTime.MINUTE_MS)], UiTheme.GOLD)
-	_changes(form, q)
-	_last = q
-	_label(form, "Chantier · %s" % Money.format(q.cost))
+	var first := int(q.target) <= 1
+	dialog.set_heading("Achat des matériaux" if _purchase else str(def.name),
+		("Pour %s, niveau %d" % [str(def.name), q.target] if _purchase else ("Construction" if first else "Du niveau %d au niveau %d" % [int(q.target) - 1, q.target])) + ", " + place)
+	if _note != "":
+		_text(_note, UiNight.GOLD_LIGHT)
+	for line: Array in _changes:
+		_text(line[0], line[1])
+	var facts := NightKit.Facts.new(dialog.k)
+	dialog.body.add_child(facts)
+	if not _purchase:
+		facts.add("Prix", Money.amount(q.cost, true), UiNight.GOLD_LIGHT, NightKit.DUCAT)
+		facts.add("Durée", _time(q.minutes))
 	var held := 0
 	for product: String in q.needs:
 		var qty := int(q.needs[product])
 		var have := st.stock(product)
 		var deficit := int(q.missing.get(product, 0))
 		held += mini(have, qty) * MarketRules.price_cents(rs, st, _game.SEED, product)
-		var row := HBoxContainer.new()
-		form.add_child(row)
-		var icon := TextureRect.new()
-		icon.texture = ParcelArtCatalog.texture(product)
-		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		icon.custom_minimum_size = Vector2.ONE * UiTheme.fs(32, 24)
-		row.add_child(icon)
-		_label(row, "%s · besoin %d · disponible %d · manque %d" % [rs.product_name(product), qty, have, deficit],
-			UiTheme.ORANGE if deficit > 0 else UiTheme.TEAL)
-		if purchase:
+		var value := facts.add_product(product, rs.product_name(product), "%s sur %s" % [Money.grouped(mini(have, qty)), Money.grouped(qty)],
+			UiNight.SELL if deficit > 0 else UiNight.MAKE, "manque %s" % Money.grouped(deficit) if deficit > 0 else "")
+		value.tooltip_text = "%s en stock, %s nécessaires" % [Money.grouped(have), Money.grouped(qty)]
+		if _purchase:
 			for item: Dictionary in q.lines:
 				if item.product == product:
-					_label(form, "%d × %s · frais %s · total %s" % [item.qty, Money.format(item.expected_unit_cents),
-						Money.format(item.fee), Money.format(int(item.gross) + int(item.fee))])
+					facts.add("%s à %s, frais %s" % [Money.grouped(item.qty), Money.amount(item.expected_unit_cents), Money.amount(item.fee)],
+						Money.amount(int(item.gross) + int(item.fee)), UiNight.TEXT, NightKit.DUCAT)
 			if q.shortfall.has(product):
-				_label(form, "%d unités sans offre" % q.shortfall[product], UiTheme.ORANGE)
-	if not q.needs.is_empty():
-		_label(form, "Stock utilisé au cours actuel · %s (déjà détenu)" % Money.format(held), UiTheme.TEXT_SOFT)
-	if not q.missing.is_empty():
-		if q.shortfall.is_empty():
-			_label(form, "Achats · %s dont %s de frais" % [Money.format(q.total), Money.format(q.fees)])
-			_label(form, "Solde après achat · %s" % Money.format(st.cash() - int(q.total)))
-		_label(form, "L’achat dépose les produits en stock. Le lancement du chantier reste à confirmer.", UiTheme.TEXT_SOFT)
+				facts.add("Sans offre au marché", Money.grouped(q.shortfall[product]), UiNight.ALERT)
+	if not q.needs.is_empty() and held > 0:
+		facts.add("Valeur du stock utilisé", Money.amount(held, true), UiNight.SOFT, NightKit.DUCAT)
+	if not q.missing.is_empty() and q.shortfall.is_empty():
+		facts.add("Achats, dont %s de frais" % Money.amount(q.fees, true), Money.amount(q.total, true), UiNight.GOLD_LIGHT, NightKit.DUCAT)
+		facts.add("Solde après l’achat", Money.amount(st.cash() - int(q.total), true), UiNight.TEXT, NightKit.DUCAT)
 	if q.shortfall.is_empty():
-		_label(form, "Solde après travaux · %s" % Money.format(q.balance), UiTheme.GOLD)
-	if q.blocked != "":
-		_label(form, _reason(q.blocked), UiTheme.ORANGE)
+		facts.add("Solde après les travaux", Money.amount(q.balance, true), UiNight.TEXT if int(q.balance) >= 0 else UiNight.ALERT, NightKit.DUCAT)
 	if not q.missing.is_empty():
-		if not purchase:
-			_button("Acheter les matériaux manquants", _submit.bind("QuoteMaterials"), "work_ok")
-		elif q.blocked == "":
-			_button("Confirmer l’achat · %s" % Money.format(q.total), _submit.bind("BuyMaterials"), "work_ok")
-		else:
-			_button("Nouveau devis", _submit.bind("QuoteMaterials"))
-		if purchase:
-			_button("Retour", _review)
-			return
-	elif q.blocked == "":
-		_button("Confirmer", _submit.bind(_args.action), "work_ok")
+		_text("L’achat remplit ton stock. Le chantier reste à lancer ensuite.")
+	if q.blocked != "":
+		_text(_reason(q.blocked), UiNight.ALERT)
+	if _purchase:
+		_button("Retour", "neutral", _review)
 	else:
-		_button("Nouveau devis", _review)
-	_button("Annuler", _game._close_info)
+		_button("Annuler", "neutral", _game._close_info)
+	if not q.missing.is_empty():
+		if not _purchase:
+			_button("Acheter les matériaux", "gold", _submit.bind("QuoteMaterials"), "work_ok")
+		elif q.blocked == "":
+			_button("Acheter pour %s" % Money.amount(q.total, true), "gold", _submit.bind("BuyMaterials"), "work_ok")
+		else:
+			_button("Nouveau devis", "gold", _submit.bind("QuoteMaterials"))
+	elif q.blocked == "":
+		_button("Construire" if first else "Améliorer", "gold", _submit.bind(_args.action), "work_ok")
+	else:
+		_button("Nouveau devis", "gold", _review)
 
 
 func _submit(action: String) -> void:
@@ -195,7 +201,8 @@ func _done(result: CommandResult, action: String) -> void:
 		_review(result.detail if result.detail != "" else _reason(result.reason_code))
 		return
 	if action == "QuoteMaterials":
-		_show(result.events[0].payload, true)
+		_take(result.events[0].payload, true)
+		_redraw()
 		return
 	if action == "BuyMaterials":
 		_last = {}

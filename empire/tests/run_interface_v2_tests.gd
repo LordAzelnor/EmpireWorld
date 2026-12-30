@@ -91,16 +91,19 @@ func _run() -> void:
 	view.set_section("team")
 	await capture("equipe", view._screen._panel)
 	game._close_parcel_view()
-	game._open_sale_overlay("wheat", a.state.company_id())
-	await capture("vente")
+	StockRules.deposit(a.state, a.state.company_id(), "wheat", 20)
+	game._refresh_all()
+	game._open_market("sell")
+	await settle()
+	check(game._market_panel.desk.sheet is ProductSheet, "fiche de vente au marché")
+	await capture("vente", game._market_panel.window._panel)
 	game._close_all_screens()
 	game._open_panel()
 	var company: CompaniesPanel = game._panel
-	await capture("entreprise", company._company_scroll)
+	await capture("entreprise", company.window._panel)
 	var row := company.find_child("Plot%d" % field_plot, true, false)
-	check(row != null and row.find_child("Activity1", true, false) != null, "rangée de parcelle et identifiant de la deuxième activité")
-	var warehouse := row.find_child("Warehouse", true, false) as Button
-	warehouse.pressed.emit()
+	check(row != null and row.find_child("Line1_0", true, false) != null, "rangée de parcelle et ligne de la deuxième activité")
+	row.find_child("Warehouse", true, false).pressed.emit()
 	check(game._parcel_view_id == field_plot and game._parcel_view.hq_slot == 2, "entrepôt local depuis Entreprise")
 	game._close_all_screens()
 	game._open_panel("employees")
@@ -108,11 +111,11 @@ func _run() -> void:
 	game._close_all_screens()
 	game._open_market()
 	check(game._market_panel.mode == "buy" and game._market_panel.tab == "products","Marché ouvre Acheter → Produits")
-	await capture("marche",game._market_panel._frame)
+	await capture("marche",game._market_panel.window._panel)
 	game._close_all_screens()
 	game._open_inventory()
 	check(game._stocks.tab == "inventory","Stocks ouvre Inventaire")
-	await capture("stocks",game._stocks.frame)
+	await capture("stocks",game._stocks.window._panel)
 	game._close_all_screens()
 	game._open_panel("evolution")
 	await capture("finance")
@@ -123,7 +126,7 @@ func _run() -> void:
 		var shop: PremiumShop = game._info_panel
 		shop._show_tab(tab)
 		check(shop._tab == tab, "onglet " + tab)
-		await capture(["packs", "recrues", "ducats", "skins", "jetons"][i], shop._frame)
+		await capture(["packs", "recrues", "ducats", "skins", "jetons"][i], shop.window._panel)
 	await verify_shop_resize()
 	game._close_info()
 	game._open_profile()
@@ -132,10 +135,11 @@ func _run() -> void:
 	await capture("social")
 	game._open_contracts()
 	await capture("contrats")
-	game._close_info()
+	check(game._info_panel == null and game._market_panel.mode == "contracts", "contrats dans la fenêtre du marché")
+	game._close_market()
 	game._open_notifications()
 	await capture("notifications")
-	game._notif_panel.close_dialog()
+	game._notif_panel.close()
 	game._open_settings()
 	await capture("parametres")
 	game._close_info()
@@ -151,7 +155,7 @@ func _run() -> void:
 func verify_shop_resize() -> void:
 	var shop: PremiumShop = game._info_panel
 	shop._show_tab("Employés")
-	(shop._selector.get_child(1) as Button).pressed.emit()
+	shop._selector.button_at(1).pressed.emit()
 	var offer: Dictionary
 	for item: Dictionary in shop._catalog:
 		if item.tab == "Employés" and int(item.get("quantity", 0)) == 2:
@@ -162,12 +166,12 @@ func verify_shop_resize() -> void:
 		return
 	shop._review(offer)
 	var original := root.size
-	var was_phone := shop._phone
+	var was_phone: bool = shop.window.small
 	var balance := int(a.state.society.cash)
 	root.size = Vector2i(1280, 720) if was_phone else Vector2i(740, 360)
 	await settle()
-	check(shop._phone != was_phone and shop._tab == "Employés" and shop._quantity == 2, "redimensionnement de la boutique avec quantité conservée")
-	check(is_instance_valid(shop._overlay) and shop._selected.id == offer.id, "devis et confirmation conservés")
+	check(shop.window.small != was_phone and shop._tab == "Employés" and shop._quantity == 2, "redimensionnement de la boutique avec quantité conservée")
+	check(is_instance_valid(shop.dialog) and shop._selected.id == offer.id, "devis et confirmation conservés")
 	check(shop.cancel_confirmation() and a.state.society.cash == balance, "annulation sans débit après redimensionnement")
 	root.size = original
 	await settle()

@@ -50,18 +50,18 @@ func run() -> void:
 	view.focus_line(0)
 	await settle()
 	await open_order(view)
-	var dlg := get_tree().root.get_node_or_null("OrderLayer/OrderDialog") as OrderDialog
+	var dlg: OrderDialog = view._desk.form   # EW-069 : le formulaire vit dans la fenêtre du bâtiment
 	if not is_instance_valid(dlg):
 		finish()
 		return
 	dlg._set_qty(120)
 	await settle()
 	var energy := a.state.energy_pool
-	await hit(dlg.find_child("MaterialMargin",true,false))
-	check(is_instance_valid(dlg._margin_modal) and dlg._margin.detail.size()==2,"EW066 détail de marge accessible")
+	# EW-069 : le détail de la marge est écrit sous l'équipe, sans seconde fenêtre.
+	var margin := dlg.find_child("MaterialMargin",true,false) as Label
+	check(margin != null and dlg._margin.detail.size()==2 and dlg._detail.get_child(0).get_child_count()>=6,"EW066 détail de marge accessible")
+	view._screen._side_scroll.ensure_control_visible(margin)
 	await snap("ew066-marge-"+format)
-	if is_instance_valid(dlg._margin_modal):
-		await hit(button(dlg._margin_modal,"Retour à la préparation"))
 	var entry := {"item":"bakery:bread","category":"production","version":1,
 		"value":{"inputs":[{"product":"flour","qty":90}],"qty":120,"hours":4}}
 	WorldContent.apply(a._rs,[entry],true)
@@ -106,9 +106,9 @@ func day_seven(format: String) -> void:
 	game._refresh_all()
 	await settle()
 	await hit(game._missions_dock._tab)
-	check(game._info_panel._model.days[6].summary.contains("Léa Dufour"),"Calendrier personnalisé du jour 7")
+	check(game._popup()._model.days[6].summary.contains("Léa Dufour"),"Calendrier personnalisé du jour 7")
 	await snap("ew056-calendrier-"+format)
-	await hit(button(game._info_panel,"Récupérer le jour 7"))
+	await hit(game._popup().claim)
 	var reward := game._reward_view as RecruitReveal
 	check(is_instance_valid(reward) and reward.employees.size()==4 and reward.best_rank=="B","Animation du meilleur rang du lot")
 	if is_instance_valid(reward):
@@ -123,10 +123,10 @@ func report(format: String) -> void:
 	var remote := ReportRemote.new(self,"")
 	preload("res://empire/ui/report_dialog.gd").open(self,remote,2,"Atelier de test",123)
 	await settle()
-	var prompt := get_child(-1).get_child(0) as ScreenModal
+	var prompt := get_child(-1).get_child(0) as NightDialog   # EW-069 : boîte commune, le bouton dit ce qui manque
 	var send := button(prompt,"Envoyer")
 	check(send.disabled,"Signalement vide refusé")
-	var field := prompt.body.get_child(-1) as TextEdit
+	var field := prompt.find_child("Reason",true,false) as TextEdit
 	field.text="Message indésirable"
 	field.text_changed.emit()
 	await settle()

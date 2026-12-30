@@ -1,7 +1,9 @@
-extends "res://empire/ui/profile_frame.gd"
-## Présentation du reçu fourni par l’autorité, avec fermeture en deux étapes.
+extends NightDialog
+## Présentation du reçu fourni par l’autorité, avec fermeture en deux étapes : l'animation, puis le résultat.
 signal open_gift
 signal consulted(roster: bool)
+
+const WIDTHS := [430.0, 430.0, 640.0, 900.0, 1160.0]   # par nombre de recrues
 
 var phase := "offer"
 var receipt_id := ""
@@ -11,66 +13,60 @@ var primary: Button
 var roster_button: Button
 var notice: Label
 var _compact := false
-var _inside: VBoxContainer
+var _mission := {}
 var _stage: Control
-var _footer: HBoxContainer
 var _tween: Tween
 var _busy := false
+var _message := ""                # réponse de l'autorité, gardée si la fenêtre est refaite
 var _settings: Node
 var _origin_shop := false
 var _rules: Ruleset
 
 
-func _init(caption: String, small := false) -> void:
-	super(caption)
+func _init(caption: String, small := false, from: Control = null) -> void:
+	super(caption, "Cadeau unique, sans rien à payer" if small else "", 430.0, _fill)
 	_compact = small
+	anchor = from
 	dismissed.connect(back)
-
-
-func _layout() -> void:
-	if not _compact:
-		super()
-		return
-	if not is_instance_valid(_inside) or size.x <= 0:
-		return
-	var unit := UiTheme.panel_unit(size)
-	var area := UiTheme.safe_rect(size)
-	var room := (area.size / unit - Vector2.ONE * 16).max(Vector2.ONE)
-	panel.scale = Vector2.ONE * unit / D
-	var height := (panel.get_combined_minimum_size().y + _inside.get_combined_minimum_size().y) / D
-	panel.size = Vector2(minf(475, room.x), minf(height, room.y)) * D
-	panel.position = area.get_center() - panel.size * panel.scale * 0.5
 
 
 func offer(mission: Dictionary) -> void:
 	phase = "offer"
-	var sc := S.scroll()
-	body.add_child(sc)
-	_inside = S.col(10)
-	S.expand(_inside)
-	sc.add_child(_inside)
-	var pad := S.panel(M.INK, Color.TRANSPARENT, 0, 12, 10)
-	_inside.add_child(pad)
-	var copy := S.col(8)
-	pad.add_child(copy)
-	var row := S.row(12)
-	copy.add_child(row)
-	row.add_child(_packet(M.GOLD, true))
-	var desc := S.col(4)
-	desc.alignment = BoxContainer.ALIGNMENT_CENTER
-	S.expand(desc)
-	row.add_child(desc)
-	desc.add_child(S.label("Un employé rejoint ton empire", 20, M.GOLD, M.PLAYFAIR, true))
-	desc.add_child(S.label("Ton premier bâtiment est construit." if mission.condition == "has_building" else str(mission.text), 13, M.TEXT, M.POPPINS, true))
-	desc.add_child(S.label("1 employé offert · Rangs " + " / ".join(mission.reward.employee.rarities), 12, M.SOFT, M.POPPINS, true))
-	notice = S.label("Son identité et ses compétences seront révélées à l’ouverture.", 12, M.SOFT, M.POPPINS, true)
-	copy.add_child(notice)
-	_make_footer()
-	_footer.add_child(S.label("Gratuit · Cadeau unique", 13, M.TEXT, M.POPPINS_SEMI, true))
-	primary = action("Ouvrir mon cadeau", _request_gift, "gold")
+	_mission = mission
+	rebuild()
+	primary.grab_focus.call_deferred(true)
+
+
+func _fill(_dialog: NightDialog) -> void:
+	match phase:
+		"offer":
+			if not _mission.is_empty():
+				_fill_offer()
+		"opening":
+			if is_instance_valid(_stage) and not _stage.is_queued_for_deletion() or _tween != null:
+				show_results.call_deferred()   # la fenêtre change de taille pendant l'animation : on passe au résultat
+				return
+			_fill_opening()
+		"result": _fill_results()
+
+
+func _fill_offer() -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", roundi(14.0 * k))
+	body.add_child(row)
+	row.add_child(NightKit.disc(k, "people", NightKit.px(64.0, 54.0) * k, UiNight.GOLD_LIGHT))
+	var words := NightKit.column(2.0 * k)
+	words.size_flags_horizontal = SIZE_EXPAND_FILL
+	words.size_flags_vertical = SIZE_SHRINK_CENTER
+	row.add_child(words)
+	words.add_child(NightKit.paragraph("Un employé rejoint ton empire", NightKit.px(17.0, 15.0) * k, UiNight.TEXT, UiNight.SEMI))
+	words.add_child(NightKit.paragraph("Ton premier bâtiment est construit." if _mission.condition == "has_building" else str(_mission.text), NightKit.px(14.0, 13.0) * k))
+	words.add_child(NightKit.paragraph("Rang %s" % " ou ".join(_mission.reward.employee.rarities), NightKit.px(14.0, 13.0) * k, UiNight.GOLD_LIGHT))
+	notice = NightKit.paragraph(_message if not _message.is_empty() else "Tu découvres son nom et ses compétences à l’ouverture.", NightKit.px(14.0, 13.0) * k, UiNight.GOLD_LIGHT if not _message.is_empty() else UiNight.SOFT)
+	body.add_child(notice)
+	primary = add_action("Ouvrir mon cadeau", "gold", _request_gift)
+	primary.disabled = _busy
 	primary.set_meta("tut", "claim_mission")
-	_footer.add_child(primary)
-	primary.grab_focus.call_deferred()
 
 
 func _request_gift() -> void:
@@ -81,14 +77,16 @@ func _request_gift() -> void:
 
 func wait_for_reply(on: bool, error := "") -> void:
 	_busy = on
+	_message = ""
 	primary.disabled = on
 	if is_instance_valid(roster_button):
 		roster_button.disabled = on
 	if on:
 		notice.text = "Attribution en cours…" if phase == "offer" else "Enregistrement…"
 	elif not error.is_empty():
+		_message = error
 		notice.text = error
-		notice.add_theme_color_override("font_color", M.GOLD)
+		notice.add_theme_color_override("font_color", UiNight.GOLD_LIGHT)
 
 
 static func strongest(rs: Ruleset, list: Array) -> String:
@@ -106,11 +104,20 @@ func reveal(rs: Ruleset, key: String, recruits: Array, from_shop: bool) -> void:
 	employees = recruits.duplicate(true)
 	_origin_shop = from_shop
 	best_rank = strongest(rs, employees)
+	_wide = WIDTHS[clampi(employees.size(), 1, WIDTHS.size() - 1)]
 	_settings = get_node("/root/GameSettings")
 	_settings.changed.connect(_motion)
-	var accent: Color = WorldMapView.RARITY_COLORS.get(best_rank, M.GOLD)
+	if UiNight.still() or (OS.has_feature("web") and bool(JavaScriptBridge.eval("window.matchMedia('(prefers-reduced-motion: reduce)').matches"))):
+		show_results()
+		return
+	rebuild()
+	primary.grab_focus.call_deferred(true)
+
+
+func _fill_opening() -> void:
+	var accent: Color = WorldMapView.RARITY_COLORS.get(best_rank, UiNight.GOLD)
 	var order := PackedStringArray()
-	for rank: Dictionary in rs.employees.rarities:
+	for rank: Dictionary in _rules.employees.rarities:
 		order.append(str(rank.id))
 	var index := order.find(best_rank)
 	var tier := 0
@@ -120,45 +127,36 @@ func reveal(rs: Ruleset, key: String, recruits: Array, from_shop: bool) -> void:
 		elif index <= order.find("E"):
 			tier = 1
 	_stage = Control.new()
-	_stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_stage.custom_minimum_size.y = NightKit.px(330.0, 214.0) * k
 	_stage.clip_contents = true
 	body.add_child(_stage)
 	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	_stage.add_child(center)
 	var glow := ColorRect.new()
-	glow.custom_minimum_size = Vector2.ONE * (220 if UiTheme.phone_layout() else 300) * D
+	glow.custom_minimum_size = Vector2.ONE * NightKit.px(330.0, 214.0) * k
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("res://empire/ui/recruit_glow.gdshader")
 	mat.set_shader_parameter("accent", accent)
 	mat.set_shader_parameter("strength", float(tier))
 	glow.material = mat
 	center.add_child(glow)
-	var packet := _packet(accent, false)
+	var packet := _packet(accent)
 	center.add_child(packet)
-	var hint := S.label("Ta recrue se dévoile…" if employees.size() == 1 else "Tes recrues se dévoilent…", 12, M.SOFT)
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_stage.add_child(hint)
-	hint.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	hint.offset_top = -24 * D
-	_make_footer()
-	notice = S.label("Ouverture du pack", 13, M.TEXT, M.POPPINS_SEMI, true)
-	_footer.add_child(notice)
-	primary = action("Passer l’animation", show_results)
-	_footer.add_child(primary)
-	if bool(_settings.get_value("reduced_motion")) or (OS.has_feature("web") and bool(JavaScriptBridge.eval("window.matchMedia('(prefers-reduced-motion: reduce)').matches"))):
-		show_results()
-		return
-	primary.grab_focus.call_deferred()
+	notice = NightKit.paragraph("Ta recrue se dévoile…" if employees.size() == 1 else "Tes recrues se dévoilent…", NightKit.px(15.0, 13.0) * k)
+	notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	body.add_child(notice)
+	primary = add_action("Passer l’animation", "neutral", show_results)
 	var duration: float = [2.1, 2.35, 2.7][tier]
+	var unit := k
 	_tween = create_tween().set_parallel(true)
 	_tween.tween_method(func(t: float) -> void:
 		mat.set_shader_parameter("phase", t)
 		packet.pivot_offset = packet.size / 2
 		packet.scale = Vector2.ONE * lerpf(0.88, 1.0 + 0.025 * tier, smoothstep(0, 0.6, t))
-		packet.position.y = (_stage.size.y - packet.size.y) * 0.5 + lerpf(12.0, -6.0, smoothstep(0, 0.7, t)) * D
+		packet.position.y = (_stage.size.y - packet.size.y) * 0.5 + lerpf(12.0, -6.0, smoothstep(0, 0.7, t)) * unit
 		var seal := packet.get_node("Seal") as Control
-		seal.position.y = -10 * D * smoothstep(0.55, 0.85, t)
+		seal.position.y = -10 * unit * smoothstep(0.55, 0.85, t)
 		seal.modulate.a = 1.0 - smoothstep(0.55, 0.9, t)
 		packet.modulate.a = (0.25 + 0.75 * smoothstep(0, 0.15, t)) * (1.0 - smoothstep(0.84, 1.0, t)), 0.0, 1.0, duration)
 	_tween.chain().tween_callback(show_results)
@@ -169,46 +167,30 @@ func _motion(key: String) -> void:
 		show_results()
 
 
-func _packet(accent: Color, miniature: bool) -> Panel:
-	var pkt := Panel.new()
-	var phone := UiTheme.phone_layout()
-	pkt.custom_minimum_size = (Vector2(82, 108) if miniature else (Vector2(106, 136) if phone else Vector2(128, 165))) * D
-	pkt.add_theme_stylebox_override("panel", S.box(M.BAR, accent, 8))
-	var inset := Panel.new()
-	pkt.add_child(inset)
-	inset.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	inset.offset_left = 6 * D
-	inset.offset_top = 6 * D
-	inset.offset_right = -6 * D
-	inset.offset_bottom = -6 * D
-	inset.add_theme_stylebox_override("panel", S.box(M.CARD, accent.darkened(0.4), 5))
-	var seal := ColorRect.new()
-	seal.name = "Seal"
-	seal.color = Color(accent, 0.65)
-	pkt.add_child(seal)
-	seal.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	seal.offset_bottom = (5 if miniature else 20) * D
-	var center := CenterContainer.new()
-	pkt.add_child(center)
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var v := S.col(6)
-	center.add_child(v)
-	var emblem := S.picture(M.TOKEN, 41 if miniature else 52)
-	emblem.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	v.add_child(emblem)
-	var title := S.label("RECRUE" if miniature else "E M P I R E", 10, accent, M.POPPINS_SEMI)
+## Le pli scellé : carton de nuit au cadre d'or, sceau dans la teinte du meilleur rang.
+func _packet(accent: Color) -> Control:
+	var pkt := PanelContainer.new()
+	pkt.custom_minimum_size = (Vector2(112, 144) if UiNight.phone() else Vector2(150, 194)) * k
+	pkt.add_theme_stylebox_override("panel", UiNight.frame(k, true, 8.0 * k, 8.0 * k, 8.0 * k))
+	var stack := NightKit.column(8.0 * k)
+	stack.alignment = BoxContainer.ALIGNMENT_CENTER
+	pkt.add_child(stack)
+	var emblem := NightKit.picture(NightKit.TOKEN, NightKit.px(72.0, 54.0) * k)
+	emblem.size_flags_horizontal = SIZE_SHRINK_CENTER
+	stack.add_child(emblem)
+	var title := NightKit.line("Recrue", NightKit.px(18.0, 15.0) * k, accent, UiNight.PLAYFAIR)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(title)
-	if not miniature:
-		v.add_child(S.label("RECRUTEMENT", 10, M.SOFT))
+	stack.add_child(title)
+	var hung := Control.new()
+	hung.name = "Seal"
+	hung.mouse_filter = MOUSE_FILTER_IGNORE
+	hung.draw.connect(func() -> void:
+		var at := Vector2(pkt.size.x * 0.5, 0.0)
+		hung.draw_circle(at, 17.0 * k, Color("#101c28"), true, -1.0, true)
+		hung.draw_circle(at, 14.0 * k, accent, true, -1.0, true)
+		hung.draw_arc(at, 9.0 * k, 0.0, TAU, 32, Color(UiNight.INK, 0.6), 1.5 * k, true))
+	pkt.add_child(hung)
 	return pkt
-
-
-func _make_footer() -> void:
-	var pad := S.panel(M.BAR, M.LINE, 0, 12, 5)
-	body.add_child(pad)
-	_footer = S.row(8)
-	pad.add_child(_footer)
 
 
 func show_results() -> void:
@@ -217,74 +199,68 @@ func show_results() -> void:
 	phase = "result"
 	if _tween:
 		_tween.kill()
-	_stage.hide()
-	_stage.queue_free()
-	var scroll := S.scroll()
-	body.add_child(scroll)
-	body.move_child(scroll, 0)
-	var center := CenterContainer.new()
-	S.expand(center)
-	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.add_child(center)
-	var row := GridContainer.new()
-	var width := UiTheme.window_size().x * (1.0 if UiTheme.phone_layout() else UiTheme.WINDOW_SHARE)
-	row.columns = clampi(int((width-28)/168),1,maxi(1,employees.size()))
-	row.add_theme_constant_override("h_separation",6*D)
-	row.add_theme_constant_override("v_separation",6*D)
-	center.add_child(row)
+	rebuild()
+	primary.grab_focus.call_deferred(true)
+
+
+func _fill_results() -> void:
+	var cards := GridContainer.new()
+	cards.name = "Cards"
+	var room := UiTheme.available_rect(size).size.x
+	var wide := minf(_wide * k * (0.92 if UiNight.phone() else 1.0), room)
+	cards.columns = clampi(int(wide / (NightKit.px(230.0, 168.0) * k)), 1, maxi(1, mini(employees.size(), 4)))
+	for way: String in ["h_separation", "v_separation"]:
+		cards.add_theme_constant_override(way, roundi(NightKit.px(14.0, 8.0) * k))
+	cards.size_flags_horizontal = SIZE_EXPAND_FILL
+	body.add_child(cards)
 	for employee: Dictionary in employees:
-		row.add_child(_card(employee))
-	S.clear(_footer)
-	notice = S.label("%d employé%s révélé%s · Meilleur rang %s" % [employees.size(), "s" if employees.size() > 1 else "", "s" if employees.size() > 1 else "", best_rank], 12, M.TEXT, M.POPPINS_MEDIUM, true)
-	_footer.add_child(notice)
+		cards.add_child(_card(employee))
+	var plural := "s" if employees.size() > 1 else ""
+	notice = NightKit.paragraph(_message if not _message.is_empty() else "%d employé%s dans ton effectif, meilleur rang %s." % [employees.size(), plural, best_rank], NightKit.px(14.0, 13.0) * k)
+	notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	body.add_child(notice)
 	if _origin_shop:
-		roster_button = action("Voir l’effectif", _finish.bind(true))
+		roster_button = add_action("Voir l’effectif", "neutral", _finish.bind(true))
 		roster_button.name = "ViewRoster"
-		_footer.add_child(roster_button)
-	primary = action("Continuer", _finish.bind(false), "gold")
-	_footer.add_child(primary)
-	primary.grab_focus.call_deferred()
+		roster_button.disabled = _busy
+	primary = add_action("Continuer", "gold", _finish.bind(false))
+	primary.disabled = _busy
 
 
 func _card(e: Dictionary) -> PanelContainer:
-	var color: Color = WorldMapView.RARITY_COLORS.get(str(e.rarity), M.GOLD)
-	var card := S.panel(M.BAR, color, 7, 8, 7)
-	var space := UiTheme.window_size().x * (1.0 if UiTheme.phone_layout() else UiTheme.WINDOW_SHARE)
-	card.custom_minimum_size.x = clampf((space - 28) / employees.size() - 8, 100, 213 if UiTheme.narrow_layout() else 270) * D
-	var v := S.col(2)
-	card.add_child(v)
-	var short_layout := UiTheme.window_size().y <= 370
-	var identity: BoxContainer = S.row(4) if short_layout else S.col(2)
-	v.add_child(identity)
-	var details := S.col(1)
-	S.expand(details)
-	var portrait_size := 44 if short_layout else (54 if UiTheme.narrow_layout() else 96)
-	var person := {"portrait": EmployeeRules.portrait_index(_rules, e), "rarity_color": color, "rarity": e.rarity, "person": e}
-	var portrait := EmployeePortrait.make(person, portrait_size * D)
-	portrait.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	if short_layout:
-		identity.add_child(portrait)
-	identity.add_child(details)
-	_center_label(details, "Rang " + str(e.rarity), 12, color)
-	if not short_layout:
-		details.add_child(portrait)
-	_center_label(details, str(e.name), 12 if short_layout else 15, M.TEXT)
-	EmployeePortrait.link(details.get_child(-1), person)
-	_center_label(details, _rules.family_name(e.spec), 11 if short_layout else 12, M.TEXT)
-	v.add_child(M.rule())
+	var tint: Color = WorldMapView.RARITY_COLORS.get(str(e.rarity), UiNight.GOLD)
+	var small := UiNight.phone()
+	var card := PanelContainer.new()
+	card.name = "Recruit%d" % int(e.id)
+	card.size_flags_horizontal = SIZE_EXPAND_FILL
+	card.add_theme_stylebox_override("panel", UiNight.box(UiNight.TONE, 14.0 * k, (10.0 if small else 16.0) * k, (8.0 if small else 14.0) * k))
+	var person := {"portrait": EmployeeRules.portrait_index(_rules, e), "rarity_color": tint, "rarity": e.rarity, "person": e}
+	var stack := NightKit.column((2.0 if small else 4.0) * k)
+	card.add_child(stack)
+	# Au téléphone, l'identité tient sur une ligne : les compétences restent visibles sans défiler.
+	var identity: BoxContainer = HBoxContainer.new() if small else VBoxContainer.new()
+	identity.add_theme_constant_override("separation", roundi(8.0 * k))
+	stack.add_child(identity)
+	var portrait := EmployeePortrait.make(person, (54.0 if small else 104.0) * k)
+	portrait.size_flags_horizontal = SIZE_SHRINK_CENTER
+	identity.add_child(portrait)
+	var words := NightKit.column()
+	words.size_flags_horizontal = SIZE_EXPAND_FILL
+	words.size_flags_vertical = SIZE_SHRINK_CENTER
+	identity.add_child(words)
+	for part: Array in [[str(e.name), 19.0 if not small else 15.0, UiNight.TEXT, UiNight.PLAYFAIR], ["%s, rang %s" % [_rules.family_name(e.spec), e.rarity], 14.0 if not small else 12.0, tint, UiNight.MEDIUM]]:
+		var label := NightKit.paragraph(part[0], part[1] * k, part[2], part[3])
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if small else HORIZONTAL_ALIGNMENT_CENTER
+		words.add_child(label)
+	EmployeePortrait.link(words.get_child(0), person)
+	stack.add_child(NightKit.gap((3.0 if small else 6.0) * k))
 	for family: String in EmployeeRules.FAMILIES:
-		var line := S.row(3)
-		v.add_child(line)
-		var ample := not UiTheme.narrow_layout()
-		line.add_child(S.label(_rules.family_name(family), 13 if ample else 10, M.SOFT, M.POPPINS, true))
-		line.add_child(S.label(str(int(e.skills[family])), 14 if ample else 11, color, M.POPPINS_SEMI))
+		var line := HBoxContainer.new()
+		line.add_theme_constant_override("separation", roundi(8.0 * k))
+		stack.add_child(line)
+		line.add_child(NightKit.line(_rules.family_name(family), (12.0 if small else 14.0) * k, UiNight.SOFT))
+		line.add_child(UiNight.label(str(int(e.skills[family])), (13.0 if small else 15.0) * k, UiNight.TEXT if family != str(e.spec) else tint, UiNight.SEMI))
 	return card
-
-
-func _center_label(parent: Control, caption: String, px: int, color: Color) -> void:
-	var label := S.label(caption, px, color, M.POPPINS_SEMI, true)
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	parent.add_child(label)
 
 
 func connection_status(status: String) -> void:
@@ -310,6 +286,12 @@ func back() -> void:
 func closed_offer() -> void:
 	hide()
 	queue_free()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel"):
+		get_viewport().set_input_as_handled()
+		back()
 
 
 func _exit_tree() -> void:

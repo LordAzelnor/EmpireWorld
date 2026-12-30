@@ -77,6 +77,8 @@ func _setup_state() -> void:
 
 
 func _run() -> void:
+	if DisplayServer.get_name() == "headless" and root.size.x <= 64:
+		root.size = Vector2i(844, 390)   # sans écran, la fenêtre fait 64x64 : téléphone en paysage
 	UiTheme.preview_phone = root.size.y <= 500
 	var args := OS.get_cmdline_user_args()
 	if args.has("--capture-dir"):
@@ -97,22 +99,23 @@ func _run() -> void:
 		return
 	await press(game._hud._nav_buttons.companies)
 	var panel: CompaniesPanel = game._panel
-	if not UiTheme.narrow_layout():
-		var frame: Control = panel.get_child(1)
-		check(frame.get_global_rect().size.distance_to(panel.size * UiTheme.WINDOW_SHARE) < 3.0, "taille de la liste à 80 %")
+	if not UiTheme.narrow_layout():   # EW-069 : entre les deux barres au lieu de 80 % de l'écran
+		var frame := panel.window._panel.get_global_rect()
+		var bars := panel.window.bar_limits()
+		check(frame.position.y >= bars.x - 1 and frame.end.y <= bars.y + 1 and absf(frame.get_center().x - panel.size.x * 0.5) < 3.0, "liste centrée entre les deux barres")
 	check(is_instance_valid(panel) and panel.tab == "companies", "entrée Entreprises depuis le HUD")
 	var id := int(a.state.owners[field_plot])
-	var company := panel._box.get_node("Company%d" % id)
-	var plots := company.find_children("Plot*", "PanelContainer", true, false)
-	check(plots.size() == a.state.owned_count() and _has_label(company, "Multi-activités"), "une rangée par parcelle")
-	var wheat := company.find_child("Plot%d" % field_plot, true, false).find_child("Activity0", true, false) as Button
-	check(wheat.text.contains("Champ") and wheat.text.contains("Niv."), "fiche compacte du bâtiment")
-	if UiTheme.window_size().x > 740:
-		check(wheat.icon is AtlasTexture and wheat.icon.atlas.resource_path.ends_with("/field_wheat.webp"), "visuel du bâtiment")
-	check(panel._cash_label.text == Money.amount(a.state.cash()), "solde de la partie")
+	var plots := panel._box.find_children("Plot*", "PanelContainer", true, false)
+	check(plots.size() == a.state.owned_count() and (UiNight.phone() or _has_label(panel._box, "multi-activités")), "une rangée par parcelle")
+	var wheat := panel._box.find_child("Plot%d" % field_plot, true, false)
+	var line := wheat.find_child("Line0_0", true, false) as NightKit.Chip
+	check(line != null and _has_label(line, "Blé") and line.button.tooltip_text.contains("Champ de blé niv. 1"), "ligne du champ dans la rangée")
+	var picture := wheat.find_children("*", "TextureRect", true, false).filter(func(shown: TextureRect) -> bool: return shown.get_parent() is NightKit.Vignette)
+	check(picture.size() == 1 and picture[0].texture.resource_path.contains("field_wheat"), "visuel du bâtiment")
+	# EW-069 : le solde se lit dans la barre du haut, visible au-dessus de la fenêtre sur PC, et dans l'en-tête sur téléphone (Employés).
 	await snap("entreprises")
-	await press(panel._tabs.employees)
-	check(game._panel == panel and panel._wallet.visible != UiTheme.narrow_layout(), "même modale, solde affiché sur PC et masqué sur téléphone")
+	await press(panel.window.tab_button("employees"))
+	check(game._panel == panel and (panel.window.find_child("Purse", true, false) != null) == UiNight.phone(), "même fenêtre, solde près de la croix sur téléphone")
 	await snap("employes")
 	await _employees(panel)
 	await _destinations(id)
@@ -124,39 +127,41 @@ func _run() -> void:
 func _employees(panel: CompaniesPanel) -> void:
 	var staff: EmployeesPanel = game._emp_panel
 	var eid := int(a.state.owners[field_plot])
-	await press(_button(staff._bar_holder, "Managers"))
-	check(staff._box.get_child_count() == 1 and _has_label(staff._box, "Manager niv.") and _has_label(staff._box, "Coûts"), "filtre et bonus du manager")
-	await press(_button(staff._box, "Affecter"))
-	await press(_button(staff._picker, a.state.enterprise(eid).name))
+	# EW-069 : la liste est à gauche, la fiche et ses actions à droite ; affecter et former remplacent la liste.
+	var window := panel.window
+	await choose(window.left.find_child("Filter", true, false), "Managers")
+	check(_people(window).size() == 1 and _has_label(window.side, "Manager niveau") and _has_label(window.side, "Coûts"), "filtre et bonus du manager")
+	await press(_button(window.foot, "Affecter"))
+	await press((window.left.find_child("Post_*", true, false) as NightKit.Row).button)
+	check(_has_label(window.side, a.state.enterprise(eid).name), "entreprise proposée")
+	await press(_button(window.foot, "Affecter ici"))
 	check(a.state.employee(manager).enterprise == eid, "manager affecté à la bonne entreprise")
-	await press(_button(staff._box, "Libérer"))
+	await press(_button(window.foot, "Libérer"))
 	check(a.state.employee(manager).enterprise == 0, "manager libéré")
-	await press(_button(staff._bar_holder, "Extraction"))
-	var card := staff._box.get_node("Employee%d" % second)
-	await press(_button(card, "Affecter"))
-	await press(_button(staff._picker, "Carrière"))
+	await choose(window.left.find_child("Filter", true, false), "Extraction")
+	await press((window.left.find_child("Employee%d" % second, true, false) as NightKit.Row).button)
+	await press(_button(window.foot, "Affecter"))
+	var quarry := window.left.find_children("Post_*", "PanelContainer", true, false).filter(func(row: NightKit.Row) -> bool: return row.title.text.contains("Carrière") or row.sub.text.contains("Carrière"))
+	check(not quarry.is_empty(), "carrière proposée")
+	await press(quarry[0].button)
+	await press(_button(window.foot, "Affecter ici"))
 	check(a.state.employee(second).assigned != 0 and a.state.employee(second).assigned != field, "affectation du salarié au bâtiment choisi")
-	card = staff._box.get_node("Employee%d" % second)
-	await press(_button(card, "Libérer"))
+	await press(_button(window.foot, "Libérer"))
 	check(a.state.employee(second).assigned == 0, "salarié libéré")
-	card = staff._box.get_node("Employee%d" % second)
-	await press(_button(card, "Former"))
-	var sheet := staff._training
-	var confirm := _button(sheet, "Lancer la formation")
+	await press(_button(window.foot, "Former"))
+	var confirm := _button(window.foot, "Lancer la formation")
 	check(root.get_visible_rect().encloses(confirm.get_global_rect()), "confirmation de formation dans la fenêtre")
-	check(_has_label(sheet, "Coût") and _has_label(sheet, "Durée"), "devis de formation")
-	var skill := sheet.find_child("Skill_commerce", true, false) as Button
-	await press(skill)
+	check(_has_label(window.side, "Coût") and _has_label(window.side, "Durée"), "devis de formation")
+	await press((window.left.find_child("Skill_commerce", true, false) as NightKit.Row).button)
 	var cost := EmployeeRules.training_cost_cents(a._rs, a.state.employee(second))
 	var cash := a.state.cash()
-	await press(_button(staff._training, "Lancer la formation"))
-	card = staff._box.get_node("Employee%d" % second)
-	check(a.state.cash() == cash - cost and _has_label(card, "En formation") and _button(card, "Former").disabled and _button(card, "Vendre").disabled, "formation en cours et coût exact")
-	await press(_button(staff._bar_holder, "Managers"))
-	await press(_button(staff._box, "Vendre"))
-	await press(_button(game._price_dialog, "Publier l’annonce"))
-	check(a.state.employee(manager).is_empty() and _has_label(staff._box, "Aucun employé"), "mise en vente et liste filtrée vide")
-	await press(staff._market_btn)
+	await press(_button(window.foot, "Lancer la formation"))
+	check(a.state.cash() == cash - cost and _has_label(window.side, "En formation") and _button(window.foot, "Former").disabled and _button(window.foot, "Vendre").disabled, "formation en cours et coût exact")
+	await choose(window.left.find_child("Filter", true, false), "Managers")
+	await press(_button(window.foot, "Vendre"))
+	await press(staff._form._go)
+	check(a.state.employee(manager).is_empty() and _people(window).is_empty() and _has_label(window.left, "Personne dans ce métier"), "mise en vente et liste filtrée vide")
+	await press(window.left.find_child("Recruit", true, false))
 	check(not is_instance_valid(game._panel) and game._market_panel.tab == "employees", "recrutement au marché Employés")
 	game._go_back()
 	await settle()
@@ -166,11 +171,10 @@ func _employees(panel: CompaniesPanel) -> void:
 func _destinations(eid: int) -> void:
 	await press(game._hud._nav_buttons.companies)
 	var panel: CompaniesPanel = game._panel
-	var card := panel._box.get_node("Company%d" % eid)
-	var field_row := card.find_child("Plot%d" % field_plot, true, false)
-	var bare_row := card.find_child("Plot%d" % bare_plot, true, false)
-	check(bare_row.find_child("Warehouse", true, false).disabled, "entrepôt indisponible sur le terrain nu")
-	await press(field_row.find_child("Warehouse", true, false))
+	var field_row := panel._box.find_child("Plot%d" % field_plot, true, false)
+	var bare_row := panel._box.find_child("Plot%d" % bare_plot, true, false)
+	check(bare_row.find_child("Warehouse", true, false) == null and _has_label(bare_row, "Construire"), "pas d’entrepôt sur le terrain nu, invitation à construire")
+	await press(field_row.find_child("Warehouse", true, false).button)
 	check(game._parcel_view_id == field_plot and game._parcel_view.hq_slot == 2 and game._parcel_view.section == "hq", "entrepôt du bon terrain")
 	game._close_parcel_view()
 	game._open_inventory(eid)
@@ -179,13 +183,13 @@ func _destinations(eid: int) -> void:
 	game._go_back()
 	await settle()
 	await press(game._hud._nav_buttons.finance)
-	check(game._panel.tab == "evolution" and game._panel.report.is_visible_in_tree(), "Finance · Évolution")
+	check(game._panel.tab == "evolution" and game._panel.report.active and game._panel.report.chart.is_visible_in_tree(), "Finance · Évolution")
 	game._go_back()
 	await settle()
 	game._on_search_go("stock", {"enterprise_id":eid, "product_id":"wheat"})
 	await settle()
-	var target: Control = game._stocks.find_child("Productwheat", true, false)
-	check(is_instance_valid(target) and game._stocks._scroll.get_global_rect().intersects(target.get_global_rect()), "recherche vers le stock exact")
+	var target: Control = game._stocks.find_child("Item_wheat", true, false)
+	check(is_instance_valid(target) and game._stocks.desk.product == "wheat" and game._stocks.window._left_scroll.get_global_rect().intersects(target.get_global_rect()), "recherche vers le stock exact")
 	game._go_back()
 	await settle()
 	a.state.parcel_development[str(field_plot)].level = 4
@@ -193,13 +197,15 @@ func _destinations(eid: int) -> void:
 	for index in 3:
 		var pid := bare_plot if index == 2 else field_plot
 		await press(game._hud._nav_buttons.companies)
-		card = game._panel._box.get_node("Company%d" % eid)
-		var plot_row := card.find_child("Plot%d" % pid, true, false)
-		await press(plot_row.find_child("Terrain" if index == 2 else "Activity%d" % index, true, false))
+		var plot_row: Control = game._panel._box.find_child("Plot%d" % pid, true, false)
+		await press(plot_row.find_child("Terrain", true, false) if index == 2 else plot_row.find_child("Line%d_0" % index, true, false).button)
+		if index == 2:
+			await create_timer(0.8).timeout   # fondu entre la liste et le bourg
 		check(is_instance_valid(game._parcel_view) and game._parcel_view_id == pid, "Voir ouvre la parcelle %d" % pid)
 		if index == 1:
 			check(game._activity_slot == 1, "Voir conserve le second bâtiment de la parcelle")
 		game._close_parcel_view(true)
+		game._close_panel()   # EW-069 : en quittant la parcelle on retrouve la liste d'où l'on venait
 		await settle()
 
 
@@ -218,25 +224,33 @@ func _long_lists() -> void:
 	game._refresh_management(a.state)
 	await panel.focus_company(int(tail.id))
 	await settle()
-	check(_has_label(panel._box, tail.name) and _has_label(panel._box, "Aucun bâtiment d’activité"), "ciblage de l’entreprise et terrains nus")
+	check((UiNight.phone() or _has_label(panel._box, tail.name)) and _has_label(panel._box, "Terrain nu"), "ciblage de l’entreprise et terrains nus")
 	var saved := panel._scroll.scroll_vertical
-	await press(panel._tabs.employees)
+	await press(panel.window.tab_button("employees"))
 	var staff: EmployeesPanel = game._emp_panel
 	await staff.focus_employee(int(last.id))
 	await settle()
-	var card := staff._box.get_node("Employee%d" % last.id)
+	var card := staff._box.find_child("Employee%d" % last.id, true, false) as Control
 	check(panel._scroll.scroll_vertical > 0 and _has_label(card, "Suspendu") and panel._scroll.get_global_rect().intersects(card.get_global_rect()), "effectif long, dernier employé ciblé et suspension")
 	var staff_saved := panel._scroll.scroll_vertical
-	await press(panel._tabs.companies)
+	await press(panel.window.tab_button("companies"))
 	check(absi(panel._scroll.scroll_vertical - saved) <= 2, "position Entreprises mémorisée")
-	await press(panel._tabs.employees)
+	await press(panel.window.tab_button("employees"))
+	await settle()
 	check(absi(panel._scroll.scroll_vertical - staff_saved) <= 2, "position Employés mémorisée")
 	# États vides dans la même vue interactive, sans altérer la sauvegarde du joueur.
 	var empty := game._employees_info(a.state) as Dictionary
 	empty.team = []
-	empty.count_text = "0/%d employés" % a._rs.max_employees(a.state.level())
+	empty.count = 0
 	staff.refresh(empty)
-	check(_has_label(staff._box, "Aucun employé"), "effectif vide")
-	await press(panel._tabs.companies)
-	panel.refresh({"cash_amount":Money.amount(a.state.cash()), "enterprises":[], "stock":[]})
-	check(_has_label(panel._box, "Aucune entreprise"), "liste d’entreprises vide")
+	check(_has_label(staff._box, "Personne dans ton équipe"), "effectif vide")
+	await press(panel.window.tab_button("companies"))
+	var bare := game._companies_info(a.state) as Dictionary
+	bare.plots = []
+	bare.pending = {}
+	panel.refresh(bare)
+	check(_has_label(panel._box, "Aucune parcelle") and _button(panel._box, "Trouver ma première parcelle") != null, "liste de parcelles vide")
+
+
+func _people(window: NightWindow) -> Array:
+	return window.left.find_children("Employee*", "PanelContainer", true, false)

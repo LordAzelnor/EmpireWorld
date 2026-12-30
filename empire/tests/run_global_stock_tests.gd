@@ -1,20 +1,26 @@
 extends "res://empire/tests/gameplay_ui_test.gd"
 ## Recette du stock unique. Les montants, produits et parcelles viennent du monde de test.
-const EconomyWindow := preload("res://empire/ui/economy_window.gd")
 var game: Node
 var a: LocalAuthority
 
 func _initialize() -> void:
 	run.call_deferred()
 
+## Lignes de produits affichées dans l'inventaire.
+func rows(panel: Node) -> int:
+	return panel.window.left.find_children("Item_*", "PanelContainer", true, false).filter(func(row: Node) -> bool: return not row.is_queued_for_deletion() and not str(row.name).begins_with("Item_l_") and not str(row.name).begins_with("Item_s_")).size()
+
+
 func run() -> void:
+	if DisplayServer.get_name() == "headless" and root.size.x <= 64:
+		root.size = Vector2i(844, 390)   # sans écran, la fenêtre fait 64x64 : téléphone en paysage
 	var screen := Vector2(844,390)
 	for safe: Rect2 in [Rect2(45,0,799,390), Rect2(0,0,792,390)]:
-		var bounds := EconomyWindow.frame_rect(screen,safe,Vector2.ONE,true)
-		check(safe.encloses(bounds) and bounds.position.y == 7 and bounds.end.y == 383, "zone sûre en paysage")
+		var bounds := NightWindow.phone_area(screen, safe, 1.0)   # EW-069 : cadre commun des grandes fenêtres, à 6 px des bords
+		check(safe.encloses(bounds) and bounds.position.y == 6 and bounds.end.y == 384, "zone sûre en paysage")
 		check(bounds.position.x == maxf(8,safe.position.x) and bounds.end.x == minf(836,safe.end.x), "aucune marge doublée au poinçon")
 	var keyboard := Rect2(0,0,844,235)
-	check(EconomyWindow.frame_rect(screen,keyboard,Vector2.ONE,true).end.y == keyboard.end.y, "clavier virtuel déduit une seule fois")
+	check(NightWindow.phone_area(screen, keyboard, 1.0).end.y == keyboard.end.y, "clavier virtuel déduit une seule fois")
 	var fees := Ruleset.new()
 	fees.sales = {"buyer_fee_bps":100, "seller_fee_bps":100}
 	var purchase := TradeRules.settlement(fees, 10 * 51)
@@ -94,30 +100,29 @@ func run() -> void:
 	await settle()
 	var panel = game._stocks
 	check(is_instance_valid(panel) and panel.tab == "inventory","Stocks ouvre Inventaire")
-	check(panel._filtered_count == sample,"une seule ligne par produit")
-	check(root.get_visible_rect().grow(1).encloses(panel.frame.get_global_rect()),"cadre Stocks dans la fenêtre")
+	check(rows(panel) == sample,"une seule ligne par produit")
+	check(root.get_visible_rect().grow(1).encloses(panel.window._panel.get_global_rect()),"cadre Stocks dans la fenêtre")
 	for label in ["frame","head","tools","scroll"]:
-		var control: Control = {"frame":panel.frame,"head":panel._head,"tools":panel._search.get_parent(),"scroll":panel._scroll}[label]
+		var control: Control = {"frame":panel.window._panel,"head":panel._head,"tools":panel.tools,"scroll":panel.window._left_scroll}[label]
 		print("RECT ",label," ",root.get_final_transform()*control.get_global_rect())
 	await snap("07_Inventaire")
-	panel.update_wallet(987654321,7654321)
-	await settle()
-	check(not panel._switch_box.get_global_rect().intersects(panel._wallet.get_global_rect()), "montants à sept chiffres et commandes distinctes")
-	check(panel._cash_label.text == Money.amount(987654321), "montant complet conservé")
-	panel.update_wallet(st.cash(),st.empire_tokens)
-	var active_search: LineEdit = panel._search
+	# EW-069 : le solde se lit dans la barre du haut ; l'en-tête du stock porte les places et la valeur au cours.
+	check(panel._head._used.text == "%s sur %s places" % [Money.grouped(StockRules.used(st)), Money.grouped(StockRules.capacity(rs,st))], "places occupées et totales, montant complet")
+	check(not panel._head._used.get_global_rect().intersects(panel._head._free.get_global_rect()), "places occupées et libres séparées")
+	var active_search: LineEdit = panel.tools.search
 	active_search.grab_focus()
 	active_search.edit()
-	panel._schedule_rebuild()
+	game._refresh_all()
 	await settle()
-	check(panel._search == active_search and active_search.has_focus() and active_search.is_editing(), "la saisie reste active pendant un rafraîchissement")
-	panel._search.text = "introuvable"
-	panel._search.text_changed.emit("introuvable")
-	check(panel._filtered_count == 0,"recherche vide")
-	panel._search.text = ""
-	panel._search.text_changed.emit("")
-	await press(panel.tabs.warehouses)
-	check(panel.tab == "warehouses" and panel._rows.find_children("Plot*", "PanelContainer", false, false).size() == ids.size(),"parcelles avec et sans entrepôt")
+	check(panel.tools.search == active_search and active_search.has_focus() and active_search.is_editing(), "la saisie reste active pendant un rafraîchissement")
+	active_search.text = "introuvable"
+	active_search.text_changed.emit("introuvable")
+	check(rows(panel) == 0 and says(panel.window.left, "Aucun produit ne correspond"),"recherche vide")
+	active_search.text = ""
+	active_search.text_changed.emit("")
+	check(rows(panel) == sample, "recherche effacée")
+	await press(panel.window.tab_button("warehouses"))
+	check(panel.tab == "warehouses" and panel.window.left.find_children("Plot*", "PanelContainer", true, false).size() == ids.size(),"parcelles avec et sans entrepôt")
 	await snap("08_Entrepots")
 	var desktop := root.size.x > 1100
 	if not output.is_empty() and desktop:
@@ -132,10 +137,10 @@ func run() -> void:
 		root.size = Vector2i(740,360)
 		for frame_index in 90:
 			await process_frame
-			if panel.phone and root.get_visible_rect().grow(1).encloses(panel.frame.get_global_rect()):
+			if panel.window.small and root.get_visible_rect().grow(1).encloses(panel.window._panel.get_global_rect()):
 				break
-		check(panel.phone and root.get_visible_rect().grow(1).encloses(panel.frame.get_global_rect()),
-			"redimensionnement pendant la consultation · fenêtre %s, panneau %s" % [root.get_visible_rect(),panel.frame.get_global_rect()])
+		check(panel.window.small and root.get_visible_rect().grow(1).encloses(panel.window._panel.get_global_rect()),
+			"redimensionnement pendant la consultation · fenêtre %s, panneau %s" % [root.get_visible_rect(),panel.window._panel.get_global_rect()])
 		root.size = old_size
 	game._go_back()
 	await settle()

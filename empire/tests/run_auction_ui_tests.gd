@@ -1,6 +1,5 @@
 extends "res://empire/tests/gameplay_ui_test.gd"
 
-const MarketContracts = preload("res://empire/ui/market_contracts.gd")
 const Fixture = preload("res://empire/tests/auction_fixture.gd")
 var f: Fixture
 var game: Node
@@ -13,7 +12,7 @@ func _initialize() -> void:
 
 func _button(prefix: String) -> Button:
 	for b: Button in market.find_children("*","Button",true,false):
-		if b.text==prefix and b.is_visible_in_tree() and not b.is_queued_for_deletion():
+		if (b.text==prefix or b.accessibility_name==prefix) and b.is_visible_in_tree() and not b.is_queued_for_deletion():
 			return b
 	return null
 
@@ -36,6 +35,8 @@ func capture(key: String) -> void:
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
+	if DisplayServer.get_name() == "headless" and root.size.x <= 64:
+		root.size = Vector2i(844, 390)   # sans écran, la fenêtre fait 64x64 : téléphone en paysage
 	if args.has("--capture-dir"):
 		output = args[args.find("--capture-dir")+1]
 	width = root.size.x
@@ -86,37 +87,39 @@ func run() -> void:
 	market.auction_requested.connect(send)
 	sync()
 	await settle()
-	await press(market.shell.tabs.auctions)
+	await press(market.window.tab_button("auctions"))
+	sync()   # EW-069 : l'onglet se remplit à son ouverture, ici avec les ventes du jeu d'essai
+	await settle()
 	var pane := market.auctions
-	check(pane.is_visible_in_tree(),"onglet Marché → Enchères")
+	check(pane.active and pane._catalog.is_visible_in_tree(),"onglet Marché → Enchères")
 	await capture("liste")
-	if mobile:
-		var lots := pane._catalog.get_child(0) as Button
-		check(lots.get_global_rect().size.y > 0 and lots.find_children("*","Label",true,false).any(func(l):return l.text.contains("bât.")), "nombre de bâtiments sur la ligne tactile")
-	if pane._compact:
-		await press(pane._catalog.get_child(0))
+	# EW-069 : liste et fiche côte à côte ; les bâtiments compris et leurs bonus sont écrits dans la fiche.
+	await press((market.window.left.find_child("Lot_%s" % f.sale(570).id,true,false) as NightKit.Row).button)
 	await capture("offre")
-	var field := pane.find_child("Effect_field_wheat",true,false) as Button
-	await press(field)
-	if is_instance_valid(pane._dialog):
+	var field := market.window.side.find_child("Effect_field_wheat",true,false) as Control
+	check(field != null and says(market.window.side,"Bâtiments compris"),"bâtiments du lot dans la fiche")
+	if field != null:
 		var details := ""
-		for l: Label in pane._dialog.find_children("*","Label",true,false):
+		for l: Label in market.window.side.find_children("*","Label",true,false):
 			details += l.text
 		check(details.contains("+12 %") and details.contains("Cadence +10 %") and not details.contains("+22 %"), "Fonte Boa · niveau et spécialité distincts sur le champ")
+		market.window._side_scroll.ensure_control_visible(field)
 		await capture("bonus")
-		await press(_button("Fermer"))
-	else:
-		check(false,"ouverture de la fiche du champ")
-	var rect := market.shell.frame.get_global_rect()
+	await press(_button("Règles"))
+	check(is_instance_valid(pane._dialog) and says(pane._dialog,"24 h réelles"),"règles des enchères")
+	await press(pane._dialog.close_button)
+	check(not is_instance_valid(pane._dialog),"fermeture des règles")
+	var rect := market.window._panel.get_global_rect()
 	var view := root.get_visible_rect()
 	check(view.grow(2).encloses(rect),"cadre contenu")
-	if not mobile:
-		check((view.size*UiTheme.WINDOW_SHARE-rect.size).length()<4 and (view.get_center()-rect.get_center()).length()<4,"modale 80 % centrée")
+	if not mobile:   # EW-069 : la fenêtre s'arrête aux deux barres au lieu de couvrir 80 % de l'écran
+		var bars := market.window.bar_limits()
+		check(rect.position.y >= bars.x - 1 and rect.end.y <= bars.y + 1 and absf(view.get_center().x-rect.get_center().x)<4,"fenêtre centrée entre les deux barres")
 	check(is_instance_valid(pane._amount),"saisie disponible")
 	if not is_instance_valid(pane._amount):
 		quit(1)
 		return
-	check(pane._scroll.get_global_rect().grow(2).encloses(pane._submit.get_global_rect()),"mise visible sans défilement")
+	check(market.window._panel.get_global_rect().encloses(pane._submit.get_global_rect()),"mise visible sans défilement")
 	pane._amount.text_changed.emit("8534,501")
 	check(pane._submit.disabled and pane._warning.visible,"centime indivisible")
 	pane._amount.text = "8534,51"
@@ -142,10 +145,9 @@ func run() -> void:
 	check(f.bid(3,ids[1]).accepted,"mise concurrente")
 	sync()
 	await settle()
-	check(not is_instance_valid(pane._dialog) and pane.draft==draft and pane._submit.disabled and pane.message.contains("minimum"),"devis périmé sans relèvement automatique")
-	await press(_button("+  Vendre une parcelle"))
-	if pane._compact:
-		await press(pane._catalog.get_child(0))
+	check(not is_instance_valid(pane._dialog) and pane.draft==draft and pane._submit.disabled and (pane.message.contains("minimum") or pane.message.contains("montants")),"devis périmé sans relèvement automatique")
+	await press(market.window.left.find_child("sell",true,false))
+	await press((market.window.left.find_child("Lot_p%d" % ids[3],true,false) as NightKit.Row).button)
 	await capture("vente")
 	check(pane._q.capacity==1000 and pane._q.used==820,"devis de capacité")
 	await press(pane._submit)
@@ -163,16 +165,15 @@ func run() -> void:
 			var safe_px := UiTheme.cutout_safe_area(Vector2(root.size),Rect2(Vector2.ZERO,Vector2(root.size)),[hole],4)
 			UiTheme._preview_holes = [hole]
 			UiTheme._preview_safe = Rect2(safe_px.position/Vector2(root.size),safe_px.size/Vector2(root.size))
-			market.shell._layout()
 			await settle()
-			check(UiTheme.safe_rect(view.size).grow(3).encloses(market.shell.frame.get_global_rect()),"poinçon "+str(side))
+			await settle()
+			check(UiTheme.safe_rect(view.size).grow(3).encloses(market.window._panel.get_global_rect()),"poinçon "+str(side))
 			pane._amount.grab_focus()
 			UiTheme._preview_safe = Rect2(.065*side,0,.935,.57)
-			market.shell._layout()
 			await settle()
 			await settle()
 			var safe := UiTheme.safe_rect(view.size)
-			check(safe.grow(3).encloses(market.shell.frame.get_global_rect()),"zone sûre avec clavier simulé")
+			check(safe.grow(3).encloses(market.window._panel.get_global_rect()),"zone sûre avec clavier simulé")
 			UiTheme._preview_safe = Rect2(0,0,1,1)
 			UiTheme._preview_holes = []
 			pane._amount.release_focus()
@@ -212,11 +213,11 @@ func run() -> void:
 	pane.focus_sale(previous)
 	await settle()
 	check(pane._sale.id==previous and pane._sale.status=="unsold" and not is_instance_valid(pane._amount),"notification vers la bonne clôture")
-	check(market.shell.tabs.keys()==["buy","sell","auctions","contracts"],"ordre des onglets")
-	await press(market.shell.tabs.contracts)
-	check(game._info_panel is MarketContracts,"contrats préservés")
-	await press(game._info_panel.shell.tabs.auctions)
-	check(game._market_panel.mode=="auctions","retour aux enchères depuis contrats")
+	check(MarketPanel.TABS.map(func(entry: Array) -> String: return entry[0])==["buy","sell","auctions","contracts"],"ordre des onglets")
+	await press(market.window.tab_button("contracts"))
+	check(market.mode=="contracts" and market.contracts.active and not pane.active,"contrats dans la même fenêtre")
+	await press(market.window.tab_button("auctions"))
+	check(game._market_panel==market and market.mode=="auctions" and pane.active,"retour aux enchères depuis contrats")
 	print("EW058 UI ",width," erreurs ",errors)
 	quit(1 if errors else 0)
 

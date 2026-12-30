@@ -49,7 +49,7 @@ func act(view: ParcelView, action: String) -> Button:
 	return null
 
 
-## Onglet « Production / Stock et vente / Vue des flux » de l'en-tête de la fenêtre de production.
+## Onglet « Production / Stock et ventes / Vue des flux » de l'en-tête de la fenêtre de production.
 func sheet_tab(view: ParcelView, text: String) -> Button:
 	return button_named(view._screen, text)
 
@@ -157,15 +157,16 @@ func check_resource_destinations() -> void:
 	check(count[0] <= 1, "une seule destination à la jonction des raccourcis")
 	game._hud.energy_pressed.disconnect(hit)
 	game._hud.properties_pressed.disconnect(hit)
-	if game._info_panel is PropertyPanel:
+	if game._popup() != null or is_instance_valid(game._panel):
 		game._go_back()
 		await settle()
 	for name_text: String in ["EnergyPill", "ParcelPill"]:
 		await click(game._hud.find_child(name_text, true, false))
-		var panel := game._info_panel as PropertyPanel
-		check(panel != null and panel.energy_only == (name_text == "EnergyPill"), "destination du bandeau %s · parcelle %d" % [name_text, game._parcel_view_id])
-		if panel != null:
-			check(panel.title_text() == ("Énergie" if panel.energy_only else "Mes parcelles"), "titre unique")
+		# EW-069 : Énergie est une petite fenêtre ancrée, les parcelles s'ouvrent dans la grande fenêtre Parcelles.
+		var energy_popup: Node = game._popup()
+		var ok: bool = energy_popup != null and energy_popup._title == "Énergie" and not is_instance_valid(game._panel) if name_text == "EnergyPill" else energy_popup == null and is_instance_valid(game._panel) and game._panel.window.title_text() == "Parcelles"
+		check(ok, "destination du bandeau %s · parcelle %d" % [name_text, game._parcel_view_id])
+		if ok:
 			game._go_back()
 			await settle()
 
@@ -310,7 +311,7 @@ func _run() -> void:
 	check(v.section == "build" and v._plot_sheet.visible, "ouverture de la construction depuis le terrain")
 	await click(await act(v, "build:field_wheat"))
 	check(authority.state.building_on(free_id, 0).is_empty(), "le devis ne lance rien")
-	await click(button_named(game._info_panel, "Confirmer"))
+	await click(button_named(game._info_panel, "Construire"))   # EW-069 : le bouton doré dit ce qu'il fait
 	var field := authority.state.building_on(free_id, 0)
 	check(field.get("type") == "field_wheat", "première construction par le bouton du jeu")
 	if field.is_empty():
@@ -372,12 +373,14 @@ func _run() -> void:
 	check(v.section == "production" and v._view == "prod", "Ouvrir affiche la gestion")
 	check(v._use_screen() and v._screen.visible, "la gestion de production s'ouvre en fenêtre plein écran")
 	var panel_rect: Rect2 = v._screen._panel.get_global_rect()
-	var expected := UiTheme.modal_rect(v._screen.size)
-	check(panel_rect.is_equal_approx(expected), "dimensions natives de la fenêtre de production")
-	check(v._screen.body.find_children("Line*", "PanelContainer", true, false).size() == authority._rs.building_lines(authority._rs.building_max_level()), "une carte par ligne de production, débloquée ou non")
-	for tab_name in ["Stock et vente", "Vue des flux", "Production"]:
+	# EW-069 : la fenêtre occupe tout l'écran utile du téléphone ; sur PC elle se place entre les deux barres.
+	var useful := UiTheme.available_rect(v._screen.size)
+	var fits: bool = panel_rect.size.x > useful.size.x * 0.94 and panel_rect.size.y > useful.size.y * 0.92 if v._screen.small else panel_rect.position.y >= game._hud.status_bottom() and panel_rect.end.y <= game._hud.nav_top()
+	check(useful.encloses(panel_rect) and fits, "dimensions natives de la fenêtre de production")
+	check(v._screen.left.find_children("Line*", "PanelContainer", true, false).size() == authority._rs.building_lines(authority._rs.building_max_level()), "une carte par ligne de production, débloquée ou non")
+	for tab_name in ["Stock et ventes", "Vue des flux", "Production"]:
 		await click(sheet_tab(v, tab_name))
-		check(v._view == {"Production":"prod","Stock et vente":"sale","Vue des flux":"flow"}[tab_name], "onglet de gestion · " + tab_name)
+		check(v._view == {"Production":"prod","Stock et ventes":"sale","Vue des flux":"flow"}[tab_name], "onglet de gestion · " + tab_name)
 	game._go_back()
 	await settle()
 	while v.section != "":
@@ -388,15 +391,14 @@ func _run() -> void:
 	# Parcelle possédée : la fiche du bâtiment donne accès au stock.
 	await tap(scene, site(scene, 0))
 	await click(await act(v, "manage"))
-	await click(sheet_tab(v, "Stock et vente"))
-	for product: Button in v._right.find_children("*", "Button", true, false):
-		if product.text.begins_with("Blé ·"):
+	await click(sheet_tab(v, "Stock et ventes"))
+	for product: Button in v._screen.left.find_children("*", "Button", true, false):
+		if product.accessibility_name.begins_with("Blé"):
 			await click(product)
 			break
 	check(v._view == "sale" and v._prod == "wheat", "stock du produit du champ")
-	game._go_back()
-	await settle()
-	check(v._prod.is_empty(), "retour à la liste des produits")
+	# EW-069 : la liste reste à côté de la fiche, il n'y a plus de retour intermédiaire entre les deux.
+	check(v._sheet != null and v._sheet.is_visible_in_tree() and v._screen.left.is_visible_in_tree(), "liste des produits et fiche ensemble")
 	game._go_back()
 	await settle()
 	check(v.section == "building_card", "retour à la fiche depuis le stock")
@@ -404,15 +406,15 @@ func _run() -> void:
 	check(v.section == "" and v._scene == scene and v._info.activity_slot == 0, "retour du stock au bourg")
 	await click(game._hud._nav_buttons["p:parcels"])
 	var listing: Dictionary = game._companies_info(authority.state)
-	listing.enterprises[0].plots[0].name = "Équateur et plaines des hauts plateaux · Forêt au nord (3.88°N, 21.38°E) · n° 1774"
+	listing.plots[0].name = "Équateur et plaines des hauts plateaux · Forêt au nord (3.88°N, 21.38°E) · n° 1774"
 	var panel: CompaniesPanel = game._panel
 	panel.refresh(listing)
 	await settle()
 	var safe := UiTheme.safe_rect(v.size)
 	var open_plot := panel._box.find_child("Terrain", true, false) as Button
 	check(open_plot != null and safe.encloses(open_plot.get_global_rect()), "nom long : terrain dans la zone sûre")
-	check_width(panel._box, panel._company_scroll.get_global_rect())
-	var close_list := button_named(panel, "×")
+	check_width(panel._box, panel._scroll.get_global_rect())
+	var close_list := panel.window.close_button
 	check(close_list != null and safe.encloses(close_list.get_global_rect()), "fermeture de Parcelles accessible")
 	await click(close_list)
 	await check_resource_destinations()
@@ -425,7 +427,8 @@ func _run() -> void:
 	v.set_section("team")
 	await settle()
 	check(v._info.building.team_text == "2/2 postes", "deux affectations réelles")
-	check_width(v._right, v._scroll.get_global_rect())
+	check_width(v._screen.left, v._screen._left_scroll.get_global_rect())
+	check_width(v._screen.side, v._screen._side_scroll.get_global_rect())
 	check(safe.encloses(v._screen.close_button.get_global_rect()), "fermeture de la fenêtre Employés")
 	v.set_section("stats")
 	await settle()
@@ -456,11 +459,12 @@ func _run() -> void:
 	check_width(game._panel._box, game._panel._scroll.get_global_rect())
 	game._open_panel("employees")
 	await settle()
-	check_width(game._emp_panel._box, game._panel._scroll.get_global_rect())
-	var train := button_named(game._emp_panel, "Former")
+	var staff: NightWindow = game._panel.window
+	check_width(staff.left, staff._left_scroll.get_global_rect())
+	check_width(staff.side, staff._side_scroll.get_global_rect())
+	check_width(staff.foot, staff._panel.get_global_rect())
+	var train := button_named(staff.foot, "Former")
 	if train:
-		game._panel._scroll.ensure_control_visible(train)
-		await settle()
 		await click(train)
 		check(game._emp_panel.is_training_open(), "action Former accessible depuis la fiche étroite")
 	else:

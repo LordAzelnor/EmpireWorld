@@ -24,8 +24,22 @@ func key(code: Key) -> void:
 	await settle()
 
 
+func jobs_of(panel: CompaniesPanel, pid: int) -> Array:
+	for plot: Dictionary in panel._info.plots:
+		if int(plot.id) == pid:
+			return plot.works
+	return []
+
+
+## Pastilles de chantier affichées, dans l'ordre.
+func work_chips(panel: CompaniesPanel) -> Array:
+	return panel.parcels._works.map(func(work: Array) -> NightKit.Chip: return work[0])
+
+
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
+	if DisplayServer.get_name() == "headless" and root.size.x <= 64:
+		root.size = Vector2i(844, 390)   # sans écran, la fenêtre fait 64x64 : téléphone en paysage
 	if args.has("--capture-dir"):
 		output = args[args.find("--capture-dir") + 1]
 	var authority := root.get_node("Authority")
@@ -59,14 +73,16 @@ func _run() -> void:
 	game._hud.properties_pressed.connect(func() -> void: count[1] += 1)
 	check(not pin.get_global_rect().intersects(energy.get_global_rect()), "cibles séparées")
 	await press(energy)
-	check(game._info_panel is PropertyPanel and game._info_panel.energy_only and count == [1,0], "éclair vers Énergie, une action")
-	game._close_info()
+	# EW-069 : l'énergie tient dans une petite fenêtre ancrée à l'éclair, les parcelles ont leur grande fenêtre.
+	var popup: Node = game._popup()
+	check(popup != null and popup._title == "Énergie" and count == [1,0], "éclair vers Énergie, une action")
+	popup.close()
 	await settle()
 	for child: Control in pin.get_child(0).get_child(0).get_children():
 		var previous := int(count[1])
 		await press(child)
-		check(game._info_panel is PropertyPanel and not game._info_panel.energy_only and count == [1,previous+1], "icône et compteur vers Mes parcelles")
-		game._close_info()
+		check(is_instance_valid(game._panel) and game._panel.tab == "companies" and count == [1,previous+1], "icône et compteur vers Mes parcelles")
+		game._close_panel()
 		await settle()
 	if root.size.x >= 1100:
 		energy.grab_focus()
@@ -74,48 +90,48 @@ func _run() -> void:
 		check(root.gui_get_focus_owner() == pin, "Tab de l’éclair au pointeur")
 		var previous_activations := int(count[1])
 		await key(KEY_ENTER)
-		check(count == [1,previous_activations + 1] and game._info_panel is PropertyPanel, "Entrée active le pointeur une fois")
-		game._close_info()
+		check(count == [1,previous_activations + 1] and is_instance_valid(game._panel), "Entrée active le pointeur une fois")
+		game._close_panel()
 		await settle()
 	await press(pin)
-	var panel: PropertyPanel = game._info_panel
+	var panel: CompaniesPanel = game._panel
 	if panel == null:
 		check(false, "liste ouverte")
 		quit(1)
 		return
-	check(panel.works.is_empty(), "production et emplacement libre dans le classement habituel")
+	check(jobs_of(panel, 570).is_empty() and jobs_of(panel, 46).is_empty(), "production et emplacement libre dans le classement habituel")
 	command("UpgradeBuilding", {"parcel_id":570, "building_id":a.state.building_on(570,1).id})
 	await settle()
-	check(panel._work_rows.has(570) and panel.works[570][0].name == "Supermarché", "chantier au deuxième emplacement, liste ouverte")
+	check(jobs_of(panel, 570).size() == 1 and jobs_of(panel, 570)[0].name == "Supermarché" and work_chips(panel).size() == 1, "chantier au deuxième emplacement, liste ouverte")
 	command("UpgradeHq", {"epoch":a.state.plot_state(570).get("epoch",0), "enterprise_id":a.state.owners[570], "kind":"warehouse", "target":1, "parcel_id":570, "slot":0})
 	await settle()
-	if not panel._work_rows.has(570) or panel.works[570].size() != 2:
+	if jobs_of(panel, 570).size() != 2 or work_chips(panel).size() != 2:
 		check(false, "deux chantiers localisés")
 		quit(1)
 		return
-	var jobs: Array = panel.works[570]
-	var row: Button = panel._work_rows[570]
-	check(panel._box.get_child(0).text == "▾ En travaux (1)" and int(jobs[0].left) <= int(jobs[1].left), "une parcelle, chantier le plus proche en tête")
-	check(row.text.contains(jobs[0].action) and row.text.contains(jobs[0].name) and row.text.contains("+1 autre chantier"), "opération, bâtiment et second chantier")
-	check(not panel.works.has(46), "production seule maintenue dans le classement")
+	var jobs := jobs_of(panel, 570)
+	var row := panel._box.find_child("Plot570", true, false) as Control
+	check(row.global_position.y < (panel._box.find_child("Plot46", true, false) as Control).global_position.y and int(jobs[0].left) <= int(jobs[1].left), "parcelle en travaux d’abord, chantier le plus proche en tête")
+	for i in 2:   # EW-069 : chaque chantier a sa pastille, au lieu de « +1 autre chantier »
+		var said: String = work_chips(panel)[i].sub.text
+		check(said.contains(str(jobs[i].name)) and said.contains(str(jobs[i].action).to_lower()), "opération et bâtiment du chantier %d" % (i + 1))
+	check(jobs_of(panel, 46).is_empty(), "production seule maintenue dans le classement")
 	await snap("03-chantiers")
-	await press(row)
+	await press(row.find_child("Terrain", true, false))
 	await create_timer(0.8).timeout   # fondu entre la liste et le bourg
 	check(game._parcel_view_id == 570, "ouvrir la bonne exploitation")
 	game._go_back()
 	await create_timer(0.8).timeout   # fondu entre la liste et le bourg
 	await settle()
-	panel = game._info_panel
-	check(panel._work_rows.has(570), "retour depuis le chantier")
-	row = panel._work_rows[570]
-	var previous_text := row.text
+	panel = game._panel
+	check(is_instance_valid(panel) and work_chips(panel).size() == 2, "retour depuis le chantier")
+	var previous_text: String = work_chips(panel)[0].title.text
 	a.advance(1)
 	await settle()
-	check(panel._work_rows.get(570) == row and row.text != previous_text, "décompte actualisé sur la même ligne")
+	check(work_chips(panel)[0].title.text != previous_text, "décompte actualisé, liste ouverte")
 	a.advance(int(jobs[1].left)-1)
 	await settle()
-	check(panel.works.is_empty() and not panel._box.get_child(0).text.contains("En travaux"), "fin du dernier chantier liste ouverte")
-	var normal: Array = panel._groups["Amérique du Sud"].families["Agriculture"]
-	check(normal.filter(func(plot: Dictionary) -> bool: return plot.id == 570).size() == 1, "une seule occurrence dans le groupe d’origine")
+	check(jobs_of(panel, 570).is_empty() and work_chips(panel).is_empty(), "fin du dernier chantier liste ouverte")
+	check(panel._box.find_children("Plot570", "PanelContainer", true, false).size() == 1, "une seule rangée pour la parcelle")
 	print("EW-006 ", root.size, " · ", errors, " échec(s)")
 	quit(0 if errors == 0 else 1)

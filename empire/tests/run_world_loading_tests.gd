@@ -132,7 +132,7 @@ func run() -> void:
 	if DisplayServer.get_name() != "headless":
 		check(world_drawn[0], "premier rendu du globe effectué sous l’écran de chargement")
 		check(AvatarAtlas._image != null, "planche des avatars prête")
-	check(game._hud._nav_textures.size() == game._hud.NAV_ART.size() and UiIcon._icons.size() == UiIcon.ATLAS_ICONS.size(), "illustrations et pictogrammes prêts")
+	check(UiIcon._icons.size() == UiIcon.ATLAS_ICONS.size(), "pictogrammes prêts")
 	check(EmployeePortrait._atlas != null, "planche des portraits prête")
 	check(ParcelArtCatalog._textures.size() == ParcelArtCatalog.entries().size(), "produits et décorations prêts")
 	check(game._map._ink.chunks_to_load() == 0 and game._map._borders.size() == 32, "limites des parcelles prêtes")

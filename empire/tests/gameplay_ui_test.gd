@@ -47,6 +47,22 @@ func press(control: Control) -> void:
 	await settle()
 
 
+## Choisit une entrée d'un menu déroulant par son texte, comme le ferait le joueur.
+func choose(menu: OptionButton, text: String) -> void:
+	for i in menu.item_count:
+		if menu.get_item_text(i) == text:
+			menu.select(i)
+			menu.item_selected.emit(i)
+			await settle()
+			return
+	check(false, "entrée « %s » du menu" % text)
+
+
+## Vrai si un texte visible sous `node` contient `part`.
+func says(node: Node, part: String) -> bool:
+	return node.find_children("*", "Label", true, false).any(func(l: Label) -> bool: return l.is_visible_in_tree() and not l.is_queued_for_deletion() and l.text.contains(part))
+
+
 ## Bouton d'une fiche (carte ou parcelle), retrouvé par son action.
 func sheet_button(sheet: Control, action: String) -> Button:
 	for button: Button in sheet.find_children("*", "Button", true, false):

@@ -16,15 +16,6 @@ func command(kind: String, data: Dictionary) -> void:
 	check(result.accepted, kind + " " + result.reason_code)
 
 
-func portraits(node: Node) -> Dictionary:
-	var found := {}
-	if node is ProductPortrait:
-		found[node.product_id] = node._texture
-	for child in node.get_children():
-		if not child.is_queued_for_deletion():
-			found.merge(portraits(child))
-	return found
-
 
 func market_test() -> void:
 	a.state.listings.clear()
@@ -38,60 +29,67 @@ func market_test() -> void:
 	game._open_market()
 	await settle()
 	var market: MarketPanel = game._market_panel
+	# EW-069 : le portrait du produit est un médaillon ivoire, à gauche de son nom dans chaque ligne.
 	for i in PRODUCTS.size():
-		var row := market._left.get_child(i)
-		var portrait: ProductPortrait = row.find_children("*","ProductPortrait",true,false)[0]
-		var names := portrait.get_parent().find_children("*", "Label", true, false).filter(func(label: Label) -> bool: return label.text == rs.product_name(portrait.product_id))
-		if UiTheme.compact_mode() and game._chat._tab.is_visible_in_tree():
-			check(portrait.get_global_rect().position.x >= game._chat._tab.get_global_rect().end.x, "portrait dégagé de la languette du tchat")
-		check(names.size() == 1, "portrait auprès du nom dans l’offre")
-		check(portrait._texture == ParcelArtCatalog.texture(portrait.product_id), "texture partagée")
-	check(portraits(market._left).has_all(PRODUCTS), "trois offres de référence")
+		var row := market.window.left.find_child("Offer%d" % (8000 + i), true, false) as NightKit.Row
+		var medal := row.find_children("*", "Control", true, false).filter(func(n: Node) -> bool: return n is NightMedallion)[0] as NightMedallion
+		if UiTheme.compact_mode() and game._chat._tab.is_visible_in_tree() and not UiNight.phone():
+			check(medal.get_global_rect().position.x >= game._chat._tab.get_global_rect().end.x, "portrait dégagé de la languette du tchat")
+		check(row.title.text == rs.product_name(PRODUCTS[i]), "portrait auprès du nom dans l’offre")
+		check(pictures(row).has(PRODUCTS[i]), "texture partagée")
+	check(pictures(market.window.left).size() == PRODUCTS.size(), "trois offres de référence")
 	market.set_mode("sell")
-	check(portraits(market._left).has("aluminium"), "portrait dans le stock du vendeur")
+	check(pictures(market.window.left).has("aluminium"), "portrait dans le stock du vendeur")
 	market.set_tab("listings")
-	check(portraits(market._left).has("aluminium"), "portrait dans son annonce")
+	check(pictures(market.window.left).has("aluminium"), "portrait dans son annonce")
 	market.set_mode("buy")
 	await settle()
 	await snap("01-marche")
-	# Faire défiler jusqu’à la dernière offre puis contrôler la position du bouton d’achat.
-	var scroller := market._left.get_parent() as ScrollContainer
-	var last_card := market._left.get_child(2)
-	var last_buy: Button = last_card.find_children("*","Button",true,false)[0]
-	scroller.ensure_control_visible(last_buy)
+	# Faire défiler jusqu’à la dernière offre puis contrôler sa position : l'achat, lui, reste visible à droite.
+	var scroller := market.window._left_scroll
+	var last_row := market.window.left.find_child("Offer8002", true, false) as NightKit.Row
+	scroller.ensure_control_visible(last_row)
 	await settle()
-	check(root.get_visible_rect().grow(1.0).encloses(market._frame.get_global_rect()), "les deux colonnes tiennent dans la fenêtre")
-	check(scroller.get_global_rect().grow(1.0).encloses(last_buy.get_global_rect()), "actions visibles jusqu’à la dernière ligne")
+	check(root.get_visible_rect().grow(1.0).encloses(market.window._panel.get_global_rect()), "les deux colonnes tiennent dans la fenêtre")
+	check(scroller.get_global_rect().grow(1.0).encloses(last_row.get_global_rect()) and market._go.is_visible_in_tree(), "actions visibles jusqu’à la dernière ligne")
 	scroller.scroll_vertical = 0
 	var family := rs.product_family("aluminium", true)
-	for i in market._category.item_count:
-		if market._category.get_item_metadata(i) == family:
-			market._category.select(i)
-			market._category.item_selected.emit(i)
-	check(market.filter == family and portraits(market._left).has("aluminium"), "filtre de famille")
-	for id: String in portraits(market._left):
+	await choose(market.tools.category, rs.family_name(family))
+	check(market.tools.state.category == family and pictures(market.window.left).has("aluminium"), "filtre de famille")
+	for id: String in pictures(market.window.left):
 		check(rs.product_family(id, true) == family, "filtre appliqué à la bonne vignette")
-	market._category.select(0)
-	market._category.item_selected.emit(0)
+	await choose(market.tools.category, "Catégories")
+	await choose(market.tools.order, "Moins cher")
+	var prices := market.shown().map(func(item: Dictionary) -> int: return int(item.price_cents))
+	var sorted := prices.duplicate()
+	sorted.sort()
+	check(prices == sorted and pictures(market.window.left).size() == PRODUCTS.size(), "tri des trois produits")
+	market.tools.search.text = "Aluminium"
+	market.tools.search.text_changed.emit("Aluminium")
 	await settle()
-	await press(market._heads.find_children("*","Button",true,false)[2])
-	check(market.sort_mode == "price_cents" and portraits(market._left).has_all(PRODUCTS), "tri des trois produits")
-	market._search_edit.text = "Aluminium"
-	market._search_edit.text_changed.emit("Aluminium")
-	await settle()
-	check(market._left.get_child_count() == 1 and portraits(market._left).has("aluminium"), "recherche et identité")
+	check(market.shown().size() == 1 and pictures(market.window.left).has("aluminium"), "recherche et identité")
 	var stock_before := a.state.stock("aluminium")
 	var cash_before := a.state.cash()
 	var charge := TradeRules.settlement(rs, int(a.state.listing(8000).unit_cents) * 10)
-	var buy: Button = market._left.get_child(0).find_children("*","Button",true,false)[0]
-	await press(buy)
-	await press(market._dialog._go)
+	market._set_qty("10")
+	await press(market._go)
 	check(a.state.stock("aluminium") == stock_before + 10 and a.state.cash() == cash_before - charge.debit, "bouton d’achat, stock et débit")
 	game._close_market()
 	game._on_search_go("stock", {"enterprise_id":a.state.enterprises[0].id,"product_id":"aluminium"})
 	await settle()
-	check(portraits(game._stocks).get("aluminium") == ParcelArtCatalog.texture("aluminium"), "même portrait dans Stocks")
+	check(pictures(game._stocks).has("aluminium"), "même portrait dans Stocks")
 	game._close_all_screens()
+
+
+## Produits de référence dont le médaillon est affiché sous `node`.
+func pictures(node: Node) -> Array:
+	var found := []
+	for medal: Node in node.find_children("*", "Control", true, false):
+		if medal is NightMedallion and not medal.is_queued_for_deletion():
+			for id: String in PRODUCTS:
+				if medal.picture == ParcelArtCatalog.texture(id) and not found.has(id):
+					found.append(id)
+	return found
 
 
 func visual_decor(scene: ParcelScene) -> Dictionary:
@@ -185,19 +183,20 @@ func terrain_test() -> void:
 	command("AssignEmployee", {"employee_id":LocalAuthority.STARTER_ID,"building_id":a.state.building_on(pid,1).id})
 	game._open_parcel_view(pid,1)
 	await settle()
-	var info: Dictionary = game._parcel_view._info.building
-	game._parcel_view._open_production_dialog(info, info.lines[0])
+	game._parcel_view.focus_line(0)
 	await settle()
-	var dialog := root.get_node_or_null("OrderLayer/OrderDialog") as OrderDialog
+	# EW-069 : le formulaire est dans la fenêtre du bâtiment ; matières et produit y sont des médaillons.
+	var dialog: OrderDialog = game._parcel_view._desk.form
 	check(dialog != null, "modale de recette")
 	if dialog != null:
-		var recipe_icons := portraits(dialog)
-		var result_art := dialog.find_child("RecipePortrait", true, false) as TextureRect
-		if result_art != null:
-			recipe_icons["components"] = result_art.texture
+		var recipe_icons := {}
+		for medal: NightMedallion in dialog.find_children("*", "", true, false).filter(func(n: Node) -> bool: return n is NightMedallion):
+			if medal.has_meta("product"):
+				recipe_icons[medal.get_meta("product")] = medal.picture
+		var choice: Button = dialog._choices.find_children("*", "Button", true, false)[0]
+		recipe_icons["components"] = choice.find_children("*", "", true, false).filter(func(n: Node) -> bool: return n is NightMedallion)[0].picture
 		for id in ["aluminium","copper","plastic","components"]:
 			check(recipe_icons.get(id) == ParcelArtCatalog.texture(id), "portrait de recette " + id)
-		dialog.close_dialog()
 	print("Taïga D n° ", ids.D, " · taïga C n° ", pid, " · 0 à 3 bâtiments")
 
 

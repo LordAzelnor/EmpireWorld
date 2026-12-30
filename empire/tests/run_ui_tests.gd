@@ -86,8 +86,10 @@ func _texts(n: Node) -> PackedStringArray:
 	return out
 
 
+## Bouton utilisable, par son texte ou, s'il n'en a pas (ligne de liste, étape d'un flux), par son nom parlé.
 func _btn(n: Node, prefix: String) -> Button:
-	if n is Button and (n as Button).is_visible_in_tree() and not (n as Button).disabled and (n as Button).text.begins_with(prefix) and not n.is_queued_for_deletion():
+	if n is Button and (n as Button).is_visible_in_tree() and not (n as Button).disabled and not n.is_queued_for_deletion() \
+			and ((n as Button).text.begins_with(prefix) or (n as Button).text == "" and (n as Button).accessibility_name.begins_with(prefix)):
 		return n as Button
 	for c in n.get_children():
 		var r: Button = _btn(c, prefix)
@@ -190,7 +192,7 @@ func _avatar_picker() -> void:
 	var buttons := []
 	_avatar_buttons(picker, buttons)
 	check(buttons.size() == 100, "la grille propose les 100 avatars")
-	check((buttons[0] as Button).icon != null and (buttons[99] as Button).icon != null, "chaque avatar a son image")
+	check(buttons[0].seal._image != null and buttons[99].seal._image != null, "chaque avatar a son image")
 	check(AvatarAtlas.texture(0) == null and AvatarAtlas.texture(101) == null, "hors plage : pas d'image (initiale)")
 	(buttons[41] as Button).pressed.emit()
 	await process_frame
@@ -215,11 +217,11 @@ func _ranking_banners() -> void:
 	for place in [1, 2, 3, 4, 9, 10, 20]:
 		var banner: Button = panel.ranking.players[100 - place]
 		var tier: String = {1:"TITAN", 2:"ÉMERAUDE", 3:"DIAMANT", 4:"ARGENT", 9:"ARGENT", 10:"BRONZE", 20:"BRONZE"}[place]
-		var labels := _texts(banner)
-		check(banner.tooltip_text.contains(tier.capitalize()) and labels.has(str(place)), "rang visible et titre accessible %d" % place)
-		var photos := banner.find_children("*", "TextureRect", true, false)
-		check(photos.any(func(p): return p.texture == rows[9]["avatar_texture"]) == (place == 10), "portrait ou initiales au rang %d" % place)
-		check(banner.accessibility_description.contains("Fortune · 440 $"), "critère de tri accessible")
+		# EW-069 : le rang et le portrait sont deux médaillons dessinés sur la ligne.
+		var seals := banner.get_parent().find_children("*", "Control", true, false).filter(func(c): return c is NightKit.Seal)
+		check(banner.tooltip_text.contains(tier.capitalize()) and seals.any(func(s): return s._rank == place and s._text == str(place)), "rang visible et titre accessible %d" % place)
+		check(seals.any(func(s): return s._image == rows[9]["avatar_texture"]) == (place == 10), "portrait ou initiales au rang %d" % place)
+		check(banner.accessibility_name.contains("Fortune : 440 $"), "critère de tri accessible")
 		await _press(banner)
 		check(opened.pop_back() == "player:%d" % (100 - place), "fiche du joueur au rang %d" % place)
 	var next: Button = panel.ranking.players[79]
@@ -237,7 +239,7 @@ func _notifications(scene: Node, hud: Control, bell: Button, tag: String) -> voi
 	check(center != null and not badge.visible, tag + "notifications : aucune pastille au départ")
 	bell.pressed.emit()
 	await process_frame
-	var panel: NotificationsPanel = scene.get("_notif_panel")
+	var panel: Node = scene.get("_notif_panel")
 	check(panel != null and is_instance_valid(panel) and " ".join(_texts(panel)).contains("Aucune notification"), tag + "cloche : le panneau s'ouvre (vide)")
 	center.push("production", "Production terminée", "Ferme · 3 × Blé", {})
 	center.push("sale", "Vente terminée", "12 encaissés", {"type": "menu", "id": "market"})
@@ -250,7 +252,7 @@ func _notifications(scene: Node, hud: Control, bell: Button, tag: String) -> voi
 	var cbadge: Label = companies.get_node_or_null("NavBadge")
 	check(cbadge != null and cbadge.visible and cbadge.text == "1" and (nav["market"] as Button).get_node("NavBadge").visible, tag + "pastilles sur les menus Entreprises et Marché")
 	var before: int = center.unread_total()
-	panel.close_dialog()
+	panel.close()
 	await process_frame
 	check(center.unread_total() == before, tag + "fermer le panneau ne marque rien comme lu")
 	scene.call("_on_nav_pressed", "companies")
@@ -273,20 +275,24 @@ func _mobile_panels(tag: String) -> void:
 	check(UiTheme.pixel_ratio() == 1.0 and UiTheme.window_size() == UiTheme.physical_window_size(), tag + "hors navigateur : ratio de pixels 1, fenêtre = pixels physiques")
 	var companies := CompaniesPanel.new()
 	root.add_child(companies)
-	companies.refresh({"cash_text": "1 $", "enterprises": [], "stock": [{"id": "wheat", "name": "Blé", "qty": 3, "price_text": "1 $", "value_text": "3 $"}]})
+	companies.refresh({"company": "Essai", "plots": [], "pending": {}})   # EW-069 : le stock a sa propre fenêtre
 	var info := InfoPanel.new("Essai")
 	root.add_child(info)
-	info.show_sections([{"title": "A", "rows": [["a", "b"]], "buttons": [["x", "Bouton", UiTheme.GREEN]]}])
-	await process_frame
-	await process_frame
+	info.dialog.fill = func(view: NightDialog) -> void:   # EW-069 : un devis se compose de faits et d'une action
+		var facts := NightKit.Facts.new(view.k)
+		facts.add("a", "b")
+		view.body.add_child(facts)
+		view.add_action("Bouton", "gold", info.closed.emit)
+	info.dialog.rebuild()
+	await create_timer(0.3).timeout   # la fenêtre a fini de glisser
 	for panel: Control in [companies, info]:
 		var small: Array = []
 		_mobile_scan(panel, small)
 		check(small.is_empty(), tag + "mobile : texte lisible et boutons au format du doigt " + str(small))
-		var card: Control = _modal_card(panel)
-		if panel == companies:
+		var card: Control = companies.window._panel if panel == companies else _modal_card(panel)
+		if panel == companies:   # EW-069 : plein écran avec sa marge sur téléphone, entre les deux barres sur PC
 			var start := (root.get_final_transform() * card.get_global_rect().position)
-			check(start.distance_to(Vector2(8, 8)) <= 2 and root.get_visible_rect().grow(1).encloses(card.get_global_rect()), tag + "cadre Entreprises dans la zone sûre avec sa marge")
+			check((not UiNight.phone() or start.x <= 10 and start.y <= 10) and root.get_visible_rect().grow(1).encloses(card.get_global_rect()), tag + "cadre Entreprises dans la zone sûre avec sa marge")
 		else:
 			check(card != null and card.get_global_rect().position.y >= UiTheme.modal_top() - 1 and card.get_global_rect().end.y <= UiTheme.view_size().y + 1.0, tag + "mobile : fenêtre sous la barre du haut et dans l'écran")
 		panel.queue_free()
@@ -368,17 +374,18 @@ func _mention_completion(scene: Node, tag: String) -> void:
 func _outside_modal(scene: Node, chat: ChatDock, tag: String) -> void:
 	scene._open_employees()
 	var employees: EmployeesPanel = scene._emp_panel
-	employees.show_picker("Affecter un employé", [])
+	employees.show_picker([])
 	await process_frame
 	await process_frame
 	await create_timer(0.22).timeout  # La languette est de retour au bord après fermeture du tiroir.
 	var chat_point := chat._tab.get_global_rect().get_center()
-	chat_point.x = minf(chat_point.x, _modal_card(scene._panel).get_global_rect().position.x * 0.5)
+	chat_point.x = minf(chat_point.x, scene._panel.window._panel.get_global_rect().position.x * 0.5)
 	var outside := root.get_final_transform() * chat_point
 	_click(outside, MOUSE_BUTTON_WHEEL_DOWN)
-	check(is_instance_valid(employees._picker), tag + "la molette ne ferme pas le sélecteur")
-	_click(outside)
-	check(employees._picker == null and scene._emp_panel == employees, tag + "seule la fenêtre supérieure se ferme")
+	check(employees.is_picking() and scene._emp_panel == employees, tag + "la molette ne ferme pas le choix du poste")
+	# EW-069 : le choix du poste est dans la fenêtre ; Retour le ferme avant elle, un appui à côté ferme la fenêtre.
+	scene._go_back()
+	check(not employees.is_picking() and scene._emp_panel == employees, tag + "seul le choix en cours se ferme")
 	await process_frame
 	_click(outside)
 	check(scene._emp_panel == null and not chat._open, tag + "le clic extérieur ne traverse pas vers le tchat")
@@ -409,8 +416,8 @@ func _run(size: Vector2i) -> void:
 	var shortcuts: Dictionary = hud.get("_nav_buttons")
 	check(shortcuts.keys() == ["map","companies","stocks","market","finance","ranking"], tag+"les six commandes principales")
 	await _press(hud.find_child("ParcelPill",true,false))
-	var empty_list: PropertyPanel = scene._info_panel
-	check(empty_list != null and "Tu ne possèdes pas encore de parcelle" in _texts(empty_list), tag+"message sans titre de propriété")
+	var empty_list: CompaniesPanel = scene._panel   # EW-069 : « Mes parcelles » est l'onglet Parcelles de la grande fenêtre
+	check(empty_list != null and " ".join(_texts(empty_list)).contains("Tu ne possèdes pas encore de parcelle"), tag+"message sans titre de propriété")
 	await _press(_btn(empty_list, "Trouver ma première parcelle"))
 	var filter: ParcelFilter = hud.call("parcel_filter")
 	check(filter.hidden().state.has("auction") and not filter.hidden().state.has("buyable"), tag+"filtre Achetables")
@@ -429,7 +436,7 @@ func _run(size: Vector2i) -> void:
 	filter.show_all()
 	await _press(shortcuts.finance)
 	check(scene._panel.tab == "evolution", tag+"finance ouvre Évolution")
-	check(not scene._panel._tabs.has("stocks") and scene._panel._tabs.has("transactions"), tag+"destinations Finance")
+	check(scene._panel.window.tab_button("stocks") == null and scene._panel.window.tab_button("transactions") != null, tag+"destinations Finance")
 	scene.call("_close_panel")
 	await _frames(3)
 	await _press(shortcuts.stocks)
@@ -557,18 +564,13 @@ func _run(size: Vector2i) -> void:
 	scene.call("_close_parcel_view")
 	await process_frame
 	await _press(hud.find_child("ParcelPill",true,false))
-	var properties: PropertyPanel = scene._info_panel
-	check(properties != null,tag+"Mes parcelles en un geste")
-	for group_key: String in [str(parcels[pid].continent), str(parcels[pid].continent) + "/" + rs.family_name(parcels[pid].family)]:
-		for b: Node in properties._box.get_children():
-			if b.get_meta("group", "") == group_key:
-				await _press(b)
-				break
-	for b: Node in properties._box.get_children():
-		if b.get_meta("parcel_id", -1) == pid:
-			properties._scroll.ensure_control_visible(b)
-			await _press(b)
-			break
+	var properties: CompaniesPanel = scene._panel
+	check(properties != null and properties.tab == "companies",tag+"Mes parcelles en un geste")
+	var own_row := properties.find_child("Plot%d" % pid, true, false)
+	check(own_row != null, tag+"parcelle dans la liste")
+	if own_row != null:
+		properties._scroll.ensure_control_visible(own_row)
+		await _press(own_row.find_child("Terrain", true, false))
 	scene.call("_on_nav_pressed","p:parcels")
 	await process_frame
 	await process_frame
@@ -583,27 +585,25 @@ func _run(size: Vector2i) -> void:
 		scene.call("_open_land_project", pid, "orchard")
 		var details: InfoPanel = scene.get("_info_panel")
 		var selector := details.find_child("ProjectBuilding", true, false) as OptionButton
-		var target := details.find_children("*","SpinBox",true,false)[0] as SpinBox
-		target.value = 10
+		var target := details.find_child("ProjectLevel", true, false) as NightKit.Stepper   # EW-069 : la saisie commune remplace la SpinBox
+		target.edited.emit("10")
+		await process_frame
 		var summary := " ".join(_texts(details))
-		check(selector.get_item_metadata(selector.selected) == "orchard" and summary.contains(Money.format(11638000)),tag+"devis du verger du niveau 1 à 10")
-		check(summary.contains("Foncier · " + Money.format_short(0)),tag+"devis sans refacturation du terrain")
+		check(selector.get_item_metadata(selector.selected) == "orchard" and summary.contains(Money.amount(11638000, true)),tag+"devis du verger du niveau 1 à 10")
+		check(summary.contains("Terrain 0 "),tag+"devis sans refacturation du terrain")
 		scene.call("_close_info")
 		await process_frame
 		await _press(hud._nav_buttons["p:production"])
 		var tx: String = " ".join(_texts(pv))
-		var stock_tab := "Stock et vente" if UiTheme.compact_mode() else "Stock et ventes"
-		var phone_sheet: bool = bool(pv.call("_use_screen"))   # téléphone en paysage : fenêtre de production, « Ligne 1 » et l'état « Libre » sont deux éléments
-		var wants: Array = ["Production", stock_tab, "Vue des flux", "Lancer la production"]
-		wants.append_array(["Ligne 1", "Libre"] if phone_sheet else ["Ligne 1 · Libre"])
-		for want: String in wants:
+		# EW-069 : même fenêtre partout ; la ligne libre porte déjà son formulaire à droite, sans seconde fenêtre.
+		var stock_tab := "Stock et ventes"
+		for want: String in ["Production", stock_tab, "Vue des flux", "Ligne 1", "Libre", "Quantité", "Équipe", "Prêt à", "Énergie", "Valeur"]:
 			check(tx.contains(want), tag + "production : « %s » affiché" % want)
 		check(not tx.contains("En production"), tag + "l'affectation d'un employé ne démarre aucune production")
 		check((((scene.call("_state").building_on(pid)["lines"] as Array)[0] as Dictionary)["queue"] as Array).is_empty(), tag + "file vide après l'affectation")
-		# démarrer une production : modale (produit, quantité, durée en direct), clics réels
-		await _press(_btn(pv, "Lancer la production"))
+		# démarrer une production : formulaire (produit, quantité, durée en direct), clics réels
 		var dlg: Node = _find_dialog(root)
-		check(dlg != null, tag + "la modale de production s'ouvre")
+		check(dlg != null, tag + "le formulaire de production est ouvert")
 		if dlg != null:
 			await _press(_btn(dlg, "Légumes"))
 			var oq: LineEdit = _line_edit(dlg, 0)
@@ -611,39 +611,39 @@ func _run(size: Vector2i) -> void:
 			if oq != null:
 				oq.text = "40"
 				oq.text_changed.emit("40")
-				tx = " ".join(_texts(dlg))
-				var live: bool = tx.contains("Durée") and tx.contains("Légumes") if bool(dlg.get("_cfg_screen")) else tx.contains("Durée :") and tx.contains("+ 40 Légumes")
-				check(live, tag + "durée et produit affichés en direct")
+				tx = " ".join(_texts(dlg.get("foot")))
+				check(tx.contains("Lancer 40 de légumes") or tx.contains("Lancer 40 légumes"), tag + "quantité et produit sur le bouton")
+				check((dlg.get("_totals") as NightKit.Totals).text(0) == ActivityFeed.clock(ProductionRules.real_seconds(int(dlg.call("validate").mh), float((dlg.get("_ctx") as Dictionary).tick_s))), tag + "heure de fin affichée en direct")
 				oq.text = "abc"
 				oq.text_changed.emit("abc")
-				check(_btn(dlg, "Lancer la production") == null, tag + "quantité invalide : lancement bloqué")
+				check(_btn(dlg.get("foot"), "Lancer") == null, tag + "quantité invalide : lancement bloqué")
 				oq = _line_edit(dlg, 0)
 				var over: String = str(int(dlg.call("_cap_time")) + 1)
 				oq.text = over
 				oq.text_changed.emit(over)
-				check(_btn(dlg, "Lancer la production") == null, tag + "plus de 24 h : lancement bloqué")
-				check(" ".join(_texts(dlg)).contains("Trop long"), tag + "plus de 24 h : explication")
+				check(_btn(dlg.get("foot"), "Lancer") == null, tag + "plus de 24 h : lancement bloqué")
+				check(" ".join(_texts(dlg.get("foot"))).contains("Trop long"), tag + "plus de 24 h : explication")
 				await _press(_btn(dlg, "Blé"))
 				oq = _line_edit(dlg, 0)
 				var e_over: String = str(int(dlg.call("_cap")) + 1)   # une unité de plus que l'énergie disponible ne le permet
 				oq.text = e_over
 				oq.text_changed.emit(e_over)
-				check(_btn(dlg, "Lancer la production") == null, tag + "énergie insuffisante : lancement bloqué")
-				check(" ".join(_texts(dlg)).contains("Énergie insuffisante"), tag + "énergie insuffisante : explication")
+				check(_btn(dlg.get("foot"), "Lancer") == null, tag + "énergie insuffisante : lancement bloqué")
+				check(" ".join(_texts(dlg.get("foot"))).contains("Énergie insuffisante"), tag + "énergie insuffisante : explication")
 				oq.text = "40"
 				oq.text_changed.emit("40")
 			var cash_q: int = int(scene.call("_state").cash())
-			await _press(_btn(dlg, "Lancer la production"))
+			await _press(_btn(dlg.get("foot"), "Lancer 40 de blé"))
 			var q: Array = ((scene.call("_state").building_on(pid)["lines"] as Array)[0] as Dictionary)["queue"]
 			check(q.size() == 1, tag + "un seul ordre lancé (%d)" % q.size())
 			check(q.size() == 1 and int((q[0] as Dictionary)["left"]) <= 40 and int((q[0] as Dictionary)["recipe"]) == 0, tag + "40 blés en production")
 			check(int(scene.call("_state").cash()) == cash_q, tag + "lancer une production ne coûte rien")
 			await process_frame
 			await process_frame
-			check(_find_dialog(root) == null, tag + "la modale se ferme au lancement")
+			check(_find_dialog(root) == null, tag + "le formulaire laisse la place à la ligne lancée")
 		tx = " ".join(_texts(pv))
-		check(tx.contains("En production") and tx.contains("Arrêter") and tx.contains("Ligne 1" if phone_sheet else "Ligne 1 · En production"), tag + "ligne en production avec « Arrêter »")
-		check(_btn(pv, "Lancer la production") == null, tag + "ligne occupée : pas de second démarrage")
+		check(tx.contains("En production") and tx.contains("Arrêter") and tx.contains("sur 40"), tag + "ligne en production avec « Arrêter »")
+		check(_btn(pv, "Lancer") == null, tag + "ligne occupée : pas de second démarrage")
 		var employee_result: CommandResult = auth.submit(GameCommand.make("AssignEmployee", {"employee_id":1000000,"building_id":0}))
 		check(employee_result.reason_code == "employee_producing" and not employee_result.detail.is_empty(),tag + "ordre en cours protégé")
 		check(" ".join(_texts(pv)).contains("En production"),tag + "production intacte après refus")
@@ -660,11 +660,11 @@ func _run(size: Vector2i) -> void:
 		await process_frame
 		await process_frame
 		tx = " ".join(_texts(pv))
-		check(tx.contains("En pause · Blé manquant") and tx.contains("Ligne 1" if phone_sheet else "Ligne 1 · En pause · Blé manquant"), tag + "intrant manquant : état")
-		check(tx.contains("Blé manquant : 12"), tag + "intrant manquant : quantité")
+		check(tx.contains("En pause"), tag + "intrant manquant : état")
+		check(tx.contains("Manque 12 de blé"), tag + "intrant manquant : quantité")
 		await _press(_btn(pv, "Voir le stock"))
 		check(str(pv.get("_view")) == "sale" and str(pv.get("_prod")) == "wheat", tag + "« Voir le stock » ouvre le produit manquant")
-		await _press(_btn(pv, "← Retour"))
+		await _press(_btn(pv, "Retour"))
 		check(str(pv.get("_view")) == "prod", tag + "le retour retrouve la ligne")
 		# --- Stock et ventes : fiche du blé
 		StockRules.give(rs, auth.current.state, "wheat", 200)
@@ -673,19 +673,20 @@ func _run(size: Vector2i) -> void:
 		await _press(_btn(pv, stock_tab))
 		await _press(_btn(pv, "Blé"))
 		tx = " ".join(_texts(pv))
-		check(tx.contains("Marché") and tx.contains("Commerce · indisponible"), tag + "canaux : Marché autorisé, Commerce indisponible pour le blé")
-		await _press(_btn(pv, "Commerce"))
-		check(" ".join(_texts(pv)).contains("seul le Marché l'accepte"), tag + "raison de l'indisponibilité")
-		await _press(_btn(pv, "Marché"))
+		check(tx.contains("Au marché") and tx.contains("En rayon"), tag + "canaux : marché et rayon proposés")
+		await _press(_btn(pv, "En rayon"))
 		tx = " ".join(_texts(pv))
-		check(tx.contains("Net estimé"), tag + "total encaissé affiché")
+		check(tx.contains("seul le marché l’accepte") and tx.contains("Ne se vend pas en rayon") and _btn(pv, "Ne se vend") == null, tag + "raison de l'indisponibilité, vente en rayon bloquée")
+		await _press(_btn(pv, "Au marché"))
+		tx = " ".join(_texts(pv))
+		check(tx.contains("Tu reçois"), tag + "total encaissé affiché")
 		var qty_edit: LineEdit = _line_edit(pv, 0)
 		var unit_edit: LineEdit = _line_edit(pv, 1)
 		check(qty_edit != null and unit_edit != null, tag + "champs quantité et prix")
 		if qty_edit != null and unit_edit != null:
 			qty_edit.text = "99999"
 			qty_edit.text_changed.emit("99999")
-			check(" ".join(_texts(pv)).contains("Quantité maximale"), tag + "quantité au-delà du stock refusée avec explication")
+			check(" ".join(_texts(pv)).contains("%s au maximum" % Money.grouped(int(scene.call("_state").stock("wheat")))), tag + "quantité au-delà du stock refusée avec explication")
 			qty_edit.text = "50"
 			qty_edit.text_changed.emit("50")
 			unit_edit.text = "0,655"
@@ -693,7 +694,7 @@ func _run(size: Vector2i) -> void:
 			check(" ".join(_texts(pv)).contains("2 décimales"), tag + "prix à 3 décimales refusé avec explication")
 			unit_edit.text = "0,65"
 			unit_edit.text_changed.emit("0,65")
-			check(" ".join(_texts(pv)).contains("32,50" + Money.NBSP + "ducats"), tag + "50 blés à 0,65 ducat : total potentiel 32,50 ducats")
+			check(" ".join(_texts(pv)).contains("32,50"), tag + "50 blés à 0,65 ducat : total potentiel 32,50 ducats")
 			# stabilité de la saisie pendant un tick
 			qty_edit.grab_focus()
 			qty_edit.caret_column = 1
@@ -704,27 +705,28 @@ func _run(size: Vector2i) -> void:
 			check(fo is LineEdit and (fo as LineEdit).text == "50", tag + "le champ en cours de saisie garde focus et texte après un tick")
 			var stock_w: int = int(scene.call("_state").stock("wheat"))
 			var cash_w: int = int(scene.call("_state").cash())
-			await _press(_btn(pv, "Publier l'annonce"))
+			await _press(_btn(pv, "Mettre 50 de blé au marché"))
 			var st2: GameState = scene.call("_state")
 			check(int(st2.stock("wheat")) == stock_w - 50, tag + "le stock disponible baisse de 50")
 			check(int(st2.cash()) == cash_w, tag + "la publication seule rapporte 0 $")
 			check(st2.player_listing_count() == 1, tag + "une seule annonce publiée")
 			tx = " ".join(_texts(pv))
-			check(tx.contains("Suivi des ventes · 1 en cours") and tx.contains("Retirer l'annonce"), tag + "annonce active visible avec son action")
-			check(tx.contains("Vendu 0 sur 50"), tag + "suivi : vendu / publié")
-			await _press(_btn(pv, "Retirer l'annonce"))
+			check(tx.contains("En vente") and tx.contains("1 vente en cours"), tag + "annonce active visible")
+			check(tx.contains("0 sur 50 vendus"), tag + "suivi : vendu / publié")
+			await _press(pv.find_child("Item_l_*", true, false).button)
+			await _press(_btn(pv, "Retirer l’annonce"))
 			check(int(scene.call("_state").stock("wheat")) == stock_w, tag + "retrait : le stock est rendu")
 		# --- Vue des flux : parcours et retour
 		await _press(_btn(pv, "Vue des flux"))
 		tx = " ".join(_texts(pv))
-		check(tx.contains("Ligne de production") and tx.contains("Stock de la société") and tx.contains("Marché") and tx.contains("Commerce"), tag + "flux : les quatre étapes")
-		check(tx.contains("non accepté en commerce"), tag + "flux : canal incompatible nommé par un texte")
+		check(tx.contains("Champ") and tx.contains("Stock commun") and tx.contains("Marché") and tx.contains("Rayons"), tag + "flux : les quatre étapes")
+		check(tx.contains("ne se vend pas en rayon"), tag + "flux : canal incompatible nommé par un texte")
 		await _press(_btn(pv, "Légumes"))
-		await _press(_btn(pv, "Stock de la société"))
+		await _press(_btn(pv.get("_screen"), "Stock commun"))
 		check(str(pv.get("_view")) == "sale" and str(pv.get("_prod")) == "vegetables", tag + "l'étape ouvre le stock du produit présélectionné")
-		await _press(_btn(pv, "← Retour"))
+		await _press(_btn(pv, "Retour"))
 		check(str(pv.get("_view")) == "flow" and str((pv.get("_flow_sel") as Dictionary)["prod"]) == "vegetables", tag + "le retour retrouve le flux et le produit")
-		await _press(_btn(pv, "Ligne de production"))
+		await _press(_btn(pv.get("_screen"), "Champ"))
 		check(str(pv.get("_view")) == "prod", tag + "l'étape Ligne ouvre la production")
 		scene.call("_go_back")
 		await process_frame
@@ -760,21 +762,23 @@ func _run_training_and_search(scene: Node, tag: String, auth: Node) -> void:
 	scene.call("_open_employees")
 	await process_frame
 	await process_frame
-	var ep: Control = scene.get("_emp_panel")
+	var ep: Node = scene.get("_emp_panel")
 	check(ep != null, tag + "panneau employés ouvert")
 	if ep != null:
 		var st: GameState = scene.call("_state")
 		var e: Dictionary = st.employee(1000000)
 		var skill_before: Dictionary = (e["skills"] as Dictionary).duplicate()
-		var bt: Button = _btn(ep, "Former")
+		var win: NightWindow = scene._panel.window
+		await _press((win.left.find_child("Employee1000000", true, false) as NightKit.Row).button)
+		var bt: Button = _btn(win, "Former")
 		check(bt != null, tag + "bouton « Former » sur la fiche de l'employé")
 		if bt != null:
 			await _press(bt)
-			var ts: Node = scene._panel.find_child("TrainingSheet", true, false)
-			check(ts != null, tag + "la fiche de formation s'ouvre")
-			if ts != null:
+			var ts: Node = win
+			check(ep.is_training_open(), tag + "la fiche de formation s'ouvre")
+			if ep.is_training_open():
 				var tx: String = " ".join(_texts(ts))
-				check(tx.contains("→") and tx.contains("Coût") and tx.contains("Durée") and tx.contains("fin prévue"), tag + "progression, coût, durée et fin prévue annoncés avant validation")
+				check(tx.contains("→") and tx.contains("Coût") and tx.contains("Durée") and tx.contains("Fin prévue"), tag + "progression, coût, durée et fin prévue annoncés avant validation")
 				var cash0: int = int(st.cash())
 				var cost: int = EmployeeRules.training_cost_cents(rs, e)
 				await _press(_btn(ts, "Lancer la formation"))
@@ -790,9 +794,9 @@ func _run_training_and_search(scene: Node, tag: String, auth: Node) -> void:
 					if int((e2["skills"] as Dictionary)[f]) != int(skill_before[f]):
 						changed += 1
 				check(changed == 0, tag + "aucune compétence ne bouge avant la fin")
-				tx = " ".join(_texts(ep))
+				tx = " ".join(_texts(win))
 				check(tx.contains("En formation"), tag + "la carte affiche « En formation · fin prévue »")
-				var vend: Button = ep.find_child("Train_1000000", true, false) as Button
+				var vend: Button = win.find_child("Train_1000000", true, false) as Button
 				check(vend != null and vend.disabled, tag + "« Former » désactivé pendant la formation")
 	# --- recherche
 	var sb: Node = scene.get("_search")
@@ -850,10 +854,11 @@ func _boot(size: Vector2i) -> Node:
 
 
 func _select_market_category(panel: MarketPanel, category: String) -> void:
-	for i in panel._category.item_count:
-		if panel._category.get_item_metadata(i) == category:
-			panel._category.select(i)
-			panel._category.item_selected.emit(i)
+	var menu := panel.tools.category
+	for i in menu.item_count:
+		if menu.get_item_text(i) == category:
+			menu.select(i)
+			menu.item_selected.emit(i)
 			await _frames(2)
 			return
 	check(false,"Catégorie introuvable · " + category)
@@ -870,39 +875,32 @@ func _run_recruitment(size: Vector2i) -> void:
 	var panel: MarketPanel = scene._market_panel
 	check(is_instance_valid(panel), tag + "ouverture du marché")
 	if is_instance_valid(panel):
-		await _press(panel._tab_employees)
-		await _select_market_category(panel,"manager")
-		check(panel.filter == "manager", tag + "filtre Managers")
+		await _press(panel.window.left.find_child("Tabs", true, false).get_node("employees"))
+		await _select_market_category(panel,"Managers")
+		check(panel.tools.state.category == "manager", tag + "filtre Managers")
 		var managers := 0
-		for item: Dictionary in panel._sorted(panel._source()):
+		for item: Dictionary in panel.shown():
 			if item.seller == "Bureau de recrutement":
 				check(int(item.manager_level) > 0 and item.train_level == 1, tag + "manager identifié et débutant")
 				managers += 1
 		check(managers == 2, tag + "deux managers du Bureau")
-		await _press(_btn(panel._left,"Détails ›"))
-		check(is_instance_valid(panel._dialog) and panel._dialog._go.disabled and panel._dialog._go.text.contains("niv. %d" % root.get_node("DataRegistry").ruleset.manager_min_level()), tag + "niveau de société requis sur la fiche")
-		scene._go_back()
-		await _frames(2)
-		await _select_market_category(panel,"extraction")
-		check(panel.filter == "extraction", tag + "filtre par métier")
+		# EW-069 : la fiche de la personne choisie est à droite de la liste, sans seconde fenêtre.
+		check(panel._go.disabled and panel._go.text.contains("niv. %d" % root.get_node("DataRegistry").ruleset.manager_min_level()), tag + "niveau de société requis sur la fiche")
+		await _select_market_category(panel,"Extraction")
+		check(panel.tools.state.category == "extraction", tag + "filtre par métier")
 		var st: GameState = scene._state()
 		var worker: Dictionary = {}
 		for offer: Dictionary in st.listings:
 			if offer.id <= -2 and offer.employee.role == "worker" and offer.employee.spec == "extraction":
 				worker = offer
 				break
-		var buy: Button
-		for card in panel._left.get_children():
-			var content := _texts(card)
-			if not worker.is_empty() and worker.employee.name in content:
-				check("Extraction" in content and ("Rang %s · Niv. 1" % worker.employee.rarity) in content, tag + "métier, rang et formation de la recrue")
-				buy = _btn(card, "Recruter")
-				break
+		if not worker.is_empty():
+			var card := panel.window.left.find_child("Employee%d" % int(worker.id), true, false) as NightKit.Row
+			check(card.title.text == worker.employee.name and card.sub.text == "Extraction, rang %s, niv. 1" % worker.employee.rarity, tag + "métier, rang et formation de la recrue")
+			await _press(card.button)
 		var balance := st.cash()
 		var count := st.employees.size()
-		await _press(buy)
-		if is_instance_valid(panel._dialog):
-			await _press(panel._dialog._go)
+		await _press(panel._go)
 		st = scene._state()
 		check(not worker.is_empty() and st.listing(worker.id).is_empty() and st.employees.size() == count + 1 and st.cash() == balance - int(worker.unit_cents), tag + "embauche depuis la fiche")
 	scene.queue_free()
@@ -946,7 +944,7 @@ func _run_tutorial(size: Vector2i) -> void:
 	await _frames(4)
 	check(not guide.is_welcome_open() and guide.card() != null, tag + "la carte d'étape remplace la bienvenue")
 	var tx: String = " ".join(_texts(guide.card()))
-	check(tx.contains("étape 1 / 15") and tx.contains("Découvre la carte"), tag + "étape 1 / 15 affichée : " + tx.left(60))
+	check(tx.contains("étape 1 sur 15") and tx.contains("Découvre la carte"), tag + "étape 1 / 15 affichée : " + tx.left(60))
 	check(not guide.is_locked_now(), tag + "étape manuelle : rien n'est verrouillé")
 	await _press(_btn(guide, "OK"))
 	await _frames(12)
@@ -996,7 +994,7 @@ func _run_tutorial(size: Vector2i) -> void:
 	await _frames(16)
 	await _tutorial_target(guide,"nav_market",tag)
 	check(is_instance_valid(scene._market_panel) and scene._market_panel.mode == "buy" and int(_gs().get_value("tutorial_step")) == 6,tag+"le Marché ouvre l’étape de l’employé offert")
-	await _tutorial_target(guide,"panel_close",tag)
+	await _tutorial_target(guide,"modal_close",tag)   # EW-069 : croix des nouvelles fenêtres
 	for fallback: String in ["parcel_preview_close","nav_map"]:
 		# En mode headless, 15 images peuvent précéder le prochain calcul de la cible.
 		await create_timer(TutorialGuide.RESOLVE_EVERY).timeout
@@ -1018,8 +1016,7 @@ func _run_tutorial(size: Vector2i) -> void:
 	await _frames(16)
 	await _tutorial_target(guide,"nav_market",tag)
 	await _tutorial_target(guide,"market_sell",tag)
-	await _tutorial_target(guide,"sell_product",tag)
-	await _tutorial_target(guide,"price_ok",tag)
+	await _tutorial_target(guide,"publish",tag)   # EW-069 : la fiche du premier produit est déjà ouverte à droite
 	check(st.player_listing_count() == 1 and int(_gs().get_value("tutorial_step")) >= 12,tag+"annonce publiée à travers les cibles guidées")
 	scene._close_all_screens()
 	await _frames(4)

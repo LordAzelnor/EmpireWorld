@@ -17,6 +17,11 @@ func cmd(kind: String, payload: Dictionary) -> CommandResult:
 func buy(pid: int) -> void:
 	cmd("AcquireParcel", {"parcel_id":pid, "rank":a.state.owned_count()+1, "price_cents":rs.purchase_price(a._parcels[pid],a.state.owned_count())})
 
+## Lignes à traiter affichées dans la fenêtre Parcelles.
+func idle_chips() -> Array:
+	return game._panel._box.find_children("*", "Button", true, false).filter(func(n: Node) -> bool: return n.has_meta("idle_line") and not n.is_queued_for_deletion())
+
+
 func dotted(control: Control) -> bool:
 	if not is_instance_valid(control):
 		return false
@@ -46,6 +51,8 @@ func run() -> void:
 		var dims := args[args.find("--viewport")+1].split("x")
 		root.borderless = true
 		root.size = Vector2i(int(dims[0]),int(dims[1]))
+	if DisplayServer.get_name() == "headless" and root.size.x <= 64:
+		root.size = Vector2i(844, 390)   # sans écran, la fenêtre fait 64x64 : téléphone en paysage
 	UiTheme.preview_phone = root.size.y <= 500
 	var auth := root.get_node("Authority")
 	auth.online_default = false
@@ -88,14 +95,15 @@ func run() -> void:
 	if not is_instance_valid(game._panel):
 		quit(1)
 		return
-	await press(game._panel._box.get_node("AttentionFilter"))
-	var entries: Array = game._panel._box.get_children().filter(func(n): return n.has_meta("idle_line"))
-	check(entries.size() == 1 and entries[0].text.contains("Ligne 1") and entries[0].get_meta("idle_line").id == field.id,"Filtre à traiter depuis le monde, sans emplacement vide ou actif")
-	await press(game._panel._box.get_node("AttentionFilter"))
+	await press(game._panel._box.find_child("AttentionFilter", true, false))
+	var entries := idle_chips()
+	check(entries.size() == 1 and entries[0].accessibility_name.contains("ligne 1") and entries[0].get_meta("idle_line").id == field.id,"Filtre à traiter depuis le monde, sans emplacement vide ou actif")
+	await press(game._panel._box.find_child("AllFilter", true, false))
 	var row: Node = game._panel.find_child("Plot570", true, false)
-	check(dotted(row.find_child("Activity0", true, false)), "champ signalé dans Parcelles")
-	check(not dotted(row.find_child("Activity1", true, false)), "verger en marche sans pastille")
-	await press(row.find_child("Activity0", true, false))
+	# EW-069 : une ligne libre est un médaillon pointillé « Produire » à la place de la pastille rouge.
+	check(row.find_child("Line0_0", true, false).title.text == "Produire" and row.find_child("Line0_0", true, false).button.has_meta("idle_line"), "champ signalé dans Parcelles")
+	check(not row.find_child("Line1_0", true, false).button.has_meta("idle_line"), "verger en marche sans signal")
+	await press(row.find_child("Line0_0", true, false).button)
 	var view: ParcelView = game._parcel_view
 	check(is_instance_valid(view) and game._activity_slot == 0, "navigation depuis le bâtiment")
 	if not is_instance_valid(view):
@@ -153,9 +161,9 @@ func run() -> void:
 	await settle()
 	await press(game._hud._nav_buttons["p:parcels"])
 	await settle()
-	await press(game._panel._box.get_node("AttentionFilter"))
-	entries = game._panel._box.get_children().filter(func(n): return n.has_meta("idle_line"))
-	check(entries.size() == 1 and entries[0].text.contains("Ligne 2"),"Parcelles depuis le terrain, ligne restante")
+	await press(game._panel._box.find_child("AttentionFilter", true, false))
+	entries = idle_chips()
+	check(entries.size() == 1 and entries[0].accessibility_name.contains("ligne 2"),"Parcelles depuis le terrain, ligne restante")
 	await snap("a-traiter")
 	if not entries.is_empty():
 		await press(entries[0])
@@ -201,7 +209,7 @@ func run() -> void:
 	a.record_cash(roll.total - 1 - a.state.cash(),"Achat de recette","Test")
 	await press(game._hud._nav_buttons.finance)
 	var report: FinanceReport = game._panel.report
-	check(report._payroll.visible and report._payroll.text.contains("suspendue") and report._payroll.text.contains("0,01"), "paie sous-financée à un centime")
+	check(report._payroll.visible and report._payroll.text.contains("s’arrête") and report._payroll.text.contains("0,01"), "paie sous-financée à un centime")
 	await snap("prochaine-paie")
 	game._close_panel()
 	game._on_game_event(GameEvent.make("FirstSaleReceived",{},a.state.tick))

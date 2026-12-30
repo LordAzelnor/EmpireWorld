@@ -46,16 +46,16 @@ func _exceptional_history(panel: CompaniesPanel) -> void:
 	var point := {"day":"2026-01-08", "cents":large}
 	stub.replied.emit({"since":point.day, "points":[point]})
 	await settle()
-	check(report._peak.text == Money.format_short(large, "d.") and report._variation.text == "—", "un point sans ouverture et grand montant")
+	check(report._peak.text == FinanceReport.money(large) and report._variation.text == "–", "un point sans ouverture et grand montant")
 	check(report._status.visible and report._status.text.ends_with("08/01/2026"), "indication de l’historique partiel")
 	var second := {"day":"2026-01-09", "cents":large}
 	point.opening_cents = large + 83
 	report.set_history({"since":point.day, "points":[point,second]})
 	panel.update_wallet(large, 9876543)
 	await settle()
-	check(report.chart.high == report.chart.low and report._variation.text == Money.format_short(-83, "d."), "série plate et ouverture supérieure au maximum tracé")
+	check(report.chart.high == report.chart.low and report._variation.text == FinanceReport.money(-83), "série plate et ouverture supérieure au maximum tracé")
 	var bounds := panel.get_global_rect()
-	for target: Control in [report._peak, report._variation, report._balance, report._detail, panel._cash_label, panel._token_label, panel._tabs.transactions, report._periods.get_child(3)]:
+	for target: Control in [report._peak, report._variation, report._balance, report._pay, panel.window.tab_button("transactions"), report._periods.get_child(3)]:   # EW-069 : soldes dans la barre du haut
 		check(bounds.encloses(target.get_global_rect()), "grand montant contenu dans l’écran · " + str(target.name))
 	await _pick(report.chart, 0)
 	stub.dispose()
@@ -87,11 +87,9 @@ func _run() -> void:
 	if report._history.size() != 90:
 		quit(1)
 		return
-	check(panel._cash_label.text == Money.amount(game._state().cash()) and panel._token_label.text == Money.grouped(game._state().empire_tokens), "monnaies du compte")
+	check(report._balance.text == FinanceReport.money(game._state().cash()), "solde du compte")
 	check(report.chart.chosen == 4, "sélection initiale de la dernière clôture")
 	await _pick(report.chart, 0)
-	if root.size == Vector2i(1440,810):
-		check(not panel.shell.phone, "deux colonnes sur PC")
 	await snap("17_Evolution")
 	for i in 4:
 		await press(report._periods.get_child(i))
@@ -103,19 +101,19 @@ func _run() -> void:
 		for point: Dictionary in report._points:
 			peak = maxi(peak, int(point.cents))
 		var delta := int(report._points.back().cents) - int(report._points.front().opening_cents)
-		var variation := ("+" if delta > 0 else "") + Money.format_short(delta, "d.")
-		check(report._period_label.tooltip_text == "Variation (%d j)" % n and report._variation.text == variation, "variation sur l’ouverture, %d jours" % n)
-		check(report._peak.text == Money.format_short(peak, "d.") and report._balance.text == Money.format_short(game._state().cash(), "d."), "maximum des clôtures et solde")
+		var variation := FinanceReport.money(delta, true)
+		check(report._period_label.text == "Sur %d jours" % n and report._variation.text == variation, "variation sur l’ouverture, %d jours" % n)
+		check(report._peak.text == FinanceReport.money(peak) and report._balance.text == FinanceReport.money(game._state().cash()), "maximum des clôtures et solde")
 		if n == 90:
 			check(delta < 0, "variation négative sur le monde de recette")
 			for index in [0, 1, 44, 88, 89]:
 				await _pick(report.chart, index)
-				check(report._detail.text.begins_with(FinanceChart.date_fr(report._points[index].day) + " UTC"), "cartouche du jour sélectionné")
+				check(report.chart.bubble.begins_with(FinanceChart.date_fr(report._points[index].day) + " UTC"), "cartouche du jour sélectionné")
 	await press(report._periods.get_child(2))
 	await press(report.chart)
 	check(report.chart.chosen >= 0 and report.chart.chosen < 29, "toucher un point historique")
 	await snap("02-finance")
-	await press(panel._tabs.transactions)
+	await press(panel.window.tab_button("transactions"))
 	check(panel.tab == "transactions" and panel == game._panel, "journal dans Finance")
 	while panel.journal._loading:
 		await process_frame
@@ -125,21 +123,20 @@ func _run() -> void:
 	if not payroll.is_empty():
 		await press(panel.journal._buttons[int(payroll[0].seq)])
 		await snap("19_Salaires")
-		panel.journal.close_detail()
 	var chosen := report.chart.chosen
-	await press(panel._tabs.evolution)
+	await press(panel.window.tab_button("evolution"))
 	check(panel.report == report and report.chart.chosen == chosen and report.period == 30, "retour au rapport et à sa sélection")
 	await _exceptional_history(panel)
 	game._go_back()
 	await press(nav.companies)
 	panel = game._panel
-	await press(panel._tabs.employees)
-	check(is_instance_valid(game._emp_panel) and game._emp_panel.is_visible_in_tree() and panel == game._panel, "employés dans la même fenêtre")
-	await press(panel._tabs.companies)
+	await press(panel.window.tab_button("employees"))
+	check(is_instance_valid(game._emp_panel) and game._emp_panel.active and panel == game._panel, "employés dans la même fenêtre")
+	await press(panel.window.tab_button("companies"))
 	game._go_back()
 	game._on_notification_activated({"target":{"type":"menu","id":"employees","employee_id":1000000}})
 	await settle()
-	check(game._panel.tab == "employees" and game._emp_panel._box.has_node("Employee1000000"), "notification vers l'employé")
+	check(game._panel.tab == "employees" and game._emp_panel.person == 1000000 and game._emp_panel._box.find_child("Employee1000000", true, false) != null, "notification vers l'employé")
 	game._go_back()
 	var search: SearchBar = game._search
 	search.set_text("blé")
@@ -151,11 +148,10 @@ func _run() -> void:
 	if not buttons.is_empty():
 		await press(buttons[0])
 		check(is_instance_valid(game._stocks) and game._stocks.is_visible_in_tree(), "inventaire depuis la recherche")
-		var sale_buttons: Array = game._stocks.find_children("*","Button",true,false).filter(func(b: Button) -> bool: return b.is_visible_in_tree() and b.text.begins_with("Vendre"))
-		check(not sale_buttons.is_empty(), "vente du produit de la recherche")
-		if not sale_buttons.is_empty():
-			await press(sale_buttons[0])
-			check(is_instance_valid(game._price_dialog) and game._price_dialog.is_visible_in_tree(), "formulaire partagé de vente sur le stock sélectionné")
+		# EW-069 : la fiche de vente du produit cherché est ouverte à droite, sans bouton « Vendre » à toucher d'abord.
+		var sheet: ProductSheet = game._stocks.desk.sheet
+		check(sheet != null and sheet._info.id == game._stocks.desk.product, "vente du produit de la recherche")
+		check(sheet != null and sheet._go.is_visible_in_tree() and sheet._qty_edit.is_visible_in_tree(), "formulaire partagé de vente sur le stock sélectionné")
 
 	print("EW-005 · EW-033 ", root.size, " · ", errors, " échec(s)")
 	quit(0 if errors == 0 else 1)

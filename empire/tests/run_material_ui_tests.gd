@@ -70,7 +70,7 @@ func run() -> void:
 	await press(find_button("Acheter les matériaux"))
 	check(cash == st.cash() and st.stock("bricks") == 100, "Aucun achat lors du devis")
 	await snap("02-achat")
-	var buy := find_button("Confirmer l’achat")
+	var buy := find_button("Acheter pour")
 	check(is_instance_valid(buy) and root.get_visible_rect().encloses(buy.get_global_rect()), "Action d’achat visible")
 	check(guided(buy), "Achat désigné par le tutoriel")
 	if is_instance_valid(buy):
@@ -92,8 +92,8 @@ func run() -> void:
 	check(st.stock("bricks") == 150 and st.building_on(570).is_empty(), "Stock conservé sans construction")
 	game._parcel_view.build_pressed.emit("bakery")
 	await settle()
-	check(guided(find_button("Confirmer")), "Chantier désigné par le tutoriel")
-	await press(find_button("Confirmer"))
+	check(guided(find_button("Construire")), "Chantier désigné par le tutoriel")
+	await press(find_button("Construire"))
 	check(st.stock("bricks") == 0 and not st.building_on(570).is_empty(), "Chantier après confirmation")
 	game._close_parcel_view()
 	await settle()
@@ -119,21 +119,23 @@ func calendar() -> void:
 	await settle()
 	game._on_mission_action("daily")
 	await settle()
-	var dialog: Control = game._info_panel
+	var dialog: Node = game._popup()   # EW-069 : petite fenêtre, une case par jour
 	var day: Dictionary = dialog._model.days[6]
 	check(day.line == "5 cadeaux" and day.groups.size() == 5, "Résumé et groupes du jour")
 	check(day.groups.Packs == ["3 recrues · tirage parmi les rangs D, C, B"], "Pack fidèle, aucun tirage anticipé")
 	var initial := st.employees.size()
 	var wheat := st.stock("wheat")
-	var calendar_list := dialog.list as ScrollContainer
-	var expanded := calendar_list.get_child(0).get_child(6) as Control
-	check(calendar_list.get_global_rect().grow(1).encloses(expanded.get_global_rect()), "Tous les groupes visibles")
+	var detail := dialog.body.get_node("Detail") as Control
+	var shown := " ".join(detail.find_children("*", "Label", true, false).map(func(l: Label) -> String: return l.text))
+	check(day.groups.keys().all(func(group: String) -> bool: return shown.contains(group)), "Tous les groupes visibles")
 	await snap("04-cadeaux")
-	await press(dialog.list.get_child(0).get_child(5))
+	await press(dialog.body.get_node("Days/Day6"))
 	check(dialog.selected == 5 and st.employees.size() == initial, "Explorer le calendrier sans attribuer le lot")
 	await snap("05-jour-replie")
-	await press(dialog.list.get_child(0).get_child(6))
-	var claim := find_button("Récupérer le jour 7")
+	await press(dialog.body.get_node("Days/Day7"))
+	dialog._scroll.ensure_control_visible(dialog.claim)
+	await settle()
+	var claim: Button = dialog.claim
 	check(is_instance_valid(claim) and not claim.disabled and root.get_visible_rect().encloses(claim.get_global_rect()), "Action accessible")
 	await press(claim)
 	game._on_mission_action("claim")

@@ -108,7 +108,7 @@ func _run() -> void:
 	_tap(scene, _site_point(scene, 1))
 	check(game._activity_slot == 1 and view.section == "building_card", "bâtiment voisin")
 	view.set_section("")
-	_tap(scene, scene.size * Vector2(0.02, 0.95))
+	_tap(scene, Vector2(scene.size.x * 0.02, game._hud.nav_top() - 20.0))   # EW-069 : plus bas, c'est la zone « Productions » de la barre
 	check(view.section == "", "zone neutre sans fiche")
 	var origin := scene._origin()
 	_finger(scene, point, 0, true)

@@ -62,8 +62,7 @@ func setup(remote: RemoteAuthority, prefill_user: String = "") -> void:
 	_scroll.add_child(center)
 	_form.add_theme_constant_override("separation", 10)
 	center.add_child(_form)
-	_heading = UiTheme.a_label("Connexion", 40, Color("#f7edda"), true)
-	_heading.add_theme_font_override("font", ScreenModal.PLAYFAIR)
+	_heading = UiNight.label("Connexion", 40, UiNight.TEXT, UiNight.PLAYFAIR)
 	_form.add_child(_heading)
 	_fields.add_theme_constant_override("h_separation", 12)
 	_fields.add_theme_constant_override("v_separation", 9)
@@ -78,26 +77,26 @@ func setup(remote: RemoteAuthority, prefill_user: String = "") -> void:
 		_fields.add_child(group)
 		var caption := "Mot de passe" if entry.secret else "Pseudo"
 		entry.accessibility_name = caption
-		group.add_child(UiTheme.a_label(caption, 15, Color("#ced9df"), true))
+		group.add_child(UiNight.label(caption, 14, UiNight.SOFT, UiNight.MEDIUM))
 		group.add_child(entry)
-	_status = UiTheme.a_label("", 14, UiTheme.A_WARN)
+	_status = UiNight.label("", 14, UiNight.ALERT)
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_status.hide()
 	_form.add_child(_status)
 	_login_btn = Button.new()
 	_login_btn.text = "Se connecter"
-	UiTheme.atlas_button(_login_btn, "primary", 48, 16)
+	UiNight.dress(_login_btn, "gold", 1.0, 16)
 	_login_btn.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_login_btn.pressed.connect(func() -> void: _submit(false))
 	_form.add_child(_login_btn)
 	_links.add_theme_constant_override("h_separation", 6)
 	_links.add_theme_constant_override("v_separation", 2)
 	_form.add_child(_links)
-	_create_btn = _link("Créer un compte", Color("#f0cf91"))
+	_create_btn = _link("Créer un compte", UiNight.GOLD_LIGHT)
 	_create_btn.pressed.connect(_register_form)
-	var forgot := _link("Mot de passe oublié ?", Color("#cad6df"))
+	var forgot := _link("Mot de passe oublié ?", UiNight.SOFT)
 	forgot.pressed.connect(func() -> void: OS.shell_open(_remote.base_url + "/v1/account/ui/?action=forgot"))
-	_host = UiTheme.a_label("Serveur · " + _host_of(remote.base_url), 13, Color("#a7bac7"))
+	_host = UiNight.label("Serveur : " + _host_of(remote.base_url), 13, UiNight.PALE)
 	_host.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_form.add_child(_host)
 	_user.text_submitted.connect(func(_t: String) -> void: _pass.grab_focus())
@@ -110,8 +109,7 @@ func setup(remote: RemoteAuthority, prefill_user: String = "") -> void:
 func _link(caption: String, tint: Color) -> Button:
 	var button := Button.new()
 	button.text = caption
-	button.flat = true
-	button.add_theme_font_size_override("font_size", 14)
+	UiNight.dress(button, "bare", 1.0, 14)
 	button.add_theme_color_override("font_color", tint)
 	button.custom_minimum_size.y = 44
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -164,7 +162,7 @@ func _process(_delta: float) -> void:
 
 ## Message affiché d'emblée (ex. serveur injoignable au lancement) ; la connexion se retente avec le bouton.
 func set_notice(text: String) -> void:
-	_status.add_theme_color_override("font_color", UiTheme.A_WARN)
+	_status.add_theme_color_override("font_color", UiNight.ALERT)
 	_status.show()
 	_status.text = text
 
@@ -182,13 +180,7 @@ func _field(secret: bool) -> LineEdit:
 	e.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_PASSWORD if secret else LineEdit.KEYBOARD_TYPE_DEFAULT
 	e.max_length = 200 if secret else 24
 	e.custom_minimum_size = Vector2(0, 46)
-	e.add_theme_font_size_override("font_size", 16)
-	e.add_theme_color_override("font_color", UiTheme.A_TEXT)
-	var normal: StyleBoxFlat = UiTheme.a_box(Color("#0e2030"), Color("#536c7d"), 0, 3, 10)
-	var focus: StyleBoxFlat = UiTheme.a_box(Color("#0e2030"), Color("#e9bf73"), 0, 3, 10)
-	focus.set_border_width_all(2)
-	e.add_theme_stylebox_override("normal", normal)
-	e.add_theme_stylebox_override("focus", focus)
+	NightKit.dress_field(e, 1.0, 16.0, 14.0)
 	return e
 
 
@@ -207,7 +199,7 @@ func _submit(create: bool, details: Dictionary = {}) -> void:
 	_busy = true
 	_login_btn.disabled = true
 	_create_btn.disabled = true
-	_status.add_theme_color_override("font_color", UiTheme.A_SOFT)
+	_status.add_theme_color_override("font_color", UiNight.SOFT)
 	_status.text = "Connexion…"
 	loading_changed.emit(true)
 	var out: Dictionary = await _remote.login(name_text, _pass.text, create, details)
@@ -218,7 +210,7 @@ func _submit(create: bool, details: Dictionary = {}) -> void:
 		_pass.text = ""
 		entered.emit()
 		return
-	_status.add_theme_color_override("font_color", UiTheme.A_WARN)
+	_status.add_theme_color_override("font_color", UiNight.ALERT)
 	_status.text = reason_text(str(out["error"]))
 	loading_changed.emit(false)
 

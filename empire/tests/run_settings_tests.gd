@@ -125,7 +125,7 @@ func _open(game: Node) -> SettingsPanel:
 func _close(game: Node) -> void:
 	var panel := _panel(game)
 	if panel != null:
-		await _tap(panel._window.find_child("Close", true, false))
+		await _tap(panel.window.close_button)
 	await settle()
 
 
@@ -146,46 +146,45 @@ func _scenarios(game: Node, view: Vector2i) -> void:
 	check(not _texts(game._hud).has(AppVersion.label()), tag + "version retirée du HUD")
 	var panel := await _open(game)
 	check(panel.page() == "general", tag + "ouvre sur Général")
-	var window: Control = panel._window
+	var window: Control = panel.window._panel
 	check(window.find_child("Close", true, false).get_meta("tut") == "modal_close", tag + "repère du tutoriel modal_close conservé")
-	check(panel._dim.mouse_filter != Control.MOUSE_FILTER_IGNORE and panel.shell.mouse_filter == Control.MOUSE_FILTER_STOP, tag + "la carte derrière est bloquée")
+	check(panel.window._shade.mouse_filter != Control.MOUSE_FILTER_IGNORE and window.mouse_filter == Control.MOUSE_FILTER_STOP, tag + "la carte derrière est bloquée")
 	var win_rect := _screen_rect(window)
-	var avail := UiTheme.modal_rect(panel.shell.size)
+	# EW-069 : la fenêtre tient entre les deux barres sur PC et prend l'écran utile sur téléphone ; les soldes sont dans la barre
+	# du haut, et dans l'onglet Compte.
+	var bars := panel.window.bar_limits()
 	if phone:
+		var avail := UiTheme.available_rect(panel.window.size)
 		check(avail.grow(1.0).encloses(win_rect) and win_rect.size.x >= avail.size.x * 0.9 and win_rect.size.y >= avail.size.y * 0.9, tag + "téléphone : presque tout l'écran, dans la zone sûre")
 	else:
-		check(absf(win_rect.size.x - panel.shell.size.x * UiTheme.WINDOW_SHARE) < 2.0 and absf(win_rect.size.y - panel.shell.size.y * UiTheme.WINDOW_SHARE) < 2.0, tag + "PC : 80 % × 80 %")
-		check(absf(win_rect.get_center().x - panel.shell.size.x * 0.5) < 2.0 and absf(win_rect.get_center().y - panel.shell.size.y * 0.5) < 2.0, tag + "PC : centrée")
-	var funds_cash := window.find_child("Funds_ducats", true, false)
-	if funds_cash != null:
-		var cash_label: Label = (funds_cash.get_child(0) as Container).get_child(1)
-		var token_label: Label = (window.find_child("Funds_tokens", true, false).get_child(0) as Container).get_child(1)
-		check(cash_label.text == Money.amount(state.cash()) and token_label.text == Money.grouped(state.empire_tokens), tag + "soldes réels en ducats et en jetons")
-	else:
-		check(UiTheme.window_size().x <= 790.0 or UiTheme.window_size().y <= 367.0, tag + "soldes retirés seulement sur très petit écran")
-	var tabs_center := (_screen_rect(panel._tab_general).position.x + _screen_rect(panel._tab_account).end.x) * 0.5
+		check(win_rect.position.y >= bars.x and win_rect.end.y <= bars.y and win_rect.size.y >= (bars.y - bars.x) * 0.9, tag + "PC : entre les deux barres")
+		check(absf(win_rect.get_center().x - panel.window.size.x * 0.5) < 2.0, tag + "PC : centrée")
+	var tab_general := panel.window.tab_button("general")
+	var tab_account := panel.window.tab_button("account")
+	var tabs_center := (_screen_rect(tab_general).position.x + _screen_rect(tab_account).end.x) * 0.5
 	check(absf(tabs_center - win_rect.get_center().x) < win_rect.size.x * 0.05, tag + "onglets centrés")
-	for part: Control in [panel._tab_general, panel._tab_account, window.find_child("Close", true, false)]:
+	for part: Control in [tab_general, tab_account, window.find_child("Close", true, false)]:
 		_inside(part, window, tag + "en-tête")
 	if phone:
 		check(_screen_rect(window.find_child("Close", true, false)).size.y >= 43.0 * (view.y / float(UiTheme.window_size().y)) - 0.5, tag + "croix tactile ≥ 44")
-	var version := panel._page_general.find_child("Version", true, false) as Label
+	var version := window.find_child("Version", true, false) as Label
 	check(version != null and version.text == AppVersion.label() and version.is_visible_in_tree(), tag + "version du client dans Général en solo")
 	if version != null:
-		_inside(version, panel._page_scroll, tag + "version lisible")
-		check(_screen_rect(version).position.y >= _screen_rect(window.find_child("Future", true, false)).end.y, tag + "version sous les réglages")
+		_inside(version, window, tag + "version lisible")
+		check(_screen_rect(version).position.y >= _screen_rect(window.find_child("Hints", true, false)).end.y, tag + "version sous les raccourcis")
 	await snap("general-" + _size_tag(view))
 
 	# 2. Général : le contenu vient du schéma ; les réglages absents sont sous « Bientôt », inactifs.
 	for key: String in ["ui_scale", "reduced_motion", "show_tutorial"]:
 		check(window.find_child("Setting_" + key, true, false) != null, tag + "ligne " + key)
 	for key: String in ["music", "sound", "notifications", "language"]:
-		check(window.find_child("Soon_" + key, true, false) != null and window.find_child("Switch_" + key, true, false) == null and window.find_child("Choice_%s_0" % key, true, false) == null, tag + "« Bientôt » : " + key + " grisé et sans commande")
+		check(window.find_child("Soon_" + key, true, false) != null and window.find_child("Switch_" + key, true, false) == null and window.find_child("Choice_" + key, true, false) == null, tag + "« Bientôt » : " + key + " grisé et sans commande")
 	var shown := " ".join(_texts(window))
-	check(shown.contains("BIENTÔT") and shown.contains("Raccourcis" if not phone else "Commandes tactiles"), tag + "titres « Bientôt » et raccourcis")
+	check(shown.contains("Bientôt") and shown.contains("Raccourcis" if not phone else "Commandes tactiles"), tag + "titres « Bientôt » et raccourcis")
 	check(not (phone and shown.contains("Échap")) and (phone or shown.contains("Échap")), tag + "raccourcis clavier sur PC, commandes tactiles sur téléphone")
-	check(panel._page_scroll.get_h_scroll_bar().max_value <= panel._page_scroll.get_h_scroll_bar().page + 1.0 or not panel._page_scroll.get_h_scroll_bar().visible, tag + "aucun défilement horizontal")
-	check(panel._wrap.size.x <= panel._page_scroll.size.x + 1.0, tag + "contenu à la largeur de la fenêtre")
+	for scroll: ScrollContainer in [panel.window._left_scroll, panel.window._side_scroll]:
+		check(not scroll.get_h_scroll_bar().visible, tag + "aucun défilement horizontal")
+		check((scroll.get_child(0) as Control).size.x <= scroll.size.x + 1.0, tag + "contenu à la largeur de la fenêtre")
 	for key: String in ["ui_scale", "reduced_motion", "show_tutorial"]:
 		var row: Control = window.find_child("Setting_" + key, true, false)
 		_inside(row, window, tag + "ligne " + key)
@@ -193,31 +192,27 @@ func _scenarios(game: Node, view: Vector2i) -> void:
 			check(_screen_rect(row).size.y >= 43.0 * (view.y / float(UiTheme.window_size().y)) - 0.5, tag + "ligne tactile ≥ 44 : " + key)
 
 	# 3. Sélecteur exclusif Auto / Normale / Réduite.
-	var on_count := func() -> int:
-		var n := 0
-		for pair: Array in panel._choice_buttons["ui_scale"]:
-			if bool((pair[0] as Button).get_meta("on", false)):
-				n += 1
-		return n
-	check(on_count.call() == 1 and (panel._choice_buttons["ui_scale"][0][0] as Button).get_meta("on"), tag + "Auto sélectionné par défaut")
-	await _tap(window.find_child("Choice_ui_scale_1", true, false))
+	var picked := func() -> Array:
+		return range(3).filter(func(i: int) -> bool: return bool(panel._segments["ui_scale"].button_at(i).get_meta("on", false)))
+	check(picked.call() == [0], tag + "Auto sélectionné par défaut")
+	await _tap(panel._segments["ui_scale"].button_at(1))
 	panel = _panel(game)
-	window = panel._window
+	window = panel.window._panel
 	check(changes.size() == 1 and changes[0] == ["ui_scale", 1.0] and is_equal_approx(float(gs.get_value("ui_scale")), 1.0), tag + "Normale : une seule émission, valeur enregistrée")
-	check(on_count.call() == 1 and (panel._choice_buttons["ui_scale"][1][0] as Button).get_meta("on"), tag + "sélection exclusive : Normale")
-	await _tap(window.find_child("Choice_ui_scale_1", true, false))
+	check(picked.call() == [1], tag + "sélection exclusive : Normale")
+	await _tap(panel._segments["ui_scale"].button_at(1))
 	check(changes.size() == 1, tag + "re-choisir la valeur active n'émet rien")
-	await _tap(window.find_child("Choice_ui_scale_2", true, false))
+	await _tap(panel._segments["ui_scale"].button_at(2))
 	panel = _panel(game)
-	window = panel._window
+	window = panel.window._panel
 	check(changes.size() == 2 and is_equal_approx(float(gs.get_value("ui_scale")), 0.85) and is_equal_approx(root.content_scale_factor, 0.85), tag + "Réduite : appliquée tout de suite à l'échelle de la fenêtre")
 	check(panel.page() == "general" and window.find_child("Setting_ui_scale", true, false) != null and _screen_rect(window).size.x > 100.0, tag + "fenêtre intacte après le changement d'échelle")
 	check(_texts(window).count(AppVersion.label()) == 1, tag + "version unique après changement d'échelle")
 	var detail := window.find_child("Setting_ui_scale", true, false).find_child("Detail", true, false) as Label
-	check((detail != null and detail.text == "Affichage compact") or (detail == null and UiTheme.window_size().x <= 690.0), tag + "texte d'aide de la taille réduite (masqué sous 690 px)")
-	await _tap(window.find_child("Choice_ui_scale_0", true, false))
+	check(detail != null and detail.text == "Affichage compact", tag + "texte d'aide de la taille réduite")
+	await _tap(panel._segments["ui_scale"].button_at(0))
 	panel = _panel(game)
-	window = panel._window
+	window = panel.window._panel
 	check(is_equal_approx(float(gs.get_value("ui_scale")), 0.0) and is_equal_approx(root.content_scale_factor, 1.0), tag + "Auto : retour à l'échelle d'origine")
 
 	# 4. Interrupteurs : toute la ligne s'active, une émission, valeur effective, progression du tutoriel intacte.
@@ -225,7 +220,7 @@ func _scenarios(game: Node, view: Vector2i) -> void:
 	changes.clear()
 	await _tap(window.find_child("Switch_reduced_motion", true, false))
 	check(changes.size() == 1 and changes[0] == ["reduced_motion", true] and bool(gs.get_value("reduced_motion")), tag + "Réduire les animations : activé, une émission")
-	check((panel._switches["reduced_motion"]["knob"] as Control).on, tag + "interrupteur affiché activé")
+	check(panel._switches["reduced_motion"].on, tag + "interrupteur affiché activé")
 	await _tap(window.find_child("Switch_reduced_motion", true, false))
 	check(changes.size() == 2 and changes[1] == ["reduced_motion", false] and not bool(gs.get_value("reduced_motion")), tag + "Réduire les animations : désactivé")
 	await _tap(window.find_child("Switch_show_tutorial", true, false))
@@ -260,9 +255,9 @@ func _scenarios(game: Node, view: Vector2i) -> void:
 	gs.apply_ui_scale(root)
 
 	# 5. Rafraîchissement : onglet actif et défilement conservés quand un réglage change.
-	await _tap(panel._tab_account)
+	await _tap(panel.window.tab_button("account"))
 	check(panel.page() == "account", tag + "onglet Compte")
-	check(not _texts(panel._window).has(AppVersion.label()), tag + "aucune version dans Compte")
+	check(not _texts(panel.window._panel).has(AppVersion.label()), tag + "aucune version dans Compte")
 	gs.set_value("reduced_motion", true)
 	panel.show_settings(gs.SCHEMA, gs.values, game._settings_buttons())
 	await settle()
@@ -271,11 +266,13 @@ func _scenarios(game: Node, view: Vector2i) -> void:
 	panel.show_settings(gs.SCHEMA, gs.values, game._settings_buttons())
 
 	# 6. Compte : identité réelle, actions conditionnelles, profil.
-	window = panel._window
-	check(panel._identity_name.text == game._hud_pseudo() and panel._identity_level.text == "Niveau %d" % state.level() and panel._identity_company.text == "Recette", tag + "pseudo, niveau et compagnie réels")
-	check(window.find_child("Action_account", true, false).get_parent().visible == false and window.find_child("Action_switch_account", true, false).get_parent().visible == false, tag + "solo : compte et changement de compte masqués")
+	window = panel.window._panel
+	var known := _texts(window.find_child("Identity", true, false).get_parent())
+	check(known.has(game._hud_pseudo()) and known.has("Niveau %d" % state.level()) and known.has("Recette"), tag + "pseudo, niveau et compagnie réels")
+	check(known.has(Money.amount(state.cash())) and known.has(Money.grouped(state.empire_tokens)), tag + "soldes réels en ducats et en jetons")
+	check(not window.find_child("Row_account", true, false).visible and not window.find_child("Row_switch_account", true, false).visible, tag + "solo : compte et changement de compte masqués")
 	check(window.find_child("Action_reset", true, false).is_visible_in_tree() and window.find_child("Warning", true, false).is_visible_in_tree(), tag + "Nouvelle partie isolée avec son avertissement")
-	var danger_rect := _screen_rect(window.find_child("Danger", true, false))
+	var danger_rect := _screen_rect(window.find_child("Action_reset", true, false))
 	var profile_rect := _screen_rect(window.find_child("Row_profile", true, false))
 	check(danger_rect.position.y > profile_rect.end.y or phone, tag + "Nouvelle partie en bas de la colonne de droite")
 	panel.show_settings(gs.SCHEMA, gs.values, [["account", "Compte et confidentialité", UiTheme.BLUE], ["switch_account", "Changer de compte", UiTheme.BLUE], ["reset", "Nouvelle partie", UiTheme.RED]])
@@ -286,27 +283,23 @@ func _scenarios(game: Node, view: Vector2i) -> void:
 	check(window.find_child("Row_account", true, false).visible and not window.find_child("Row_switch_account", true, false).visible, tag + "session imposée : pas de changement de compte")
 	panel.show_settings(gs.SCHEMA, gs.values, game._settings_buttons())
 	await settle()
-	for id: String in ["Row_profile", "Row_reset"]:
+	for id: String in ["Row_profile", "Action_reset"]:
 		_inside(window.find_child(id, true, false), window, tag + id)
 	await _tap(window.find_child("Action_profile", true, false))
-	check(game._info_panel != null and not game._info_panel is SettingsPanel and game._info_panel.get("frame") != null and (not is_instance_valid(panel) or panel.is_queued_for_deletion()), tag + "« Modifier mon profil » ouvre la fiche existante")
+	check(game._info_panel != null and not game._info_panel is SettingsPanel and game._info_panel.title_text() == "Mon profil" and (not is_instance_valid(panel) or panel.is_queued_for_deletion()), tag + "« Modifier mon profil » ouvre la fiche existante")
 	game.call("_close_info")
 	await settle()
 
 	# 7. Soldes énormes et noms longs : rien ne déborde.
 	panel = await _open(game)
-	window = panel._window
+	window = panel.window._panel
 	panel.set_wallet("123 456 789 012 345,67", "9 999 999 999 999")
 	panel.set_identity({"username": "UnPseudoVraimentTresLongQuiDepasseLaLargeurDisponible", "company": "La Compagnie Impériale des Très Grandes Exploitations Agricoles Réunies", "avatar": 12, "level": 87})
 	await settle()
-	for id: String in ["Funds_ducats", "Funds_tokens"]:
-		var pill := window.find_child(id, true, false) as Control
-		if pill != null:
-			_inside(pill, window, tag + id)
-	await _tap(panel._tab_account)
-	for label: Label in [panel._identity_name, panel._identity_company]:
-		_inside(label, window, tag + "nom long")
-	check(panel._wrap.size.x <= panel._page_scroll.size.x + 1.0, tag + "noms longs : aucun défilement horizontal")
+	await _tap(panel.window.tab_button("account"))
+	for label: Label in window.find_child("Identity", true, false).get_parent().find_children("*", "Label", true, false):
+		_inside(label, window, tag + "nom long et soldes énormes")
+	check((panel.window._left_scroll.get_child(0) as Control).size.x <= panel.window._left_scroll.size.x + 1.0, tag + "noms longs : aucun défilement horizontal")
 	await snap("compte-" + _size_tag(view))
 	await _close(game)
 	check(game._info_panel == null, tag + "la croix ferme la fenêtre")
@@ -314,7 +307,7 @@ func _scenarios(game: Node, view: Vector2i) -> void:
 	# 8. Réouverture : Général, valeurs à jour.
 	gs.set_value("reduced_motion", true)
 	panel = await _open(game)
-	check(panel.page() == "general" and bool((panel._switches["reduced_motion"]["knob"] as Control).on), tag + "réouverture sur Général avec les valeurs effectives")
+	check(panel.page() == "general" and bool(panel._switches["reduced_motion"].on), tag + "réouverture sur Général avec les valeurs effectives")
 	gs.set_value("reduced_motion", false)
 	panel.show_settings(gs.SCHEMA, gs.values, game._settings_buttons())
 	await _close(game)
@@ -328,13 +321,13 @@ func _scenarios(game: Node, view: Vector2i) -> void:
 	online.set_wallet(Money.amount(state.cash()), Money.grouped(state.empire_tokens))
 	await settle()
 	await settle()
-	check(_texts(online._window).count("v0.1.42 (abc1234) · serveur v0.1.42 (abc1234)") == 1, tag + "compteur Web manquant, même commit dans Général")
+	check(_texts(online.window._panel).count("v0.1.42 (abc1234) · serveur v0.1.42 (abc1234)") == 1, tag + "compteur Web manquant, même commit dans Général")
 	check(AppVersion.label("0.1.43", "def5678").begins_with("v0.1.0 (abc1234)"), tag + "aucun compteur repris d'un autre commit")
 	check(AppVersion.label("0.2.42", "abc1234").begins_with("v0.1.0 (abc1234)"), tag + "version mineure différente")
 	AppVersion._cache["count"] = "41"
 	check(AppVersion.label("0.1.42", "abc1234").begins_with("v0.1.41 (abc1234)"), tag + "compteur embarqué prioritaire")
 	AppVersion._cache = saved_version
-	_inside(online._page_general.find_child("Version", true, false), online._page_scroll, tag + "versions client et serveur lisibles")
+	_inside(online.window._panel.find_child("Version", true, false), online.window._panel, tag + "versions client et serveur lisibles")
 	await snap("versions-" + _size_tag(view))
 	online.queue_free()
 	await settle()
@@ -342,18 +335,18 @@ func _scenarios(game: Node, view: Vector2i) -> void:
 	# 9. Nouvelle partie : ouverture, retour, annulation et Échap ne réinitialisent rien ; seule la confirmation le fait.
 	var company_before: String = str(state.society.get("name", ""))
 	panel = await _open(game)
-	await _tap(panel._tab_account)
-	await _tap(panel._window.find_child("Action_reset", true, false))
-	check(panel.confirming() and panel._window.find_child("ResetDialog", true, false) != null, tag + "Nouvelle partie demande confirmation")
-	check(" ".join(_texts(panel._window)).contains("Recommencer une partie efface ta société et tes parcelles."), tag + "texte de la confirmation existante")
+	await _tap(panel.window.tab_button("account"))
+	await _tap(panel.window._panel.find_child("Action_reset", true, false))
+	check(panel.confirming(), tag + "Nouvelle partie demande confirmation")
+	check(" ".join(_texts(panel._dialog)).contains("Recommencer une partie efface ta société et tes parcelles."), tag + "texte de la confirmation existante")
 	check(str(game._state().society.get("name", "")) == company_before, tag + "l'ouverture de la confirmation ne réinitialise rien")
 	await snap("confirmation-" + _size_tag(view))
-	await _tap(panel._window.find_child("ResetCancel", true, false))
+	await _tap(panel._dialog.find_child("ResetCancel", true, false))
 	check(not panel.confirming() and str(game._state().society.get("name", "")) == company_before and game._info_panel == panel, tag + "Annuler : fenêtre conservée, partie intacte")
-	await _tap(panel._window.find_child("Action_reset", true, false))
+	await _tap(panel.window._panel.find_child("Action_reset", true, false))
 	await _escape()
 	check(not panel.confirming() and is_instance_valid(panel) and game._info_panel == panel and str(game._state().society.get("name", "")) == company_before, tag + "Échap ferme d'abord la confirmation")
-	await _tap(panel._window.find_child("Action_reset", true, false))
+	await _tap(panel.window._panel.find_child("Action_reset", true, false))
 	check(game._go_back() and not panel.confirming() and game._info_panel == panel, tag + "retour système : confirmation d'abord")
 	await settle()
 	check(game._go_back() and game._info_panel == null, tag + "retour système : puis la fenêtre")
@@ -361,15 +354,15 @@ func _scenarios(game: Node, view: Vector2i) -> void:
 	await _escape()
 	check(game._info_panel == null, tag + "Échap ferme la fenêtre")
 	panel = await _open(game)
-	await _tap(panel._window.find_child("Close", true, false))
+	await _tap(panel.window.close_button)
 	panel = await _open(game)
-	await _tap_at(Vector2(3, 3))
+	await _tap_at(Vector2(3, root.size.y * 0.5))   # le voile est entre les deux barres
 	check(game._info_panel == null or not is_instance_valid(game._info_panel), tag + "un clic hors de la fenêtre la ferme")
 	# confirmation : partie de test uniquement (autorité sans sauvegarde)
 	panel = await _open(game)
-	await _tap(panel._tab_account)
-	await _tap(panel._window.find_child("Action_reset", true, false))
-	await _tap(panel._window.find_child("ResetConfirm", true, false))
+	await _tap(panel.window.tab_button("account"))
+	await _tap(panel.window._panel.find_child("Action_reset", true, false))
+	await _tap(panel._dialog.find_child("ResetConfirm", true, false))
 	await settle()
 	check(game._info_panel == null and not game._state().has_society(), tag + "confirmer remet la partie à zéro (partie de test)")
 

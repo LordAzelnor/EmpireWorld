@@ -1,71 +1,98 @@
 extends RefCounted
-
+## Signalement d'un joueur ou d'un message, et lecture d'un avis de l'équipe.
 ## Le serveur vérifie l'auteur et le droit de consulter le message signalé.
 ## Le client ne transmet jamais une conversation ou une copie du texte.
-static func _dialog(parent: Node, title: String, subtitle: String) -> ScreenModal:
+
+const LEAST := 3
+const MOST := 400
+
+
+static func _dialog(parent: Node, title: String, subtitle: String) -> NightDialog:
 	var layer := CanvasLayer.new()
 	layer.layer = 44
 	parent.add_child(layer)
-	var dialog := ScreenModal.new()
+	var dialog := NightDialog.new(title, subtitle, 480.0)
+	dialog.dismissed.connect(layer.queue_free)
 	layer.add_child(dialog)
-	dialog.setup(title,"",subtitle,null)
-	dialog._cash.get_parent().get_parent().hide()
-	dialog._tokens.get_parent().get_parent().hide()
-	dialog.set_tabs([],"")
-	dialog.set_footer_visible(true)
-	dialog.closed.connect(layer.queue_free)
 	return dialog
 
 
 static func read_notice(parent: Node, item: Dictionary) -> void:
 	var dialog := _dialog(parent, str(item.title), "Empire World")
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
-	UiTheme.touch_scroll(scroll)
-	dialog.body.add_child(scroll)
-	var message := ScreenModal.text(str(item.body),18)
-	message.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	message.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	scroll.add_child(message)
-	dialog.add_footer_button("Fermer","primary",dialog.closed.emit)
+	dialog.fill = func(view: NightDialog) -> void:
+		view.body.add_child(NightKit.paragraph(str(item.body), NightKit.px(16.0, 14.0) * view.k, UiNight.TEXT))
+		view.add_action("Fermer", "gold", view.dismissed.emit)
+	dialog.rebuild()
 
 
 static func open(parent: Node, remote: RemoteAuthority, holding: int, title: String, message: int = 0) -> void:
-	if not is_instance_valid(remote) or remote.holding_id==holding:
+	if not is_instance_valid(remote) or remote.holding_id == holding:
 		return
-	var dialog := _dialog(parent, "Signaler un message" if message>0 else "Signaler un joueur", title)
-	var note := ScreenModal.text("Seul le message choisi sera joint à ton signalement." if message>0 else "Ton signalement sera transmis à l’équipe de modération.",16)
-	note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	dialog.body.add_child(note)
+	var dialog := _dialog(parent, "Signaler un message" if message > 0 else "Signaler un joueur", title)
+	var draft := {"text": "", "status": "", "busy": false, "sent": false}
+	dialog.fill = _fill.bind(draft, remote, holding, message)
+	dialog.rebuild()
+
+
+static func _fill(dialog: NightDialog, draft: Dictionary, remote: RemoteAuthority, holding: int, message: int) -> void:
+	var k := dialog.k
+	if draft.sent:
+		dialog.body.add_child(NightKit.paragraph("Ton signalement est transmis. Merci, l’équipe de modération va le lire.", NightKit.px(16.0, 14.0) * k, UiNight.TEXT))
+		dialog.add_action("Fermer", "gold", dialog.dismissed.emit)
+		return
+	dialog.body.add_child(NightKit.paragraph("Seul le message choisi sera joint à ton signalement." if message > 0 else "Ton signalement sera transmis à l’équipe de modération.", NightKit.px(15.0, 13.0) * k))
 	var reason := TextEdit.new()
-	reason.placeholder_text="Décris le problème…"
-	reason.wrap_mode=TextEdit.LINE_WRAPPING_BOUNDARY
-	reason.size_flags_vertical=Control.SIZE_EXPAND_FILL
-	reason.add_theme_font_size_override("font_size",ScreenModal.fs(17))
+	reason.name = "Reason"
+	reason.accessibility_name = "Décris le problème"
+	reason.placeholder_text = "Décris le problème…"
+	reason.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+	reason.custom_minimum_size.y = NightKit.px(150.0, 92.0) * k
+	reason.text = draft.text
+	reason.editable = not draft.busy
+	reason.add_theme_font_override("font", UiNight.font(UiNight.POPPINS))
+	reason.add_theme_font_size_override("font_size", roundi(NightKit.px(16.0, 14.0) * k))
+	reason.add_theme_color_override("font_color", UiNight.TEXT)
+	reason.add_theme_color_override("font_placeholder_color", UiNight.PALE)
+	reason.add_theme_color_override("caret_color", UiNight.GOLD)
+	for state: String in ["normal", "read_only", "focus"]:
+		var face := UiNight.box(UiNight.FIELD, 10.0 * k, 12.0 * k, 10.0 * k)
+		if state == "focus":
+			face.border_color = UiNight.GOLD
+			face.set_border_width_all(maxi(1, roundi(1.5 * k)))
+		reason.add_theme_stylebox_override(state, face)
 	dialog.body.add_child(reason)
-	var send := dialog.add_footer_button("Envoyer","primary",_send.bind(dialog,reason,remote,holding,message))
-	send.disabled=true
-	dialog.set_status("3 à 400 caractères")
+	var status := NightKit.paragraph(draft.status, NightKit.px(14.0, 12.0) * k, UiNight.SOFT)
+	status.name = "Status"
+	dialog.body.add_child(status)
+	dialog.add_action("Annuler", "neutral", dialog.dismissed.emit)
+	var send := dialog.add_action("Envoi en cours…" if draft.busy else "Envoyer", "gold", _send.bind(dialog, draft, remote, holding, message))
+	send.size_flags_stretch_ratio = 1.8
+	var check := func() -> void:
+		var count := reason.text.strip_edges().length()
+		draft.text = reason.text
+		send.disabled = draft.busy or count < LEAST or count > MOST
+		if draft.status == "":
+			status.text = "Écris de %d à %d caractères." % [LEAST, MOST] if count < LEAST else "%d sur %d caractères" % [count, MOST]
+		status.add_theme_color_override("font_color", UiNight.ALERT if count > MOST or draft.status != "" and not draft.busy else UiNight.SOFT)
 	reason.text_changed.connect(func() -> void:
-		var n := reason.text.strip_edges().length()
-		send.disabled = n<3 or n>400
-		dialog.set_status("%d / 400" % n))
-	reason.grab_focus.call_deferred()
+		draft.status = ""
+		check.call())
+	check.call()
+	if not draft.busy:
+		reason.grab_focus.call_deferred(true)
+		reason.set_caret_column.call_deferred(reason.text.length())
 
 
-static func _send(dialog: ScreenModal, reason: TextEdit, remote: RemoteAuthority, holding: int, message: int) -> void:
-	if not reason.editable:
+static func _send(dialog: NightDialog, draft: Dictionary, remote: RemoteAuthority, holding: int, message: int) -> void:
+	if draft.busy:
 		return
-	reason.editable=false
-	dialog.set_status("Envoi en cours…")
-	var result := await remote.report_player(holding,reason.text.strip_edges(),message)
+	draft.busy = true
+	draft.status = "Envoi en cours…"
+	dialog.rebuild()
+	var result := await remote.report_player(holding, str(draft.text).strip_edges(), message)
 	if not is_instance_valid(dialog) or not dialog.is_inside_tree():
 		return
-	if result.has("error"):
-		reason.editable=true
-		dialog.set_status(str(result.error))
-		return
-	dialog.clear_footer()
-	dialog.set_status("Signalement transmis")
-	dialog.add_footer_button("Fermer","primary",dialog.closed.emit)
+	draft.busy = false
+	draft.status = str(result.get("error", ""))
+	draft.sent = not result.has("error")
+	dialog.rebuild()

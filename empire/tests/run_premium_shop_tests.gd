@@ -51,28 +51,31 @@ func _check_shop(game: Node, auth: LocalAuthority, shop: PremiumShop) -> void:
 	check(shop._buttons.keys() == ["fondateur", "releve_1", "bourse_imperiale"], "trois offres à la une")
 	await snap("packs-" + size_tag)
 	check(shop._buttons.fondateur.disabled and shop._buttons.bourse_imperiale.disabled, "paiements en euros indisponibles")
-	await press(shop._tabs.get_child(3))
-	check(shop._empty.is_visible_in_tree() and shop._empty.text == "Bientôt disponible" and shop._buttons.is_empty(), "onglet Skins")
-	await press(shop._tabs.get_child(4))
+	await press(shop.window.tab_button("Skins"))
+	check(texts(shop.window).contains("Bientôt disponible") and shop._buttons.is_empty(), "onglet Skins")
+	await press(shop.window.tab_button("Jetons"))
 	check(shop._buttons.keys() == ["jetons_80", "bourse_imperiale", "jetons_550", "jetons_1200"], "quatre offres de jetons")
 	if DisplayServer.get_name() != "headless":
 		await _swipe_cards(shop)
 		var fourth: Control = shop._cards.get_child(3)
-		check(shop._scroll.get_global_rect().grow(2).encloses(fourth.get_global_rect()) and shop._overlay == null, "quatrième offre accessible sans achat après glissement")
-	await press(shop._tabs.get_child(1))
+		check(shop._scroll.get_global_rect().grow(2).encloses(fourth.get_global_rect()) and shop.dialog == null, "quatrième offre accessible sans achat après glissement")
+	await press(shop.window.tab_button("Employés"))
 	for qty in range(1, 4):
-		await press(shop._selector.get_child(qty - 1))
+		await press(shop._selector.button_at(qty - 1))
 		check(shop._buttons.keys() == ["releve_%d" % qty, "specialistes_%d" % qty, "elite_%d" % qty], "trois garanties pour %d recrue(s)" % qty)
 		await snap("employes-%d-" % qty + size_tag)
 		for card: Control in shop._cards.get_children():
-			var deck: Control = card.find_child("PackVisual",true,false)
+			var deck: Control = card.find_child("Art",true,false)
 			check(deck != null and deck.size.y >= UiTheme.sp(24) and card.get_global_rect().grow(1).encloses(deck.get_global_rect()),"visuel visible dans la carte")
 			if deck == null:
 				continue
-			check(deck.get_child_count()==qty+1,"nombre de sachets et fond")
-			var pack := deck.get_child(-1) as TextureRect
-			var atlas := pack.texture as AtlasTexture
-			check(atlas != null and atlas.region.position.x==card.get_index()*atlas.region.size.x,"illustration de la gamme")
+			if qty == 1:   # EW-069 : un employé, le médaillon de la gamme en grand ; plusieurs, autant de sachets
+				check(deck is PremiumShop.Cover and floori(deck._part.get_center().x * 3.0) == card.get_index(), "médaillon de la gamme")
+			else:
+				check(deck is PremiumShop.Deck and deck.get_child_count()==qty+1,"nombre de sachets et fond")
+				var pack := deck.get_child(-1) as TextureRect
+				var atlas := pack.texture as AtlasTexture
+				check(atlas != null and atlas.region.position.x==card.get_index()*atlas.region.size.x,"illustration de la gamme")
 			check(card.get_global_rect().grow(1).encloses(shop._buttons[str(card.name)].get_global_rect()),"bouton dans la carte")
 	check(shop._scroll.get_global_rect().end.x + 2 >= shop._cards.get_child(2).get_global_rect().end.x, "trois cartes visibles ensemble")
 	await snap("recrutement-" + size_tag)
@@ -80,17 +83,18 @@ func _check_shop(game: Node, auth: LocalAuthority, shop: PremiumShop) -> void:
 	check(shop._confirm.disabled and "insuffisant" in shop._notice.text, "fonds insuffisants")
 	await press(shop.find_child("CancelPurchase", true, false))
 	await press(shop._buttons.releve_3)
-	check("33,33 %" in shop._summary.text and "22,73 %" in shop._summary.text and "10,61 %" in shop._summary.text and "45 jetons" in shop._summary.text, "probabilités et solde avant le débit")
+	var quote := texts(shop.dialog)
+	check("33,33 %" in quote and "22,73 %" in quote and "10,61 %" in quote and "Jetons après achat | 45" in quote, "probabilités et solde avant le débit")
 	await snap("probabilites-" + size_tag)
 	auth.state.empire_tokens -= 1
 	game._refresh_all()
 	var team := auth.state.employees.size()
 	await press(shop._confirm)
-	check(auth.state.employees.size() == team and "44 jetons" in shop._summary.text, "devis défavorable présenté à nouveau")
+	check(auth.state.employees.size() == team and "Jetons après achat | 44" in texts(shop.dialog), "devis défavorable présenté à nouveau")
 	await press(shop._confirm)
 	shop._confirm_purchase()
 	check(auth.state.empire_tokens == 44 and auth.state.employees.size() == team + 3, "double appui, trois recrues et un seul débit")
-	check(game._hud._tokens_label.text == "44" and shop.token_balance.text == "44", "soldes synchronisés")
+	check(game._hud._tokens_label.text == "44" and shop._tokens == 44, "soldes synchronisés")
 	var reveal = game._reward_view
 	check(is_instance_valid(reveal), "ouverture après attribution du pack")
 	if not is_instance_valid(reveal):
@@ -102,7 +106,7 @@ func _check_shop(game: Node, auth: LocalAuthority, shop: PremiumShop) -> void:
 	if is_instance_valid(roster):
 		var labels: Array = reveal.find_children("*", "Label", true, false).map(func(l: Label): return l.text)
 		for emp: Dictionary in auth.state.employees.slice(team):
-			check(labels.has(emp.name) and labels.has("Rang " + str(emp.rarity)) and labels.has(auth._rs.family_name(emp.spec)), "identité et spécialité de la recrue")
+			check(labels.has(emp.name) and labels.has("%s, rang %s" % [auth._rs.family_name(emp.spec), emp.rarity]), "identité et spécialité de la recrue")
 		await snap("recrues-" + size_tag)
 		await press(roster)
 		check(is_instance_valid(game._emp_panel), "ouverture de l’effectif")
@@ -110,17 +114,23 @@ func _check_shop(game: Node, auth: LocalAuthority, shop: PremiumShop) -> void:
 	game._open_shop()
 	await settle()
 	shop = game._info_panel
-	await press(shop._tabs.get_child(2))
+	await press(shop.window.tab_button("Ducats"))
 	check(shop._buttons.keys() == ["ducats_1000", "ducats_5000", "ducats_10000"], "trois offres de ducats")
 	await press(shop._buttons.ducats_1000)
-	check("19 jetons" in shop._summary.text and Money.format(264403) in shop._summary.text, "deux soldes après échange")
+	quote = texts(shop.dialog)
+	check("Jetons après achat | 19" in quote and "Ducats après achat | " + Money.amount(264403) in quote, "deux soldes après échange")
 	await press(shop._confirm)
 	check(auth.state.empire_tokens == 19 and auth.state.cash() == 264403, "argent crédité en centimes")
 	await press(shop.find_child("CancelPurchase", true, false))
-	await press(shop.find_child("CloseShop", true, false))
+	await press(shop.window.close_button)
 	check(game._info_panel == null and game._map._view == camera, "retour à la carte")
 	await press(game._hud.find_child("EmpireTokens", true, false))
-	check(game._info_panel.token_balance.text == "19", "fermeture et reprise")
+	check(game._info_panel._tokens == 19, "fermeture et reprise")
+
+
+## Textes visibles, dans l'ordre de lecture.
+func texts(where: Control) -> String:
+	return " | ".join(where.find_children("*", "Label", true, false).filter(func(l: Label) -> bool: return l.is_visible_in_tree()).map(func(l: Label) -> String: return l.text))
 
 
 func find_button(panel: Control, prefix: String) -> Button:
@@ -148,16 +158,15 @@ func _check_works(game: Node, auth: LocalAuthority) -> void:
 		if not game._info_panel is InfoPanel:
 			check(false, "accès au devis depuis le chantier")
 			return
-		check(find_button(game._info_panel, "Terminer") != null, "choix de terminer")
+		check(find_button(game._info_panel, "Terminer") != null, "choix de terminer")   # EW-069 : choix, devis et action dans la même fenêtre
 		await press(find_button(game._info_panel, "Gagner 15 min"))
-		check(find_button(game._info_panel, "Confirmer") != null, "devis avant accélération")
+		check(find_button(game._info_panel, "Accélérer pour") != null, "devis avant accélération")
 		await snap("acceleration-%dx%d" % [root.size.x,root.size.y])
-		await press(find_button(game._info_panel, "Confirmer"))
+		await press(find_button(game._info_panel, "Accélérer pour"))
 		var left := GameTime.work_left(auth.state.building_on(p.id))
 		check(game._info_panel == null and auth.state.empire_tokens == 16 and left <= 15*GameTime.MINUTE_MS and left > 14*GameTime.MINUTE_MS, "accélération depuis la parcelle")
 		await press(find_button(game._parcel_view, "Accélérer"))
-		await press(find_button(game._info_panel, "Terminer"))
-		await press(find_button(game._info_panel, "Confirmer"))
+		await press(find_button(game._info_panel, "Terminer pour"))
 		check(auth.state.empire_tokens == 13 and auth.state.building_on(p.id).level == 2, "fin du chantier pour trois Jetons")
 		var bid := int(auth.state.building_on(p.id).id)
 		auth.submit(GameCommand.make("AssignEmployee", {"employee_id":1000000, "building_id":bid}))
@@ -171,7 +180,7 @@ func _check_works(game: Node, auth: LocalAuthority) -> void:
 			return
 		await press(find_button(game._info_panel, "Terminer"))
 		check(game._info_panel.find_children("*","Label",true,false).any(func(l:Label)->bool: return "10 unité" in l.text), "unités livrables dans le devis")
-		await press(find_button(game._info_panel, "Confirmer"))
+		await press(find_button(game._info_panel, "Terminer pour"))
 		check(auth.state.stock("wheat") == 10 and game._info_panel == null, "livraison depuis la fiche de production")
 		return
 	check(false, "parcelle de recette")

@@ -69,7 +69,7 @@ func run() -> void:
 				var profile: Dictionary = authority.current.profiles[authority.current.holding_id if row.is_player else row.id]
 				check(row.name == profile.username and row.avatar_texture == AvatarAtlas.texture(AvatarAtlas.index_in(profile)),"pseudo et portrait publics")
 	await press(_button(view,"Ma position"))
-	check(_button(view,"Contrat") == null and _button(view,"Message") == null,"profil personnel sans actions")
+	check(_button(view,"Proposer un contrat") == null and _button(view,"Message") == null and _button(view,"Voir mon profil") != null,"profil personnel : ni contrat ni message, mais le profil")
 	check(_button(view, "Ajouter en ami") == null, "pas d’invitation à soi-même")
 	if connected and args.has("--verify-friends"):
 		await _visit_field(view)
@@ -80,7 +80,7 @@ func run() -> void:
 		var pid := int(args[args.find("--partner")+1])
 		peer = view.rows[view.rows.find_custom(func(row: Dictionary) -> bool: return int(row.id) == pid)]
 	await press(view.players[peer.id])
-	check(view.right.get_global_rect().position.x >= view.scroll.get_global_rect().end.x,"fiche et liste côte à côte")
+	check(view.window._aside.get_global_rect().position.x + 1.0 >= view.scroll.get_global_rect().end.x,"fiche et liste côte à côte")
 	check(_button(view,"Mes contrats") == null,"aucun raccourci de classement obsolète")
 	await snap("01_Profil")
 	if connected and args.has("--verify-friends"):
@@ -89,14 +89,14 @@ func run() -> void:
 		await press(_button(view,"Ajouter en ami"))
 		await _wait_friends(view)
 		check(view._relations.get(int(peer.id),{}).get("state","") == "sent","demande enregistrée sur le serveur")
-		await press(view.shell.tabs.friends)
-		await press(_button(view,"Envoyées"))
+		await press(view.window.tab_button("friends"))
+		await press(view.window.left.find_child("sent",true,false))
 		check(view.players.has(int(peer.id)),"bon profil dans les demandes envoyées")
 		await snap("Demande_envoyee")
 		await press(_button(view,"Annuler la demande"))
 		await _wait_friends(view)
 		check(not view._relations.has(int(peer.id)),"annulation persistée")
-		await press(view.shell.tabs.players)
+		await press(view.window.tab_button("players"))
 		await press(view.players[peer.id])
 	if connected:
 		await press(_button(view,"Message"))
@@ -119,36 +119,31 @@ func run() -> void:
 		ended.merge({"simulated_id":peer.id,"end_reason":"done"})
 	var before := JSON.stringify(game._state().society.get("deals",[]))
 	var cash: int = game._state().cash()
-	await press(_button(view,"Contrat"))
-	var contracts: Control = game._info_panel
-	check(contracts.title_text() == "Contrats" and int(contracts.target.id) == int(peer.id),"partenaire stable transmis")
-	if contracts.title_text() != "Contrats":
+	await press(_button(view,"Proposer un contrat"))
+	# EW-069 : les contrats sont un onglet de la fenêtre Marché ; la proposition s'écrit dans la fiche de droite.
+	if not is_instance_valid(game._market_panel) or game._market_panel.mode != "contracts":
+		check(false, "ouverture des contrats")
 		quit(1)
 		return
-	check(contracts.overlay == null and game._market_panel == null,"une seule fenêtre, formulaire fermé")
+	var contracts: MarketContracts = game._market_panel.contracts
+	var shell: NightWindow = game._market_panel.window
+	check(int(contracts.target.id) == int(peer.id),"partenaire stable transmis")
+	check(not contracts.proposing and game._info_panel == null,"une seule fenêtre, formulaire fermé")
 	check(JSON.stringify(game._state().society.get("deals",[])) == before and game._state().cash() == cash,"navigation sans mutation")
 	await snap("02_Contrats_profil")
-	await press(_button(contracts,"Proposer à %s" % peer.name))
-	check(is_instance_valid(contracts.overlay),"formulaire explicite")
+	await press(_button(shell,"Proposer à %s" % peer.name))
+	check(contracts.proposing and is_instance_valid(contracts._submit),"formulaire explicite")
 	await snap("03_Proposition")
-	await press(_button(contracts.overlay,"Annuler"))
-	check(contracts.overlay == null and game._state().cash() == cash,"annulation sans mutation")
-	var clear_target: Button
-	for item: Button in contracts.shell.body.find_children("*","Button",true,false):
-		if item.text == "×":
-			clear_target = item
-	await press(clear_target)
+	await press(_button(shell.foot,"Annuler"))
+	check(not contracts.proposing and game._state().cash() == cash,"annulation sans mutation")
+	await press(shell.left.find_child("ClearTarget",true,false))
 	check(contracts.target.is_empty(),"sélecteur de partenaire effaçable")
 	await snap("04_Contrats")
 	for spec: Array in [["Actifs","active","05_Actifs"],["Historique","ended","06_Historique"]]:
-		var filter: Button
-		for candidate: Button in contracts.shell.body.find_children("*","Button",true,false):
-			if candidate.text.begins_with(spec[0]):
-				filter = candidate
-		await press(filter)
+		await press(shell.left.find_child(spec[1],true,false))
 		check(contracts.tab == spec[1],"filtre " + str(spec[0]))
 		await snap(spec[2])
-	await press(_button(contracts,"Proposer un contrat"))
+	await press(_button(shell,"Proposer un contrat"))
 	view = game._info_panel.ranking
 	check(view != null, "choix de partenaire dans Social")
 	for id: String in ["sales_total","wealth"]:
@@ -160,30 +155,30 @@ func run() -> void:
 		check(view.metric == "sales_total","Fin au clavier")
 	if args.has("--verify-proposal"):
 		await press(view.players[peer.id])
-		await press(_button(view,"Contrat"))
-		contracts = game._info_panel
-		await press(_button(contracts,"Proposer à %s" % peer.name))
-		await press(_button(contracts.overlay,"Envoyer la proposition"))
+		await press(_button(view,"Proposer un contrat"))
+		contracts = game._market_panel.contracts
+		await press(_button(game._market_panel.window,"Proposer à %s" % peer.name))
+		await press(contracts._submit)
 		var deadline := Time.get_ticks_msec()+8000
-		while Time.get_ticks_msec() < deadline and contracts.overlay != null:
+		while Time.get_ticks_msec() < deadline and contracts.proposing:
 			await process_frame
-		check(contracts.overlay == null and game._deal_error.is_empty(),"envoi depuis le formulaire")
+		check(not contracts.proposing and game._deal_error.is_empty(),"envoi depuis le formulaire")
 		var sent := false
 		for d: Dictionary in game._state().society.deals:
 			if int(d.get("peer_id",0)) == int(peer.id) and d.proposer == "player" and d.status == "proposed":
 				sent = true
 		check(sent and game._state().cash() == cash,"envoi explicite en attente sans débit")
-		game._back_info()
+		game._go_back()
 		await settle()
 		view = game._info_panel.ranking
 	if args.has("--verify-owner"):
-		await press(view.shell._close)
+		await press(view.window.close_button)
 		await _received_visit(args[args.find("--verify-owner")+1], args[args.find("--password")+1])
 		view = game._info_panel.ranking
 	if not connected:
 		check(_button(view, "Ajouter en ami") == null, "pas d’invitation à un rival simulé")
 		await _edge_cases(view)
-	await press(view.shell._close)
+	await press(view.window.close_button)
 	check(game._info_panel == null,"fermeture du classement")
 	print("EW-052 ", root.size, " · ", errors, " échec(s)")
 	quit(0 if errors == 0 else 1)
@@ -256,11 +251,11 @@ func _received_visit(username: String, password: String) -> void:
 	check(int(notice.target.peer) == owner.holding_id, "auteur de la demande")
 	await press(game._hud.find_child("NotificationsButton", true, false))
 	await snap("Cloche_ami")
-	await press(game._notif_panel._feed.get_node("Row%d/Open" % notice.id))
+	await press(game._notif_panel.body.get_node("List/Row%d/Open" % notice.id))
 	var view: Control = game._info_panel.ranking
 	await _wait_friends(view)
 	check(view._bucket == "received" and view._origin == owner.holding_id, "cloche vers la fiche de l’émetteur")
-	check(center._invites.values()[0].read and view.shell.tabs.friends.get_node("IdleDot").visible, "lue et toujours en attente")
+	check(center._invites.values()[0].read and view.window.tab_button("friends").get_node("IdleDot").visible, "lue et toujours en attente")
 	await snap("Invitation_recue")
 	visitor.resume_live()
 	await visitor.chat_connected
@@ -281,7 +276,7 @@ func _received_visit(username: String, password: String) -> void:
 		await process_frame
 	check(not view._visit and view._origin == owner.holding_id and _button(view, "Parcelles") == null, "après cession, retour à la fiche sans terrain")
 	await snap("Apres_cession")
-	await press(view.shell._close)
+	await press(view.window.close_button)
 	game._on_search_go("players", {"id":owner.holding_id})
 	view = game._info_panel.ranking
 	await _wait_friends(view)
