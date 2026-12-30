@@ -378,8 +378,9 @@ static func from_dict(d: Dictionary, legacy_owner := "") -> GameState:
 				if o.has("recipe_snapshot"):
 					q.back()["recipe_snapshot"] = o.recipe_snapshot.duplicate(true)
 					q.back()["recipe_revision"] = int(o.get("recipe_revision", 0))
-				if o.has("cycle_energy_milli"):
-					q.back()["cycle_energy_milli"] = int(o.cycle_energy_milli)
+				for field in ["cycle_energy_milli", "energy_paid"]:
+					if o.has(field):
+						q.back()[field] = int(o[field])
 			var line_out: Dictionary = {"queue": q, "acc": int((ln as Dictionary).get("acc", 0)), "running": bool((ln as Dictionary).get("running", false)),
 				"e_paid": int((ln as Dictionary).get("e_paid", 0)), "cyc": int((ln as Dictionary).get("cyc", 0))}
 			for field in ["work_remainder", "work_sub", "legacy_elapsed_ms"]:
@@ -396,7 +397,7 @@ static func from_dict(d: Dictionary, legacy_owner := "") -> GameState:
 			if not sale_in.is_empty():
 				line_out["sale"] = {"product": str(sale_in["product"]), "qty": int(sale_in["qty"]), "left": int(sale_in["left"]), "unit_cents": int(sale_in["unit_cents"]),
 					"acc": int(sale_in.get("acc", 0)), "earned": int(sale_in.get("earned", 0)), "src": _src_from(sale_in.get("src", []))}
-				for field in ["time_remainder", "legacy_tick_ms", "legacy_elapsed_ms", "manager_remainder", "level_remainder"]:
+				for field in ["energy_paid", "time_remainder", "legacy_tick_ms", "legacy_elapsed_ms", "manager_remainder", "level_remainder"]:
 					if sale_in.has(field):
 						line_out.sale[field] = int(sale_in[field])
 			lines.append(line_out)

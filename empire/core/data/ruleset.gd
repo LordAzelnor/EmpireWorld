@@ -585,8 +585,9 @@ func energy_coverage_permille(game_days: int, streak_days: int, logistics_permil
 	return _energy("base_coverage_permille") + lon + ret + logistics_permille
 
 
+## Unités vendues ou livrées par point d'énergie ; 0 = les ventes ne coûtent pas d'énergie.
 func energy_sale_units_per_energy() -> int:
-	return maxi(_energy("sale_units_per_energy"), 1)
+	return maxi(_energy("sale_units_per_energy"), 0)
 
 
 # --- Bâtiments d'entreprise (gestion, entrepôt, logistique) -----------------------------

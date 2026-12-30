@@ -80,6 +80,10 @@ async function prepare(w,a,body,map) {
     info.batchAfter=sim.batch_after;
   }
   if(['production','economy','unlocks'].includes(category))info.warnings=sim.warnings||[];
+  if(sim.energy_before){
+    info.energyBefore=sim.energy_before;
+    info.energyAfter=sim.energy_after;
+  }
   if(category==='production'){
     info.priceVersion=map.get('economy|world')?.version??0;
     if(sim.after?.error)fail(422,'simulation',sim.after.error);

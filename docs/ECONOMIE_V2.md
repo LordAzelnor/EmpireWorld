@@ -7,7 +7,7 @@ Document de travail issu du cahier des charges du 28/11/2026. Les lignes marqué
 - Trois types de produits : **matière première** → **intermédiaire** → **produit fini**. Le type est une donnée (`type`), pas une règle codée en dur : ce qui est vendable aux PNJ est le champ `sellable_pnj` (ex. Fruits, Légumes, Viande sont des matières premières vendables aux PNJ via le Supermarché).
 - Chaque produit a au moins un usage : intrant d'une recette, produit fini vendu aux PNJ, ou matériau de construction.
 - Données séparées du code : `products.json` (produits), `buildings.json` (production + vente), `sales.json` (courbes de vente par niveau).
-- Vente aux PNJ sans énergie. Contrats humains jamais acceptés automatiquement.
+- Vente aux PNJ : 1 énergie pour 10 unités, prise au lancement (depuis le 30/12/2026 ; gratuite auparavant). Contrats humains jamais acceptés automatiquement.
 
 ## 2. Produits (79)
 
@@ -215,7 +215,7 @@ Les matériaux de construction (Briques, Tuiles, Ciment, Béton, Verre, Acier, P
 
 
 ## Addendum : production et ventes progressives
-- Une recette est un lot de référence ; la production est **unité par unité** : durée d'une unité = `cycle_hours / qty`, intrants et énergie par unité = part cumulée du lot, unité créditée dès qu'elle est finie.
-- Les commandes se font en **quantité** ; l'arrêt garde les unités produites et rend l'unité en cours.
+- Une recette est un lot de référence ; la production est **unité par unité** : durée d'une unité = `cycle_hours / qty`, intrants par unité = part cumulée du lot, énergie de toute la commande prise au lancement, unité créditée dès qu'elle est finie.
+- Les commandes se font en **quantité** ; l'arrêt garde les unités produites, rend les intrants de l'unité en cours et la part d'énergie non utilisée.
 - Les bonus (équipe, manager, siège, niveau du bâtiment) **accélèrent** la production ; les ventes (rayons et annonces du Marché) s'écoulent en **flux régulier** à chaque heure de jeu, débit selon le produit et le prix, avec les mêmes bonus de vente.
 - Détails et formules : README, section « Production et ventes progressives ».

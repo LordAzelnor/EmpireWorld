@@ -1,6 +1,8 @@
 "use strict";
 const statusPlayer=p=>['suspend','ban'].includes(p.status)?'Suspendus':p.online?'En ligne':'Hors ligne';
 const moneyD=v=>v==null?'—':money(v/100);
+// Soldes d’un joueur : centimes de Ducats, Jetons entiers, millièmes de point d’énergie.
+const wealth=(kind,n)=>kind==='ducats'?moneyD(n):kind==='energy'?short(n/1000)+' points':num(n)+' JE';
 const moderator=()=>me.actor.role==='moderator';
 const showTreasury=p=>!moderator()&&p.cash_cents!=null&&p.tokens!=null;
 function dashboard(){
@@ -56,7 +58,7 @@ async function player(id,i=0,reuse=false){
   const family=dict(profile.families||data.families)[p.family]||'';
   const region=(profile.regionNames||data.regionNames)?.[p.regions?.[0]]||'';
   const canAct=!p.protected&&p.id!==me.actor.id;
-  const adjust=canAct&&(allow('ducats')||allow('tokens'))?B('adjust','Ajuster le solde','coin','btn main'):'';
+  const adjust=canAct&&['ducats','tokens','energy'].some(allow)?B('adjust','Ajuster le solde','coin','btn main'):'';
   const mod=canAct&&allow('moderation')?B('sanction:'+id,'Gérer les sanctions','shield'):'';
   const gift=canAct&&allow('rewards')?B('give:'+id,'Offrir','gift'):'';
   const message=canAct&&allow('news')?B('message:'+id,'Message','announce'):'';
@@ -89,12 +91,13 @@ async function player(id,i=0,reuse=false){
 }
 function adjustment(compensation){
   const p=profile.user;
-  const currencies=Object.fromEntries(['ducats','tokens'].filter(allow).map(k=>[k,titleFor(k)]));
-  modal('Ajuster le solde',form(`<div class="wide note">${compensation?'Compensation de '+esc(compensation)+'<br>':''}${esc(p.username)} · #${p.id} · ${esc(me.world)} · ${moneyD(p.cash_cents)} · ${num(p.tokens)} JE</div>`+
-    choose('currency','Devise','',{'':'Choisir…',...currencies})+choose('direction','Sens','',{'':'Choisir…',credit:'Ajouter',debit:'Retirer'})+F('amount','Montant positif',1,.01,1e10,.01),'Vérifier'),false,d=>{
-      if(!d.currency||!d.direction)throw Error('Choisis la devise et le sens.');
-      const ducats=d.currency==='ducats';
-      return review({category:'adjust',item:p.id,version:0,value:{...d,amount:ducats?Math.round(d.amount*100):d.amount,expected:ducats?p.cash_cents:p.tokens,compensation}});
+  const kinds=['ducats','tokens',...(profile.energy_capacity?['energy']:[])].filter(allow);
+  const currencies=Object.fromEntries(kinds.map(k=>[k,titleFor(k)]));
+  modal('Ajuster le solde',form(`<div class="wide note">${compensation?'Compensation de '+esc(compensation)+'<br>':''}${esc(p.username)} · #${p.id} · ${esc(me.world)} · ${moneyD(p.cash_cents)} · ${num(p.tokens)} JE${profile.energy_capacity?' · '+short(profile.energy/1000)+' / '+num(profile.energy_capacity/1000)+' d’énergie':''}</div>`+
+    choose('currency','Solde','',{'':'Choisir…',...currencies})+choose('direction','Sens','',{'':'Choisir…',credit:'Ajouter',debit:'Retirer'})+F('amount','Montant positif',1,.01,1e10,.01),'Vérifier'),false,d=>{
+      if(!d.currency||!d.direction)throw Error('Choisis le solde et le sens.');
+      const [scale,expected]={ducats:[100,p.cash_cents],tokens:[1,p.tokens],energy:[1000,profile.energy]}[d.currency];
+      return review({category:'adjust',item:p.id,version:0,value:{...d,amount:scale===1?d.amount:Math.round(d.amount*scale),expected,compensation}});
     });
 }
 function market(){

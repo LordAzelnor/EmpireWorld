@@ -22,7 +22,7 @@ func _fill(k: float) -> void:
 	_pace = facts.add("Recharge", "", UiNight.TEXT, null, "par heure")
 	_full = facts.add("Réserve pleine", "")
 	body.add_child(NightKit.gap(NightKit.px(10.0, 6.0) * k))
-	body.add_child(NightKit.paragraph("Chaque production en consomme. Une seule réserve alimente toutes tes entreprises.", NightKit.px(15.0, 13.0) * k))
+	body.add_child(NightKit.paragraph("Une production, une mise en rayon ou une livraison prend toute son énergie au lancement. Si tu l’arrêtes, la part non utilisée revient.", NightKit.px(15.0, 13.0) * k))
 	refresh(_energy)
 
 

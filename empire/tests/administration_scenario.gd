@@ -81,7 +81,7 @@ func run() -> void:
 	await snap("ew056-production-"+format)
 	await hit(dlg._go)
 	check(b.lines[0].queue.size()==1 and int(b.lines[0].queue[0].recipe_revision)==1,"Lancement unique de la nouvelle version")
-	check(a.state.stock("flour")==179 and energy-a.state.energy_pool==ProductionRules.ceil_share(sim.cycle,120,1),"Prélèvement de la première unité")
+	check(a.state.stock("flour")==179 and energy-a.state.energy_pool==int(sim.energy),"Intrants de la première unité, énergie de toute la commande")
 	await snap("ew056-lancement-"+format)
 	game._close_parcel_view()
 	await settle()

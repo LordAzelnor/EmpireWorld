@@ -25,6 +25,23 @@ Comparer la vente unique et les ventes fractionnées. L’exemple démarre à z�
 3. Dans **Production → Recettes**, modifier les quantités, les intrants ou la durée. Basculer entre **Prix de référence** et **Cours actuels**. La comparaison par lot prend le rendement nominal. Les cours tiennent compte de la saturation de l’entreprise si un contexte d’entreprise a été choisi. La commande simulée affiche ses propres besoins et son énergie.
 4. Lire séparément les valeurs de sortie et de matières, la marge par lot, par heure réelle et par point d’énergie. Le nombre de lots pour couvrir la construction arrondit au supérieur le coût initial en Ducats divisé par la marge positive. Cette estimation exclut salaires, commissions et matériaux ponctuels de chantier. Une marge nulle ou négative ne couvre pas ce coût.
 
+## Régler l’énergie
+
+Une production, une mise en rayon ou une livraison prend toute son énergie au lancement. L’arrêter rend la part des unités non produites ou non vendues.
+
+Dans **Économie → Énergie**, régler :
+
+| Réglage | Effet |
+|---|---|
+| Réserve d’un bâtiment, réserve par niveau | Plafond commun de chaque joueur, somme de ses bâtiments |
+| Recharge par ligne et par heure, part de base, bonus d’ancienneté et de connexion | Énergie qui revient toute seule |
+| Énergie d’une heure de lot, coefficient par filière | Coût d’une production |
+| Unités vendues par point | Coût d’une vente en rayon ou d’une livraison. Zéro rend les ventes gratuites |
+
+L’aperçu compare un petit et un grand bâtiment, un lot de référence et une vente de 100 unités, en vigueur et en projet. Un avertissement signale une recharge coupée ou un produit devenu hors de portée d’un bâtiment neuf. Une publication s’applique aux prochains lancements ; ce qui est déjà lancé garde l’énergie payée.
+
+Pour un seul joueur, ouvrir sa fiche puis **Ajuster le solde** et choisir **Énergie**. L’ajout s’arrête au plafond de sa réserve, le retrait à zéro. L’opération est journalisée comme les autres. Un administrateur délégué a besoin du droit **Énergie** et d’un plafond quotidien, nul par défaut.
+
 ## Définir les besoins de chantier
 
 Dans **Production → Besoins des bâtiments**, choisir le type, **Construire** pour le niveau 1 ou **Améliorer** pour les niveaux suivants et sélectionner le niveau visé. Ajouter des produits distincts et des quantités entières positives. **Copier les matériaux** reprend les besoins du niveau source, en priorité son brouillon privé. **Ducats seuls** vide la liste. La parcelle conserve un tarif en Ducats seuls.

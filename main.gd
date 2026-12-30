@@ -3225,7 +3225,7 @@ func _building_info(rs: Ruleset, st: GameState, b: Dictionary) -> Dictionary:
 	elif n_run > 0:
 		status = "En production · %d/%d ligne%s" % [n_run, lines_n, "s" if lines_n > 1 else ""]
 	else:
-		status = "À l'arrêt · intrants ou énergie manquants"
+		status = "À l'arrêt · intrants manquants ou stock plein"
 	if not team.is_empty():
 		recipe_suffix += " · rendement %d %%" % (yield_pm / 10)
 	var posts: Array = []
@@ -4025,7 +4025,8 @@ func _parcel_view_info(st: GameState, pid: int, slot: int = 0) -> Dictionary:
 				if miss_inputs:
 					state_l = "missing_input"
 				if not miss_inputs:
-					var e_need: int = ProductionRules.ceil_share(int(ld.queue[0].get("cycle_energy_milli", int(cur_rec["energy_cycle"]) * 1000)), q_u, made_h + 1)
+					# Seule une commande lancée avant le débit au lancement paie encore son énergie unité par unité.
+					var e_need: int = 0 if ld.queue[0].has("energy_paid") else ProductionRules.ceil_share(int(ld.queue[0].get("cycle_energy_milli", int(cur_rec["energy_cycle"]) * 1000)), q_u, made_h + 1)
 					if EnergyRules.now_milli(rs, st) < e_need:
 						state_l = "energy"
 						status_l = "En attente d'énergie commune (%s requis)" % _energy_text(e_need)
@@ -4053,7 +4054,7 @@ func _parcel_view_info(st: GameState, pid: int, slot: int = 0) -> Dictionary:
 		var can_add: bool = queue_out.size() < LocalAuthority.MAX_QUEUE
 		lines_out.append({"index": li, "staff": staff, "queue": queue_out, "status": status_l, "running": running_l, "ratio": ratio_l, "order_ratio": order_ratio, "output_text": cur_out,
 			"can_add": can_add, "state": state_l, "missing_name": miss_name, "missing_id": miss_id, "max_queue": LocalAuthority.MAX_QUEUE, "missing_qty": miss_qty, "amount": amount_n, "amount_name": amount_name,
-			"mult": mult_l, "rate_milli": rate_milli, "unit_secs": unit_secs, "yield_pct": y_l / 10, "mult_pct": mult_l / 10})
+			"mult": mult_l, "rate_milli": rate_milli, "unit_secs": unit_secs, "yield_pct": y_l / 10, "mult_pct": mult_l / 10, "energy_back": EnergyRules.refund_room(rs, st, EnergyRules.line_refund(ld))})
 		li += 1
 	var yield_text: String = "Niveau %d : vitesse de production ×%.2f · %d ligne%s · %d poste%s" % [level, float(mult) / 1000.0, lines_out.size(), "s" if lines_out.size() > 1 else "", slots, "s" if slots > 1 else ""]
 	var up: Dictionary = {}
@@ -4239,7 +4240,8 @@ func _product_sale_info(rs: Ruleset, st: GameState, pid: String) -> Dictionary:
 				var eid_t: int = int(b["enterprise_id"])
 				targets.append({"parcel_id": int(b["parcel_id"]), "building_id": int(b.id), "line": li, "label": label, "free": free, "capacity_free": capf, "qty": mine,
 					"base_rate_milli": rs.product_sale_speed_milli(pid) * rs.sales_level_curve_permille(int(b["level"])) / 1000 * ProductionRules.shelf_quality(rs, st, b, li) / 1000,
-					"tol_ref_cents": maxi(cours * rs.sales_tolerance_permille(bdef) / 1000, 1), "revenue_permille": ProductionRules.sales_revenue_permille(rs, st, eid_t)})
+					"tol_ref_cents": maxi(cours * rs.sales_tolerance_permille(bdef) / 1000, 1), "revenue_permille": ProductionRules.sales_revenue_permille(rs, st, eid_t),
+					"tariff": EnergyRules.sale_tariff(rs, st, pid, eid_t, int(b.parcel_id))})
 				if free:
 					free_n += 1
 					if capf > 0:
@@ -4258,9 +4260,9 @@ func _product_sale_info(rs: Ruleset, st: GameState, pid: String) -> Dictionary:
 	var m_ch: Dictionary = {"id": "market", "name": "Marché", "ok": m_ok, "compatible": true, "reason": m_reason,
 		"help": "« Publier l'annonce » réserve la quantité (retirée du stock). Tu es payé à chaque achat effectif ; l'annonce reste valable %s." % GameTime.duration(DataRegistry.ruleset.listing_hours() * GameTime.HOUR_MS)}
 	var s_ch: Dictionary = {"id": "shelf", "name": "Commerce", "ok": compatible and s_reason == "", "compatible": compatible, "reason": s_reason, "targets": targets,
-		"help": "« Mettre en rayon » réserve la quantité dans un emplacement libre. Les clients achètent au fil des heures ; l'argent rentre à chaque vente."}
+		"help": "« Mettre en rayon » réserve la quantité dans un emplacement libre et prend toute l’énergie de la vente. Les clients achètent au fil des heures ; l'argent rentre à chaque vente."}
 	var eid_m: int = StockRules.default_enterprise(rs, st, pid)
-	return {"id": pid, "name": pname, "stock": st.stock(pid), "ref_cents": cours, "tick_s": GameClock.tick_real_seconds(), "max_hours": rs.max_order_hours(), "speed_steps": rs.sales.get("price_speed_permille", []), "market_flow_milli": rs.market_flow_milli(pid), "market_quality": ProductionRules.sales_quality(rs, st, eid_m),
+	return {"id": pid, "name": pname, "stock": st.stock(pid), "energy_milli": EnergyRules.now_milli(rs, st), "ref_cents": cours, "tick_s": GameClock.tick_real_seconds(), "max_hours": rs.max_order_hours(), "speed_steps": rs.sales.get("price_speed_permille", []), "market_flow_milli": rs.market_flow_milli(pid), "market_quality": ProductionRules.sales_quality(rs, st, eid_m),
 		"max_unit": cours * ListingRules.MAX_PRICE_FACTOR,
 		"pending": _sale_wait.has(pid), "error": _sale_errors.get(pid, ""), "cash": Money.amount(st.cash()), "tokens": Money.grouped(st.empire_tokens),
 		"holders_text": _holders_text(st, pid), "channels": [m_ch, s_ch], "listings": listings, "sales": sales, "reserved_market": m_reserved, "reserved_shelf": s_reserved,
@@ -4459,6 +4461,7 @@ func _sales_info(info: Dictionary, rs: Ruleset, st: GameState, built: Dictionary
 			e["price_text"] = Money.amount(int(sale["unit_cents"]))
 			e["price_gap"] = (ratio - 1000) / 10
 			e["earned_text"] = Money.amount(int(sale["earned"]))
+			e["energy_back"] = EnergyRules.refund_room(rs, st, EnergyRules.sale_refund(sale))
 			if rate <= 0:
 				e["speed_text"] = "Plus personne n'achète à ce prix : baisse-le"
 				e["speed_ok"] = false
@@ -4653,7 +4656,7 @@ func _open_parcel_view(pid: int, slot: int = -1) -> void:
 	_parcel_view.return_pressed.connect(_return_from_shelf)
 	_parcel_view.boost_requested.connect(_open_boost)
 	_parcel_view.remove_order_pressed.connect(func(line: int, index: int) -> void:
-		_send("RemoveOrder", {"parcel_id": _parcel_view_id, "building_id": _selected_building_id(), "line": line, "index": index}, "Commande retirée"))
+		_send("RemoveOrder", {"parcel_id": _parcel_view_id, "building_id": _selected_building_id(), "line": line, "index": index}, "Production arrêtée"))
 	_parcel_view.purchase_requested.connect(_confirm_parcel_purchase)
 	_parcel_view.action_pressed.connect(func(kind: String) -> void: _on_action_pressed(kind, _parcel_view_id))
 	_parcel_view.section_changed.connect(func() -> void: _update_parcel_nav(_state()))
@@ -4962,7 +4965,15 @@ func _close_employees() -> void:
 
 func _send(type: String, payload: Dictionary, ok_text: String) -> void:
 	Authority.send(GameCommand.make(type, payload), func(result: CommandResult) -> void:
-		_hud.toast(ok_text if result.accepted else (result.detail if not result.detail.is_empty() else _reason_text(result.reason_code))))
+		_hud.toast(ok_text + _energy_back_text(result) if result.accepted else (result.detail if not result.detail.is_empty() else _reason_text(result.reason_code))))
+
+
+## Énergie qu'une annulation vient de rendre, à la suite du message.
+func _energy_back_text(result: CommandResult) -> String:
+	for event: GameEvent in result.events:
+		if int(event.payload.get("energy_back", 0)) > 0:
+			return ". Énergie rendue : %s." % OrderDialog.energy_text(int(event.payload.energy_back))
+	return ""
 
 
 func _on_assign_request(employee_id: int) -> void:

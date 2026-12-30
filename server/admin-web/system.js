@@ -88,7 +88,7 @@ function teamPage(){
     pages(list,rows=>rows.map(m=>{
       const i=data.members.indexOf(m);
       return `<div class="teamRow"><div class="row">${ava(m.avatar||0)}<div><b>${esc(m.username)}</b><br><small>${labels[m.role]} · #${m.id}</small></div></div>${tag(labels[m.status])}<small>${num(m.sessions)} session(s) · ${m.enrolled?'MFA active':'MFA à activer'}<br>${time(m.last_seen||m.expires_at)}</small><div class="wrap">${B('teamEdit:'+i,m.status==='invited'?'Réémettre':m.status==='revoked'?'Réinviter':'Droits','edit','btn compact')}${icon('teamLogs:'+i,'clock','Historique')}${m.status==='active'?B('disconnect:'+i,'Déconnecter','','btn compact'):''}${m.status!=='revoked'?B('revoke:'+i,'Retirer','','btn danger compact'):''}</div></div>`;
-    }).join('')||empty('Aucun autre membre.')))+panel('Plafonds consommés · remise à zéro à 00 h UTC',table(['Identifiant','Devise','Montant'],data.budgets.map(b=>['',b.author,titleFor(b.currency),b.currency==='ducats'?moneyD(b.spent):num(b.spent)])));
+    }).join('')||empty('Aucun autre membre.')))+panel('Plafonds consommés · remise à zéro à 00 h UTC',table(['Identifiant','Solde','Montant'],data.budgets.map(b=>['',b.author,titleFor(b.currency),wealth(b.currency,b.spent)])));
 }
 function teamForm(m){
   teamSelection=m?.id||'';
@@ -96,16 +96,16 @@ function teamForm(m){
   modal(m?'Droits de '+m.username:'Ajouter un administrateur',form(
     (m?`<div class="wide row">${ava(m.avatar||0)}<b>${esc(m.username)} · #${m.id}</b></div>`:fld('member','Rechercher un joueur','','search','','wide')+'<div class="wide" id="teamFind"></div>')+
     choose('role','Rôle',role,Object.fromEntries(Object.keys(me.roles).map(k=>[k,labels[k]])))+fld('world','Monde',me.world,'text','readonly')+
-    '<div id="teamRights" class="wide"></div>'+F('ducats','Plafond quotidien (D)',(m?.limits.ducats||0)/100,0,1e10,.01)+F('tokens','Plafond quotidien (JE)',m?.limits.tokens||0,0,1e10)+
+    '<div id="teamRights" class="wide"></div>'+F('ducats','Plafond quotidien (D)',(m?.limits.ducats||0)/100,0,1e10,.01)+F('tokens','Plafond quotidien (JE)',m?.limits.tokens||0,0,1e10)+F('energy','Plafond quotidien (points d’énergie)',(m?.limits.energy||0)/1000,0,1e10,.01)+
     fld('approval','Accord du propriétaire pour les opérations sensibles',m?.approval!==false,'check','','wide')+
     fld('reason','Motif','','text','minlength="3"','wide'),m?.status==='active'?'Enregistrer':'Envoyer l’invitation'),true,d=>{
     if(!teamSelection)throw Error('Choisis un joueur dans les résultats.');
-    return sensitive('team',{account:teamSelection,action:m?.status==='active'?'edit':m?.status==='invited'?'reissue':'invite',role:d.role,permissions:Object.keys(d).filter(k=>k.startsWith('p-')&&d[k]).map(k=>k.slice(2)),limits:{ducats:Math.round(d.ducats*100),tokens:d.tokens},approval:d.approval,reason:d.reason});
+    return sensitive('team',{account:teamSelection,action:m?.status==='active'?'edit':m?.status==='invited'?'reissue':'invite',role:d.role,permissions:Object.keys(d).filter(k=>k.startsWith('p-')&&d[k]).map(k=>k.slice(2)),limits:{ducats:Math.round(d.ducats*100),tokens:d.tokens,energy:Math.round(d.energy*1000)},approval:d.approval,reason:d.reason});
   });
   const f=$('dialog form').elements;
   const rights=()=>{
     const r=me.roles[f.role.value];
-    for(const currency of ['ducats','tokens']){
+    for(const currency of ['ducats','tokens','energy']){
       f[currency].disabled=!r.options.includes(currency);
       if(f[currency].disabled)f[currency].value=0;
     }

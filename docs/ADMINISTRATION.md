@@ -85,7 +85,7 @@ Dans **Équipe → Ajouter un administrateur**, rechercher un compte vérifié p
 
 | Rôle | Droits initiaux retirables | Options explicites |
 |---|---|---|
-| Administrateur | Statistiques, joueurs, modération, boutique, employés, missions, récompenses, événements et communication | Ducats, Jetons, économie, recettes de production et déblocages |
+| Administrateur | Statistiques, joueurs, modération, boutique, employés, missions, récompenses, événements et communication | Ducats, Jetons, énergie, économie, recettes de production et déblocages |
 | Modérateur | Statistiques, joueurs avec fiche limitée, modération | Communication |
 | Animateur | Statistiques, missions, récompenses, événements et communication | Création d’employés |
 
@@ -100,7 +100,7 @@ Le propriétaire conserve l’équipe, la configuration, les approbations finale
 
 Vérifier l’environnement, le monde, le bénéficiaire, les quantités, le budget et les différences dans l’aperçu. Le brouillon reste privé. L’aperçu signé est valable cinq minutes. En cas de conflit, reprendre le contenu actuel et refaire la simulation.
 
-L’accord du propriétaire est activé par défaut pour les interventions sensibles déléguées. Les distributions indirectes de monnaie par contenu nécessitent toujours sa validation et sont alors exécutées sous son autorité. Les ajustements directs délégués restent soumis aux plafonds distincts de Ducats et de Jetons, même après accord. Zéro interdit l’ajustement. Les montants absolus s’additionnent sans compensation jusqu’à 00 h UTC. Un achat ordinaire du joueur ne consomme aucun plafond d’équipe.
+L’accord du propriétaire est activé par défaut pour les interventions sensibles déléguées. Les distributions indirectes de monnaie par contenu nécessitent toujours sa validation et sont alors exécutées sous son autorité. Les ajustements directs délégués restent soumis aux plafonds distincts de Ducats, de Jetons et d’énergie, même après accord. Zéro interdit l’ajustement. Les montants absolus s’additionnent sans compensation jusqu’à 00 h UTC. Un achat ordinaire du joueur ne consomme aucun plafond d’équipe.
 
 Consulter les demandes dans les notifications, vérifier le contenu exact et motiver la décision avant 24 h. Une modification nécessite une nouvelle demande. L’auteur peut suivre le statut de sa demande. Le journal conserve les décisions et les expirations. Corriger un solde par un mouvement compensatoire lié à l’original, sans effacer l’historique.
 

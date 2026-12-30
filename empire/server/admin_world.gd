@@ -2,7 +2,7 @@ extends RefCounted
 const Economics := preload("res://empire/core/game/economic_content.gd")
 ## Commandes de service séparées du protocole joueur. Le jeton reste provisoire jusqu'au commit PostgreSQL.
 static func baseline(rs: Ruleset) -> Dictionary:
-	return {"works":Economics.work_catalog(rs),"production":WorldContent.recipes(rs),"economy":WorldContent.economy(rs),"unlocks":WorldContent.unlocks(rs),
+	return {"works":Economics.work_catalog(rs),"production":WorldContent.recipes(rs),"economy":WorldContent.economy(rs),"economy_ranges":Economics.economic_ranges(rs),"unlocks":WorldContent.unlocks(rs),
 		"families":rs.families,"products":rs.products,"buildings":rs.buildings,"shop":rs.premium_offers,
 		"missions":rs.missions,"retention":rs.retention,"traits":EmployeeRules.EFFECTS.data,"employees":rs.employees,
 		"levels":rs.levels,"plot_max_level":int(GameState.Land.rules.max_level),"hq":rs.hq,"rarities":rs.rarities}
@@ -82,7 +82,7 @@ static func preview(host: WorldHost, req: Dictionary) -> Dictionary:
 		var check:=WorldContent.dependencies(candidate)
 		if check.has("error"):
 			return {"ok":false,"error":check.error}
-		result.warnings=check.warnings
+		result.warnings=check.warnings+Economics.energy_warnings(host.rs,candidate)
 		if entry.category=="production":
 			if str(entry.item).begins_with("work:"):
 				result.before=Economics.work_quote(host.rs,entry.item,host.tick,host.seed_value)
@@ -124,6 +124,8 @@ static func preview(host: WorldHost, req: Dictionary) -> Dictionary:
 					result.downstream.append(r.name)
 		if entry.category=="economy":
 			result.downstream=Economics.price_impacts(host.rs,candidate)
+			result.energy_before=Economics.energy_sample(host.rs)
+			result.energy_after=Economics.energy_sample(candidate)
 			if params.has("recipe"):
 				if not WorldContent.recipes(host.rs).has(params.recipe):
 					return {"ok":false,"error":"Recette inconnue."}
@@ -161,10 +163,15 @@ static func preview(host: WorldHost, req: Dictionary) -> Dictionary:
 			return {"ok":false,"error":"Société introuvable."}
 		if entry.category=="adjust":
 			var v: Dictionary=entry.value
-			if v.currency not in ["ducats","tokens"] or v.direction not in ["credit","debit"] or not WorldContent.whole(v.amount,1000000000000):
+			if v.currency not in ["ducats","tokens","energy"] or v.direction not in ["credit","debit"] or not WorldContent.whole(v.amount,1000000000000):
 				return {"ok":false,"error":"Mouvement invalide."}
-			result.before=a.state.cash() if v.currency=="ducats" else a.state.empire_tokens
+			result.before=a.state.cash() if v.currency=="ducats" else (EnergyRules.now_milli(host.rs,a.state) if v.currency=="energy" else a.state.empire_tokens)
 			result.after=int(result.before)+int(v.amount)*(1 if v.direction=="credit" else -1)
+			if v.currency=="energy":
+				# La réserve garde son plafond : au-delà, l'énergie ajoutée serait perdue.
+				var cap:=EnergyRules.total_cap_milli(host.rs,a.state)
+				if v.direction=="credit" and result.after>cap:
+					return {"ok":false,"error":"Réserve limitée à %s points : ajoutez %s points au plus." % [_points(cap),_points(maxi(cap-int(result.before),0))] if cap>0 else "Ce joueur n’a encore aucun bâtiment, donc aucune réserve d’énergie."}
 			if result.after<0 or result.after>9007199254740991:
 				return {"ok":false,"error":"Solde insuffisant ou plafond atteint."}
 		if entry.category=="market":
@@ -173,6 +180,11 @@ static func preview(host: WorldHost, req: Dictionary) -> Dictionary:
 				return {"ok":false,"error":"Annonce indisponible."}
 			result.before=listing
 	return result
+
+## Énergie en points, sans décimales inutiles.
+static func _points(milli: int) -> String:
+	return str(milli/1000.0).trim_suffix(".0").replace(".",",")
+
 
 static func snapshot_orders(a: LocalAuthority) -> bool:
 	var changed:=false
@@ -208,6 +220,9 @@ static func apply(host: WorldHost, req: Dictionary) -> Dictionary:
 					issue="Le solde a changé. Vérifiez à nouveau."
 				elif data.currency=="ducats":
 					a.record_cash(int(result.after)-int(result.before),"Ajustement administratif","Administration",{"reference":req.reference})
+				elif data.currency=="energy":
+					a.state.energy_pool=int(result.after)
+					a.state.energy_ready=true
 				else:
 					a.state.empire_tokens=int(result.after)
 			"market":

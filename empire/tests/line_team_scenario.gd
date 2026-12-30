@@ -163,11 +163,11 @@ func run() -> void:
 	await compose(dlg, miner, ids)
 	dlg._set_qty(2)
 	var expected := game._project_line_team(ids, 1, 0, b.id) as Dictionary
-	var first_cost := ProductionRules.ceil_share(expected.e_cycle_milli, int(dlg._item().batch), 1)
+	var full_cost := ProductionRules.order_energy_milli(expected.e_cycle_milli, int(dlg._item().batch), 2)
 	old_energy = a.state.energy_pool
 	await hit(dlg._go)
 	check(int(worker.assigned) == int(b.id) and int(miner.assigned) == int(b.id) and int(miner.line) == 1, "équipe engagée ensemble")
-	check(old_energy - a.state.energy_pool == first_cost, "aperçu et prélèvement identiques")
+	check(old_energy - a.state.energy_pool == full_cost, "aperçu et prélèvement identiques")
 	check(b.lines[0].queue[0] == initial_order and int(other.line) == 0, "ordre voisin inchangé")
 	var reload := GameState.from_dict(JSON.parse_string(JSON.stringify(a.snapshot())))
 	check(reload.employee(miner.id).talent == miner.talent and reload.team_of_line(b.id, 1).size() == 2, "rechargement de la ligne")

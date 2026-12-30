@@ -221,7 +221,7 @@ func test_boost(world: Dictionary) -> void:
 	check(quote(target).get("error") == "missing_inputs", "intrants manquants")
 	StockRules.deposit(a.state,eid,"flour",100)
 	a.state.energy_pool = 0
-	check(quote(target).get("error") == "no_energy", "réserve commune vide")
+	check(not quote(target).has("error"), "énergie prise au lancement : la réserve vide n'arrête plus la commande")
 	a.state.energy_pool = EnergyRules.total_cap_milli(rs, a.state)
 	a._try_start(b,0)
 	var recipe := ProductionRules.recipe_at(rs,b,0)

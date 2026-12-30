@@ -35,14 +35,14 @@ const ecoInfo=[
  ['Capital de départ','Somme attribuée à chaque nouveau joueur. Les soldes existants restent inchangés.','À la création du compte',v=>money(v)],
  ['Prix de référence du blé','Fixe le repère par unité. Les offres publiées conservent leur prix.','100 unités hors frais',v=>money(100*v)],
  ['Durée de production','Une valeur plus basse raccourcit les prochains cycles.','Lot de 60 minutes',v=>num(round(.6*v),2)+' min'],
- ['Énergie de production','Modifie la quantité d’énergie dépensée au lancement d’un lot.','Lot à 40 points',v=>num(round(.4*v),2)+' points'],
+ ['Énergie de production','Modifie toute l’énergie prise au lancement d’une production. Les commandes en cours gardent leur coût.','Lot à 40 points',v=>num(round(.4*v),2)+' points'],
  ['Prix d’achat des parcelles','Multiplie le coût des futures acquisitions.','Terrain à 20 000 D',v=>money(200*v)],
  ['Coût des améliorations','Ajuste les prochains travaux sur les parcelles et bâtiments.','Travaux à 5 000 D',v=>money(50*v)],
  ['Salaires des employés','Modifie les charges salariales futures.','Masse salariale de 100 D / j',v=>money(v)+' / j'],
  ['Expérience requise','Une valeur plus haute ralentit le passage de niveau.','Palier de 1 000 XP',v=>num(round(10*v),2)+' XP'],
  ['Capacité des entrepôts','Ajuste la capacité ajoutée au stock commun. Le contenu reste intact.','Entrepôt de 750 unités',v=>num(round(7.5*v),2)+' unités'],
  ['Prix des accélérations','Modifie le coût des accélérations en Jetons d’Empire.','Accélération à 10 jetons',v=>num(round(v/10),2)+' jetons']
-],ecoGroups=[['Marché et commissions',[0,1,3]],['Joueurs et progression',[2,9,8]],['Production et stocks',[5,10]],['Parcelles et travaux',[6,7,11]],['Durées',[4]],['Prix et bâtiments',[]]];
+],ecoGroups=[['Marché et commissions',[0,1,3]],['Joueurs et progression',[2,9,8]],['Production et stocks',[10]],['Parcelles et travaux',[6,7,11]],['Durées',[4]],['Prix et bâtiments',[]],['Énergie',[5]]];
 const valEco=(i,v)=>num(v,Number.isInteger(v)?0:2)+' '+ecoDefs[i][1];
 function economy(){
  const S=ecoState(), {cash,mean,median,tokens}=data.summary;

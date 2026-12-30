@@ -42,17 +42,45 @@ const cadences={
   offline_cap_real_hours:['Plafond de rattrapage','h',8760,'Prochains calculs de progression hors connexion.']
 };
 const extraNames={sale_xp:'XP gagnée sur les ventes',cents_per_xp_sold:'Tranche brute cumulée',minutes:'Durée',materials:'Matériaux de chantier'};
+// Énergie : [intitulé, unité, valeur enregistrée pour une unité affichée, portée].
+const powers={
+  energy_cap:['Réserve d’un bâtiment de niveau 1','points',1,'La réserve du joueur additionne celles de ses bâtiments. L’énergie déjà acquise est conservée.'],
+  energy_cap_level:['Réserve par niveau supplémentaire','points',1,'S’ajoute à chaque amélioration du bâtiment.'],
+  energy_regen:['Recharge d’une ligne','points / h',1000,'Avant la part versée et le coefficient de la filière.'],
+  energy_coverage:['Part de la recharge versée à tous','%',10,'Les deux bonus suivants s’y ajoutent.'],
+  energy_age_day:['Bonus par jour du monde','%',10,'S’ajoute à la part versée à chaque jour écoulé.'],
+  energy_age_max:['Bonus maximal du monde','%',10,'Plafond du bonus précédent.'],
+  energy_streak_day:['Bonus par jour de connexion d’affilée','%',10,'S’ajoute à la part versée au joueur assidu.'],
+  energy_streak_max:['Bonus maximal de connexion','%',10,'Plafond du bonus précédent.'],
+  energy_hour:['Coût d’une heure de production','points',1,'Avant le coefficient de la filière. Chaque recette garde sa durée de référence.'],
+  energy_sale_units:['Unités vendues par point d’énergie','unités',1,'Mises en rayon et livraisons de contrat. 0 rend les ventes gratuites.']
+};
+const powerOf=k=>powers[k]||(k.startsWith('energy:')?['Filière · '+(dict(data.base?.families)[k.slice(7)]||k.slice(7)),'%',10,'Multiplie le coût des lots et la recharge des bâtiments de la filière.']:null);
+function energySample(info){
+  const a=info.energyBefore,b=info.energyAfter;
+  if(!a||!b)return '';
+  const points=n=>short(n/1000);
+  return '<h3 class="fabCap">Repères d’énergie</h3>'+table(['Sans équipe ni bonus','En vigueur','Projet'],[
+    ['Réserve d’un bâtiment de niveau 1',v=>points(v.small)],
+    ['Réserve d’un bâtiment de niveau '+b.levels,v=>points(v.large)],
+    ['Recharge d’un champ de niveau 1',v=>points(v.regen)+' / h'],
+    [num(b.lot_qty)+' unités de blé à produire',v=>points(v.lot*b.lot_qty/v.lot_qty)],
+    ['100 unités à vendre',v=>v.sale?points(v.sale):'Gratuit']
+  ].map(([title,show])=>['',title,show(a),show(b)]));
+}
 const refKey=id=>id==='wheat'?'wheat':'price:'+id;
 function economicName(key,category){
   if(category==='production')return extraNames[key];
   if(category!=='economy')return;
   if(key.startsWith('price:'))return 'Prix de référence · '+(dict(data.base?.products)[key.slice(6)]||key.slice(6));
   if(key.startsWith('cost:'))return 'Construction · '+(dict(data.base?.buildings)[key.slice(5)]||key.slice(5));
-  return extraNames[key]||cadences[key]?.[0]||ecoInfo[ecoKeys.indexOf(key)]?.[0];
+  return powerOf(key)?.[0]||extraNames[key]||cadences[key]?.[0]||ecoInfo[ecoKeys.indexOf(key)]?.[0];
 }
 function economicCell(k,v){
   if(k==='sale_xp')return num(v)+' XP';
   if(cadences[k])return durationLabel(v*(cadences[k][1]==='min'?1:60));
+  const power=powerOf(k);
+  if(power)return short(v/power[2])+' '+power[1];
   const index=ecoKeys.indexOf(k);
   return index<0?moneyD(v):valEco(index,v/(index<4?100:1));
 }
@@ -95,6 +123,11 @@ function economicSection(index){
     <div id="productPrice">${priceField()}</div><div id="buildingCost">${costField()}</div>
     <div class="form">${choose('ecoRecipe','Recette à comparer',ecoRecipe,Object.fromEntries(Object.entries(data.base.production).map(([k,v])=>[k,v.name+' · '+v.site])))}</div>
     <p>Prix de référence, hors fluctuations du marché. Les recettes restent celles en vigueur.</p><div id="ecoProfit"></div>`;
+  if(index===6)return [...Object.keys(powers),...data.base.families.map(f=>'energy:'+f.id)].map(k=>{
+    const [name,unit,scale,scope]=powerOf(k);
+    return ecoField(k,name,unit,...data.base.economy_ranges[k],scope,scale);
+  }).join('')+'<div id="energyPreview" aria-live="polite"></div>'+
+    '<p>L’énergie d’une production ou d’une vente est prise en entier au lancement. Une annulation rend la part non produite ou invendue.</p>';
   return '';
 }
 document.addEventListener('input',e=>{
@@ -123,16 +156,17 @@ function refreshProjection(){
     row.classList.toggle('changed',values[key]!==active[key]||!el.validity.valid);
     row.querySelector('.impact span').textContent=el.validity.valid?economicCell(key,values[key]):'Valeur hors limites';
   }
-  const xp=$('#xpPreview'),profit=$('#ecoProfit');
-  xp.textContent=profit.textContent='Calcul en cours…';
+  const xp=$('#xpPreview'),profit=$('#ecoProfit'),power=$('#energyPreview');
+  xp.textContent=profit.textContent=power.textContent='Calcul en cours…';
   ecoTimer=setTimeout(async()=>{
     if(!profit.isConnected)return;
     try{
       const {info}=await request('preview',{...worldInput(values),params:{recipe:ecoRecipe,gross:6000,parts:10}});
       if(seq!==ecoSeq||!profit.isConnected)return;
       xp.innerHTML='<small>Exemple avec 60,00 D bruts et un reliquat initial nul.</small>'+saleXpTable(info,10);
+      power.innerHTML=energySample(info)+warnings(info);
       profit.innerHTML=profitability(info)+priceImpacts(info)+warnings(info);
-    }catch(error){if(seq===ecoSeq)xp.textContent=profit.textContent=error.message;}
+    }catch(error){if(seq===ecoSeq)xp.textContent=profit.textContent=power.textContent=error.message;}
   },250);
   return Object.keys(active).filter(key=>!ecoKeys.includes(key)&&values[key]!==active[key]).length;
 }

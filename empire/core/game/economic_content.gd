@@ -7,6 +7,15 @@ const LIMITS := {
 	"weekly_hours":8760, "max_order_hours":8760, "listing_hours":8760,
 	"training_minutes":525600, "offline_cap_real_hours":8760
 }
+## Réglage publié → [champ de levels.energy, minimum, maximum]. Les parts et les filières sont en millièmes.
+const ENERGY := {
+	"energy_cap":["cap_base",1,1000000], "energy_cap_level":["cap_per_level",0,1000000],
+	"energy_regen":["regen_milli_per_line_hour",0,1000000000], "energy_coverage":["base_coverage_permille",0,10000],
+	"energy_age_day":["longevity_permille_per_day",0,10000], "energy_age_max":["longevity_max_permille",0,10000],
+	"energy_streak_day":["retention_permille_per_day",0,10000], "energy_streak_max":["retention_max_permille",0,10000],
+	"energy_hour":["per_cycle_hour",1,100000], "energy_sale_units":["sale_units_per_energy",0,1000000]
+}
+const FAMILY_RANGE := [100,10000]
 
 
 static func economic_defaults(rs: Ruleset) -> Dictionary:
@@ -20,12 +29,32 @@ static func economic_defaults(rs: Ruleset) -> Dictionary:
 		"training_minutes":rs.training_minutes(),
 		"offline_cap_real_hours":rs.retention.offline_cap_real_hours
 	}
+	for key: String in ENERGY:
+		values[key] = int(rs.levels.energy[ENERGY[key][0]])
+	for id: String in rs.family_ids():
+		values["energy:"+id] = int(rs.levels.energy.family_mult_permille.get(id,1000))
 	for p: Dictionary in rs.products:
 		if p.id != "wheat": # La clé historique wheat reste l'unique prix du blé.
 			values["price:"+p.id] = p.base_price_cents
 	for b: Dictionary in rs.buildings:
 		values["cost:"+b.id] = b.cost_cents
 	return values
+
+
+## Bornes d'un réglage : [minimum, maximum]. La passerelle et la console lisent les mêmes.
+static func economic_range(key: String) -> Array:
+	if ENERGY.has(key):
+		return ENERGY[key].slice(1)
+	if key.begins_with("energy:"):
+		return FAMILY_RANGE
+	return [1,int(LIMITS.get(key,1000000000))]
+
+
+static func economic_ranges(rs: Ruleset) -> Dictionary:
+	var ranges := {}
+	for key: String in economic_defaults(rs):
+		ranges[key] = economic_range(key)
+	return ranges
 
 
 static func apply_economy(rs: Ruleset, data: Dictionary, version: int) -> void:
@@ -42,6 +71,12 @@ static func apply_economy(rs: Ruleset, data: Dictionary, version: int) -> void:
 		rs.sales.max_order_hours = int(data.max_order_hours)
 	if data.has("offline_cap_real_hours"):
 		rs.retention.offline_cap_real_hours = int(data.offline_cap_real_hours)
+	for key: String in ENERGY:
+		if data.has(key):
+			rs.levels.energy[ENERGY[key][0]] = int(data[key])
+	for id: String in rs.family_ids():
+		if data.has("energy:"+id):
+			rs.levels.energy.family_mult_permille[id] = int(data["energy:"+id])
 	for p: Dictionary in rs.products:
 		p.base_price_cents = int(data.get("price:"+p.id,p.base_price_cents))
 	for b: Dictionary in rs.buildings:
@@ -59,7 +94,8 @@ static func apply_economy(rs: Ruleset, data: Dictionary, version: int) -> void:
 static func validate_economy(rs: Ruleset, data: Dictionary) -> String:
 	var keys := economic_defaults(rs)
 	for key: String in keys:
-		if not WorldContent.whole(data.get(key),int(LIMITS.get(key,1000000000))):
+		var range := economic_range(key)
+		if not WorldContent.whole(data.get(key),int(range[1]),int(range[0])):
 			return "Réglage économique absent ou invalide · "+key
 	return ""
 
@@ -169,6 +205,37 @@ static func check_access(rs: Ruleset, all: Dictionary) -> Dictionary:
 			if int(levels[m.product])>required:
 				warnings.append("%s · %s est productible au niveau société %d, après le niveau %d. Achat au marché nécessaire avant ce seuil." % [code,rs.product_name(m.product),levels[m.product],required])
 	return {"warnings":warnings}
+
+
+## Produits dont une seule unité demande plus d'énergie que la réserve d'un bâtiment neuf.
+static func _beyond_reserve(rs: Ruleset) -> Array:
+	var names := []
+	for b: Dictionary in rs.buildings:
+		for r: Dictionary in rs.recipes_of(b):
+			var name := rs.product_name(r.outputs[0].product)
+			if name not in names and ProductionRules.order_energy_milli(rs.energy_cycle_cost(b.family,r)*1000,ProductionRules.batch_units(r),1) > rs.energy_cap(1)*1000:
+				names.append(name)
+	return names
+
+
+## Ce qu'une publication rendrait plus difficile : produits hors de portée d'un seul bâtiment neuf, recharge coupée.
+static func energy_warnings(before: Ruleset, after: Ruleset) -> Array:
+	var warnings := []
+	var known := _beyond_reserve(before)
+	var names := _beyond_reserve(after).filter(func(name): return name not in known)
+	if not names.is_empty():
+		warnings.append("Énergie · une seule unité dépasserait la réserve d'un bâtiment de niveau 1 (%d points) : %s." % [after.energy_cap(1),", ".join(names.slice(0,6)) + (" et %d autres" % (names.size()-6) if names.size()>6 else "")])
+	if after.energy_regen_base_milli()*after.energy_coverage_permille(0,0)==0:
+		warnings.append("Énergie · la réserve d'un nouveau joueur ne se rechargerait plus toute seule.")
+	return warnings
+
+
+## Repères d'énergie calculés avec les règles du jeu, en millièmes. Le bâtiment agricole n'a ni équipe ni bonus.
+static func energy_sample(rs: Ruleset) -> Dictionary:
+	var wheat: Dictionary = WorldContent.recipes(rs)["field_wheat:wheat"]
+	return {"small":rs.energy_cap(1)*1000,"large":rs.energy_cap(rs.building_max_level())*1000,"levels":rs.building_max_level(),
+		"regen":rs.energy_need_milli("agriculture",1)*rs.energy_coverage_permille(0,0)/1000,
+		"lot":int(wheat.energy)*1000,"lot_qty":wheat.qty,"sale":EnergyRules.tariff_cost({"units":rs.energy_sale_units_per_energy(),"steps":[]},100)}
 
 
 static func price_impacts(before: Ruleset, after: Ruleset) -> Array:
