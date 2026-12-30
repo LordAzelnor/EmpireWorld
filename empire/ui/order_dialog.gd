@@ -8,7 +8,7 @@ extends VBoxContainer
 ## ctx = {kind: "production" | "sale", tick_s, max_hours, speed_steps (vente), select, energy_milli, energy_cap_milli, bonus, favored, biome,
 ##        line, bid, slots, roster, refresh_roster, project_team, launch_team, recipe_revision, pending, error,
 ##        items: [production : {id: recette, name, stock, unit_mh (millièmes d'heure de jeu par unité, équipe comprise), raw (recette), have: {produit: stock}, names: {produit: nom}}
-##                vente      : {id: produit, name, stock, max_qty (stock et place libre), ref_cents, max_unit, base_rate_milli, tol_ref_cents, revenue_permille}]}
+##                vente      : {id: produit, name, stock, max_qty (stock et place libre), ref_cents, max_unit, base_rate_milli, tol_ref_cents, revenue_permille, tariff (EnergyRules.sale_tariff)}]}
 
 signal confirmed(item_id: Variant, qty: int, unit_cents: int)
 signal launched()
@@ -98,13 +98,17 @@ static func max_qty(kind: String, item: Dictionary, unit_cents: int, speed_steps
 	return clampi(mini(by_time, int(item["max_qty"])), 0, MAX_QTY)
 
 
-## Énergie (millièmes) d'une production de `qty` unités.
+## Énergie (millièmes) d'une production ou d'une vente de `qty` unités, prise en entier au lancement.
 static func energy_milli(item: Dictionary, qty: int) -> int:
+	if item.has("tariff"):
+		return EnergyRules.tariff_cost(item.tariff, qty)
 	return ProductionRules.order_energy_milli(int(item.get("e_cycle_milli", 0)), int(item.get("batch", 1)), qty)
 
 
-## Plus grande quantité de production que l'énergie disponible permet de lancer.
+## Plus grande quantité que l'énergie disponible permet de lancer.
 static func max_qty_energy(item: Dictionary, available_milli: int) -> int:
+	if item.has("tariff"):
+		return EnergyRules.tariff_max(item.tariff, available_milli, MAX_QTY)
 	var e_cycle: int = int(item.get("e_cycle_milli", 0))
 	if e_cycle <= 0:
 		return MAX_QTY
@@ -112,6 +116,13 @@ static func max_qty_energy(item: Dictionary, available_milli: int) -> int:
 	while n > 0 and energy_milli(item, n) > available_milli:
 		n -= 1
 	return clampi(n, 0, MAX_QTY)
+
+
+## Énergie en texte : « 34 », « 2,5 », « 0,1 » au moins dès qu'elle n'est pas nulle.
+static func energy_text(milli: int) -> String:
+	if milli % 1000 == 0 or milli >= 100000:
+		return Money.grouped(ceili(milli / 1000.0))
+	return ("%.1f" % (ceili(milli / 100.0) / 10.0)).trim_suffix(".0").replace(".", ",")
 
 
 ## « 30 s », « 12 min », « 1,2 h » : durée réelle d'une durée de jeu.
@@ -379,7 +390,7 @@ func _build_foot() -> void:
 	_status.hide()
 	foot.add_child(_status)
 	if _kind() == "sale":
-		_totals = NightKit.Totals.new(_k, [["Vendu à", null], ["Cadence", null], ["Recette", NightKit.DUCAT]])
+		_totals = NightKit.Totals.new(_k, [["Vendu à", null], ["Énergie", null], ["Recette", NightKit.DUCAT]])
 	else:
 		_totals = NightKit.Totals.new(_k, [["Prêt à", null], ["Énergie", null], ["Valeur", NightKit.DUCAT]])
 	foot.add_child(_totals)
@@ -732,6 +743,9 @@ func _limit() -> Array:
 	if _kind() == "sale":
 		var most := _cap_time()
 		var stock := int(it.max_qty)
+		var powered := max_qty_energy(it, int(_ctx.get("energy_milli", 0)))
+		if powered < most:
+			return [powered, "ton énergie"]
 		return [most, "ton stock" if most >= int(it.stock) else ("la place en rayon" if most >= stock else "la durée")]
 	var n := MAX_QTY
 	var why := ""
@@ -786,18 +800,24 @@ func validate() -> Dictionary:
 		if unit > int(it["max_unit"]):
 			return {"ok": false, "msg": "Prix trop élevé : %s au maximum." % Money.format_short(int(it["max_unit"])), "why": "Baisse le prix"}
 		if n > int(it["max_qty"]):
+			if max_qty_energy(it, int(_ctx.get("energy_milli", 0))) < int(it.max_qty):
+				return _short_of_energy(it, 0)   # la limite la plus serrée, pas une première qui en cache une autre
 			return {"ok": false, "msg": "%s au maximum : c’est %s." % [Money.grouped(int(it["max_qty"])), "tout ton stock" if int(it.max_qty) >= int(it.stock) else "la place libre dans ce commerce"], "why": "Baisse la quantité"}
 	var mh: int = duration_mh(_kind(), it, n, unit, _steps())
 	if mh < 0:
 		return {"ok": false, "msg": "À ce prix, personne n’achète.", "mh": mh, "why": "Baisse le prix"}
 	if n > _cap_time():
 		return {"ok": false, "msg": "Trop long (%s au plus) : %s au maximum." % [real_text(int(_ctx["max_hours"]) * 1000, float(_ctx["tick_s"])), Money.grouped(_cap_time())], "mh": mh, "why": "Baisse la quantité"}
-	if _kind() == "production" and energy_milli(it, n) > int(_ctx.get("energy_milli", 0)):
-		var emax: int = max_qty_energy(it, int(_ctx.get("energy_milli", 0)))
-		return {"ok": false, "msg": "Énergie insuffisante : %s au maximum." % Money.grouped(emax) if emax > 0 else "Ton énergie se recharge toute seule : reviens un peu plus tard.", "mh": mh, "why": "Baisse la quantité" if emax > 0 else "Énergie insuffisante"}
+	if energy_milli(it, n) > int(_ctx.get("energy_milli", 0)):
+		return _short_of_energy(it, mh)
 	if _ctx.has("roster") and n > _cap():
 		return {"ok": false, "msg": "Matières insuffisantes : de quoi en faire %s." % Money.grouped(_cap()) if _cap() > 0 else "Il te manque des matières pour ce produit.", "mh": mh, "why": "Baisse la quantité" if _cap() > 0 else "Matières insuffisantes"}
 	return {"ok": true, "qty": n, "unit": unit, "mh": mh, "msg": "", "why": ""}
+
+
+func _short_of_energy(it: Dictionary, mh: int) -> Dictionary:
+	var emax := max_qty_energy(it, int(_ctx.get("energy_milli", 0)))
+	return {"ok": false, "msg": "Énergie insuffisante : %s au maximum." % Money.grouped(emax) if emax > 0 else "Ton énergie se recharge toute seule : reviens un peu plus tard.", "mh": mh, "why": "Baisse la quantité" if emax > 0 else "Énergie insuffisante"}
 
 
 # --- Résultat en direct ------------------------------------------------------------------------------------------
@@ -841,27 +861,33 @@ func _update_sale(it: Dictionary, n: int) -> void:
 	var gap := roundi((float(unit) / maxf(ref, 1.0) - 1.0) * 100.0)
 	_price.show_tail("" if unit < 1 else ("au cours" if gap == 0 else "%s%d %%" % ["+" if gap > 0 else "−", absi(gap)]), UiNight.SOFT if gap == 0 else (UiNight.SELL if gap > 0 else UiNight.MAKE))
 	var rate := sale_rate_milli(it, unit, _steps()) if unit > 0 else 0
-	_totals.show_part(1, rate_text(rate), "par heure", UiNight.TEXT if rate > 0 else UiNight.ALERT)
+	_show_energy(it, n)
 	var gross := n * unit if n > 0 and unit > 0 else 0
 	var net := gross * int(it["revenue_permille"]) / 1000
 	_totals.show_part(2, Money.amount(net) if net > 0 else "–", "bonus compris")
-	_show_details([n, unit, it.id, it.stock, it.max_qty], func() -> void:
+	_show_details([n, unit, it.id, it.stock, it.max_qty, rate], func() -> void:
 		var facts := NightKit.Facts.new(_k)
 		_detail.add_child(facts)
+		facts.add("Cadence", rate_text(rate), UiNight.TEXT if rate > 0 else UiNight.ALERT, null, "par heure")
 		facts.add("En stock", Money.grouped(int(it.stock)))
 		facts.add("Place libre dans ce commerce", Money.grouped(int(it.get("room", it.max_qty))))
 		facts.add("Montant brut", Money.amount(gross), UiNight.TEXT, NightKit.DUCAT)
 		facts.add("Bonus du commerce", "%s%s" % ["+" if net >= gross else "", Money.amount(net - gross)], UiNight.TEXT, NightKit.DUCAT)
 		facts.add("Durée maximale", real_text(int(_ctx["max_hours"]) * 1000, float(_ctx["tick_s"])))
 		_detail.add_child(NightKit.gap(8.0 * _k))
-		_detail.add_child(NightKit.paragraph("La quantité quitte ton stock. Les ducats rentrent à chaque vente.", NightKit.px(14.0, 12.0) * _k)))
+		_detail.add_child(NightKit.paragraph("La quantité et l’énergie partent tout de suite. Les ducats rentrent à chaque vente. Retirer la vente rend les invendus et leur part d’énergie.", NightKit.px(14.0, 12.0) * _k)))
+
+
+## Énergie que le bouton doré va prendre, sur ce qui reste dans la réserve.
+func _show_energy(it: Dictionary, n: int) -> void:
+	var avail := int(_ctx.get("energy_milli", 0))
+	var need := energy_milli(it, n) if n > 0 else 0
+	_totals.show_part(1, energy_text(need) if n > 0 else "–", "sur %s" % Money.grouped(avail / 1000), UiNight.TEXT if need <= avail else UiNight.ALERT)
 
 
 func _update_production(it: Dictionary, n: int) -> void:
 	_faces_note.text = _team_note()
-	var avail := int(_ctx.get("energy_milli", 0))
-	var need := energy_milli(it, n) if n > 0 else 0
-	_totals.show_part(1, Money.grouped((need + 999) / 1000) if n > 0 else "–", "sur %s" % Money.grouped(avail / 1000), UiNight.TEXT if need <= avail else UiNight.ALERT)
+	_show_energy(it, n)
 	_margin = ProductionRules.material_margin(it.raw, maxi(n, 0), it.get("prices", {})) if n > 0 else {}
 	var worth := int(_margin.get("value", 0)) if not _margin.is_empty() else maxi(n, 0) * maxi(int(it.get("ref_cents", 0)), 0)
 	_totals.show_part(2, Money.amount(worth) if worth > 0 else "–", "au cours")

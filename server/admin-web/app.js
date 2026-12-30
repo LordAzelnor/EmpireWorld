@@ -1,6 +1,6 @@
 "use strict";
 const sections=['stats','players','companies','economy','shop','rewards','missions','events','market','staff','news','moderation','config','history','unlocks','team','production'];
-const labels={owner:'Propriétaire',admin:'Administrateur',moderator:'Modérateur',animator:'Animateur',active:'Actif',invited:'Invité',enroll:'Enrôlement',revoked:'Révoqué',done:'Validé',pending:'En attente',cancelled:'Annulé',expired:'Expiré',refused:'Refusé',ducats:'Ducats',tokens:'Jetons d’Empire',daily:'Connexion',adjust:'Ajustement',grant:'Cadeau',...Object.fromEntries(sections.map((key,i)=>[key,names[i]]))};
+const labels={owner:'Propriétaire',admin:'Administrateur',moderator:'Modérateur',animator:'Animateur',active:'Actif',invited:'Invité',enroll:'Enrôlement',revoked:'Révoqué',done:'Validé',pending:'En attente',cancelled:'Annulé',expired:'Expiré',refused:'Refusé',ducats:'Ducats',tokens:'Jetons d’Empire',energy:'Énergie',daily:'Connexion',adjust:'Ajustement',grant:'Cadeau',...Object.fromEntries(sections.map((key,i)=>[key,names[i]]))};
 let me,csrf='',page=0,sub=0,period=7,pg=0,q='',filter='',area=0,metric=0,month=0,timeout,handler,listData=[],data={},drafts={},busy=false,backTo,loadNo=0,logFilters={};
 const allow=key=>me?.actor.permissions.includes(key), visible=i=>i===13||allow(i===2?'players':sections[i]);
 const norm=x=>String(x??'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
@@ -137,7 +137,7 @@ function diff(info,category,item){
   const v=info.proposed,old=info.prior;
   const heading=info.name?`<p>${esc(info.name)} · #${esc(item)} · ${esc(me.world)}</p>`:'';
   if(category==='adjust'){
-    const amount=n=>v.currency==='ducats'?moneyD(n):num(n)+' JE';
+    const amount=n=>wealth(v.currency,n);
     return heading+table(['Devise','Avant','Mouvement','Après'],[['',titleFor(v.currency),amount(info.before),(v.direction==='debit'?'−':'+')+amount(v.amount),amount(info.after)]])+(v.compensation?'<p>Compensation de '+esc(v.compensation)+'</p>':'');
   }
   const lines=Object.keys(v).filter(k=>JSON.stringify(v[k])!==JSON.stringify(old?.[k])).map(k=>{
@@ -157,7 +157,7 @@ function diff(info,category,item){
       '<p>Seules les nouvelles commandes utiliseront cette recette. Les commandes en cours et en pause gardent leur version initiale.</p>';
   }
   if(category==='unlocks')impact=unlockImpact(info);
-  if(category==='economy')impact=profitability(info)+priceImpacts(info)+saleXpTable(info,10)+warnings(info)+table(['Vente de référence','Avant','Après'],['gross','debit','credit'].map((k,i)=>['',['Brut','Achat','Vendeur'][i],moneyD(info.before[k]),moneyD(info.after[k])]));
+  if(category==='economy')impact=energySample(info)+profitability(info)+priceImpacts(info)+saleXpTable(info,10)+warnings(info)+table(['Vente de référence','Avant','Après'],['gross','debit','credit'].map((k,i)=>['',['Brut','Achat','Vendeur'][i],moneyD(info.before[k]),moneyD(info.after[k])]));
   if(category==='market')impact='<p>Le reliquat de cette annonce sera restitué au vendeur.</p>'+detail(info.before);
   if(category==='news')impact=panel(v.name,'<p>'+esc(v.body)+'</p>');
   return heading+costs+tableDiff+impact+'<p class="note">'+at+' · '+esc(me.world)+'</p>';

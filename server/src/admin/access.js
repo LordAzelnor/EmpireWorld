@@ -10,7 +10,7 @@ const defaults = {
   moderator: ['stats','players','moderation'],
   animator: ['stats','missions','rewards','events','news']
 };
-const options = { admin:['ducats','tokens','economy','production','unlocks'], moderator:['news'], animator:['staff'] };
+const options = { admin:['ducats','tokens','energy','economy','production','unlocks'], moderator:['news'], animator:['staff'] };
 export const roles = Object.fromEntries(Object.keys(defaults).map(role=>[role,{defaults:defaults[role],options:options[role]}]));
 const permissions = [...new Set([...Object.values(defaults).flat(),...Object.values(options).flat(),'market','team','config','approve','history'])];
 export const random = () => crypto.randomBytes(32).toString('base64url');
@@ -231,8 +231,8 @@ export async function team(world,req) {
       if(!target.address)denied();
       if(typeof role!=='string'||!Object.hasOwn(roles,role)||!Array.isArray(grants)||!grants.every(p=>can({role,permissions:grants},p))||
         grants.length!==new Set(grants).size||(approval!==undefined&&typeof approval!=='boolean')||
-        !['ducats','tokens'].every(k=>Number.isSafeInteger(limits?.[k])&&limits[k]>=0)) fail(400,'rights','Droits ou plafonds incorrects.');
-      const args=[account,role,grants,JSON.stringify({ducats:limits.ducats,tokens:limits.tokens}),approval!==false];
+        ![limits?.ducats,limits?.tokens,limits?.energy??0].every(n=>Number.isSafeInteger(n)&&n>=0)) fail(400,'rights','Droits ou plafonds incorrects.');
+      const args=[account,role,grants,JSON.stringify({ducats:limits.ducats,tokens:limits.tokens,energy:limits.energy??0}),approval!==false];
       if(action==='edit'&&prev?.status==='active'){
         await c.query('UPDATE admin_members SET role=$2,permissions=$3,limits=$4,approval=$5,revision=revision+1 WHERE account_id=$1',args);
       }else if((action==='invite'&&(!prev||prev.status==='revoked'))||(action==='reissue'&&prev?.status==='invited')){

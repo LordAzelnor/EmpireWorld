@@ -14,7 +14,7 @@ export const keyFor=(category,item)=>category+'|'+item;
 export const nowOf=w=>w.config.accountNow();
 export function permit(a,category,v={}) {
   choice(category,categories);
-  const action=category==='adjust'?choice(v?.currency,['ducats','tokens']):['daily','grant'].includes(category)?'rewards':category;
+  const action=category==='adjust'?choice(v?.currency,['ducats','tokens','energy']):['daily','grant'].includes(category)?'rewards':category;
   requireRight(a,action);
 }
 export function active(v,now){
@@ -157,7 +157,8 @@ export async function normalize(world,a,map,category,item,raw,restoring=false){
         // Les versions antérieures ne transportent que les 12 paramètres historiques.
         const optional=category==='economy'&&!legacy.includes(k);
         const value=optional&&!Object.hasOwn(v,k)?(restoring?b.economy[k]:(old[k]??b.economy[k])):v[k];
-        return [k,num(value,k==='sale_xp'?1000000:1e9,optional?1:0)];
+        const [low,high]=optional?b.economy_ranges[k]:[0,1e9];
+        return [k,num(value,high,low)];
       }));
     }
     case 'staff': return {id:item,name:text(v.name,60),family:family(),rank:choice(v.rank,Object.keys(b.traits.ranks)),wage:num(v.wage,1e9),

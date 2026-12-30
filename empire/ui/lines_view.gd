@@ -273,8 +273,8 @@ func _sale_order() -> Dictionary:
 		for target: Dictionary in sheet.channels[1].targets:
 			if int(target.building_id) == int(_info.building.building_id) and int(target.line) == line and bool(target.free) and int(target.capacity_free) > 0:
 				items.append({"id": str(sheet.id), "name": str(sheet.name), "stock": int(sheet.stock), "room": int(target.capacity_free), "max_qty": mini(int(sheet.stock), int(target.capacity_free)),
-					"ref_cents": int(sheet.ref_cents), "max_unit": int(sheet.max_unit), "base_rate_milli": int(target.base_rate_milli), "tol_ref_cents": int(target.tol_ref_cents), "revenue_permille": int(target.revenue_permille)})
-	return {"kind": "sale", "tick_s": float(_info.tick_s), "max_hours": int(_info.max_hours), "speed_steps": steps, "items": items, "pending": pending, "error": error}
+					"ref_cents": int(sheet.ref_cents), "max_unit": int(sheet.max_unit), "base_rate_milli": int(target.base_rate_milli), "tol_ref_cents": int(target.tol_ref_cents), "revenue_permille": int(target.revenue_permille), "tariff": target.tariff})
+	return {"kind": "sale", "energy_milli": int(_info.energy_now_milli), "tick_s": float(_info.tick_s), "max_hours": int(_info.max_hours), "speed_steps": steps, "items": items, "pending": pending, "error": error}
 
 
 ## Fiche d'une ligne qui tourne.
@@ -313,6 +313,7 @@ func _build_sheet(row: Dictionary) -> void:
 		_live.gap = facts.add("Écart avec le cours", "–")
 	else:
 		_live.worth = facts.add("Valeur à la fin", "–", UiNight.TEXT, NightKit.DUCAT)
+	_live.back = facts.add("Énergie rendue à l’arrêt", "–")
 	var bonus := ParcelView.cadence_bonus(str(_info.sites[_info.activity_slot].get("bonus_text", "")))
 	if bonus != "":
 		facts.add("Bonus de la parcelle", bonus)
@@ -367,6 +368,7 @@ func _update_sheet() -> void:
 	_live.total.text = ("sur %s%s" % [Money.grouped(int(row.total)), " vendus" if row.kind == "sale" else ""]) if int(row.total) > 0 else "produits"
 	_live.time.text = _time(row)
 	_live.end.text = ActivityFeed.clock(row.left) if row.left >= 0.0 else "–"
+	_live.back.text = OrderDialog.energy_text(int((_info.sales_lines if row.kind == "sale" else _info.building.lines)[line].energy_back))
 	if row.kind == "sale":
 		var d: Dictionary = _info.sales_lines[line]
 		_live.pace.text = OrderDialog.rate_text(int(d.rate_milli))

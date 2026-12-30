@@ -1047,11 +1047,16 @@ func test_energy(rs: Ruleset) -> void:
 	var cost := ProductionRules.crew_cycle_energy(rs, a.state, b, ProductionRules.recipe_at(rs, b, 0), a.state.team_of_line(int(b.id), 0))
 	var unit_e: int = ProductionRules.ceil_share(cost, 100, 1)
 	check(unit_e > 0 and unit_e < cost, "une unité ne consomme qu'une part de l'énergie d'un cycle")
-	check_eq(a.state.energy_pool, rs.energy_cap(1) * 1000 - unit_e, "la première unité consomme sa part d'énergie au lancement")
+	var launched: Dictionary = b.lines[0].queue[0]
+	check_eq(int(launched.energy_paid), ProductionRules.order_energy_milli(cost, 100, int(launched.qty0)), "l'énergie de toute la commande est notée au lancement")
+	check(int(launched.energy_paid) > unit_e, "…et pas seulement celle de la première unité")
+	check_eq(a.state.energy_pool, rs.energy_cap(1) * 1000 - int(launched.energy_paid), "la réserve est débitée d'un coup")
 	check(rs.energy_coverage_permille(30, 10) > rs.energy_coverage_permille(0, 0), "recharge plus forte avec longévité et rétention")
-	# énergie à sec : la ligne ne démarre pas, puis repart grâce à la recharge automatique
+	# commande lancée avant le débit au lancement : elle paie encore unité par unité, attend à sec, puis repart avec la recharge
 	var line: Dictionary = (b["lines"] as Array)[0]
 	a.call("_refund_line", b, 0)
+	check_eq(a.state.energy_pool, rs.energy_cap(1) * 1000, "rien de produit : toute l'énergie revient")
+	launched.erase("energy_paid")
 	a.state.energy_pool = 0
 	a.state.energy_ready = true
 	var w0: int = a.state.stock("wheat")
@@ -1605,6 +1610,7 @@ func test_shared_energy(rs: Ruleset) -> void:
 		var ln: Dictionary = ((bb as Dictionary)["lines"] as Array)[0]
 		ln["running"] = false
 		ln["acc"] = 0
+		ln.queue[0].erase("energy_paid")   # deux commandes d'avant le débit au lancement
 	var u1: int = ProductionRules.ceil_share(c1, 100, 1)
 	var u2: int = ProductionRules.ceil_share(c2, 80, 1)
 	a.state.energy_pool = maxi(u1, u2) + 1

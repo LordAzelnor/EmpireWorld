@@ -108,7 +108,8 @@ func _most() -> int:
 	var stock := maxi(int(_info["stock"]), 0)
 	if not _shelf():
 		return stock
-	return mini(stock, int(_target().get("capacity_free", 0)))
+	var room := mini(stock, int(_target().get("capacity_free", 0)))
+	return mini(room, OrderDialog.max_qty_energy(_target(), int(_info.energy_milli))) if room > 0 else 0
 
 
 # --- Mise en place -------------------------------------------------------------------------------------------
@@ -192,6 +193,8 @@ func _build_form(channel: Dictionary) -> void:
 	var facts := NightKit.Facts.new(_k)
 	add_child(facts)
 	_facts.net = facts.add("Tu reçois", "–", UiNight.GOLD_LIGHT, NightKit.DUCAT)
+	if _shelf():
+		_facts.energy = facts.add("Énergie", "–")
 	_facts.rest = facts.add("Restera en stock", "–")
 	_facts.pace = facts.add("Cadence", "–", UiNight.TEXT, null, "par heure")
 	_facts.time = facts.add("Tout vendu en", "–")
@@ -253,6 +256,8 @@ func validate() -> Dictionary:
 	if not typed.is_valid_int() or int(typed) <= 0:
 		return {"ok": false, "msg": "Écris une quantité : un nombre entier, au moins 1.", "why": "Choisis une quantité"}
 	var qty := int(typed)
+	if _shelf() and qty > _most() and _most() < mini(int(_info.stock), int(target.capacity_free)):
+		return {"ok": false, "msg": "Énergie insuffisante : %s au maximum." % Money.grouped(_most()) if _most() > 0 else "Ton énergie se recharge toute seule : reviens un peu plus tard.", "why": "Baisse la quantité" if _most() > 0 else "Énergie insuffisante"}
 	if qty > _most():
 		return {"ok": false, "msg": "%s au maximum." % Money.grouped(_most()), "why": "Baisse la quantité"}
 	var unit := parse_cents(str(_draft.get("unit", "")))
@@ -315,8 +320,9 @@ func _show_result(r: Dictionary) -> void:
 		_facts.room.text = Money.grouped(int(_target().get("capacity_free", 0)))
 	_hint.text = ""
 	if not bool(r["ok"]):
-		for id: String in ["net", "rest", "pace", "time", "gross", "fees"]:
-			_facts[id].text = "–"
+		for id: String in ["net", "rest", "pace", "time", "gross", "fees", "energy"]:
+			if _facts.has(id):
+				_facts[id].text = "–"
 		return
 	var rate: int
 	var gross := int(r["qty"]) * int(r["unit"])
@@ -325,6 +331,7 @@ func _show_result(r: Dictionary) -> void:
 		var target: Dictionary = r["target"]
 		rate = int(target["base_rate_milli"]) * _speed_pm(unit * 1000 / maxi(int(target["tol_ref_cents"]), 1)) / 1000
 		net = gross * int(target["revenue_permille"]) / 1000
+		_facts.energy.text = "%s sur %s" % [OrderDialog.energy_text(OrderDialog.energy_milli(target, int(r.qty))), Money.grouped(int(_info.energy_milli) / 1000)]
 		_hint.text = "Bonus de vente compris."
 	else:
 		rate = int(_info["market_flow_milli"]) * int(_info["market_quality"]) / 1000 * _speed_pm(unit * 1000 / ref) / 1000

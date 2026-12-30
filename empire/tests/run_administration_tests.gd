@@ -116,7 +116,7 @@ func orders() -> void:
 		var energy := EnergyRules.now_milli(rs,a.state)
 		var order := a.submit(GameCommand.make("StartProduction",{"parcel_id":pid,"line":0,"recipe":0,"count":120}))
 		check(order.accepted and b.lines[0].running==(hid==1),"A27 en cours et en pause "+order.reason_code)
-		check(energy-EnergyRules.now_milli(rs,a.state)==(ProductionRules.ceil_share(sim.cycle,120,1) if hid==1 else 0),"A25 premier prélèvement exact")
+		check(energy-EnergyRules.now_milli(rs,a.state)==int(sim.energy),"A25 énergie simulée prise au lancement, même en attente de matières")
 		if hid==2:
 			b.lines[0].queue[0].erase("recipe_snapshot")
 	var before := GameState.from_dict(host.view(1)).to_dict()

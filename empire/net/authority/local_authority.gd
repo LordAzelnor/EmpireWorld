@@ -802,7 +802,8 @@ func _start_production(command: GameCommand) -> CommandResult:
 	if count > ProductionRules.max_units_for_time(recipe, mult, _rs.max_order_hours()):
 		return CommandResult.rejected("too_long")
 	var cycle_energy := ProductionRules.crew_cycle_energy(_rs, state, b, recipe, team)
-	if EnergyRules.now_milli(_rs, state) < ProductionRules.order_energy_milli(cycle_energy, ProductionRules.batch_units(recipe), count):
+	var energy := ProductionRules.order_energy_milli(cycle_energy, ProductionRules.batch_units(recipe), count)
+	if EnergyRules.now_milli(_rs, state) < energy:
 		return CommandResult.rejected("no_energy")
 	var before := {}
 	if selecting:
@@ -823,11 +824,13 @@ func _start_production(command: GameCommand) -> CommandResult:
 	_init_energy_if_built()
 	var order := _new_order(idx, count)
 	order.cycle_energy_milli = cycle_energy
+	order.energy_paid = energy
 	order.recipe_snapshot = _rs.recipe_at(_rs.building(str(b.type)),idx).duplicate(true)
 	order.recipe_revision = _rs.recipe_revision
+	_energy_take(energy)
 	q.append(order)
 	_pay_unit(b, li)
-	var data := {"building_id": int(b.id), "line": li}
+	var data := {"building_id": int(b.id), "line": li, "energy": energy}
 	if selecting:
 		state.shop_receipts = _receipt(command, "ProductionQueued", data)
 	if not _save() and not before.is_empty():
@@ -851,12 +854,13 @@ func _remove_order(payload: Dictionary) -> CommandResult:
 	var index: int = int(payload.get("index", -1))
 	if index < 0 or index >= q.size():
 		return CommandResult.rejected("unknown_order")
+	var back := 0
 	if index == 0:
-		_refund_line(b, li)
+		back = _refund_line(b, li)
 	q.remove_at(index)
 	_start_all(b)
 	_save()
-	return CommandResult.ok([GameEvent.make("ProductionQueued", {"building_id": int(b["id"]), "line": li}, state.tick)])
+	return CommandResult.ok([GameEvent.make("ProductionQueued", {"building_id": int(b["id"]), "line": li, "energy_back": back}, state.tick)])
 
 
 func _ref_price(product_id: String) -> int:
@@ -1271,10 +1275,12 @@ func _energy_take(milli: int) -> bool:
 	return true
 
 
-## Rend de l'énergie (annulation) sans dépasser le plafond commun.
-func _energy_give(milli: int) -> void:
+## Rend de l'énergie (annulation) sans dépasser le plafond commun : ce qui est réellement revenu.
+func _energy_give(milli: int) -> int:
 	_init_energy_if_built()
-	state.energy_pool = maxi(state.energy_pool, mini(_energy_now() + milli, EnergyRules.total_cap_milli(_rs, state)))
+	var back := EnergyRules.refund_room(_rs, state, milli)
+	state.energy_pool += back
+	return back
 
 
 ## Jour de connexion (date du jour fournie par le client) : série de jours consécutifs = rétention.
@@ -1469,10 +1475,13 @@ func _start_sale(payload: Dictionary) -> CommandResult:
 		return CommandResult.rejected("no_buyers")   # à ce prix, plus personne n'achète
 	if (qty * 1000000 + rate - 1) / rate > _rs.max_order_hours() * 1000:
 		return CommandResult.rejected("too_long")
+	var energy := EnergyRules.tariff_cost(EnergyRules.sale_tariff(_rs, state, pid, int(b.enterprise_id), int(b.parcel_id)), qty)
+	if not _energy_take(energy):
+		return CommandResult.rejected("no_energy")
 	var src: Array = StockRules.take(state, pid, qty, int(b["enterprise_id"]), int(b.parcel_id))   # l'entrepôt de l'entreprise du magasin passe en premier
-	line["sale"] = {"product": pid, "qty": qty, "left": qty, "unit_cents": unit, "acc": 0, "earned": 0, "src": src}
+	line["sale"] = {"product": pid, "qty": qty, "left": qty, "unit_cents": unit, "acc": 0, "earned": 0, "src": src, "energy_paid": energy}
 	_save()
-	return CommandResult.ok([GameEvent.make("SaleStarted", {"building_id": int(b.id), "parcel_id": int(b["parcel_id"]), "line": li, "product": pid, "qty": qty}, state.tick)])
+	return CommandResult.ok([GameEvent.make("SaleStarted", {"building_id": int(b.id), "parcel_id": int(b["parcel_id"]), "line": li, "product": pid, "qty": qty, "energy": energy}, state.tick)])
 
 
 func _cancel_sale(payload: Dictionary) -> CommandResult:
@@ -1487,9 +1496,10 @@ func _cancel_sale(payload: Dictionary) -> CommandResult:
 	if sale.is_empty():
 		return CommandResult.rejected("no_sale")
 	StockRules.give_back(_rs, state, str(sale["product"]), sale.get("src", []), int(sale["left"]))
+	var back := _energy_give(EnergyRules.sale_refund(sale))
 	line["sale"] = {}
 	_save()
-	return CommandResult.ok([GameEvent.make("SaleCancelled", {"building_id": int(b.id), "parcel_id": int(b["parcel_id"]), "line": li}, state.tick)])
+	return CommandResult.ok([GameEvent.make("SaleCancelled", {"building_id": int(b.id), "parcel_id": int(b["parcel_id"]), "line": li, "energy_back": back}, state.tick)])
 
 
 ## Vitesse d'écoulement d'une vente (millièmes d'unité par heure de jeu) :
@@ -2300,7 +2310,8 @@ func _unit_fits(_b: Dictionary, recipe: Dictionary, n: int, inputs_consumed := 0
 	return StockRules.used(state) + growth <= ceiling
 
 
-## Démarre la prochaine unité de la commande en tête : intrants (provenance mémorisée) et énergie prélevés pour CETTE unité seulement.
+## Démarre la prochaine unité de la commande en tête : intrants (provenance mémorisée) prélevés pour CETTE unité seulement.
+## L'énergie de toute la commande a été prise au lancement. Une commande plus ancienne paie encore la sienne unité par unité.
 func _pay_unit(b: Dictionary, li: int, progress: Dictionary = {}) -> bool:
 	var line: Dictionary = (b["lines"] as Array)[li]
 	if (line["queue"] as Array).is_empty():
@@ -2317,7 +2328,7 @@ func _pay_unit(b: Dictionary, li: int, progress: Dictionary = {}) -> bool:
 			progress.blocked_by = "missing_inputs"
 			return false
 	var family: String = str(_rs.building(str(b["type"]))["family"])
-	var e_cost: int = ProductionRules.ceil_share(int(order.get("cycle_energy_milli", _rs.energy_cycle_cost(family, recipe) * 1000)), q, n)
+	var e_cost := 0 if order.has("energy_paid") else ProductionRules.ceil_share(int(order.get("cycle_energy_milli", _rs.energy_cycle_cost(family, recipe) * 1000)), q, n)
 	if e_cost > 0 and _energy_now() < e_cost:
 		progress.blocked_by = "no_energy"
 		return false
@@ -2415,21 +2426,23 @@ func line_progress_permille(b: Dictionary, li: int) -> int:
 	return ProductionRules.unit_progress_permille(_rs, b, li)
 
 
-## Rend les intrants et l'énergie de l'unité EN COURS (annulation / changement de commande) ; les unités déjà produites restent en stock.
-func _refund_line(b: Dictionary, li: int) -> void:
+## Arrêt de la commande en tête : rend les intrants de l'unité EN COURS et l'énergie de tout ce qui ne sera pas produit. Les unités déjà
+## produites restent en stock. Renvoie l'énergie revenue dans la réserve ; l'appelant retire ensuite la commande.
+func _refund_line(b: Dictionary, li: int) -> int:
 	b.lines[li].erase("work_remainder")
 	b.lines[li].erase("legacy_elapsed_ms")
 	var line: Dictionary = (b["lines"] as Array)[li]
+	var back := _energy_give(EnergyRules.line_refund(line))
 	if bool(line["running"]) and not (line["queue"] as Array).is_empty():
 		for t in line.get("taken", []):   # chaque intrant retourne à l'entrepôt d'où il a été pris
 			StockRules.deposit(state, int((t as Dictionary)["eid"]), str((t as Dictionary)["product"]), int((t as Dictionary)["qty"]), int(t.get("parcel", 0)))
-		_energy_give(int(line.get("e_paid", 0)))
 	line.erase("taken")
 	line.erase("excess_ceiling")
 	line["e_paid"] = 0
 	line["running"] = false
 	line["acc"] = 0
 	line.erase("work_sub")
+	return back
 
 
 ## Appelé uniquement avec le crédit d'une vente déjà validée.
