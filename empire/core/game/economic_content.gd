@@ -10,6 +10,7 @@ const LIMITS := {
 ## Réglage publié → [champ de levels.energy, minimum, maximum]. Les parts et les filières sont en millièmes.
 const ENERGY := {
 	"energy_cap":["cap_base",1,1000000], "energy_cap_level":["cap_per_level",0,1000000],
+	"energy_speed":["regen_speed_permille",0,10000],
 	"energy_regen":["regen_milli_per_line_hour",0,1000000000], "energy_coverage":["base_coverage_permille",0,10000],
 	"energy_age_day":["longevity_permille_per_day",0,10000], "energy_age_max":["longevity_max_permille",0,10000],
 	"energy_streak_day":["retention_permille_per_day",0,10000], "energy_streak_max":["retention_max_permille",0,10000],
@@ -226,7 +227,7 @@ static func energy_warnings(before: Ruleset, after: Ruleset) -> Array:
 	var names := _beyond_reserve(after).filter(func(name): return name not in known)
 	if not names.is_empty():
 		warnings.append("Énergie · une seule unité dépasserait la réserve d'un bâtiment de niveau 1 (%d points) : %s." % [after.energy_cap(1),", ".join(names.slice(0,6)) + (" et %d autres" % (names.size()-6) if names.size()>6 else "")])
-	if after.energy_regen_base_milli()*after.energy_coverage_permille(0,0)==0:
+	if energy_sample(after).regen==0:
 		warnings.append("Énergie · la réserve d'un nouveau joueur ne se rechargerait plus toute seule.")
 	return warnings
 
@@ -235,7 +236,7 @@ static func energy_warnings(before: Ruleset, after: Ruleset) -> Array:
 static func energy_sample(rs: Ruleset) -> Dictionary:
 	var wheat: Dictionary = WorldContent.recipes(rs)["field_wheat:wheat"]
 	return {"small":rs.energy_cap(1)*1000,"large":rs.energy_cap(rs.building_max_level())*1000,"levels":rs.building_max_level(),
-		"regen":rs.energy_need_milli("agriculture",1)*rs.energy_coverage_permille(0,0)/1000,
+		"regen":rs.energy_recharge_milli("agriculture",1,rs.energy_coverage_permille(0,0)*10),
 		"lot":int(wheat.energy)*1000,"lot_qty":wheat.qty,"sale":EnergyRules.tariff_cost({"units":rs.energy_sale_units_per_energy(),"steps":[]},100)}
 
 

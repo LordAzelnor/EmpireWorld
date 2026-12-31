@@ -599,6 +599,11 @@ func energy_coverage_permille(game_days: int, streak_days: int, logistics_permil
 	return _energy("base_coverage_permille") + lon + ret + logistics_permille
 
 
+## Recharge horaire d'un bâtiment (millièmes) pour une part versée en dix-millièmes, à la vitesse générale réglée dans l'administration.
+func energy_recharge_milli(family: String, building_level: int, share_bps: int) -> int:
+	return energy_need_milli(family, building_level) * share_bps / 10000 * _energy("regen_speed_permille") / 1000
+
+
 ## Unités vendues ou livrées par point d'énergie ; 0 = les ventes ne coûtent pas d'énergie.
 func energy_sale_units_per_energy() -> int:
 	return maxi(_energy("sale_units_per_energy"), 0)

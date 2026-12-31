@@ -36,6 +36,7 @@ func _initialize() -> void:
 	sales()
 	tariffs()
 	rules()
+	recharge_speed()
 	player_energy()
 	print("Énergie · %d vérifications · %d échecs" % [checks, failures])
 	quit(1 if failures > 0 else 0)
@@ -237,7 +238,7 @@ func tariffs() -> void:
 
 func rules() -> void:
 	var base := WorldContent.economy(rs)
-	var known := {"energy_cap": 100, "energy_cap_level": 40, "energy_regen": 2500, "energy_coverage": 700, "energy_age_day": 10, "energy_age_max": 200,
+	var known := {"energy_speed": 1000, "energy_cap": 100, "energy_cap_level": 40, "energy_regen": 2500, "energy_coverage": 700, "energy_age_day": 10, "energy_age_max": 200,
 		"energy_streak_day": 25, "energy_streak_max": 200, "energy_hour": 10, "energy_sale_units": 10, "energy:manufacturing": 1500}
 	for key: String in known:
 		same(int(base[key]), known[key], "valeur du jeu · " + key)
@@ -253,7 +254,7 @@ func rules() -> void:
 	same([now.small, now.large, now.regen, now.lot, now.sale], [100000, 460000, 1750, 40000, 10000], "repères en vigueur")
 	same([then.small, then.large, then.regen, then.lot, then.sale], [250000, 250000, 4000, 160000, 0], "repères du projet")
 	check(host.rs.energy_cap(1) == 100, "l'aperçu ne touche pas au monde")
-	for bad: Array in [["energy_cap", 0], ["energy_hour", 0], ["energy_coverage", -1], ["energy:agriculture", 99], ["energy_sale_units", 1.5], ["energy_regen", "2"]]:
+	for bad: Array in [["energy_cap", 0], ["energy_hour", 0], ["energy_coverage", -1], ["energy_speed", -1], ["energy_speed", 10001], ["energy:agriculture", 99], ["energy_sale_units", 1.5], ["energy_regen", "2"]]:
 		var wrong := data.duplicate()
 		wrong[bad[0]] = bad[1]
 		check(not Admin.validate(rs, {"category": "economy", "item": "world", "version": 1, "value": wrong}).is_empty(), "valeur refusée · " + str(bad))
@@ -272,6 +273,35 @@ func rules() -> void:
 			old.erase(key)
 	WorldContent.apply(tight, [{"category": "economy", "item": "world", "version": 1, "value": old}])
 	check(tight.energy_cap(2) == 140 and tight.energy_sale_units_per_energy() == 10 and tight.energy_need_milli("manufacturing", 1) == 3750, "ancienne publication : valeurs du jeu")
+
+
+## Vitesse de recharge : multiplie tout le regain, bonus et pôle logistique compris, sans toucher à la réserve ni aux coûts.
+func recharge_speed() -> void:
+	var a := company()
+	var own := Ruleset.load_from_dir()
+	var data := WorldContent.economy(own)
+	a.state.society.streak = 5
+	var building: Dictionary = a.state.buildings[0]
+	var bare := EnergyRules.total_regen_milli(own, a.state)
+	a.state.plot_state(int(building.parcel_id)).services["logistics"] = {"level": 4, "upgrade_to": 0, "slot": 0}
+	var normal := EnergyRules.total_regen_milli(own, a.state)
+	check(normal > bare and bare > 0, "pôle logistique compté dans le regain")
+	var set_speed := func(permille: int) -> void:
+		data.energy_speed = permille
+		WorldContent.apply(own, [{"category": "economy", "item": "world", "version": 1, "value": data}])
+	var cap := EnergyRules.total_cap_milli(own, a.state)
+	var lot := Economics.energy_sample(own)
+	for permille: int in [2000, 500, 10000]:
+		set_speed.call(permille)
+		same(EnergyRules.total_regen_milli(own, a.state), normal * permille / 1000, "regain à %d %%" % (permille / 10))
+	var fast := Economics.energy_sample(own)
+	same([fast.small, fast.lot, fast.sale, EnergyRules.total_cap_milli(own, a.state)], [lot.small, lot.lot, lot.sale, cap], "réserve et coûts inchangés")
+	same(fast.regen, lot.regen * 10, "repère de l'aperçu")
+	set_speed.call(0)
+	same(EnergyRules.total_regen_milli(own, a.state), 0, "regain coupé")
+	same(Economics.energy_warnings(rs, own).size(), 1, "regain coupé signalé avant publication")
+	set_speed.call(1000)
+	same(EnergyRules.total_regen_milli(own, a.state), normal, "retour à la vitesse normale")
 
 
 func player_energy() -> void:

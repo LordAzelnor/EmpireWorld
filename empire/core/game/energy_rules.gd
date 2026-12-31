@@ -6,7 +6,7 @@ extends RefCounted
 ## Une production, une mise en rayon ou une livraison de contrat prend toute son énergie d'un coup, au lancement. L'annuler rend la
 ## part de ce qui n'est pas encore produit ou vendu. La recharge est automatique :
 ## besoin des lignes × couverture, la couverture grandissant avec la longévité de la partie et la rétention
-## (jours de connexion consécutifs), plus le bonus du pôle logistique de l'entreprise.
+## (jours de connexion consécutifs), plus le bonus du pôle logistique de l'entreprise, le tout multiplié par la vitesse générale.
 
 
 ## Couverture (‰ du besoin) rechargée chaque heure pour une entreprise.
@@ -83,7 +83,7 @@ static func refund_room(rs: Ruleset, state: GameState, milli: int) -> int:
 static func regen_milli(rs: Ruleset, state: GameState, b: Dictionary) -> int:
 	var family: String = str(rs.building(str(b["type"]))["family"])
 	var local := state.plot_bonus(rs, int(b.parcel_id), "logistics", "energy_regen_permille_per_level")
-	return rs.energy_need_milli(family, int(b["level"])) * (coverage(rs, state, int(b.enterprise_id)) * 10 + local) / 10000
+	return rs.energy_recharge_milli(family, int(b["level"]), coverage(rs, state, int(b.enterprise_id)) * 10 + local)
 
 
 ## Contribution d'un bâtiment au plafond (millièmes).
