@@ -117,6 +117,7 @@ Consulter les demandes dans les notifications, vérifier le contenu exact et mot
 | Messages | Retirer ou rétablir un message du tchat général | Modération |
 | Fiche joueur › Compte | Renommer le joueur ou sa compagnie, fermer ses sessions, envoyer un lien de mot de passe ou de confirmation, couper ses achats, exporter ses données | Selon l'action |
 
+- L'historique garde 12 mois d'interventions, puis les efface tout seul, avec les demandes de validation closes. Passé ce délai, un ajustement ne peut plus être compensé par sa référence : en faire un nouveau.
 - Chaque intervention demande un motif et s'inscrit dans l'historique. Les interventions sensibles redemandent la double authentification après le délai habituel.
 - Un message retiré disparaît du jeu et reste lisible dans la console. Les messages privés ne sont visibles que joints à un signalement.
 - Un nom de compagnie modifié est annoncé au joueur avec le motif.

@@ -1,5 +1,5 @@
 // Conservation, règles de l'éditeur : messages et journaux 12 mois, preuves d'achat 10 ans. Les sauvegardes (30 jours) sont gérées par leur script.
-// Par petits lots, pour ne jamais gêner le jeu. Le journal d'administration est protégé contre tout effacement (0019) : il n'est pas touché ici.
+// Par petits lots, pour ne jamais gêner le jeu.
 export const GRACE_DAYS = 7, KEEP_MONTHS = 12, KEEP_PROOF_YEARS = 10, KEEP_BACKUP_DAYS = 30;
 const LOT = 5000;
 
@@ -14,6 +14,10 @@ const MONTHLY = [
   old('service_alerts', 'closed_at<$1'),
   old('payment_failures', 'at<$1'),
   old('sessions', 'expires_at<$1'),
+  // La base refuse elle-même d'effacer une écriture plus récente (0029) : même calcul ici, pour ne jamais la solliciter à tort.
+  old('admin_log', "at<$1 AND at<now()-interval '12 months'"),
+  // Chaque opération y laisse une copie de son contenu et de son motif.
+  old('admin_requests', "created_at<$1 AND state<>'pending'"),
 ];
 
 export async function purge(pool, now) {

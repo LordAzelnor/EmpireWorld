@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -200,7 +200,18 @@ test('EW-070 · supprimer un compte sans rien prendre aux autres', { timeout: 24
     await f.sql("UPDATE chat_messages SET created_at=now()-interval '13 months' WHERE id=$1", [m.id]);
     await f.sql("UPDATE commands SET created_at=now()-interval '13 months' WHERE holding_id=$1", [b.game.holdingId]);
     await f.sql("UPDATE events SET created_at=now()-interval '13 months' WHERE holding_id=$1", [b.game.holdingId]);
+    // Journal d'administration : une vieille écriture, sa copie dans les demandes, et les récentes du test.
+    const request = randomUUID();
+    await f.sql("INSERT INTO admin_log(world_id,author,action,target,reason,result,reference,at) VALUES(1,$1,'adjust','Partante','ancien','ok',$2,now()-interval '13 months')", [owner.id, request]);
+    await f.sql("INSERT INTO admin_requests(id,world_id,author,revision,payload,digest,expires_at,created_at,state) VALUES($1,1,$2,1,'{}','x',now()-interval '13 months',now()-interval '13 months','done')", [request, owner.id]);
+    const kept = async (table) => (await f.sql(`SELECT count(*)::int AS n FROM ${table}`))[0].n;
+    const before = [await kept('admin_log'), await kept('admin_requests')];
+    assert.ok(before[0] > 1 && before[1] > 1, 'des écritures récentes existent');
+    await assert.rejects(f.sql("UPDATE admin_log SET reason='' WHERE reference=$1", [request]), /immuable/, 'même ancienne, une écriture ne se modifie pas');
+    await assert.rejects(f.sql('DELETE FROM admin_log'), /immuable/, 'une écriture récente ne s’efface pas');
     await purge(f.svc.pool, new Date());
+    assert.deepEqual([await kept('admin_log'), await kept('admin_requests')], [before[0] - 1, before[1] - 1], 'seules les anciennes partent');
+    assert.equal((await f.sql('SELECT 1 FROM admin_log WHERE reference=$1', [request])).length, 0);
     const bodies = (await b.game.http('GET', '/v1/chat/global')).messages.map((x) => x.body);
     assert.deepEqual([bodies.includes('Merci @Partante'), bodies.includes('message récent')], [false, true]);
     assert.equal((await f.sql('SELECT evidence FROM admin_reports WHERE id=$1', [report]))[0].evidence, '');
@@ -209,6 +220,7 @@ test('EW-070 · supprimer un compte sans rien prendre aux autres', { timeout: 24
     assert.equal((await f.sql('SELECT 1 FROM purchases')).length, 1);
     await purge(f.svc.pool, new Date(Date.now() + 3660 * DAY));
     assert.equal((await f.sql('SELECT 1 FROM purchases')).length, 0);
+    assert.equal(await kept('admin_log'), before[0] - 1, 'une horloge en avance n’efface pas le journal récent');
     assert.equal((await f.sql('SELECT 1 FROM account_deletions WHERE proof IS NOT NULL')).length, 0);
   });
 });

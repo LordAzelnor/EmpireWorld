@@ -89,8 +89,8 @@ test('EW-070 · bloquer un joueur', { timeout: 180000 }, async (t) => {
   assert.equal((await b.cmd('ProposeDeal', again, command)).replayed, true);
   assert.equal(between(await deals(a), b, 'proposed').length, 1);
 
-  // Le marché ne change pas.
-  assertOk(await a.cmd('ListProduct', { enterprise_id: a.state.enterprises[0].id, product: 'wheat', qty: 1, unit_cents: 95 }), 'annonce');
+  // Le marché ne change pas. Prix hors de portée des acheteurs simulés, qui prendraient sinon l'annonce à l'heure de jeu suivante (1,5 s ici).
+  assertOk(await a.cmd('ListProduct', { enterprise_id: a.state.enterprises[0].id, product: 'wheat', qty: 1, unit_cents: 180 }), 'annonce');
   const { listings } = await b.http('GET', '/v1/market');
   await b.sync();
   assertOk(await b.cmd('BuyListing', { listing_id: b.state.foreign_listings.find((l) => l.product === 'wheat').id, qty: 1, enterprise_id: b.state.enterprises[0].id }), 'achat au marché');
