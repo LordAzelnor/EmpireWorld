@@ -202,14 +202,16 @@ const reads = {
       count(*) FILTER(WHERE state='paid' OR claim IS NOT NULL)::int waiting,count(*) FILTER(WHERE state='refunding')::int refunding,count(*) FILTER(WHERE state='refunding' AND refund_manual)::int manual,
       count(*) FILTER(WHERE last_error IS NOT NULL AND (state IN ('paid','refunding') OR claim IS NOT NULL))::int errors FROM purchases`, [now]);
     const failures = (await w.pool.query('SELECT channel,reason,at FROM payment_failures ORDER BY id DESC LIMIT 20')).rows;
+    const alerts = (await w.pool.query('SELECT kind,detail,opened_at,closed_at FROM service_alerts WHERE world_id=$1 ORDER BY id DESC LIMIT 20', [w.worldId])).rows;
     const db = await one('SELECT pg_database_size(current_database())::bigint size,(SELECT count(*) FROM accounts)::int accounts,(SELECT count(*) FROM sessions WHERE revoked_at IS NULL AND expires_at>now())::int sessions');
     let backup = null;
     try { backup = w.config.backupStamp ? statSync(w.config.backupStamp).mtime : null; } catch { /* aucune sauvegarde relevée */ }
     const minutes = w.tickMs / 60000, late = Math.max(0, Math.round((Date.now() - (w.epochMs + (w.tick + 1) * w.tickMs)) / 60000));
     return { ...VERSION, now, uptime: Math.round(process.uptime()), tick: w.tick, tick_minutes: minutes, late_minutes: late, moving: w.link.up && !w.recovering && late <= Math.max(5, minutes / 6),
-      godot: w.link.up, recovering: Boolean(w.recovering), online: Object.keys(w.onlineSince()).length, smtp: Boolean(w.config.smtpUrl || w.config.mailTransport), queue, pay, failures, db, backup, backup_watched: Boolean(w.config.backupStamp) };
+      godot: w.link.up, recovering: Boolean(w.recovering), online: Object.keys(w.onlineSince()).length, smtp: Boolean(w.config.smtpUrl || w.config.mailTransport), queue, pay, failures, alerts, db, backup, backup_watched: Boolean(w.config.backupStamp) };
   },
 };
+export const serviceStatus = reads.status;
 const rights = { messages: 'moderation' };
 export const isActionSection = (k) => Object.hasOwn(reads, k);
 export async function readActionSection(w, a, k, search) {

@@ -179,6 +179,7 @@ func _cmd_arg(name: String) -> String:
 
 func _enter_online(url: String, known: Dictionary = {}) -> void:
 	var remote: RemoteAuthority = Authority.use_remote(url)
+	remote.update_required.connect(_show_update)
 	var saved: Dictionary = known
 	if saved.is_empty() and _cmd_arg("--user") == "":
 		saved = _load_session(url)
@@ -195,12 +196,22 @@ func _enter_online(url: String, known: Dictionary = {}) -> void:
 			return
 		if str(out["error"]) == "server_unreachable":
 			notice = LoginScreen.reason_text("server_unreachable")
+		elif str(out["error"]) == "protocol_incompatible" or str(out["error"]) == "client_outdated":
+			notice = LoginScreen.reason_text("protocol_incompatible")   # la session reste gardée pour la nouvelle version
 		else:
 			_clear_session()
 	_close_loading()
 	await _show_login(remote, prefill, notice)
 	_save_session(url, remote)
 	_open_loading()
+
+
+## Version refusée par le serveur : un seul écran, par-dessus tout le reste.
+func _show_update() -> void:
+	if get_node_or_null("UpdateScreen") == null:
+		var screen := UpdateScreen.new()
+		screen.name = "UpdateScreen"
+		add_child(screen)
 
 
 func _show_login(remote: RemoteAuthority, prefill: String = "", notice: String = "") -> void:

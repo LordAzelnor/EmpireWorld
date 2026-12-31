@@ -621,3 +621,14 @@ model ServiceMail {
 
   @@map("service_mails")
 }
+
+model ServiceAlert {
+  id       BigInt    @id @default(autoincrement())
+  worldId  Int       @map("world_id")
+  kind     String
+  detail   String
+  openedAt DateTime  @map("opened_at") @db.Timestamptz(6)
+  closedAt DateTime? @map("closed_at") @db.Timestamptz(6)
+
+  @@map("service_alerts")
+}

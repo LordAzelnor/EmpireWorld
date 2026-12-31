@@ -12,6 +12,7 @@ import { createApp } from './http.js';
 import { Payments } from './payments/index.js';
 import { attachLive } from './live.js';
 import { Faults } from './faults.js';
+import { startWatch } from './watch.js';
 import { configureService, reportService } from './admin/hosting.js';
 
 /** Assemble et démarre le service. Retourne { stop, world, server, config } (utilisé par le programme principal et par les tests). */
@@ -32,12 +33,14 @@ export async function startService(overrides = {}, configure = null) {
   const mail = startMail(auth, config, log);
   auth.wakeMailer = mail.wake;
   const payments = new Payments({ world, auth, config, log });
-  const app = createApp({ world, auth, config, log, payments });
+  const watch = startWatch({ world, config, log, wake: mail.wake });
+  const app = createApp({ world, auth, config, log, payments, watch });
   const server = http.createServer(app);
   const wss = attachLive({ server, world, auth, log });
   await new Promise((resolve) => server.listen(config.http.port, config.http.host, resolve));
   log(`service prêt sur http://${config.http.host}:${server.address().port} (monde ${config.worldCode}, tick ${world.tick})`);
   const stop = async () => {
+    await watch.stop();
     await payments.stop();
     await mail.stop();
     await world.stop();
@@ -48,7 +51,7 @@ export async function startService(overrides = {}, configure = null) {
     await pool.end();
     if (godotProc) godotProc.kill('SIGTERM');
   };
-  return { stop, world, server, config, pool, godotProc, payments, mail };
+  return { stop, world, server, config, pool, godotProc, payments, mail, watch };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

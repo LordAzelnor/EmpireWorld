@@ -82,6 +82,7 @@ function legalPage(){
     <div class="stack">${panel('Textes publics',Object.entries(data.documents).map(([k,t])=>`<a class="line" target="_blank" rel="noopener" href="${esc(data.origin)}/v1/legal/${k}">${tile('globe')}<span class="grow"><b>${esc(t)}</b><small>${esc(data.origin)}/v1/legal/${k}</small></span>${I('right')}</a>`).join('')+`<p class="pad">Version ${esc(data.version)} · acceptée par ${num(data.accepted)} compte(s)</p>`)}
     ${panel('Page de suppression de compte','<p class="pad">Adresse à déclarer dans la Play Console :<br>'+esc(data.origin)+'/v1/account/ui/?action=supprimer</p>')}${data.missing.length?panel('À compléter','<p class="pad">'+esc(data.missing.join(', '))+'</p>'):''}${panel('Versions',versionList())}</div></div>`;
 }
+const alertNames={world:'Le monde n’avance plus',payments:'Paiement en échec',mail:'E-mails bloqués',backup:'Sauvegarde en retard'};
 function statusPage(){
   const s=data,q=s.queue,p=s.pay,age=t=>t?Math.round((Date.now()-Date.parse(t))/3600000)+' h':'—';
   const row=(ok,name,text)=>line('noop',tile(ok?'check':'close',ok?'green':'red'),name,text,tag(ok?'Normal':'À voir',ok?'green':'red'));
@@ -92,7 +93,7 @@ function statusPage(){
       row(s.smtp&&!q.blocked_since,'E-mails',s.smtp?num(q.confirmations+q.resets+q.service)+' en file'+(q.blocked_since?' · bloqués depuis '+time(q.blocked_since):''):'Relais SMTP absent')+
       row(!p.failures&&!p.errors,'Paiements',num(p.waiting)+' à livrer · '+num(p.refunding)+' à rembourser · '+num(p.failures)+' notification(s) refusée(s) en 24 h')+
       row(backupOk,'Sauvegarde',s.backup_watched?'Dernière il y a '+age(s.backup):'Suivi non configuré sur ce serveur'))}
-    ${panel('Notifications de paiement refusées',s.failures.map(f=>`<p class="pad"><b>${esc(channelNames[f.channel]||f.channel)}</b> · ${esc(f.reason)}<br><small>${time(f.at)}</small></p>`).join('')||empty('Aucune.'))}</div>`;
+    ${panel('Alertes envoyées par e-mail',s.alerts.map(a=>`<p class="pad"><b>${esc(alertNames[a.kind]||a.kind)}</b> ${tag(a.closed_at?'Rétabli':'En cours',a.closed_at?'green':'red')}<br>${esc(a.detail)}<br><small>${time(a.opened_at)}${a.closed_at?' → '+time(a.closed_at):''}</small></p>`).join('')||empty('Aucune.'))}${panel('Notifications de paiement refusées',s.failures.map(f=>`<p class="pad"><b>${esc(channelNames[f.channel]||f.channel)}</b> · ${esc(f.reason)}<br><small>${time(f.at)}</small></p>`).join('')||empty('Aucune.'))}</div>`;
 }
 function messagesPage(){
   const list=data.messages.filter(m=>match([m.body,m.username])&&(!filter||(filter==='Retirés')===!!m.removed_at));

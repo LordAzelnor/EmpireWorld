@@ -21,6 +21,7 @@ signal verification_required()
 signal account_changed()
 signal empire_tokens_changed(count: int)
 signal profiles_changed()
+signal update_required()                  # version du jeu trop ancienne pour ce monde
 signal session_lost()                     # le serveur refuse la session (expirée) : il faut se reconnecter
 
 const BACKOFF_S: Array = [1.0, 2.0, 4.0, 8.0, 15.0]
@@ -76,11 +77,20 @@ func _init(host: Node, p_base_url: String) -> void:
 	net.ws_opened.connect(_on_ws_opened)
 	net.ws_closed.connect(_on_ws_closed)
 	net.ws_text.connect(_on_ws_text)
+	net.outdated.connect(_refuse_version)
 	_ping_timer = Timer.new()
 	_ping_timer.wait_time = PING_EVERY_S
 	_ping_timer.one_shot = false
 	_ping_timer.timeout.connect(_on_ping_timer)
 	host.add_child(_ping_timer)
+
+
+## Le direct s'arrête : inutile de se reconnecter avec une version refusée.
+func _refuse_version() -> void:
+	_live = false
+	net.close_ws()
+	_ping_timer.stop()
+	update_required.emit()
 
 
 func dispose() -> void:
@@ -103,6 +113,7 @@ func login(p_username: String, password: String, create: bool = false, registrat
 	var wj: Dictionary = w["json"]
 	if int(wj.get("protocol", 0)) != 2:
 		last_error = "protocol_incompatible"
+		_refuse_version()
 		return {"ok": false, "error": last_error}
 	if not _accept_atlas(wj):
 		last_error = "atlas_incompatible"
@@ -241,6 +252,7 @@ func resume(p_username: String, p_token: String) -> Dictionary:
 	var wj: Dictionary = w["json"]
 	if int(wj.get("protocol", 0)) != 2:
 		last_error = "protocol_incompatible"
+		_refuse_version()
 		return {"ok": false, "error": last_error}
 	if not _accept_atlas(wj):
 		last_error = "atlas_incompatible"
@@ -515,7 +527,7 @@ func _set_status(s: String) -> void:
 func _on_ws_opened() -> void:
 	_ws_ready = false
 	_last_message_s = Time.get_unix_time_from_system()
-	net.send_ws({"type": "auth", "token": token, "after": cursor})
+	net.send_ws({"type": "auth", "token": token, "after": cursor, "client": RemoteNet.client_id()})
 
 
 func _on_ws_text(text: String) -> void:
@@ -553,6 +565,9 @@ func _on_ws_closed(code: int) -> void:
 	_ws_ready = false
 	_ping_timer.stop()
 	if not _live:
+		return
+	if code == 4426:
+		_refuse_version()
 		return
 	if code == 4403:
 		verification_required.emit()

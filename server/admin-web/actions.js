@@ -140,7 +140,7 @@ document.addEventListener('submit',e=>{
   e.preventDefault();
   const el=e.target,d=values(el);
   run(()=>{
-    if(el.id==='config')return review(worldInput(d));
+    if(el.id==='config')return review(worldInput({...d,min_client:Number(d.min_client)}));
     if(el.id==='sales'||el.id==='legal')return businessForm(el,d);
     if(el.id==='filters'){logFilters=d;return navigate(13);}
     if(el.id==='eco')return economyAction('publishEco');

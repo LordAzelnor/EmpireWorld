@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { fail, id, requireRight } from './access.js';
 import { LEGAL_FIELDS } from '../legal.js';
+import { serverBuild } from '../client_version.js';
 
 const bad=(message='Paramètres invalides.')=>fail(400,'validation',message);
 const text=(s,n=120)=>typeof s==='string' && s.trim() && s.length<=n && !/[\x00-\x08\x0b-\x1f]/.test(s)?s.trim():bad('Texte manquant ou trop long.');
@@ -73,7 +74,7 @@ export function reference(base,category,item) {
   }
   if(category==='sales')return {open:false,countries:['FR'],testers:[]};
   if(category==='legal')return {...Object.fromEntries(Object.keys(LEGAL_FIELDS).map(k=>[k,''])),published:false};
-  if(category==='config')return {name:base.code,chat:true,join:true,maintenance:false,message:''};
+  if(category==='config')return {name:base.code,chat:true,join:true,maintenance:false,message:'',min_client:0};
   return null;
 }
 export function validKey(category,item) {
@@ -130,7 +131,7 @@ export async function normalize(world,a,map,category,item,raw,restoring=false){
     case 'adjust': return {currency:v.currency,direction:choice(v.direction,['credit','debit']),amount:num(v.amount,1e12),expected:num(v.expected,Number.MAX_SAFE_INTEGER,0),compensation:v.compensation?text(v.compensation,64):null};
     case 'market': return {listing:num(v.listing,Number.MAX_SAFE_INTEGER)};
     case 'grant': return {items:items()};
-    case 'config': return {name:text(v.name,64),message:v.message?text(v.message,400):'',join:bool(v.join),chat:bool(v.chat),maintenance:bool(v.maintenance)};
+    case 'config': return {name:text(v.name,64),message:v.message?text(v.message,400):'',join:bool(v.join),chat:bool(v.chat),maintenance:bool(v.maintenance),min_client:num(v.min_client??0,serverBuild,0)};
     case 'sales': {
       if(!Array.isArray(v.countries)||v.countries.length>60||v.countries.some(c=>!/^[A-Z]{2}$/.test(c)))bad('Pays : codes à deux lettres, par exemple FR.');
       // Les tirages payants y sont traités comme un jeu d'argent.

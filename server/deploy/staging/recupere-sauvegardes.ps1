@@ -1,12 +1,14 @@
 ﻿# Copie sur ce PC les sauvegardes chiffrées du serveur Empire World et vérifie qu'elles sont lisibles.
 #   recupere-sauvegardes.ps1                     récupérer les nouvelles sauvegardes (tâche planifiée)
 #   recupere-sauvegardes.ps1 -Ouvrir <fichier>   déchiffrer une sauvegarde dans un dossier à côté de la clé
+#   … -Monde production                          la production : sa propre clé et son propre dossier (.empire-world-sauvegardes-production)
 # Réglages locaux, dans .empire-world-sauvegardes : cle-privee.pem et serveur.txt (une ligne : compte@adresse).
-param([string]$Ouvrir)
+param([string]$Ouvrir, [ValidatePattern('^[a-z0-9]*$')][string]$Monde = '')
 $ErrorActionPreference = 'Stop'
-$prive   = Join-Path $env:USERPROFILE '.empire-world-sauvegardes'
+$suffixe = if ($Monde) { "-$Monde" } else { '' }
+$prive   = Join-Path $env:USERPROFILE ".empire-world-sauvegardes$suffixe"
 $cle     = Join-Path $prive 'cle-privee.pem'
-$dossier = Join-Path $env:USERPROFILE 'OneDrive\Sauvegardes Empire World'
+$dossier = Join-Path $env:USERPROFILE "OneDrive\Sauvegardes Empire World$suffixe"
 $serveur = (Get-Content -LiteralPath (Join-Path $prive 'serveur.txt') -TotalCount 1).Trim()   # compte@adresse, jamais dans le dépôt
 $distant = '/var/backups/empire-world/auto'
 $motif   = '^empire-(\d{8}-\d{6})\.tar\.cms$'

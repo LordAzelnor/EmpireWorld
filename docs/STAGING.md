@@ -1,6 +1,6 @@
 # Staging — staging.empworld.fun
 
-Environnement persistant servant de « production de test » : mêmes composants que la production (voir `docs/MULTIJOUEUR.md` §6), base et monde séparés.
+Environnement persistant servant de « production de test » : mêmes composants que la production (voir `docs/MULTIJOUEUR.md` §6), base et monde séparés. Production : [PRODUCTION.md](PRODUCTION.md).
 
 | Élément | Valeur |
 |---|---|

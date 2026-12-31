@@ -1,0 +1,12 @@
+[Unit]
+Description=Empire World - sauvegarde chiffrée et vérifiée
+After=postgresql.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/empire-sauvegarder
+# En mémoire et effacé par systemd : rien n'est écrit en clair sur le disque hors de PostgreSQL.
+RuntimeDirectory=empire-sauvegarde
+RuntimeDirectoryMode=0700
+Nice=10
+IOSchedulingClass=idle

@@ -6,6 +6,7 @@ extends Node
 signal ws_opened()
 signal ws_closed(code: int)
 signal ws_text(text: String)
+signal outdated()                         # le serveur refuse cette version du jeu
 
 const HTTP_TIMEOUT_S: float = 15.0
 
@@ -24,7 +25,7 @@ func request(method: int, path: String, body: Variant = null, token: String = ""
 	var http := HTTPRequest.new()
 	http.timeout = HTTP_TIMEOUT_S
 	add_child(http)
-	var headers: PackedStringArray = PackedStringArray(["Content-Type: application/json", "Accept: application/json"])
+	var headers: PackedStringArray = PackedStringArray(["Content-Type: application/json", "Accept: application/json", "X-Empire-Client: " + client_id()])
 	if token != "":
 		headers.append("Authorization: Bearer " + token)
 	var payload: String = "" if body == null else JSON.stringify(body)
@@ -36,8 +37,15 @@ func request(method: int, path: String, body: Variant = null, token: String = ""
 	http.queue_free()
 	if int(res[0]) != HTTPRequest.RESULT_SUCCESS:
 		return {"net_error": true, "status": int(res[1]), "json": {}}
+	if int(res[1]) == 426:
+		outdated.emit()
 	var parsed: Variant = JSON.parse_string((res[3] as PackedByteArray).get_string_from_utf8())
 	return {"net_error": false, "status": int(res[1]), "json": parsed if typeof(parsed) == TYPE_DICTIONARY else {}}
+
+
+## « android/184 » : plateforme et numéro de cette version.
+static func client_id() -> String:
+	return OS.get_name().to_lower() + "/" + AppVersion.number()
 
 
 func ws_url() -> String:

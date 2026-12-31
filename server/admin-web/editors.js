@@ -1,5 +1,5 @@
 "use strict";
-const fieldNames={name:'Nom',message:'Message',chat:'Tchat',join:'Inscriptions',maintenance:'Maintenance',hours:'Heures',inputs:'Intrants',qty:'Quantité',items:'Bonus',target:'Cible',action:'Action',currency:'Devise',direction:'Sens',amount:'Quantité',expected:'Solde initial',...Object.fromEntries(ecoKeys.map((k,i)=>[k,ecoInfo[i][0]]))};
+const fieldNames={name:'Nom',message:'Message',chat:'Tchat',join:'Inscriptions',maintenance:'Maintenance',min_client:'Version minimale du jeu',hours:'Heures',inputs:'Intrants',qty:'Quantité',items:'Bonus',target:'Cible',action:'Action',currency:'Devise',direction:'Sens',amount:'Quantité',expected:'Solde initial',...Object.fromEntries(ecoKeys.map((k,i)=>[k,ecoInfo[i][0]]))};
 const bonusNames={pack:'Pack d’employés',person:'Employé',ducats:'Ducats',tokens:'Jetons',resource:'Ressource',xp:'XP',energy:'Énergie',full:'Énergie pleine',boost:'Bonus de production'};
 const cycles={once:'Une fois',daily:'Chaque jour',weekly:'Chaque semaine'};
 const channels={notification:'Notification',announcement:'Annonce',chat:'Tchat'};

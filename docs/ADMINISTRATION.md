@@ -112,7 +112,8 @@ Consulter les demandes dans les notifications, vérifier le contenu exact et mot
 | Demandes | Répondre par e-mail aux demandes d'accès, de rectification et de suppression, télécharger les données d'un compte | Propriétaire |
 | Paiements | Ouvrir ou fermer la vente, régler les pays et les comptes testeurs, voir ce qui manque | Propriétaire |
 | Textes légaux | Saisir l'éditeur, l'hébergeur, le médiateur et les durées, publier les textes relus | Propriétaire |
-| État du service | Avance du monde, moteur, e-mails, paiements en échec, sauvegarde | Propriétaire |
+| État du service | Avance du monde, moteur, e-mails, paiements en échec, sauvegarde, alertes envoyées par e-mail | Propriétaire |
+| Configuration › Version minimale | Refuser les applications trop anciennes ([PRODUCTION.md](PRODUCTION.md)) | Propriétaire |
 | Messages | Retirer ou rétablir un message du tchat général | Modération |
 | Fiche joueur › Compte | Renommer le joueur ou sa compagnie, fermer ses sessions, envoyer un lien de mot de passe ou de confirmation, couper ses achats, exporter ses données | Selon l'action |
 

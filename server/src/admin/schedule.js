@@ -17,6 +17,7 @@ export async function initializeContent(world) {
   setContent(world,await current(world.pool,world.worldId));
   world.enforcePolicy=()=>{
     for(const client of world.clients){
+      if(client.refuseOld())continue;
       try{policy(world,client.accountId,'chat');}
       catch(e){if(e.code!=='chat_closed')client.invalidate();}
     }
