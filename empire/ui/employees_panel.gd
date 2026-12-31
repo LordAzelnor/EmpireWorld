@@ -152,7 +152,8 @@ func _list_team() -> void:
 	var bar := HBoxContainer.new()
 	bar.add_theme_constant_override("separation", roundi(NightKit.px(14.0, 8.0) * k))
 	NightKit.tools(_w.left, bar, k)
-	bar.add_child(NightKit.heading(k, "Ton équipe", ""))
+	var title := NightKit.heading(k, "Ton équipe", "")
+	bar.add_child(title)
 	var count := UiNight.label("%d sur %d" % [int(_info.get("count", 0)), int(_info.get("cap", 0))], NightKit.px(15.0, 13.0) * k, UiNight.SOFT)
 	count.name = "Count"
 	bar.add_child(count)
@@ -168,6 +169,10 @@ func _list_team() -> void:
 	var hire := NightKit.small_button(k, "Recruter", "", market_pressed.emit)
 	hire.name = "Recruit"
 	bar.add_child(hire)
+	if UiNight.phone():   # petit téléphone : le titre laisse sa place, l'onglet dit déjà « Employés » et « Recruter » reste entier
+		var lane := bar.get_parent() as Control
+		var need := bar.get_combined_minimum_size().x - 2.0 * k
+		lane.resized.connect(func() -> void: title.visible = lane.size.x >= need)
 	_w.left.add_child(NightKit.gap(NightKit.px(10.0, 4.0) * k))
 	var list := NightKit.Rows.new(k)
 	_w.left.add_child(list)

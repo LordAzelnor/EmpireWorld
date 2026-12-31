@@ -182,6 +182,14 @@ func _employees(panel: CompaniesPanel) -> void:
 			var words := action.get_theme_font("font").get_string_size(action.text, HORIZONTAL_ALIGNMENT_LEFT, -1, action.get_theme_font_size("font_size")).x
 			check(root.get_visible_rect().encloses(action.get_global_rect()) and words + face.get_minimum_size().x <= action.size.x + 1.0, "bouton entier : " + action.text)
 	check(window._aside.size.x <= window._aside.custom_minimum_size.x + 1.0, "les actions de la fiche n’élargissent pas sa colonne")
+	if UiNight.phone():
+		var full := root.size
+		for size: Vector2i in [Vector2i(740, 360), Vector2i(667, 320), Vector2i(640, 320), full]:
+			root.size = size
+			for i in 10:
+				await process_frame
+			var recruit: Control = window.left.find_child("Recruit", true, false)
+			check(window._left_scroll.get_global_rect().grow(2.0 * window.k).encloses(recruit.get_global_rect()), "« Recruter » entier en %d × %d" % [size.x, size.y])
 	(window.find_child("Dismiss", true, false) as Control).grab_focus(true)
 	await settle()
 	await snap("fiche-au-travail")
