@@ -1,5 +1,5 @@
 extends "res://empire/tests/gameplay_ui_test.gd"
-## EW-043 · fenêtre Paramètres : onglets Général / Compte, soldes réels, sélecteur de taille, interrupteurs, réglages « Bientôt »,
+## EW-043 · fenêtre Paramètres : onglets Général / Compte, soldes réels, sélecteur de taille, interrupteurs,
 ## actions du compte, confirmation « Nouvelle partie », Échap / retour système, mise en page.
 ##   godot --headless --path . --script res://empire/tests/run_settings_tests.gd -- --1280x720 | --1920x1080 | --667x320 | --844x390 | --915x412 [--phone]
 ## --phone active l'aperçu téléphone (UiTheme.preview_phone). Les tailles ≤ 915 px de large doivent être lancées avec --phone.
@@ -134,9 +134,6 @@ func _scenarios(game: Node, view: Vector2i) -> void:
 	var gs := root.get_node("GameSettings")
 	var state: GameState = game._state()
 	var phone := UiTheme.phone_layout()
-	var soon_before := {}
-	for key: String in ["notifications", "language"]:
-		soon_before[key] = gs.get_value(key)
 
 	# 1. Ouverture : onglet Général, en-tête complet, soldes réels, repère du tutoriel.
 	gs.set_value("ui_scale", 0.0)
@@ -174,14 +171,13 @@ func _scenarios(game: Node, view: Vector2i) -> void:
 		check(_screen_rect(version).position.y >= _screen_rect(window.find_child("Hints", true, false)).end.y, tag + "version sous les raccourcis")
 	await snap("general-" + _size_tag(view))
 
-	# 2. Général : le contenu vient du schéma ; les réglages absents sont sous « Bientôt », inactifs.
+	# 2. Général : le contenu vient du schéma ; un réglage sans effet sur cet appareil n'est pas montré.
 	for key: String in ["ui_scale", "reduced_motion", "show_tutorial", "music", "sound"]:
 		check(window.find_child("Setting_" + key, true, false) != null, tag + "ligne " + key)
-	check(window.find_child("Setting_language", true, false) == null and window.find_child("Soon_language", true, false) == null, tag + "aucun réglage Langue tant que le jeu n’est qu’en français")
-	for key: String in ["notifications"]:
-		check(window.find_child("Soon_" + key, true, false) != null and window.find_child("Switch_" + key, true, false) == null and window.find_child("Choice_" + key, true, false) == null, tag + "« Bientôt » : " + key + " grisé et sans commande")
+	check(window.find_child("Setting_language", true, false) == null, tag + "aucun réglage Langue tant que le jeu n’est qu’en français")
+	check(window.find_child("Setting_notifications", true, false) == null, tag + "notifications : seulement dans l’application Android")
 	var shown := " ".join(_texts(window))
-	check(shown.contains("Bientôt") and shown.contains("Raccourcis" if not phone else "Commandes tactiles"), tag + "titres « Bientôt » et raccourcis")
+	check(not shown.contains("Bientôt") and shown.contains("Raccourcis" if not phone else "Commandes tactiles"), tag + "raccourcis, et plus rien sous « Bientôt »")
 	check(not (phone and shown.contains("Échap")) and (phone or shown.contains("Échap")), tag + "raccourcis clavier sur PC, commandes tactiles sur téléphone")
 	for scroll: ScrollContainer in [panel.window._left_scroll, panel.window._side_scroll]:
 		check(not scroll.get_h_scroll_bar().visible, tag + "aucun défilement horizontal")
@@ -235,9 +231,7 @@ func _scenarios(game: Node, view: Vector2i) -> void:
 		await _tap(window.find_child("Switch_" + key, true, false))
 		check(bool(gs.get_value(key)) == before, tag + "interrupteur " + key + " remis")
 	for pair: Array in changes:
-		check(pair[0] in ["reduced_motion", "show_tutorial", "music", "sound"], tag + "aucun réglage indisponible modifié")
-	for key: String in ["notifications", "language"]:
-		check(gs.get_value(key) == soon_before[key], tag + "« Bientôt » non modifié : " + key)
+		check(pair[0] in ["reduced_motion", "show_tutorial", "music", "sound"], tag + "aucun autre réglage modifié")
 	# clavier : un interrupteur et un choix répondent à Entrée / Espace
 	var hit := window.find_child("Switch_reduced_motion", true, false) as Button
 	hit.grab_focus()

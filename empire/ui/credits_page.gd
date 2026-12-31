@@ -8,6 +8,17 @@ const CC0 := "https://creativecommons.org/publicdomain/zero/1.0/deed.fr"
 const DEJAVU := "res://empire/fonts/LICENSE-DejaVu.txt"
 const WRAPPED := 55                # au-delà, un retour à la ligne vient de la largeur du fichier et non du texte
 
+const MIT_NOTICES := """Le plugin Notification Scheduler affiche les notifications de l’application Android.
+
+MIT License
+
+Copyright (c) 2025 Godot Mobile Plugins (https://github.com/godot-mobile-plugins)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE."""
 const SECTIONS := [
 	["Données du monde", [
 		{"id": "geonames", "icon": "pin", "title": "GeoNames", "detail": "Noms des lieux, CC BY 4.0",
@@ -39,6 +50,8 @@ const SECTIONS := [
 		{"id": "godot", "icon": "gear", "title": "Godot Engine", "detail": "Licence MIT",
 			"links": [["Site de Godot", "https://godotengine.org/license/"]]},
 		{"id": "components", "icon": "gear", "title": "Composants tiers"},
+		{"id": "notices", "icon": "bell", "title": "Notification Scheduler", "detail": "Notifications Android, licence MIT", "text": MIT_NOTICES,
+			"links": [["Site du plugin", "https://github.com/godot-mobile-plugins/godot-notification-scheduler"]]},
 	]],
 ]
 

@@ -89,6 +89,8 @@ var _ranking_player := -1
 func _ready() -> void:
 	UiTheme.install_symbol_font()
 	_audio = GameAudio.of(get_tree())
+	_notices = LocalNotices.new()
+	_notices.clear()                  # celles de la dernière fois : le jeu est de nouveau ouvert
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	GameSettings.apply_ui_scale(get_window())
 	var back := ColorRect.new()
@@ -661,6 +663,10 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED:
 		if Authority != null and Authority.current != null and Authority.current.has_method("touch"):
 			Authority.current.touch(Time.get_unix_time_from_system())
+	if what == NOTIFICATION_APPLICATION_PAUSED:
+		_plan_notices()
+	elif what == NOTIFICATION_APPLICATION_RESUMED and _notices != null:
+		_notices.clear()
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		_go_back()
 
@@ -948,9 +954,32 @@ func _refresh_tick_energy(tick: int) -> void:
 ## Centre de notifications : fins de production, travaux, ventes, contrats, formations, finances (cloche + badges des menus).
 var _notifications := NotificationCenter.new()
 var _last_notice := 0
+var _notices: LocalNotices        # notifications du téléphone, pour les fins connues d'avance
 var _audio: GameAudio
 var _notif_panel: NotificationsPanel = null
 const NOTIF_MENUS: Array = ["companies", "market", "finance", "ranking"]
+
+
+## Le jeu quitte l'écran : le téléphone préviendra lui-même des fins à venir.
+func _plan_notices() -> void:
+	if _notices == null or not is_ready:
+		return
+	if bool(GameSettings.get_value("notifications")) and _state().has_society():
+		_notices.plan(Time.get_ticks_msec() / 1000.0)
+	else:
+		_notices.clear()
+
+
+## Première production lancée sur ce téléphone : Android demande l'autorisation, une seule fois.
+func _ask_notices() -> void:
+	if _notices.available() and bool(GameSettings.get_value("notifications")) and not bool(GameSettings.get_value("notices_asked")):
+		GameSettings.set_value("notices_asked", true)
+		_notices.ask()
+
+
+## Les réglages qui servent sur cet appareil : les notifications n'existent que dans l'application Android.
+func _settings_schema() -> Array:
+	return GameSettings.SCHEMA.filter(func(spec: Array) -> bool: return spec[0] != "notifications" or _notices.available())
 
 
 func _building_label(building_id: int) -> String:
@@ -1303,6 +1332,8 @@ func _refresh_all() -> void:
 	_activity = ActivityFeed.all(rs, st, _sale_rate) if st.has_society() else []
 	_refresh_activity()
 
+	if _notices.available():
+		_notices.track(_activity + LocalNotices.other_rows(rs, st, GameClock.tick_real_seconds() / GameTime.HOUR_MS) if st.has_society() else [], Time.get_ticks_msec() / 1000.0)
 
 # --- Textes --------------------------------------------------------------------------------
 
@@ -2466,7 +2497,9 @@ func _open_settings() -> void:
 			_tut_welcome = false
 		_refresh_tutorial(_state())
 		GameSettings.apply_ui_scale(get_window())
-		panel.show_settings(GameSettings.SCHEMA, GameSettings.values, _settings_buttons()))
+		if key == "notifications" and value:
+			_notices.ask()
+		panel.show_settings(_settings_schema(), GameSettings.values, _settings_buttons()))
 	panel.action_pressed.connect(func(id: String) -> void:
 		if id == "profile":
 			_open_profile()
@@ -2481,7 +2514,7 @@ func _open_settings() -> void:
 		elif id == "reset":   # le panneau a déjà demandé la confirmation « Nouvelle partie »
 			_close_info()
 			_on_modal_choice("reset"))
-	panel.show_settings(GameSettings.SCHEMA, GameSettings.values, _settings_buttons())
+	panel.show_settings(_settings_schema(), GameSettings.values, _settings_buttons())
 	_refresh_open_settings()
 
 
@@ -4905,6 +4938,7 @@ func _game_date_ms(stamp: int) -> String:
 
 func _game_time_text(tick: int) -> String:
 	var d: Dictionary = GameTime.describe(tick)
+			_ask_notices()
 	return "An %d · Jour %d · %02d h" % [int(d["year"]) + 1, int(d["day_of_year"]) + 1, int(d["hour"])]
 
 

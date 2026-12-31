@@ -40,7 +40,8 @@ Actions › Google Play › Run workflow. Le fichier `EmpireWorld-GooglePlay` se
 - Le workflow refuse un identifiant `com.example`, une clé absente, une adresse sans HTTPS.
 - `tools/android-release.sh` prépare la copie du runner : Gradle, AAB, API 36, plugin de facturation. Le dépôt et `project.godot` ne changent pas.
 - `tools/check_android.py` relit **le fichier produit** : version cible, identifiant, numéro, débogage coupé, permissions, absence du code de paiement web.
-- Permissions admises : Internet, état du réseau et facturation Google. Toute autre arrête le workflow.
+- Permissions admises : Internet, état du réseau, facturation Google, et pour les notifications : les afficher (accord du joueur), les reposer après un redémarrage, réveiller le téléphone pour les montrer. Toute autre arrête le workflow, ainsi que tout récepteur ouvert aux autres applications.
+- `tools/android/notifications.py` pose le plugin de notifications dans la copie du runner (AAB et APK à partager). Il ferme ses récepteurs et retire ses permissions d'alarme exacte et d'économie de batterie, que Google n'admet que pour des agendas ou des réveils.
 - Godot, ses modèles, le plugin et bundletool sont épinglés par version et SHA-256.
 
 ## 4. Play Console

@@ -9,17 +9,13 @@ extends InfoPanel
 const PAGES := [["general", "Général"], ["account", "Compte"]]
 const Credits := preload("res://empire/ui/credits_page.gd")
 
-## Clé du schéma → pictogramme et libellé. Une clé inconnue garde son libellé du schéma et un cadenas.
-const LOOK: Dictionary = {
-	"ui_scale": ["resize", ""], "reduced_motion": ["motion", ""], "show_tutorial": ["book", ""],
-	"music": ["music", "Musique"], "sound": ["sound", "Effets sonores"], "notifications": ["bell", "Notifications"],
-}
 const SUBTITLE: Dictionary = {
 	"ui_scale": {"0": "Adaptée à ton écran", "1": "Taille standard", "0.85": "Affichage compact"},
 }
 const DETAIL: Dictionary = {
 	"reduced_motion": "Limite les effets de mouvement", "show_tutorial": "Affiche les conseils du tutoriel",
 	"music": "Trois morceaux calmes", "sound": "Boutons, achats, ventes et messages",
+	"notifications": "Productions, ventes, travaux et formations terminés",
 }
 const RESET_TEXT := "Recommencer une partie efface ta société et tes parcelles."
 
@@ -154,18 +150,7 @@ func _build() -> void:
 func _general() -> void:
 	var k := window.k
 	for spec: Array in _schema:
-		if bool(spec[4]):
-			window.left.add_child(_setting(spec))
-	var soon := _schema.filter(func(spec: Array) -> bool: return not bool(spec[4]))
-	if not soon.is_empty():
-		window.left.add_child(NightKit.gap(NightKit.px(14.0, 2.0) * k))
-		var head := NightKit.heading(k, "Bientôt")
-		window.left.add_child(head)
-		var grid := NightKit.grid(k, 2)
-		grid.name = "Future"
-		window.left.add_child(grid)
-		for spec: Array in soon:
-			grid.add_child(_soon(spec))
+		window.left.add_child(_setting(spec))
 	var touch := UiTheme.phone_layout()
 	window.side.add_child(NightKit.heading(k, "Commandes tactiles" if touch else "Raccourcis"))
 	var hints := NightKit.Facts.new(k)
@@ -212,23 +197,6 @@ func _setting(spec: Array) -> Control:
 		face.row.add_child(choice)
 		_segments[key] = choice
 	return face
-
-
-func _soon(spec: Array) -> Control:
-	var k := window.k
-	var look: Array = LOOK.get(str(spec[0]), ["lock", ""])
-	var item := HBoxContainer.new()
-	item.name = "Soon_" + str(spec[0])
-	item.custom_minimum_size.y = NightKit.px(34.0, 26.0) * k
-	item.size_flags_horizontal = SIZE_EXPAND_FILL
-	item.add_theme_constant_override("separation", roundi(NightKit.px(10.0, 8.0) * k))
-	var sign := UiNight.icon(look[0], NightKit.px(20.0, 17.0) * k, UiNight.PALE)
-	sign.size_flags_vertical = SIZE_SHRINK_CENTER
-	item.add_child(sign)
-	item.add_child(NightKit.line(str(look[1]) if str(look[1]) != "" else str(spec[1]), NightKit.px(15.0, 13.0) * k, UiNight.PALE))
-	if str(spec[2]) == "choice" and not (spec[3] as Array).is_empty():
-		item.add_child(UiNight.label(str(spec[3][0][1]), NightKit.px(14.0, 12.0) * k, UiNight.PALE))
-	return item
 
 
 ## Une touche ou un geste, dessiné comme une touche de clavier.

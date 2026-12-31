@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prépare l'export destiné à Google Play : identifiant, version, AAB par Gradle, API 36, facturation Google, adresse du serveur.
+# Prépare l'export destiné à Google Play : identifiant, version, AAB par Gradle, API 36, facturation Google, notifications, adresse du serveur.
 # Réécrit export_presets.cfg, project.godot et online.json : réservé à la copie jetable du workflow « Google Play ».
 #   PACKAGE=com.editeur.empireworld SERVER_URL=https://… tools/android-release.sh
 set -euo pipefail
@@ -34,3 +34,4 @@ open('project.godot', 'w', encoding='utf-8', newline='').write(project.rstrip('\
 json.dump({'server_url': os.environ['SERVER_URL']}, open('empire/data/online.json', 'w', encoding='utf-8'))
 print(f'Empire World {number}.{code} · {os.environ["PACKAGE"]} · {os.environ["SERVER_URL"]}')
 PY
+python3 tools/android/notifications.py

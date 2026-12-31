@@ -44,12 +44,13 @@ jobs:
           export/android/debug_keystore_user = "androiddebugkey"
           export/android/debug_keystore_pass = "android"
           SETTINGS
-      - name: Importer les ressources puis exporter l'APK
+      - name: Importer les ressources, ajouter les notifications puis exporter l'APK
         run: |
           GODOT="$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64"
           "$GODOT" --headless --path . --editor --import
           git checkout -- project.godot   # l'import réécrit project.godot : on garde celui du dépôt
-          "$GODOT" --headless --path . --export-debug Android "$RUNNER_TEMP/EmpireWorld.apk"
+          python3 tools/android/notifications.py
+          "$GODOT" --headless --path . --install-android-build-template --export-debug Android "$RUNNER_TEMP/EmpireWorld.apk"
           test -s "$RUNNER_TEMP/EmpireWorld.apk"
       - uses: actions/upload-artifact@v4
         with:

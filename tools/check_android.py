@@ -10,8 +10,9 @@ import xml.etree.ElementTree as ET
 
 A = '{http://schemas.android.com/apk/res/android}'
 TARGET = 36
-# Internet pour jouer, le reste vient de la bibliothèque de facturation de Google et d'AndroidX. Tout ajout se décide.
-ALLOWED = {'android.permission.INTERNET', 'android.permission.ACCESS_NETWORK_STATE', 'com.android.vending.BILLING'}
+# Internet pour jouer, la facturation de Google, et les notifications : les afficher, les reposer après un redémarrage. Tout ajout se décide.
+ALLOWED = {'android.permission.INTERNET', 'android.permission.ACCESS_NETWORK_STATE', 'com.android.vending.BILLING',
+           'android.permission.POST_NOTIFICATIONS', 'android.permission.RECEIVE_BOOT_COMPLETED', 'android.permission.WAKE_LOCK'}
 # Fichiers interdits sous Android : le paiement par le web, les outils et les essais.
 BANNED = ('web_checkout', 'assets/empire/tests/', 'assets/captures/', 'assets/tools/', 'assets/server/')
 
@@ -25,6 +26,8 @@ wanted = {e.get(A + 'name') for e in root if e.tag.startswith('uses-permission')
 extra = {w for w in wanted - ALLOWED if w != f'{o.package}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'}
 files = open(o.files, encoding='utf-8', errors='replace').read().replace('\\', '/').splitlines()
 bad = [f for f in files if any(b in f for b in BANNED)]
+opened = [r.get(A + 'name') for r in app.iter('receiver') if r.get(A + 'exported') == 'true' and not r.get(A + 'permission')]
+notices = any(m.get(A + 'name') == 'org.godotengine.plugin.v2.NotificationSchedulerPlugin' for m in app.iter('meta-data'))
 checks = [
     ('version cible', sdk.get(A + 'targetSdkVersion') == str(TARGET), sdk.get(A + 'targetSdkVersion')),
     ('identifiant', root.get('package') == o.package, root.get('package')),
@@ -32,6 +35,8 @@ checks = [
     ('nom de version', bool(root.get(A + 'versionName')), root.get(A + 'versionName')),
     ('débogage coupé', app.get(A + 'debuggable') in (None, 'false'), app.get(A + 'debuggable')),
     ('permissions', not extra and 'android.permission.INTERNET' in wanted, sorted(wanted)),
+    ('notifications', notices and 'android.permission.POST_NOTIFICATIONS' in wanted, notices),
+    ('aucun récepteur ouvert aux autres applications', not opened, opened),
     ('facturation Google', o.no_billing or 'com.android.vending.BILLING' in wanted, 'BILLING' in str(wanted)),
     ('code Google Play présent', any('net/payments/play_billing' in f for f in files), ''),
     ('aucun fichier interdit', bool(files) and not bad, bad[:5]),
