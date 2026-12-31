@@ -21,12 +21,14 @@ var _tokens := 0
 var _free_posts := 0
 var _pending := ""                 # offre dont l'achat attend le serveur
 var _cards: HBoxContainer
+var _mixed := false                # une offre en jetons est à l'écran : son équivalent en euros réserve une ligne sous chaque bouton
 var _selector: NightKit.Segments
 var _buttons := {}                 # offre → bouton de prix
 var _selected: Dictionary = {}
 var _quote: Dictionary
 var _confirm: Button
 var _notice: Label
+var _store: StoreFront              # vente en euros ; null hors ligne
 var _outcome := {"text": "", "done": false, "over": false}   # réponse à montrer dans le devis ; `over` : il ne reste qu'à fermer
 
 
@@ -45,6 +47,13 @@ func _init(rules: Ruleset) -> void:
 
 func title_text() -> String:
 	return "Boutique"
+
+
+func use_store(store: StoreFront) -> void:
+	_store = store
+	if _store != null:
+		_store.changed.connect(_build)
+		_build()
 
 
 func _show_tab(caption: String) -> void:
@@ -84,11 +93,19 @@ func _build() -> void:
 	_cards.add_theme_constant_override("separation", roundi(NightKit.px(20.0, 12.0) * k))
 	_scroll.add_child(_cards)
 	_scroll.resized.connect(_fit_cards)
+	_mixed = offers.any(func(offer: Dictionary) -> bool: return offer.currency == "tokens")
 	for i in offers.size():
 		_add_offer(offers[i], i, offers.size())
 	if offers.is_empty():
 		window.left.add_child(NightKit.empty(k, "market", "Bientôt disponible", "Rien à acheter ici pour le moment.",
 			UiNight.button("Voir les packs", "gold", k, _show_tab.bind("Packs"))))
+	elif _store != null and not _store.view.is_empty():
+		var links := HBoxContainer.new()
+		links.name = "StoreLinks"
+		links.alignment = BoxContainer.ALIGNMENT_CENTER
+		links.add_child(NightKit.link(k, "Mes achats", _open_euros.bind({})))
+		links.add_child(NightKit.link(k, "Conditions de vente", _store.open_terms))
+		window.left.add_child(links)
 	_fit_cards()
 	_refresh_actions()
 
@@ -137,15 +154,21 @@ func _add_offer(offer: Dictionary, index: int, count: int) -> void:
 	details.custom_minimum_size.y = NightKit.px(46.0, 0.0) * k
 	words.add_child(NightKit.gap(NightKit.px(14.0, 6.0) * k))
 	var sold: bool = offer.currency == "tokens"
-	var buy := UiNight.button(_price(offer), "gold" if sold else "neutral", k, _review.bind(offer))
+	var open := sold or (_store != null and not _store.price(offer.id).is_empty() and not _store.sold_out(offer.id))
+	var buy := UiNight.button(_price(offer), "gold" if open else "neutral", k, _review.bind(offer) if sold else _open_euros.bind(offer))
 	buy.name = "Price"
 	buy.clip_text = true
 	buy.accessibility_name = "%s, %s" % [offer.name, _price(offer)]
 	if sold:
 		NightKit.with_picture(buy, NightKit.TOKEN, NightKit.px(22.0, 20.0) * k, k)
-	else:   # « Bientôt disponible » tient aussi dans quatre cartes
+	elif not open:   # « Bientôt disponible » tient aussi dans quatre cartes
 		buy.add_theme_font_size_override("font_size", roundi(NightKit.px(15.0, 13.0) * k))
 	words.add_child(buy)
+	if _mixed:
+		var value := UiNight.label(StoreFront.euro_value(_rules, int(offer.price)) if sold else "", NightKit.px(13.0, 11.0) * k, UiNight.SOFT)
+		value.name = "Euros"
+		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		words.add_child(value)
 	_buttons[offer.id] = buy
 
 
@@ -186,7 +209,10 @@ static func _bare(text: String) -> String:
 
 func _price(offer: Dictionary) -> String:
 	if offer.currency == "eur_cents":
-		return Money.amount(int(offer.price)) + " €" if OS.is_debug_build() else "Bientôt disponible"
+		if _store != null and _store.sold_out(offer.id):
+			return "Déjà acheté"
+		var price := _store.price(offer.id) if _store != null else ""
+		return price if not price.is_empty() else "Bientôt disponible"
 	return Money.grouped(int(offer.price)) + (" jeton" if int(offer.price) == 1 else " jetons")
 
 
@@ -226,8 +252,7 @@ func _refresh_actions() -> void:
 		button.text = _price(offer)
 		button.disabled = true
 		if offer.currency != "tokens":
-			button.tooltip_text = "%s, %s" % [offer.name, _price(offer)]
-			button.text = "Bientôt disponible"
+			button.disabled = _store == null or _store.price(offer.id).is_empty() or _store.sold_out(offer.id) or not _pending.is_empty()
 			continue
 		if _pending == offer.id:
 			button.text = "Achat en cours…"
@@ -253,6 +278,16 @@ func _review(offer: Dictionary) -> void:
 	(dialog.find_child("CancelPurchase", true, false) as Button).grab_focus()
 
 
+## Commande en euros d'une offre, ou « Mes achats » quand `offer` est vide.
+func _open_euros(offer: Dictionary) -> void:
+	if is_instance_valid(dialog) or not _pending.is_empty() or _store == null:
+		return
+	_selected = offer
+	dialog = EuroCheckout.new(_store, _rules, offer)
+	add_child(dialog)
+	dialog.dismissed.connect(cancel_confirmation)
+
+
 func _update_quote() -> void:
 	var gain := 0
 	var gained_tokens := 0
@@ -268,35 +303,42 @@ func _update_quote() -> void:
 		"after_tokens": _tokens + gained_tokens - int(_selected.price), "after_cash": _cash + gain}
 
 
+## Chances de chaque rang, telles que le tirage les applique : à montrer avant tout achat d'une recrue au hasard.
+static func show_odds(box: NightDialog, weights: Dictionary) -> void:
+	if weights.is_empty():
+		return
+	var k := box.k
+	var total := 0
+	for w: int in weights.values():
+		total += w
+	box.body.add_child(NightKit.heading(k, "Chances par recrue", "", false))
+	var odds := HBoxContainer.new()
+	odds.name = "Odds"
+	odds.add_theme_constant_override("separation", roundi(NightKit.px(10.0, 8.0) * k))
+	box.body.add_child(odds)
+	for grade: String in weights:
+		var cell := PanelContainer.new()
+		cell.size_flags_horizontal = SIZE_EXPAND_FILL
+		cell.add_theme_stylebox_override("panel", UiNight.box(UiNight.TONE, 10.0 * k, 4.0 * k, NightKit.px(9.0, 5.0) * k))
+		odds.add_child(cell)
+		var words := NightKit.column()
+		cell.add_child(words)
+		for text: Label in [UiNight.label("Rang " + grade, NightKit.px(14.0, 12.0) * k, UiNight.SOFT),
+				UiNight.label(("%.2f %%" % (100.0 * int(weights[grade]) / total)).replace(".", ","), NightKit.px(16.0, 14.0) * k, UiNight.TEXT, UiNight.SEMI)]:
+			text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			words.add_child(text)
+
+
 func _fill_review(box: NightDialog) -> void:
 	if _selected.is_empty():   # devis en train de se fermer
 		return
 	var k := box.k
 	var weights: Dictionary = _quote.weights
-	if not weights.is_empty():
-		var total := 0
-		for w: int in weights.values():
-			total += w
-		box.body.add_child(NightKit.heading(k, "Chances par recrue", "", false))
-		var odds := HBoxContainer.new()
-		odds.name = "Odds"
-		odds.add_theme_constant_override("separation", roundi(NightKit.px(10.0, 8.0) * k))
-		box.body.add_child(odds)
-		for grade: String in weights:
-			var cell := PanelContainer.new()
-			cell.size_flags_horizontal = SIZE_EXPAND_FILL
-			cell.add_theme_stylebox_override("panel", UiNight.box(UiNight.TONE, 10.0 * k, 4.0 * k, NightKit.px(9.0, 5.0) * k))
-			odds.add_child(cell)
-			var words := NightKit.column()
-			cell.add_child(words)
-			for text: Label in [UiNight.label("Rang " + grade, NightKit.px(14.0, 12.0) * k, UiNight.SOFT),
-					UiNight.label(("%.2f %%" % (100.0 * int(weights[grade]) / total)).replace(".", ","), NightKit.px(16.0, 14.0) * k, UiNight.TEXT, UiNight.SEMI)]:
-				text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-				words.add_child(text)
+	show_odds(box, weights)
 	var facts := NightKit.Facts.new(k)
 	facts.name = "Facts"
 	box.body.add_child(facts)
-	facts.add("Prix", _price(_selected), UiNight.TEXT, NightKit.TOKEN)
+	facts.add("Prix", _price(_selected), UiNight.TEXT, NightKit.TOKEN, StoreFront.euro_value(_rules, int(_selected.price)))
 	if int(_selected.get("discount", 0)) > 0:
 		facts.add("Remise", "−%d %%" % int(_selected.discount), UiNight.MAKE)
 	if int(_selected.get("limit", 0)) > 0:

@@ -66,6 +66,7 @@ const WorkMaterials := preload("res://empire/core/game/work_materials.gd")
 var _info_panel: InfoPanel = null
 var _boost_layer: CanvasLayer
 var _boost_pending := false
+var _store: StoreFront              # vente en euros, en ligne seulement
 var _shop_pending := ""
 const RecruitReveal := preload("res://empire/ui/recruit_reveal.gd")
 const GIFT_MISSION := "first_employee"
@@ -748,6 +749,9 @@ func _start() -> void:
 		remote.profiles_changed.connect(_refresh_open_profile)
 		remote.account_changed.connect(_refresh_open_profile)
 		remote.empire_tokens_changed.connect(_refresh_wallet)
+		_store = StoreFront.new(remote)
+		add_child(_store)
+		_store.refresh()   # reprend aussi un achat Google Play interrompu
 		_email_reminder = Button.new()
 		_email_reminder.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 		_email_reminder.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -2250,6 +2254,9 @@ func _open_shop() -> void:
 	_window_host().add_child(shop)
 	shop.closed.connect(_close_info)
 	shop.purchase_requested.connect(_buy_shop_offer)
+	if Authority.is_remote:
+		shop.use_store(_store)
+		_store.refresh()
 	_refresh_wallet(_state().empire_tokens)
 	_resume_shop_receipt()
 
@@ -2395,7 +2402,7 @@ func _fill_boost(dialog: NightDialog, target: Dictionary, mode: String, notice: 
 	facts.add("Fini", due, UiNight.TEXT, null, "hors pauses" if chosen.limited else "")
 	if target.kind == "production":
 		facts.add("À livrer", ActivityFeed.unit(int(chosen.units), "unité", "unités"))
-	facts.add("Prix", Money.grouped(chosen.price), UiNight.GOLD_LIGHT, NightKit.TOKEN)
+	facts.add("Prix", Money.grouped(chosen.price), UiNight.GOLD_LIGHT, NightKit.TOKEN, StoreFront.euro_value(DataRegistry.ruleset, int(chosen.price)))
 	if chosen.after_tokens >= 0:
 		facts.add("Il te restera", Money.grouped(chosen.after_tokens), UiNight.TEXT, NightKit.TOKEN)
 	if chosen.limited:
@@ -2423,6 +2430,7 @@ func _open_settings() -> void:
 	_close_info()
 	var remote := Authority.current as RemoteAuthority
 	var panel := SettingsPanel.new(remote.server_version, remote.server_build) if remote != null else SettingsPanel.new()
+	panel.server = remote.base_url if remote != null else Authority.online_url()
 	_info_panel = panel
 	_window_host().add_child(panel)
 	panel.closed.connect(_close_info)

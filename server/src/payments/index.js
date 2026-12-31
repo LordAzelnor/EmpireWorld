@@ -116,10 +116,10 @@ export class Payments {
       await c.query('INSERT INTO purchase_settings(account_id,changed_at) VALUES($1,$2) ON CONFLICT DO NOTHING', [account.accountId, now]);
       const s = await this.player(c, account.accountId, true);
       if (enabled && !s.adult && adult !== true) refuse(400, 'adult_required', `Confirme que tu as ${BUY_AGE} ans ou plus.`);
-      if (enabled && !s.cap && cap == null) refuse(400, 'bad_cap', 'Choisis ta limite de dépense mensuelle.');
       let next = s.nextCap, from = s.nextFrom, value = s.cap;
-      if (cap != null) {
-        if (value === null || cap <= value) { value = cap; next = from = null; }
+      // null : aucune limite. Retirer une limite est une hausse : elle attend le mois suivant.
+      if (cap !== undefined) {
+        if (value === null || (cap !== null && cap <= value)) { value = cap; next = from = null; }
         else {
           next = cap;
           from = (await c.query(`SELECT (date_trunc('month', $1::timestamptz AT TIME ZONE '${ZONE}') + interval '1 month') AT TIME ZONE '${ZONE}' AS at`, [now])).rows[0].at;
@@ -149,7 +149,7 @@ export class Payments {
       if (!s.enabled) refuse(403, 'purchases_disabled', 'Active d’abord les achats dans la boutique.');
       if (!(await c.query('SELECT 1 FROM holdings WHERE world_id=$1 AND id=$2 AND founded', [this.world.worldId, account.holdingId])).rowCount) refuse(409, 'no_society', 'Fonde d’abord ta compagnie.');
       if (offer.limit && ((await this.counts(c, account.accountId)).get(offer.id) ?? 0) >= offer.limit) refuse(409, 'already_bought', 'Tu as déjà acheté cette offre.');
-      if (s.spent + offer.price > s.cap) refuse(409, 'cap_reached', `Cet achat dépasse ta limite de ${euros(s.cap)} par mois.`);
+      if (s.cap !== null && s.spent + offer.price > s.cap) refuse(409, 'cap_reached', `Cet achat dépasse ta limite de ${euros(s.cap)} par mois.`);
       await c.query(`INSERT INTO purchases(id,account_id,world_id,holding_id,channel,test,offer_id,offer,once,price_cents,tokens,state,terms_version,immediate_at,created_at,expires_at)
         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'created',$12,$13,$13,$14)`,
       [id, account.accountId, this.world.worldId, account.holdingId, channel, !this.live, offer.id, offer, offer.limit === 1, offer.price, tokensOf(offer), terms, now, new Date(+now + 31 * MINUTE)]);

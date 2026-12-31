@@ -31,6 +31,7 @@ var _actions: Array = []
 var _identity: Dictionary = {}
 var _cash_text := ""
 var _tokens_text := ""
+var server := ""                  # adresse du monde en ligne : elle sert aussi les textes légaux
 var _version_text: String
 var _page := "general"
 var _segments: Dictionary = {}      # clé → choix
@@ -164,6 +165,9 @@ func _general() -> void:
 	var more := NightKit.Rows.new(k)
 	window.side.add_child(more)
 	_link(more, "credits", "book", "Crédits et licences", "", select_page.bind("credits"))
+	if not server.is_empty():
+		for text: Array in [["cgu", "Conditions d’utilisation"], ["confidentialite", "Confidentialité"], ["cgv", "Conditions de vente"], ["mentions", "Mentions légales"]]:
+			_link(more, text[0], "contract", text[1], "", func() -> void: StoreFront.open_legal(server, text[0]))
 	var version := NightKit.paragraph(_version_text, NightKit.px(13.0, 12.0) * k, UiNight.PALE)
 	version.name = "Version"
 	window.foot.add_child(version)

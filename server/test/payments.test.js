@@ -33,6 +33,7 @@ test('achats en euros : vérifiés, livrés une seule fois, remboursés au prora
     assert.equal((await owner.request('preview', { category: 'legal', item: 'world', version: 0, value: { ...LEGAL, siret: '' }, params: {} })).status, 400);
     assert.equal((await owner.request('preview', { category: 'sales', item: 'world', version: 0, value: { open: true, countries: ['FR', 'BE'], testers: [] }, params: {} })).status, 400);
     await owner.publish('legal', 'world', LEGAL);
+    for (const p of [owner, buyer, other]) assert.equal((await p.game.http('POST', '/v1/account/update', { field: 'terms', value: true, version: TERMS_VERSION })).status, 200);
     await owner.publish('sales', 'world', { open: true, countries: ['FR'], testers: [buyer.id] });
     shop = await api(buyer, 'GET', '');
     assert.deepEqual([shop.open, shop.channels, shop.offers.jetons_80.price_cents, shop.settings.enabled], [true, { stripe: true, google: true }, 99, false]);
@@ -43,7 +44,14 @@ test('achats en euros : vérifiés, livrés une seule fois, remboursés au prora
   await t.test('majorité, limite, prix et consentement exigés par le serveur', async () => {
     assert.equal((await api(buyer, 'POST', '/checkout', buy('jetons_80', 99))).error, 'purchases_disabled');
     assert.equal((await api(buyer, 'POST', '/settings', { enabled: true, cap_cents: 1000 })).error, 'adult_required');
-    assert.equal((await api(buyer, 'POST', '/settings', { enabled: true, adult: true })).error, 'bad_cap');
+    assert.equal((await api(buyer, 'POST', '/settings', { enabled: true, adult: true, cap_cents: 50 })).error, 'bad_cap');
+    const free = (await api(other, 'POST', '/settings', { enabled: true, adult: true, cap_cents: null })).settings;
+    assert.deepEqual([free.enabled, free.cap_cents], [true, null], 'la limite est facultative');
+    const first = (await api(other, 'POST', '/settings', { enabled: true, cap_cents: 3000 })).settings;
+    assert.deepEqual([first.cap_cents, first.next_cap_from], [3000, null], 'une première limite vaut tout de suite');
+    const none = (await api(other, 'POST', '/settings', { enabled: true, cap_cents: null })).settings;
+    assert.deepEqual([none.cap_cents, none.next_cap_cents, Boolean(none.next_cap_from)], [3000, null, true], 'retirer la limite attend le mois suivant');
+    assert.equal((await api(other, 'POST', '/settings', { enabled: false, cap_cents: 3000 })).settings.next_cap_from, null);
     const s = (await api(buyer, 'POST', '/settings', { enabled: true, adult: true, cap_cents: 2000 })).settings;
     assert.deepEqual([s.enabled, s.adult, s.cap_cents], [true, true, 2000]);
     assert.equal((await api(buyer, 'POST', '/checkout', buy('jetons_80', 1))).error, 'offer_changed');

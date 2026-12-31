@@ -68,7 +68,7 @@ CREATE TABLE purchase_settings (
  next_cap_cents bigint CHECK (next_cap_cents > 0),
  next_cap_from timestamptz,
  changed_at timestamptz NOT NULL,
- CHECK (NOT enabled OR (adult_at IS NOT NULL AND cap_cents IS NOT NULL))
+ CHECK (NOT enabled OR adult_at IS NOT NULL)
 );
 -- Une notification est traitée une fois, même reçue dix fois.
 CREATE TABLE payment_events (
