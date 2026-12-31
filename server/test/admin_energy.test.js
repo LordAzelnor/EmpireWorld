@@ -78,21 +78,24 @@ test('Énergie · débit au lancement, prorata et administration',async t=>{
 
   await t.test('réglages publiés, appliqués, relus puis rétablis',async()=>{
     const {base}=await owner.get('data/economy'),current=base.economy;
-    assert.equal(current.energy_cap,100);assert.equal(current.energy_sale_units,10);
-    for(const [key,value] of [['energy_cap',0],['energy_hour',0],['energy_coverage',-1],['energy:agriculture',99],['energy_regen',1.5],['energy:inconnue',1000]]){
+    assert.equal(current.energy_cap,100);assert.equal(current.energy_sale_units,10);assert.equal(current.energy_speed,1000);
+    for(const [key,value] of [['energy_cap',0],['energy_hour',0],['energy_coverage',-1],['energy:agriculture',99],['energy_regen',1.5],['energy_speed',10001],['energy:inconnue',1000]]){
       const r=await owner.request('preview',{category:'economy',item:'world',version:0,value:{...current,[key]:value}});
       assert.ok([400,422].includes(r.status),key+' '+r.status);
     }
-    const plan={...current,energy_cap:250,'energy:agriculture':2000,energy_sale_units:20};
+    const plan={...current,energy_cap:250,'energy:agriculture':2000,energy_sale_units:20,energy_speed:3000};
     const p=await owner.prepare('economy','world',plan);
     assert.equal(p.info.energyBefore.lot,40000);assert.equal(p.info.energyAfter.lot,80000);
     assert.equal(p.info.energyAfter.small,250000);
+    // Vitesse triplée, et filière doublée par le même projet.
+    assert.equal(p.info.energyAfter.regen,p.info.energyBefore.regen*6);
     await owner.post('publish',p.body);
     await owner.publish('adjust',player.id,adjust(await pool(),200000-await pool()));
     const start=await ok(player.game.cmd('StartProduction',{...line,recipe:0,count:100,recipe_revision:1}));
     assert.ok(start.events[0].payload.energy>60000,'coût publié appliqué');
     await f.restart();
     assert.equal((await owner.get('data/economy')).records[0].value.energy_cap,250);
+    assert.equal((await owner.get('data/economy')).records[0].value.energy_speed,3000);
     // Une publication antérieure à ces réglages reste valable et garde les valeurs du jeu.
     const old=Object.fromEntries(Object.entries(current).filter(([k])=>!k.startsWith('energy_')&&!k.startsWith('energy:')));
     await f.sql(`INSERT INTO admin_versions(world_id,category,item,version,value,author,reviewer,at,reference)

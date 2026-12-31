@@ -98,6 +98,7 @@
 	"energy": {
 		"per_cycle_hour": 10,
 		"regen_milli_per_line_hour": 2500,
+		"regen_speed_permille": 1000,
 		"cap_base": 100,
 		"cap_per_level": 40,
 		"base_coverage_permille": 700,

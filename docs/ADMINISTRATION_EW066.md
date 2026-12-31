@@ -38,6 +38,7 @@ Dans **Économie → Énergie**, régler :
 | Réglage | Effet |
 |---|---|
 | Réserve d’un bâtiment, réserve par niveau | Plafond commun de chaque joueur, somme de ses bâtiments |
+| Vitesse de recharge | Tout le regain d’énergie de tous les joueurs, en une fois. 100 % est la vitesse normale, 200 % double le regain, 0 % l’arrête |
 | Recharge par ligne et par heure, part de base, bonus d’ancienneté et de connexion | Énergie qui revient toute seule |
 | Énergie d’une heure de lot, coefficient par filière | Coût d’une production |
 | Unités vendues par point | Coût d’une vente en rayon ou d’une livraison. Zéro rend les ventes gratuites |

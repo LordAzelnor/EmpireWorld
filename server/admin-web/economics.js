@@ -44,6 +44,7 @@ const cadences={
 const extraNames={staff_per_company:'Employés par compagnie',sale_xp:'XP gagnée sur les ventes',cents_per_xp_sold:'Tranche brute cumulée',minutes:'Durée',materials:'Matériaux de chantier'};
 // Énergie : [intitulé, unité, valeur enregistrée pour une unité affichée, portée].
 const powers={
+  energy_speed:['Vitesse de recharge','%',10,'Multiplie tout le regain d’énergie de tous les joueurs, bonus et pôles logistiques compris. À 100 %, la vitesse est normale. À 200 %, deux fois plus rapide. À 0 %, plus aucun regain.'],
   energy_cap:['Réserve d’un bâtiment de niveau 1','points',1,'La réserve du joueur additionne celles de ses bâtiments. L’énergie déjà acquise est conservée.'],
   energy_cap_level:['Réserve par niveau supplémentaire','points',1,'S’ajoute à chaque amélioration du bâtiment.'],
   energy_regen:['Recharge d’une ligne','points / h',1000,'Avant la part versée et le coefficient de la filière.'],
