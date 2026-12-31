@@ -24,6 +24,7 @@ func _run() -> void:
 	var authority := root.get_node("Authority")
 	authority.online_default = false
 	root.get_node("GameSettings").values.show_tutorial = false
+	root.get_node("GameSettings").values.reduced_motion = true   # sans fondu entre la carte et une parcelle : même parcours en fenêtre que sans écran
 	var game: Node = load("res://main.tscn").instantiate()
 	root.add_child(game)
 	while not game.is_ready:

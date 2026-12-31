@@ -213,6 +213,7 @@ func _run() -> void:
 		check(is_equal_approx(UiTheme._android_density_ratio(0, 1.8), 1.8), "repli si la densité est indisponible")
 	root.get_node("Authority").online_default = false
 	root.get_node("GameSettings").values.show_tutorial = false
+	root.get_node("GameSettings").values.reduced_motion = true   # sans fondu entre la carte et une parcelle : même parcours en fenêtre que sans écran
 	game = load("res://main.tscn").instantiate()
 	root.add_child(game)
 	while not game.is_ready:
