@@ -147,7 +147,8 @@ export async function execute(w,request,reference,save,extraEvents=[],tokenMove=
   }
   let out,committed=false;
   try {
-    out=await w.link.request('admin_apply',{...request,reference});
+    const {op='admin_apply',...body}=request;
+    out=await w.link.request(op,{...body,reference,elapsed_ms:Date.now()-w.epochMs,online_since:w.onlineSince()});
     if(!out.ok)fail(409,'refused',out.error);
     const result=await commitBatch(w.pool,{worldId:w.worldId,rows:out.rows,versions:w.versions,events:[...out.events,...extraEvents],
       deadlines:out.deadlines,tick:out.tick,tokenMove,adminCommit:c=>save(c,out.result),hooks:w.hooks});

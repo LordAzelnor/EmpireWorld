@@ -6,6 +6,7 @@ extends SceneTree
 
 const DEFAULT_PORT: int = 47001
 const AdminWorld = preload("res://empire/server/admin_world.gd")
+const ServiceWorld = preload("res://empire/server/service_world.gd")
 
 var _tcp := TCPServer.new()
 var _peer: StreamPeerTCP = null
@@ -136,6 +137,8 @@ func _handle(line: String) -> void:
 			_reply(rid,AdminWorld.preview(_host,req))
 		"admin_apply":
 			_reply(rid,AdminWorld.apply(_host,req))
+		"service_apply":
+			_reply(rid, ServiceWorld.apply(_host, req))
 		"ensure":
 			_host.ensure_holding(int(req["holding_id"]))
 			_reply(rid, {"ok": true})

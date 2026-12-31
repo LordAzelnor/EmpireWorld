@@ -803,6 +803,7 @@ func _start() -> void:
 		friends_api.friend_snapshot.connect(_sync_invites)
 		friends_api.chat_connected.connect(_refresh_invites)
 		friends_api.friends_changed.connect(_refresh_invites)
+		friends_api.blocks_changed.connect(_on_blocks_changed)
 		_refresh_invites()
 	_chat.setup(Authority.current as RemoteAuthority)
 	_setup_guide()
@@ -1060,6 +1061,12 @@ func _refresh_invites() -> void:
 	if is_instance_valid(_info_panel) and _info_panel.ranking != null:
 		return
 	(Authority.current as RemoteAuthority).friend_request()
+
+
+func _on_blocks_changed() -> void:
+	_refresh_open_settings()
+	if is_instance_valid(_info_panel) and _info_panel.ranking != null:
+		_info_panel.ranking.refresh_blocks()
 
 
 func _on_notifications_changed() -> void:
@@ -1320,6 +1327,7 @@ func _reason_text(code: String) -> String:
 		"not_sellable_here": return "Ce bâtiment ne vend pas ce produit aux PNJ."
 		"storage_full": return "Stockage plein : monte le bâtiment ou l'entrepôt de niveau."
 		"resigned": return "résilié"
+		"account_removed": return "ce joueur a quitté le jeu"
 		"done": return "livraison unique effectuée"
 		"bad_recurrence": return "Récurrence invalide."
 		"no_sale": return "Aucune vente en cours ici."
@@ -2459,6 +2467,10 @@ func _open_settings() -> void:
 			_settings_account()
 		elif id == "switch_account":
 			_switch_account()
+		elif id.begins_with("unblock:"):
+			var gone := await remote.block_request({"peer": int(id.get_slice(":", 1)), "block": false})
+			if gone.has("error"):
+				_hud.toast(str(gone.error))
 		elif id == "reset":   # le panneau a déjà demandé la confirmation « Nouvelle partie »
 			_close_info()
 			_on_modal_choice("reset"))
@@ -2475,6 +2487,10 @@ func _refresh_open_settings() -> void:
 	panel.set_identity({"username": _hud_pseudo() if st.has_society() else "", "company": str(st.society.get("name", "")),
 		"avatar": _avatar_index() if st.has_society() else 0, "level": st.level() if st.has_society() else 1})
 	panel.set_wallet(Money.amount(st.cash()), Money.grouped(st.empire_tokens))
+	if Authority.is_remote:
+		var remote := Authority.current as RemoteAuthority
+		panel.set_blocked(remote.blocked.values().map(func(player: Dictionary) -> Dictionary:
+			return player.merged({"avatar": AvatarAtlas.index_in(remote.profiles.get(int(player.id), {}))})))
 
 
 func _settings_buttons() -> Array:

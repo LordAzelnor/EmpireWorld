@@ -436,7 +436,7 @@ func _show_right() -> void:
 	window.split(known)
 	var index := rows.find_custom(func(row: Dictionary) -> bool: return int(row.id) == _origin)
 	var rank := int(rows[index].rank) if index >= 0 else 0
-	var key := [window.k, window.small, known, _profile_data, rank, rows.size(), metric, _relations.get(_origin, {}), _confirm == _origin, _busy, _loading, _loaded]
+	var key := [window.k, window.small, known, _profile_data, rank, rows.size(), metric, _relations.get(_origin, {}), _blocked(_origin), _confirm == _origin, _busy, _loading, _loaded]
 	if key == _right_key:
 		return
 	var kept := window._side_scroll.scroll_vertical if not _right_key.is_empty() and _right_key[3].get("id") == _profile_data.get("id") else 0
@@ -462,6 +462,11 @@ func _show_right() -> void:
 		var report := NightKit.link(k, "Signaler ce joueur", preload("res://empire/ui/report_dialog.gd").open.bind(self, _remote, _origin, str(_profile_data.title)))
 		report.size_flags_horizontal = SIZE_SHRINK_BEGIN
 		window.side.add_child(report)
+		if not _blocked(_origin):
+			var block := NightKit.link(k, "Bloquer ce joueur", preload("res://empire/ui/block_dialog.gd").confirm.bind(self, _remote, _origin, str(_profile_data.title)))
+			block.name = "Block"
+			block.size_flags_horizontal = SIZE_SHRINK_BEGIN
+			window.side.add_child(block)
 	_actions(k)
 	window._side_scroll.set_deferred("scroll_vertical", kept)
 
@@ -476,6 +481,12 @@ func _relation(k: float) -> void:
 	bar.add_theme_constant_override("separation", roundi(8.0 * k))
 	bar.custom_minimum_size.y = 44.0 * k
 	window.side.add_child(bar)
+	if _blocked(id):
+		bar.add_child(NightKit.line("Joueur bloqué", NightKit.px(15.0, 13.0) * k, UiNight.SOFT, UiNight.MEDIUM))
+		var undo := NightKit.small_button(k, "Débloquer", "", _remote.block_request.bind({"peer": id, "block": false}))
+		undo.name = "Unblock"
+		bar.add_child(undo)
+		return
 	var state := str(_relations.get(id, {}).get("state", ""))
 	var said: String = {"friends": "Retirer de tes amis ?" if _confirm == id else "Vous êtes amis", "received": "Veut devenir ton ami", "sent": "Demande envoyée"}.get(state, "")
 	if not _loaded:
@@ -493,6 +504,15 @@ func _relation(k: float) -> void:
 		_gesture(bar, id, "cancel", "Annuler la demande", "neutral")
 	else:
 		_gesture(bar, id, "request", "Ajouter en ami", "neutral", "people").size_flags_horizontal = SIZE_EXPAND_FILL
+
+
+## Un blocage ou un déblocage vient d'être confirmé par le serveur.
+func refresh_blocks() -> void:
+	_show_right()
+
+
+func _blocked(id: int) -> bool:
+	return is_instance_valid(_remote) and _remote.blocked.has(id)
 
 
 func _gesture(parent: Control, id: int, op: String, caption: String, role: String, icon := "") -> Button:
@@ -519,6 +539,8 @@ func _actions(k: float) -> void:
 	if not land.is_empty():
 		quiet.append(["Parcelles", _open_land.bind(int(land[0].id))])
 	for spec: Array in _profile_data.buttons:
+		if _blocked(_origin) and str(spec[0]).get_slice(":", 0) in ["message", "contract"]:
+			continue
 		var go := action_pressed.emit.bind(str(spec[0]))
 		if str(spec[0]).begins_with("contract:") and not asked:
 			main = {"text": str(spec[1]), "go": go}

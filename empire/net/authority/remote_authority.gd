@@ -14,6 +14,8 @@ signal chat_event(event: Dictionary)
 signal chat_connected()
 signal friends_changed()
 signal friend_snapshot(relations: Array)
+signal blocks_changed()
+var blocked: Dictionary = {}      # joueurs que je bloque : société → { id, username, name }
 var _friend_seq := 0
 var _friend_applied := 0
 signal form_closed()
@@ -545,9 +547,12 @@ func _on_ws_text(text: String) -> void:
 				_ping_timer.start()
 				_set_status("online")
 				refresh_profiles()
+				block_request()
 				chat_connected.emit()
 		"friends_changed":
 			friends_changed.emit()
+		"blocks_changed":
+			block_request()
 		"profiles_changed":
 			if int(msg.get("holding_id", -1)) == holding_id:
 				await refresh_account()
@@ -644,6 +649,25 @@ func friend_request(data: Variant = null) -> Dictionary:
 		_friend_applied = seq
 		friend_snapshot.emit(r.json.relations)
 	return r.json
+
+## Liste des joueurs bloqués (sans donnée), ou blocage et déblocage : { peer, block }.
+func block_request(data: Variant = null) -> Dictionary:
+	var session_token := token
+	var r := await net.request(HTTPClient.METHOD_GET if data == null else HTTPClient.METHOD_POST, "/v1/blocks", data, session_token)
+	if session_token != token or r.net_error:
+		return {"error": "Connexion interrompue"}
+	if int(r.status) == 401:
+		session_lost.emit()
+	if int(r.status) != 200 or not r.json.get("blocked") is Array:
+		return {"error": str(r.json.get("message", "Service indisponible"))}
+	var now := {}
+	for player: Dictionary in r.json.blocked:
+		now[int(player.id)] = player
+	if now != blocked:
+		blocked = now
+		blocks_changed.emit()
+	return r.json
+
 
 func server_time_seconds() -> float:
 	return _server_now_ms() / 1000.0

@@ -7,6 +7,7 @@ import { attachAccountRoutes } from './account_routes.js';
 import { cashHistory, transactions } from './finance.js';
 import { attachFriends } from './friends.js';
 import { attachChat } from './chat.js';
+import { attachBlocks } from './blocks.js';
 import { attachWorlds } from './worlds.js';
 import { attachShop, attachWebhook } from './payments/routes.js';
 import { VERSION } from './version.js';
@@ -90,6 +91,7 @@ export function createApp({ world, auth, config, log, payments, watch }) {
   attachAccountRoutes(app,{auth,world,config,needAuth,gameAccess,limitAuth,payments});
   attachChat(app, world, needGame);
   attachFriends(app, world, needGame);
+  attachBlocks(app, world, needGame);
   attachWorlds(app, { world, auth, config, limitAuth });
   attachShop(app, { payments, world, needAuth, needGame });
 

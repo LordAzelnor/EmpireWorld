@@ -120,6 +120,7 @@ func setup(authority: RemoteAuthority) -> void:
 		remote.status_changed.connect(_display_status)
 		remote.chat_event.connect(_event)
 		remote.chat_connected.connect(_connected)
+		remote.blocks_changed.connect(_blocks_changed)
 		_connected()
 
 func _refresh_mentions() -> void:
@@ -142,6 +143,21 @@ func _connected() -> void:
 	if gen == _generation and not r.has("error") and not r.messages.is_empty():
 		_global_last = maxi(_global_last, int(r.messages.back().id))
 		_update_tab()
+
+## Blocage ou déblocage : les fils ouverts sont relus, la conversation privée d'un joueur bloqué se ferme.
+func _blocks_changed() -> void:
+	if not visible:
+		return
+	if is_instance_valid(_global):
+		_general_holder.remove_child(_global)
+		_global.queue_free()
+		_global = null
+		_ensure_global()
+	if is_instance_valid(_thread) and remote.blocked.has(int(_thread.channel)):
+		_show_inbox()
+	_refresh_mentions()
+	refresh_inbox()
+
 
 func _event(event: Dictionary) -> void:
 	if not visible:

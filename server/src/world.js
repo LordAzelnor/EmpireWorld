@@ -8,6 +8,7 @@
 import { initializeContent, policy, refresh, nextBatch, nextBoundary, projectAt } from './admin/schedule.js';
 import crypto from 'node:crypto';
 import { atlasCount, atlasVersion, installAtlas } from './atlas.js';
+import { blocked } from './blocks.js';
 import { commitBatch, recordRejection, findCommand, eventsAfter, loadWorldRows, GuardFailed, StaleState, Desync } from './persist.js';
 
 class Mutex {
@@ -273,6 +274,9 @@ export class World {
       const now = Date.now();
       if (this.tickMs === 3600000) await this.advanceLocked(now);
       if(this.timed)await projectAt(this,this.config.accountNow());
+      if (type === 'ProposeDeal' && Number.isSafeInteger(payload.partner_id) && await blocked(this.pool, this.worldId, payload.partner_id, account.holdingId)) {
+        return this.reject(account, { accountId: account.accountId, commandId, holdingId: account.holdingId, type, requestHash, tick: this.tick }, 'unknown_partner');
+      }
       const out = await this.link.request('command', { online_since: this.onlineSince(), holding_id: account.holdingId, elapsed_ms: now - this.epochMs, command: { command_id: commandId, type, payload } });
       if (!out.ok) throw new HttpError(503, 'game_error', out.error || 'erreur du serveur de jeu');
       const result = out.result;
@@ -313,9 +317,13 @@ export class World {
   }
 
   async rejectAfterGuard(account, cmd, e) {
-    const result = { accepted: false, reason: e.reason, events: [], tick: cmd.tick };
-    const cursor = await recordRejection(this.pool, this.worldId, { ...cmd, reason: e.reason, result });
     this.log('refus à la validation', `${cmd.type}: ${e.message}`);
+    return this.reject(account, cmd, e.reason);
+  }
+
+  async reject(account, cmd, reason) {
+    const result = { accepted: false, reason, events: [], tick: cmd.tick };
+    const cursor = await recordRejection(this.pool, this.worldId, { ...cmd, reason, result });
     return { ...result, command_id: cmd.commandId, type: cmd.type, cursor, replayed: false };
   }
 

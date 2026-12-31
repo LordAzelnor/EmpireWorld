@@ -41,6 +41,7 @@ var _account_rows: Dictionary = {}  # action → ligne
 var _identity_box: VBoxContainer
 var _reset: Button
 var _credits := Credits.new(window)
+var _blocked: Variant = null
 
 
 func _init(server_version: String = "", server_build: String = "") -> void:
@@ -86,8 +87,19 @@ func title_text() -> String:
 	return "Paramètres"
 
 
+## Joueurs bloqués : [{ id, username, name, avatar }]. `null` : pas de compte en ligne.
+func set_blocked(players: Variant) -> void:
+	if players == _blocked:
+		return
+	_blocked = players
+	if _page == "blocked":
+		_build()
+	else:
+		_sync_state()
+
+
 func select_page(page_id: String) -> void:
-	_page = page_id if page_id in ["general", "account", "credits"] else "general"
+	_page = page_id if page_id in ["general", "account", "credits", "blocked"] else "general"
 	_build()
 	window.scroll_to_top()
 	window.scroll_to_top(true)
@@ -106,8 +118,8 @@ func step_back() -> bool:
 	if confirming():
 		_close_confirmation()
 		return true
-	if _page == "credits":
-		select_page("general")
+	if _page in ["credits", "blocked"]:
+		select_page("general" if _page == "credits" else "account")
 		return true
 	return false
 
@@ -133,6 +145,7 @@ func _build() -> void:
 	match _page:
 		"general": _general()
 		"credits": _credits.draw()
+		"blocked": _blocked_page()
 		_: _account()
 	_sync_state()
 
@@ -249,6 +262,7 @@ func _account() -> void:
 	var manage := NightKit.Rows.new(k)
 	window.side.add_child(manage)
 	_link(manage, "account", "shield", "Compte et confidentialité", "")
+	_link(manage, "blocked", "lock", "Joueurs bloqués", "", select_page.bind("blocked"))
 	_link(manage, "switch_account", "logout", "Changer de compte", "")
 	var alone := NightKit.paragraph("Tu joues sur cet appareil, sans compte en ligne.", NightKit.px(15.0, 13.0) * k)
 	alone.name = "Alone"
@@ -259,6 +273,33 @@ func _account() -> void:
 	_reset = UiNight.button("Nouvelle partie", "danger", k, _open_confirmation)
 	_reset.name = "Action_reset"
 	window.foot.add_child(_reset)
+
+
+func _blocked_page() -> void:
+	var k := window.k
+	window.left.add_child(NightKit.heading(k, "Joueurs bloqués"))
+	var players: Array = _blocked if _blocked is Array else []
+	if players.is_empty():
+		window.left.add_child(NightKit.paragraph("Aucun joueur bloqué.", NightKit.px(15.0, 13.0) * k))
+	var rows := NightKit.Rows.new(k)
+	window.left.add_child(rows)
+	for player: Dictionary in players:
+		var side := NightKit.px(44.0, 38.0) * k
+		var pseudo := str(player.username)
+		var face := Control.new()
+		face.custom_minimum_size = Vector2(side, side)
+		face.size_flags_vertical = SIZE_SHRINK_CENTER
+		face.add_child(AvatarAtlas.badge(int(player.get("avatar", 0)), pseudo, side))
+		var row := NightKit.Row.new(k, face, pseudo, "" if str(player.name) == pseudo else str(player.name))
+		row.name = "Blocked_%d" % int(player.id)
+		var undo := NightKit.small_button(k, "Débloquer", "", func() -> void: action_pressed.emit("unblock:%d" % int(player.id)))
+		undo.name = "Unblock_%d" % int(player.id)
+		undo.size_flags_vertical = SIZE_SHRINK_CENTER
+		row.line_box.add_child(undo)
+		rows.add_child(row)
+	window.side.add_child(NightKit.heading(k, "Effet du blocage"))
+	for text: String in ["Tu ne vois plus ses messages. Il ne peut plus t’écrire, te demander en ami ni te proposer de contrat.", "Il n’est pas prévenu. Les contrats en cours, le marché et les enchères ne changent pas."]:
+		window.side.add_child(NightKit.paragraph(text, NightKit.px(15.0, 13.0) * k))
 
 
 ## `here` : la ligne ouvre une page de cette fenêtre ; sinon elle demande une action à main.gd, qui dit aussi si elle existe.
@@ -273,6 +314,8 @@ func _link(rows: NightKit.Rows, id: String, icon: String, caption: String, detai
 	rows.add_child(row)
 	if here.is_valid():
 		row.pressed.connect(here)
+		if id == "blocked":
+			_account_rows[id] = row
 		return
 	row.pressed.connect(func() -> void: action_pressed.emit(id))
 	_account_rows[id] = row
@@ -325,7 +368,7 @@ func _sync_state() -> void:
 					_subtitles[key].text = SUBTITLE[key][step]
 	var ids := _actions.map(func(entry: Array) -> String: return str(entry[0]))
 	for id: String in _account_rows:
-		_account_rows[id].visible = id == "profile" or ids.has(id)
+		_account_rows[id].visible = _blocked is Array if id == "blocked" else id == "profile" or ids.has(id)
 	if is_instance_valid(_reset):
 		_reset.visible = ids.has("reset")
 		window.foot.get_node("Warning").visible = _reset.visible

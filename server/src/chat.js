@@ -1,6 +1,7 @@
 // Les fils sont adressés par correspondant. La session fournit toujours l'autre moitié de la paire.
 import { tx } from './db.js';
 import { HttpError } from './world.js';
+import { checkContact } from './blocks.js';
 
 const PAGE = 30;
 const fields = `m.id, m.author_id, m.recipient_id, m.body, m.read_at,
@@ -8,6 +9,9 @@ const fields = `m.id, m.author_id, m.recipient_id, m.body, m.read_at,
   coalesce(nullif(h.name,''), a.username) AS author_name, a.username AS author_username`;
 const sources = `chat_messages m JOIN holdings h ON (h.world_id,h.id)=(m.world_id,m.author_id)
   JOIN accounts a ON a.id=h.account_id`;
+
+// Les messages d'un joueur que je bloque n'existent plus pour moi, où qu'il les écrive.
+const visible = (me) => `NOT EXISTS(SELECT 1 FROM player_blocks b WHERE (b.world_id,b.holding_id,b.target_id)=(m.world_id,${me},m.author_id))`;
 
 function forViewer(message, holdingId) {
   return { ...message, is_own: message.author_id === holdingId };
@@ -25,7 +29,8 @@ async function saveMentions(c, worldId, author, messageId, body) {
   // Une phrase peut se terminer par « @Pseudo. ». Un pseudo qui inclut réellement le point est prioritaire.
   const keys = names.flatMap(name => [name, name.replace(/\.+$/, '')]);
   const { rows } = await c.query(`SELECT a.username_key, h.id FROM accounts a
-    JOIN holdings h ON h.account_id=a.id WHERE h.world_id=$1 AND a.username_key=ANY($2::text[])`, [worldId, keys]);
+    JOIN holdings h ON h.account_id=a.id WHERE h.world_id=$1 AND a.username_key=ANY($2::text[])
+    AND NOT EXISTS(SELECT 1 FROM player_blocks b WHERE (b.world_id,b.holding_id,b.target_id)=(h.world_id,h.id,$3))`, [worldId, keys, author]);
   const holdings = new Map(rows.map(r => [r.username_key, r.id]));
   const mentions = new Set(names.map(name => holdings.get(name) ?? holdings.get(name.replace(/\.+$/, ''))));
   mentions.delete(undefined);
@@ -45,10 +50,13 @@ export async function emit(world, participants, event, mentions = []) {
     WHERE s.id=ANY($2::bigint[]) AND s.revoked_at IS NULL AND s.expires_at>now()`,
     [world.worldId, recipients.map(client => client.sessionId)]);
   const active = new Map(rows.map(row => [row.id, row.holding]));
+  const deaf = !event.message ? new Set() : new Set((await world.pool.query(
+    'SELECT holding_id FROM player_blocks WHERE world_id=$1 AND target_id=$2', [world.worldId, event.message.author_id])).rows.map(r => r.holding_id));
   for (const client of recipients) {
     if (active.get(client.sessionId) !== client.holdingId) client.invalidate();
     else if (world.clients.has(client)) {
       if (!event.message) { client.send(event); continue; }
+      if (deaf.has(client.holdingId)) continue;
       const message = forViewer(event.message, client.holdingId);
       if (mentions.includes(client.holdingId)) message.mention_unread = true;
       client.send({ ...event, message });
@@ -85,7 +93,8 @@ export function attachChat(app, world, needAuth) {
         SELECT DISTINCT ON (peer) peer,id,body,count(*) FILTER (WHERE unread) OVER (PARTITION BY peer)::int AS unread
         FROM mine ORDER BY peer,id DESC
       ) SELECT l.*, coalesce(nullif(h.name,''),a.username) AS name, a.username FROM latest l
-        JOIN holdings h ON (h.world_id,h.id)=($1,l.peer) JOIN accounts a ON a.id=h.account_id ORDER BY l.id DESC`, [wid, me]);
+        JOIN holdings h ON (h.world_id,h.id)=($1,l.peer) JOIN accounts a ON a.id=h.account_id
+        WHERE NOT EXISTS(SELECT 1 FROM player_blocks b WHERE (b.world_id,b.holding_id,b.target_id)=($1,$2,l.peer)) ORDER BY l.id DESC`, [wid, me]);
     res.json({ threads: threads.rows, total: threads.rows.reduce((n, r) => n + r.unread, 0) });
   });
 
@@ -104,14 +113,13 @@ export function attachChat(app, world, needAuth) {
     const me = req.account.holdingId, peer = req.peer;
     const after = req.query.after !== undefined;
     if (after && req.query.before !== undefined) throw new HttpError(400, 'invalid_cursor', 'Choisis une seule direction de lecture');
-    const params = [wid];
+    const params = [wid, me];
     let selection = fields;
     let filter = 'm.pair_low IS NULL';
     if (peer) {
       params.push(Math.min(peer, me), Math.max(peer, me));
-      filter = 'm.pair_low=$2 AND m.pair_high=$3';
+      filter = 'm.pair_low=$3 AND m.pair_high=$4';
     } else {
-      params.push(me);
       selection += `, EXISTS(SELECT 1 FROM unread_chat_mentions u
         WHERE (u.world_id,u.holding_id,u.message_id)=(m.world_id,$2,m.id)) AS mention_unread`;
     }
@@ -120,7 +128,7 @@ export function attachChat(app, world, needAuth) {
       params.push(after && cursor === '0' ? 0 : number(cursor));
       filter += ` AND m.id ${after ? '>' : '<'} $${params.length}`;
     }
-    const { rows } = await world.pool.query(`SELECT ${selection} FROM ${sources} WHERE m.world_id=$1 AND m.removed_at IS NULL AND ${filter}
+    const { rows } = await world.pool.query(`SELECT ${selection} FROM ${sources} WHERE m.world_id=$1 AND m.removed_at IS NULL AND ${visible('$2')} AND ${filter}
       ORDER BY m.id ${after ? 'ASC' : 'DESC'} LIMIT ${PAGE + 1}`, params);
     const page = rows.slice(0, PAGE).map(message => forViewer(message, me));
     res.json({ messages: after ? page : page.reverse(), more: rows.length > PAGE });
@@ -143,6 +151,7 @@ export function attachChat(app, world, needAuth) {
         if (message.body !== body || message.recipient_id !== peer) throw new HttpError(409, 'send_conflict', 'Cet identifiant correspond à un autre envoi');
         return { message, replayed: true };
       }
+      if (peer) await checkContact(c, wid, me, peer);
       const recent = await c.query(`SELECT count(*)::int AS n FROM chat_messages WHERE world_id=$1 AND author_id=$2
         AND created_at>clock_timestamp()-interval '10 seconds'`, [wid, me]);
       if (recent.rows[0].n >= 8) throw new HttpError(429, 'rate_limited', 'Patiente quelques secondes avant de réessayer');
