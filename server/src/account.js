@@ -98,7 +98,8 @@ export async function accountView(auth, a) {
     `SELECT a.username,a.verification_due_at,a.marketing,h.id AS holding_id,
     coalesce(nullif(h.name,''), h.registration_name) AS company_name,h.avatar,
     confirmed.address AS email, pending.address AS pending_email,
-    EXISTS(SELECT 1 FROM terms_acceptances t WHERE t.account_id=a.id AND t.version=$3) AS terms_accepted
+    EXISTS(SELECT 1 FROM terms_acceptances t WHERE t.account_id=a.id AND t.version=$3) AS terms_accepted,
+    (SELECT (extract(epoch FROM d.due_at)*1000)::bigint FROM account_deletions d WHERE d.account_id=a.id AND d.cancelled_at IS NULL AND d.completed_at IS NULL) AS deletion_ms
     FROM accounts a JOIN holdings h ON h.account_id=a.id AND h.world_id=$2
     LEFT JOIN account_emails confirmed ON confirmed.account_id=a.id AND confirmed.confirmed
     LEFT JOIN account_emails pending ON pending.account_id=a.id AND NOT pending.confirmed WHERE a.id=$1`,

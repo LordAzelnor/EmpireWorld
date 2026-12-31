@@ -198,6 +198,11 @@ a {
   border: 1px solid #50738e;
   border-radius: 6px;
 }
+.warning {
+  padding: 0.6rem 0.9rem;
+  border: 1px solid #d9a441;
+  border-radius: 6px;
+}
 .purchase {
   margin: 0.8rem 0;
   padding: 0.8rem;

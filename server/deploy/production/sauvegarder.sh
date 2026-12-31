@@ -27,7 +27,8 @@ IFS='|' read -ra A <<< "$AVANT"; IFS='|' read -ra B <<< "$APRES"; IFS='|' read -
 for i in 0 1 2 3 4; do [ "${C[i]}" -ge "${A[i]}" ] && [ "${C[i]}" -le "${B[i]}" ] || echoue "copie différente de la base : $COPIE au lieu de $AVANT à $APRES."; done
 { date --iso-8601=seconds; basename "$(readlink /opt/empire-world)"; echo "$COPIE"; } > "$TMP/releve.txt"
 
-tar -cf "$TMP/tout.tar" -C / etc/empire-world etc/empire-production -C "$TMP" base.dump releve.txt
+PRIVE=(); [ ! -d /var/lib/empire/.config/empire-world ] || PRIVE=(var/lib/empire/.config/empire-world)   # registre des suppressions de compte
+tar -cf "$TMP/tout.tar" -C / etc/empire-world etc/empire-production "${PRIVE[@]}" -C "$TMP" base.dump releve.txt
 NOM="empire-$(date +%Y%m%d-%H%M%S).tar.cms"
 openssl cms -encrypt -binary -stream -aes-256-gcm -outform DER -in "$TMP/tout.tar" -out "$DEST/.en-cours" /etc/empire-production/sauvegarde.pem || echoue "chiffrement."
 chgrp --reference="$DEST" "$DEST/.en-cours"; chmod 640 "$DEST/.en-cours"; sync "$DEST/.en-cours"

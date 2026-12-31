@@ -179,19 +179,44 @@ async function purchases(parent) {
 function rightsForm(parent, kinds) {
   el('label', 'Précisions sur ta demande (facultatif)', parent, { for: 'details' });
   const details = el('textarea', '', parent, { id: 'details', maxlength: 1500, rows: 2 });
-  const labels = { access: 'Demander l’accès', rectification: 'Demander une rectification', erasure: 'Demander la suppression du compte' };
-  const send = async (kind, current) => {
-    const r = await api('account/form/rights', { kind, details: details.value, current });
+  const labels = { access: 'Demander l’accès', rectification: 'Demander une rectification' };
+  const send = async (kind) => {
+    const r = await api('account/form/rights', { kind, details: details.value });
     notice.textContent = 'Demande enregistrée sous la référence ' + r.reference + '. Une réponse t’est envoyée par e-mail au plus tard dans un mois.';
   };
   for (const kind of kinds.filter((k) => k !== 'erasure')) button(parent, labels[kind], () => send(kind));
-  if (!kinds.includes('erasure')) return;
-  el('p', 'Une personne traite ta demande et te répond par e-mail avant toute suppression. Les preuves d’achat exigées par la loi sont conservées.', parent);
-  if (secret) return button(parent, labels.erasure, () => send('erasure', secret));
-  const f = el('form', null, parent), pass = field(f, 'identity', 'Mot de passe actuel, pour confirmer ton identité', 'password', { autocomplete: 'current-password', enterkeyhint: 'done' });
-  submit(f, labels.erasure, async () => {
-    try { await send('erasure', pass.value); f.reset(); } catch (e) { report(pass, e.message); }
+  if (kinds.includes('erasure')) erasure(el('div', null, parent), details).catch((e) => (notice.textContent = e.message));
+}
+const on = (ms) => new Date(ms).toLocaleString('fr', { dateStyle: 'long', timeStyle: 'short' });
+/** Suppression du compte : ce qui sera perdu, la demande, puis l'annulation tant qu'il est temps. */
+async function erasure(box, details) {
+  const d = await api('account/form/deletion');
+  box.replaceChildren();
+  if (d.due_ms) return pending(box, d.due_ms, () => erasure(box, details));
+  el('p', `Ton compte est supprimé ${d.days} jours après ta demande. Tu peux annuler jusque-là. Ensuite, tes annonces, tes enchères et tes contrats sont annulés, tes parcelles libérées, tes employés et tes ducats perdus. Tes messages restent sous le nom « Joueur supprimé ». Les preuves d’achat exigées par la loi sont conservées.`, box);
+  if (d.tokens) el('p', `Tes ${d.tokens.toLocaleString('fr')} Jetons d’Empire seront perdus.`, box, { class: 'warning' });
+  if (d.refundable) {
+    const p = el('p', `${d.refundable} achat${d.refundable > 1 ? 's' : ''} encore remboursable${d.refundable > 1 ? 's' : ''} : demande le remboursement avant. `, box, { class: 'warning' });
+    el('a', 'Mes achats', p, { href: '?action=achats' });
+  }
+  const send = async (current) => {
+    const r = await api('account/form/rights', { kind: 'erasure', details: details.value, current });
+    notice.textContent = `Demande enregistrée sous la référence ${r.reference}.`;
+    await erasure(box, details);
+  };
+  if (secret) return button(box, 'Supprimer mon compte', () => send(secret));
+  const f = el('form', null, box), pass = field(f, 'identity', 'Mot de passe actuel, pour confirmer ton identité', 'password', { autocomplete: 'current-password', enterkeyhint: 'done' });
+  submit(f, 'Supprimer mon compte', async () => {
+    try { await send(pass.value); } catch (e) { report(pass, e.message); }
   });
+}
+function pending(box, due, done) {
+  el('p', `Ton compte sera supprimé le ${on(due)}.`, box, { class: 'warning' });
+  button(box, 'Annuler la suppression', async () => {
+    await api('account/form/deletion/cancel', {});
+    notice.textContent = 'Suppression annulée. Rien n’a été effacé.';
+    await done();
+  }, true);
 }
 /** Page publique : identité d'abord, puis la seule rubrique demandée. */
 function identify(next) {
@@ -368,6 +393,7 @@ function renderAccount() {
     if (gate) button(content, 'Se déconnecter', () => finish(true));
     return;
   }
+  if (account.deletion_ms) pending(section('Suppression du compte'), account.deletion_ms, async () => { account = (await api('account/form')).account; renderAccount(); });
   if (!account.email)
     el(
       'p',
@@ -462,7 +488,7 @@ async function start() {
   if (action === 'forgot') return requestEmail(true);
   if (action === 'supprimer') {
     title.textContent = 'Supprimer mon compte ou exercer mes droits';
-    el('p', 'Demande la suppression de ton compte Empire World, l’accès à tes données ou leur rectification. Identifie-toi : la réponse arrive à ton adresse confirmée.', content);
+    el('p', 'Demande la suppression de ton compte Empire World, l’accès à tes données ou leur rectification. Identifie-toi pour continuer.', content);
     return identify(() => rightsForm(section('Ma demande'), ['erasure', 'access', 'rectification']));
   }
   if (action === 'achats') {

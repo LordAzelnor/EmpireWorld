@@ -63,6 +63,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File server\deploy\staging\recupe
 
 Restaurer : ouvrir le fichier avec `-Monde production -Ouvrir <fichier>`, copier `base.dump` sur le serveur, puis `sudo empire-restaurer --essai base.dump` (ne change rien) ou `sudo empire-restaurer base.dump`. **À essayer une fois avant l'ouverture, puis de temps en temps.**
 
+Les comptes supprimés depuis la sauvegarde sont supprimés de nouveau au démarrage, grâce au registre `/var/lib/empire/.config/empire-world/suppressions.jsonl` de la machine. Sur une machine neuve, y remettre d'abord celui de la sauvegarde **la plus récente** (propriétaire `empire`, droits 600). L'ancienne base gardée sous `empire_production_avant_<date>` contient encore ces comptes : l'effacer sous 30 jours.
+
 Après une vraie restauration, les achats faits depuis la sauvegarde ont disparu du jeu alors qu'ils sont payés. Les rapprocher des listes de Stripe et de Google Play avant de rouvrir la vente.
 
 ## Surveillance

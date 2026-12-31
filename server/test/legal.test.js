@@ -74,7 +74,7 @@ test('textes légaux, acceptation, demandes et interventions sur un compte', asy
     for (const p of [other, owner]) await p.game.http('POST', '/v1/account/update', { field: 'terms', value: true, version: TERMS_VERSION });
   });
 
-  await t.test('suppression demandée depuis la page publique, traitée dans l’administration', async () => {
+  await t.test('suppression demandée depuis la page publique, annulée par l’assistance', async () => {
     assert.equal((await open('joueuse', 'faux-mot-de-passe')).error, 'bad_credentials');
     assert.equal((await open('personne', 'motdepasse-test')).error, 'bad_credentials');
     const { launch } = await open('joueuse@example.test', 'motdepasse-test');
@@ -82,7 +82,7 @@ test('textes légaux, acceptation, demandes et interventions sur un compte', asy
     assert.equal((await form(launch, 'POST', '/rights', { kind: 'erasure', current: 'faux' })).error, 'current_password');
     const made = await form(launch, 'POST', '/rights', { kind: 'erasure', details: 'Merci', current: 'motdepasse-test' });
     assert.ok(made.reference);
-    await waitFor(() => f.letters.find((m) => m.subject.includes('suppression de compte reçue')), { what: 'accusé de réception' });
+    await waitFor(() => f.letters.find((m) => m.subject.includes('Ton compte sera supprimé le')), { what: 'e-mail de demande' });
     assert.deepEqual((await form(launch, 'GET', '/purchases')).purchases, []);
     assert.equal((await form(launch, 'POST', '/finish', { logout: true })).status, 200);
     assert.equal((await form(launch, 'GET', '')).status, 401);
@@ -92,8 +92,12 @@ test('textes légaux, acceptation, demandes et interventions sur un compte', asy
     const data = await owner.request(`export/account?account=${player.id}`);
     assert.deepEqual([data.compte.username, data.adresses[0].address], ['joueuse', 'joueuse@example.test']);
     assert.doesNotMatch(JSON.stringify(data), /scrypt|token_hash/);
-    assert.equal((await act({ act: 'answer', request: r.id, answer: 'Réponse de recette.' })).ok, true);
-    assert.equal((await act({ act: 'answer', request: r.id, answer: 'Réponse de recette.' })).status, 409);
+    assert.equal((await act({ act: 'deletion_cancel', account: player.id })).ok, true);
+    const again = await open('joueuse', 'motdepasse-test');
+    assert.ok((await form(again.launch, 'POST', '/rights', { kind: 'access', details: 'Mes données' })).reference);
+    const access = (await read('requests')).requests.find((x) => x.kind === 'access');
+    assert.equal((await act({ act: 'answer', request: access.id, answer: 'Réponse de recette.' })).ok, true);
+    assert.equal((await act({ act: 'answer', request: access.id, answer: 'Réponse de recette.' })).status, 409);
     await waitFor(() => f.letters.find((m) => m.text?.includes('Réponse de recette.')), { what: 'réponse' });
   });
 
@@ -126,7 +130,7 @@ test('textes légaux, acceptation, demandes et interventions sur un compte', asy
     const sheet = (await read('players', `?account=${player.id}`)).account;
     assert.deepEqual([sheet.sessions, sheet.terms.length, sheet.emails[0].address], [0, 2, 'joueuse@example.test']);
     const actions = (await read('history')).rows.map((r) => r.action);
-    for (const a of ['account.username', 'account.company', 'account.logout', 'account.link', 'messages.remove', 'requests.answer', 'requests.export']) assert.ok(actions.includes(a), a);
+    for (const a of ['account.username', 'account.company', 'account.logout', 'account.link', 'messages.remove', 'requests.answer', 'requests.deletion_cancel', 'requests.export']) assert.ok(actions.includes(a), a);
   });
 
   await t.test('état du service et réglages de vente', async () => {

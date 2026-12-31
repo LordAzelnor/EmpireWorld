@@ -1,5 +1,7 @@
 // Politique de confidentialité. Les valeurs saisies dans l'administration priment sur les variables PRIVACY_* du serveur.
 // Le client insère ces textes avec textContent. BROUILLON à faire relire avant publication.
+import { GRACE_DAYS, KEEP_BACKUP_DAYS, KEEP_MONTHS, KEEP_PROOF_YEARS } from './retention.js';
+
 const todo = (what) => `[À compléter par l’éditeur : ${what}]`;
 
 export function privacyNotice(config, legal = {}) {
@@ -26,9 +28,9 @@ export function privacyNotice(config, legal = {}) {
     ],
     [
       'Conservation',
-      config.privacyRetention && !legal.keep_account ? config.privacyRetention : [
-        `Compte et progression : ${v('keep_account', '', 'durée')}`, `Messages : ${v('keep_messages', '', 'durée')}`, `Journaux techniques : ${v('keep_logs', '', 'durée')}`,
-        `Sauvegardes : ${v('keep_backups', '', 'durée')}`, `Preuves d’achat : ${v('keep_purchases', '', 'durée')}`, `Demandes et consentements : ${v('keep_requests', '', 'durée')}`,
+      [
+        `Compte et progression : jusqu’à la suppression du compte, qui a lieu ${GRACE_DAYS} jours après ta demande.`, `Messages : ${KEEP_MONTHS} mois. Ceux d’un compte supprimé restent sous le nom « Joueur supprimé » pendant cette durée.`,
+        `Journaux techniques : ${KEEP_MONTHS} mois. Sauvegardes : ${KEEP_BACKUP_DAYS} jours.`, `Preuves d’achat : ${KEEP_PROOF_YEARS} ans, même après la suppression du compte.`, `Demandes et consentements : ${v('keep_requests', '', 'durée')}`,
         'Formulaires temporaires : 30 minutes. Liens de confirmation : 24 heures.',
       ].join('\n'),
     ],

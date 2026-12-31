@@ -3,6 +3,8 @@
 #   1. Sur l'ordinateur qui garde la clé : recupere-sauvegardes.ps1 -Monde production -Ouvrir <fichier>, puis copier base.dump ici.
 #   2. sudo empire-restaurer base.dump            (--essai : restaurer à côté, comparer, ne rien changer)
 # La base en place n'est pas effacée : elle est renommée empire_production_avant_<date>.
+# Les comptes supprimés depuis sont supprimés de nouveau au démarrage, grâce au registre de cette machine :
+#   /var/lib/empire/.config/empire-world/suppressions.jsonl. Sur une machine neuve, y remettre d'abord celui de la sauvegarde la PLUS RÉCENTE.
 # Les achats faits depuis la sauvegarde n'y sont plus : les rapprocher de Stripe et de Google Play (docs/PRODUCTION.md).
 set -euo pipefail
 arret() { echo "ARRÊT : $1" >&2; exit 1; }
@@ -21,6 +23,7 @@ echo "Jeu actuel : $(etat "$BASE")"
 if [ -n "$ESSAI" ]; then requete -d postgres -c "DROP DATABASE ${BASE}_restauree"; echo "ESSAI RÉUSSI. Le jeu n'a pas été touché."; exit; fi
 read -r -p "Tout ce qui a été joué et acheté depuis cette sauvegarde sera perdu. Taper RESTAURER pour continuer : " REPONSE
 [ "$REPONSE" = RESTAURER ] || arret "annulé, le jeu n'a pas été touché."
+[ -f /var/lib/empire/.config/empire-world/suppressions.jsonl ] || { read -r -p "Aucun registre des suppressions ici : des comptes supprimés pourraient revenir. Taper SANS REGISTRE pour continuer : " REPONSE; [ "$REPONSE" = "SANS REGISTRE" ] || arret "annulé, le jeu n'a pas été touché."; }
 systemctl stop empire-sauvegarde.timer empire-gateway empire-godot
 if [ "$(requete -d postgres -c "SELECT count(*) FROM pg_database WHERE datname='$BASE'")" = 1 ]; then
   requete -d postgres -c "ALTER DATABASE $BASE RENAME TO ${BASE}_avant_$(date +%Y%m%d_%H%M%S)"

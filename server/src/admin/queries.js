@@ -115,7 +115,7 @@ export async function readSection(w,req,services={}){
     const days=[1,7,30,90].includes(+q.days)?+q.days:7;
     const since=new Date(+now-2*days*86400000);
     const [stats]=await sql(`SELECT count(*)::int accounts,coalesce(sum(cash_cents),0)::text ducats,coalesce(sum((extra->>'empire_tokens')::bigint),0)::text tokens,
-      count(*) FILTER(WHERE a.created_at >= $2)::integer joined FROM holdings h JOIN accounts a ON h.account_id=a.id WHERE world_id=$1`,[wid,new Date(+now-days*86400000)]);
+      count(*) FILTER(WHERE a.created_at >= $2)::integer joined FROM holdings h JOIN accounts a ON h.account_id=a.id WHERE world_id=$1 AND h.removed_at IS NULL`,[wid,new Date(+now-days*86400000)]);
     stats.online=Object.keys(w.onlineSince()).length;
     const series=await sql('SELECT at, stats FROM admin_metrics WHERE world_id=$1 AND at>=$2 AND at<=$3 ORDER BY at',[wid,since,now]);
     const regions=await sql('SELECT region,count(*)::int total,avg(longitude) lon,avg(latitude) lat FROM world_parcels JOIN parcel_owners USING(world_id,parcel_id) WHERE world_id=$1 GROUP BY region ORDER BY total DESC');
@@ -130,7 +130,7 @@ export async function readSection(w,req,services={}){
       (SELECT family FROM enterprises WHERE world_id=h.world_id AND holding_id=h.id ORDER BY id LIMIT 1) family,
       (SELECT array_agg(DISTINCT region) FROM parcel_owners JOIN world_parcels USING(world_id,parcel_id) WHERE world_id=h.world_id AND holding_id=h.id) regions
       FROM holdings h JOIN accounts a ON a.id=h.account_id LEFT JOIN parcel_owners p ON p.holding_id=h.id AND p.world_id=h.world_id
-      WHERE h.world_id=$1 AND (a.username ILIKE $2 OR a.id::text=$3 OR h.name ILIKE $2) AND ($4::bigint IS NULL OR a.id=$4)
+      WHERE h.world_id=$1 AND h.removed_at IS NULL AND (a.username ILIKE $2 OR a.id::text=$3 OR h.name ILIKE $2) AND ($4::bigint IS NULL OR a.id=$4)
       GROUP BY h.world_id,h.id,a.id ORDER BY h.id`,[wid,'%'+search+'%',search,q.account?id(q.account):null]);
     const online=w.onlineSince();
     for(const p of users){

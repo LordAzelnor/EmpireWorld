@@ -12,7 +12,7 @@ import { privacyNotice } from './privacy.js';
 const formsDir = fileURLToPath(new URL('../account-web/', import.meta.url));
 const denied = () => new HttpError(401, 'form_expired', 'Formulaire expiré. Rouvre-le depuis le jeu.');
 const token = () => crypto.randomBytes(32).toString('base64url');
-export function attachAccountRoutes(app, { auth, world, config, needAuth, gameAccess, limitAuth, payments }) {
+export function attachAccountRoutes(app, { auth, world, config, needAuth, gameAccess, limitAuth, payments, deletions }) {
   const pool = auth.pool;
   const frameOrigins = config.http.corsOrigins
     .filter((origin) => URL.canParse(origin) && /^https?:$/.test(new URL(origin).protocol))
@@ -193,6 +193,7 @@ export function attachAccountRoutes(app, { auth, world, config, needAuth, gameAc
       const { rows: [a] } = await pool.query('SELECT password_hash FROM accounts WHERE id=$1', [id]);
       if (typeof req.body.current !== 'string' || req.body.current.length > 200 || !(await verifyPassword(req.body.current, a.password_hash)))
         throw new HttpError(400, 'current_password', 'Saisis ton mot de passe actuel pour confirmer ton identité.');
+      return res.json(await deletions.request(id, details));
     }
     const reference = await tx(pool, async (c) => {
       const { rows: [r] } = await c.query(
@@ -200,15 +201,25 @@ export function attachAccountRoutes(app, { auth, world, config, needAuth, gameAc
         ON CONFLICT(account_id,kind) WHERE completed_at IS NULL DO UPDATE SET details=excluded.details RETURNING id,(xmax=0) AS fresh`,
         [id, kind, details, auth.now()],
       );
-      const subject = { access: 'd’accès', rectification: 'de rectification', erasure: 'de suppression de compte' }[kind];
+      const subject = { access: 'd’accès', rectification: 'de rectification' }[kind];
       if (r.fresh) await c.query(
         `INSERT INTO service_mails(account_id,address,subject,body,created_at,send_due) SELECT account_id,address,$2,$3,$4,$4 FROM account_emails WHERE account_id=$1 AND confirmed`,
-        [id, `Empire World · Demande ${subject} reçue`, `Ta demande ${subject} est bien reçue sous le numéro ${r.id}.\n\nUne personne la traite et te répond à cette adresse, au plus tard dans un mois.${kind === 'erasure' ? ' D’ici là, ton compte reste ouvert.' : ''}\n\nSi tu n’es pas à l’origine de cette demande, change ton mot de passe et réponds à ce message.`, auth.now()],
+        [id, `Empire World · Demande ${subject} reçue`, `Ta demande ${subject} est bien reçue sous le numéro ${r.id}.\n\nUne personne la traite et te répond à cette adresse, au plus tard dans un mois.\n\nSi tu n’es pas à l’origine de cette demande, change ton mot de passe et réponds à ce message.`, auth.now()],
       );
       return r.id;
     });
     auth.wakeMailer();
     res.json({ reference });
+  });
+  app.get('/v1/account/form/deletion', async (req, res) => {
+    if (!req.account) throw denied();
+    res.json(await deletions.view(req.account));
+  });
+  app.post('/v1/account/form/deletion/cancel', async (req, res) => {
+    if (!req.account) throw denied();
+    limitAuth(req);
+    await deletions.cancel(req.account.accountId);
+    res.json({ ok: true });
   });
   app.get('/v1/account/form/purchases', async (req, res) => {
     if (!req.account) throw denied();

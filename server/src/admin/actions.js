@@ -10,6 +10,7 @@ import { requestMail } from '../recovery.js';
 import { active, nowOf } from './content.js';
 import { audit, can, fail, id, reason, requireRight, session } from './access.js';
 import { execute, target } from './operations.js';
+import { paying } from '../deletion.js';
 import { VERSION } from '../version.js';
 
 export const requestNames = { access: 'accès', rectification: 'rectification', erasure: 'effacement' };
@@ -82,9 +83,15 @@ const handlers = {
     if (text.length < 3 || text.length > 4000) fail(400, 'answer', 'Écris une réponse de 3 à 4 000 caractères.');
     const { rows: [r] } = await c.query('SELECT id,kind,account_id::text account FROM privacy_requests WHERE id=$1 AND completed_at IS NULL FOR UPDATE', [id(b.request)]);
     if (!r) gone('Demande absente ou déjà traitée.');
+    if ((await c.query('SELECT 1 FROM account_deletions WHERE request_id=$1 AND cancelled_at IS NULL AND completed_at IS NULL', [r.id])).rowCount) fail(409, 'deletion_open', 'Cette suppression s’exécute seule. Annule-la si le joueur le demande.');
     await c.query('UPDATE privacy_requests SET completed_at=$2,answer=$3,closed_by=$4 WHERE id=$1', [r.id, now, text, a.id]);
     if (r.account) await mail(c, r.account, `Empire World · Réponse à ta demande d’${requestNames[r.kind] === 'rectification' ? 'rectification' : requestNames[r.kind]}`.replace('d’rect', 'de rect'), `Demande n° ${r.id}\n\n${text}`, now);
     await audit(c, w, a.id, 'requests.answer', r.account ?? '—', 'ok', { reason: text.slice(0, 500), effect: { request: r.id, kind: r.kind } });
+  }],
+  deletion_cancel: ['requests', async ({ w, deletions, c, a, b, why }) => {
+    const after = await deletions.cancel(id(b.account), `Annulée par l’assistance. ${why}`, c, a.id);
+    await audit(c, w, a.id, 'requests.deletion_cancel', b.account, 'ok', { reason: why });
+    return after;
   }],
   // --- Messages ------------------------------------------------------------------------------------
   message_remove: ['moderation', async ({ w, c, a, b, why, now }) => {
@@ -102,7 +109,7 @@ const handlers = {
   }],
 };
 
-export async function act(w, req, { auth, payments }) {
+export async function act(w, req, { auth, payments, deletions }) {
   const b = req.body, name = b.act;
   if (name === 'refund') return refund(w, req, payments);
   if (name === 'company') return company(w, req);
@@ -112,7 +119,7 @@ export async function act(w, req, { auth, payments }) {
     const a = await session(c, w, req, 'active', true);
     requireRight(a, right);
     if (b.account !== undefined) id(b.account);
-    return effect({ w, auth, payments, c, a, b, why: name === 'answer' ? '' : reason(b.reason), now: nowOf(w) });
+    return effect({ w, auth, payments, deletions, c, a, b, why: name === 'answer' ? '' : reason(b.reason), now: nowOf(w) });
   });
   await after?.();
   auth.wakeMailer?.();
@@ -182,10 +189,12 @@ const reads = {
       LEFT JOIN holdings h ON h.account_id=f.account_id AND h.world_id=$1 ORDER BY f.resolved_at IS NOT NULL,f.at DESC LIMIT 500`, [w.worldId])).rows,
   }),
   requests: async (w) => ({
-    requests: (await w.pool.query(`SELECT r.id::text,r.kind,r.details,r.created_at,r.completed_at,r.answer,r.account_id::text account,a.username,h.avatar,
+    requests: (await w.pool.query(`SELECT r.id::text,r.kind,r.details,r.created_at,r.completed_at,r.answer,r.account_id::text account,a.username,a.deleted_at,h.avatar,d.due_at,
+      CASE WHEN d.due_at<=$2 THEN CASE WHEN ${paying('$2')} THEN 'paiement' WHEN m.account_id IS NOT NULL THEN 'administration' END END waiting,
       (SELECT address FROM account_emails e WHERE e.account_id=r.account_id ORDER BY confirmed DESC LIMIT 1) address
       FROM privacy_requests r LEFT JOIN accounts a ON a.id=r.account_id LEFT JOIN holdings h ON h.account_id=r.account_id AND h.world_id=$1
-      ORDER BY r.completed_at IS NOT NULL,r.created_at LIMIT 1000`, [w.worldId])).rows,
+      LEFT JOIN account_deletions d ON d.request_id=r.id AND d.cancelled_at IS NULL AND d.completed_at IS NULL LEFT JOIN admin_members m ON m.account_id=r.account_id AND m.status<>'revoked'
+      ORDER BY r.completed_at IS NOT NULL,r.created_at LIMIT 1000`, [w.worldId, nowOf(w)])).rows,
   }),
   /** Tchat général seulement : les messages privés ne se lisent que par la preuve jointe à un signalement. */
   messages: async (w, q) => ({
@@ -203,12 +212,12 @@ const reads = {
       count(*) FILTER(WHERE last_error IS NOT NULL AND (state IN ('paid','refunding') OR claim IS NOT NULL))::int errors FROM purchases`, [now]);
     const failures = (await w.pool.query('SELECT channel,reason,at FROM payment_failures ORDER BY id DESC LIMIT 20')).rows;
     const alerts = (await w.pool.query('SELECT kind,detail,opened_at,closed_at FROM service_alerts WHERE world_id=$1 ORDER BY id DESC LIMIT 20', [w.worldId])).rows;
-    const db = await one('SELECT pg_database_size(current_database())::bigint size,(SELECT count(*) FROM accounts)::int accounts,(SELECT count(*) FROM sessions WHERE revoked_at IS NULL AND expires_at>now())::int sessions');
+    const db = await one('SELECT pg_database_size(current_database())::bigint size,(SELECT count(*) FROM accounts WHERE deleted_at IS NULL)::int accounts,(SELECT count(*) FROM sessions WHERE revoked_at IS NULL AND expires_at>now())::int sessions');
     let backup = null;
     try { backup = w.config.backupStamp ? statSync(w.config.backupStamp).mtime : null; } catch { /* aucune sauvegarde relevée */ }
     const minutes = w.tickMs / 60000, late = Math.max(0, Math.round((Date.now() - (w.epochMs + (w.tick + 1) * w.tickMs)) / 60000));
     return { ...VERSION, now, uptime: Math.round(process.uptime()), tick: w.tick, tick_minutes: minutes, late_minutes: late, moving: w.link.up && !w.recovering && late <= Math.max(5, minutes / 6),
-      godot: w.link.up, recovering: Boolean(w.recovering), online: Object.keys(w.onlineSince()).length, smtp: Boolean(w.config.smtpUrl || w.config.mailTransport), queue, pay, failures, alerts, db, backup, backup_watched: Boolean(w.config.backupStamp) };
+      godot: w.link.up, recovering: Boolean(w.recovering), online: Object.keys(w.onlineSince()).length, smtp: Boolean(w.config.smtpUrl || w.config.mailTransport), queue, pay, failures, alerts, db, backup, backup_watched: Boolean(w.config.backupStamp), registry: Boolean(w.config.deletionsFile) };
   },
 };
 export const serviceStatus = reads.status;
@@ -236,6 +245,7 @@ export async function accountExport(w, req) {
     achats: await all('SELECT id,channel,offer,price_cents,tokens,state,country,terms_version,immediate_at,created_at,paid_at,credited_at,refund_cents,refund_at FROM purchases WHERE account_id=$1 ORDER BY created_at'),
     reglages_achat: await all('SELECT enabled,adult_at,cap_cents,next_cap_cents,next_cap_from,changed_at FROM purchase_settings WHERE account_id=$1'),
     demandes: await all('SELECT id::text,kind,details,created_at,completed_at,answer FROM privacy_requests WHERE account_id=$1 ORDER BY id'),
+    suppressions: await all('SELECT requested_at,due_at,cancelled_at,completed_at FROM account_deletions WHERE account_id=$1 ORDER BY requested_at'),
     signalements_envoyes: await all('SELECT created_at,reason FROM admin_reports WHERE reporter=$1 ORDER BY id'),
     sanctions: [...w.content.values()].filter((r) => r.category === 'moderation' && r.item === account).map((r) => ({ action: r.value.action, message: r.value.message, fin: r.value.end, en_cours: active(r.value, nowOf(w)) })),
   };

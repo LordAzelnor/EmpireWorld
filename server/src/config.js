@@ -56,9 +56,10 @@ export function loadConfig(overrides = {}) {
     adminOrigin: env.ADMIN_ORIGIN, adminKey:env.ADMIN_MFA_KEY, adminEnvironment:env.ADMIN_ENVIRONMENT,
     publicOrigin: env.PUBLIC_ORIGIN || 'https://staging.empworld.fun',
     backupStamp: env.BACKUP_STAMP,   // fichier touché après chaque sauvegarde vérifiée
+    deletionsFile: env.DELETIONS_FILE,   // registre des comptes supprimés, hors de la base (hosting.js pose l'emplacement habituel)
     smtpUrl: env.SMTP_URL, mailFrom: env.MAIL_FROM || 'Empire World <contact@empworld.fun>',
     publisher: env.PRIVACY_PUBLISHER || '', privacyContact: env.PRIVACY_CONTACT || '',
-    privacyProcessors: env.PRIVACY_PROCESSORS, privacyTransfers: env.PRIVACY_TRANSFERS, privacyRetention: env.PRIVACY_RETENTION,
+    privacyProcessors: env.PRIVACY_PROCESSORS, privacyTransfers: env.PRIVACY_TRANSFERS,
     payments: {   // Clés saisies sur le serveur. Sans clé, la vente reste fermée.
       live: env.PAYMENTS_LIVE === '1',
       stripeKey: env.STRIPE_SECRET_KEY, stripeWebhook: env.STRIPE_WEBHOOK_SECRET,

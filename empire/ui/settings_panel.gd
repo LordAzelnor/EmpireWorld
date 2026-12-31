@@ -396,8 +396,15 @@ func _sync_identity() -> void:
 		company.size_flags_stretch_ratio = 3.0
 		company.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		company.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	if _identity.get("deletion_ms") != null:
+		facts.add("Compte supprimé le", _day(float(_identity.deletion_ms)), UiNight.GOLD).name = "Deletion"
 	facts.add("Ducats", _cash_text, UiNight.TEXT, NightKit.DUCAT).name = "Cash"
 	facts.add("Jetons d’Empire", _tokens_text, UiNight.TEXT, NightKit.TOKEN).name = "Tokens"
+
+
+static func _day(ms: float) -> String:
+	var d := Time.get_date_dict_from_unix_time(int(ms / 1000.0) + int(Time.get_time_zone_from_system().bias) * 60)
+	return "%02d/%02d/%d" % [d.day, d.month, d.year]
 
 
 ## Ligne de réglage avec son filet.

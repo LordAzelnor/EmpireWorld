@@ -9,9 +9,11 @@ export async function blocked(c, worldId, holder, target) {
   return (await c.query('SELECT 1 FROM player_blocks WHERE world_id=$1 AND holding_id=$2 AND target_id=$3', [worldId, holder, target])).rowCount > 0;
 }
 
+const present = async (c, worldId, id) => (await c.query('SELECT 1 FROM holdings WHERE world_id=$1 AND id=$2 AND removed_at IS NULL', [worldId, id])).rowCount > 0;
+
 /** Contact (message, demande d'ami) de `me` vers `peer`. */
 export async function checkContact(c, worldId, me, peer) {
-  if (await blocked(c, worldId, peer, me)) throw new HttpError(404, 'unknown_player', 'Joueur indisponible.');
+  if (await blocked(c, worldId, peer, me) || !(await present(c, worldId, peer))) throw new HttpError(404, 'unknown_player', 'Joueur indisponible.');
   if (await blocked(c, worldId, me, peer)) throw new HttpError(409, 'player_blocked', 'Débloque d’abord ce joueur.');
 }
 
@@ -32,7 +34,7 @@ export function attachBlocks(app, world, needGame) {
     world.checkRate(req.account.accountId);
     let unfriended = false;
     if (block) {
-      if (!(await world.pool.query('SELECT 1 FROM holdings WHERE world_id=$1 AND id=$2', [wid, peer])).rowCount) throw new HttpError(404, 'unknown_player', 'Joueur indisponible.');
+      if (!(await present(world.pool, wid, peer))) throw new HttpError(404, 'unknown_player', 'Joueur indisponible.');
       // Le blocage, la fin de l'amitié et l'annulation des propositions reçues sont écrits ensemble, sous le verrou du monde.
       await world.mutex.run(() => execute(world, { op: 'service_apply', action: 'end_proposals', holding_id: me, peer_id: peer }, '', async (c) => {
         await c.query('INSERT INTO player_blocks(world_id,holding_id,target_id,created_at) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING', [wid, me, peer, world.config.accountNow()]);

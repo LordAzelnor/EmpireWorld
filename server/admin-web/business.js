@@ -52,14 +52,16 @@ function requestsPage(){
   return head('Accès, rectification et suppression demandés par les joueurs. Réponds dans le mois.')+
     panel('',tools('Joueur, adresse ou numéro…',[],tab(['En attente ('+open.length+')','Traitées']))+pages(list,l=>l.map(r=>{
       const days=Math.floor((Date.now()-Date.parse(r.created_at))/86400000);
-      return line('demand:'+data.requests.indexOf(r),r.avatar!=null?ava(r.avatar):tile('users'),requestKinds[r.kind]+' · '+(r.username||'Compte supprimé'),'N° '+r.id+' · '+ts(r.created_at)+(r.details?' · '+r.details:''),tag(r.completed_at?'Traitée':days?days+' j':'Aujourd’hui',r.completed_at?'green':days>=21?'red':'gold'));
+      return line('demand:'+data.requests.indexOf(r),r.avatar!=null?ava(r.avatar):tile('users'),requestKinds[r.kind]+' · '+(r.username||'Compte supprimé')+(r.due_at?' · '+(r.waiting?'en attente':'le '+ts(r.due_at)):''),'N° '+r.id+' · '+ts(r.created_at)+(r.details?' · '+r.details:''),tag(r.completed_at?'Traitée':days?days+' j':'Aujourd’hui',r.completed_at?'green':days>=21?'red':'gold'));
     }).join('')||empty('Aucune demande.')));
 }
 function requestSheet(r){
   const info=(r.account?line('player:'+r.account,ava(r.avatar||0),r.username,r.address||'Aucune adresse'):'')+'<p class="pad">'+esc(r.details||'Aucune précision.')+'</p>'+
     (r.account?'<div class="cardactions">'+B('dataExport:'+r.account,'Télécharger les données du compte','export')+'</div>':'');
   if(r.completed_at)return modal(requestKinds[r.kind]+' · n° '+r.id,info+'<p class="pad">'+esc(r.answer||'')+'</p><p class="pad">'+time(r.completed_at)+'</p>');
-  modal(requestKinds[r.kind]+' · n° '+r.id,info+(r.kind==='erasure'?'<p class="note">Répondre clôt la demande mais n’efface rien : la suppression automatique n’est pas encore active.</p>':'')+
+  if(r.due_at)return modal(requestKinds[r.kind]+' · n° '+r.id,info+'<p class="note">'+(r.waiting==='paiement'?'La suppression attend la fin d’un paiement ou d’un remboursement. Traite-le dans Achats.':r.waiting?'La suppression attend le retrait de son accès à l’administration.':'Suppression automatique le '+time(r.due_at)+'.')+' Le joueur peut l’annuler lui-même jusque-là.</p>'+
+    (Date.parse(r.due_at)>Date.now()?form(why(),'Annuler la suppression'):''),true,d=>sensitive('act',{act:'deletion_cancel',account:r.account,reason:d.reason}));
+  modal(requestKinds[r.kind]+' · n° '+r.id,info+
     form('<label class="wide">Réponse envoyée par e-mail<textarea name="answer" rows="5" minlength="3" maxlength="4000" required></textarea></label>','Répondre et clore'),true,d=>sensitive('act',{act:'answer',request:r.id,answer:d.answer}));
 }
 function salesPage(){
@@ -92,7 +94,8 @@ function statusPage(){
     `<div class="two">${panel('Contrôles',row(s.moving,'Le monde avance',s.recovering?'Reprise en cours':s.late_minutes?'Retard de '+num(s.late_minutes)+' min':'À l’heure')+row(s.godot,'Moteur du jeu',s.godot?'Connecté':'Injoignable')+
       row(s.smtp&&!q.blocked_since,'E-mails',s.smtp?num(q.confirmations+q.resets+q.service)+' en file'+(q.blocked_since?' · bloqués depuis '+time(q.blocked_since):''):'Relais SMTP absent')+
       row(!p.failures&&!p.errors,'Paiements',num(p.waiting)+' à livrer · '+num(p.refunding)+' à rembourser · '+num(p.failures)+' notification(s) refusée(s) en 24 h')+
-      row(backupOk,'Sauvegarde',s.backup_watched?'Dernière il y a '+age(s.backup):'Suivi non configuré sur ce serveur'))}
+      row(backupOk,'Sauvegarde',s.backup_watched?'Dernière il y a '+age(s.backup):'Suivi non configuré sur ce serveur')+
+      row(s.registry,'Registre des suppressions',s.registry?'Relu après une restauration':'DELETIONS_FILE absent : une restauration ferait revenir les comptes supprimés'))}
     ${panel('Alertes envoyées par e-mail',s.alerts.map(a=>`<p class="pad"><b>${esc(alertNames[a.kind]||a.kind)}</b> ${tag(a.closed_at?'Rétabli':'En cours',a.closed_at?'green':'red')}<br>${esc(a.detail)}<br><small>${time(a.opened_at)}${a.closed_at?' → '+time(a.closed_at):''}</small></p>`).join('')||empty('Aucune.'))}${panel('Notifications de paiement refusées',s.failures.map(f=>`<p class="pad"><b>${esc(channelNames[f.channel]||f.channel)}</b> · ${esc(f.reason)}<br><small>${time(f.at)}</small></p>`).join('')||empty('Aucune.'))}</div>`;
 }
 function messagesPage(){

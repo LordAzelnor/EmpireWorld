@@ -16,11 +16,11 @@ import { HttpError, CrashSimulated } from './world.js';
 
 export const PROTOCOL = 2;
 
-export function createApp({ world, auth, config, log, payments, watch }) {
+export function createApp({ world, auth, config, log, payments, watch, deletions }) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', config.http.trustProxy);
-  attachAdmin(app,world,{auth,payments});
+  attachAdmin(app,world,{auth,payments,deletions});
   attachWebhook(app, payments);
   app.use(['/v1/auth/register','/v1/account/update','/v1/account/form/register','/v1/account/form/update'], express.json({limit:'150kb'}));
   app.use(express.json({limit:'64kb'}));
@@ -88,7 +88,7 @@ export function createApp({ world, auth, config, log, payments, watch }) {
     if(!r.rowCount)throw new HttpError(404,'report','Joueur absent.');
     res.status(201).json(r.rows[0]);
   });
-  attachAccountRoutes(app,{auth,world,config,needAuth,gameAccess,limitAuth,payments});
+  attachAccountRoutes(app,{auth,world,config,needAuth,gameAccess,limitAuth,payments,deletions});
   attachChat(app, world, needGame);
   attachFriends(app, world, needGame);
   attachBlocks(app, world, needGame);

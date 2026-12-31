@@ -13,6 +13,8 @@ import { Payments } from './payments/index.js';
 import { attachLive } from './live.js';
 import { Faults } from './faults.js';
 import { startWatch } from './watch.js';
+import { Deletions } from './deletion.js';
+import { startRetention } from './retention.js';
 import { configureService, reportService } from './admin/hosting.js';
 
 /** Assemble et démarre le service. Retourne { stop, world, server, config } (utilisé par le programme principal et par les tests). */
@@ -33,13 +35,19 @@ export async function startService(overrides = {}, configure = null) {
   const mail = startMail(auth, config, log);
   auth.wakeMailer = mail.wake;
   const payments = new Payments({ world, auth, config, log });
+  const deletions = new Deletions({ world, auth, payments, config, log });
+  await deletions.replay();
   const watch = startWatch({ world, config, log, wake: mail.wake });
-  const app = createApp({ world, auth, config, log, payments, watch });
+  const app = createApp({ world, auth, config, log, payments, watch, deletions });
   const server = http.createServer(app);
   const wss = attachLive({ server, world, auth, log });
   await new Promise((resolve) => server.listen(config.http.port, config.http.host, resolve));
   log(`service prêt sur http://${config.http.host}:${server.address().port} (monde ${config.worldCode}, tick ${world.tick})`);
+  deletions.start();
+  const retention = startRetention({ pool, now: () => auth.now(), log });
   const stop = async () => {
+    await retention.stop();
+    await deletions.stop();
     await watch.stop();
     await payments.stop();
     await mail.stop();
@@ -51,7 +59,7 @@ export async function startService(overrides = {}, configure = null) {
     await pool.end();
     if (godotProc) godotProc.kill('SIGTERM');
   };
-  return { stop, world, server, config, pool, godotProc, payments, mail, watch };
+  return { stop, world, server, config, pool, godotProc, payments, mail, watch, deletions, retention };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

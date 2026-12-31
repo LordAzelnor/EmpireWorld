@@ -60,4 +60,4 @@ export async function providers(t) {
 
 export const LEGAL = { publisher: 'Éditeur de test', status: 'Entreprise individuelle', address: '1 rue de l’Essai, 75000 Paris', siret: '000 000 000 00000', phone: '01 00 00 00 00', email: 'contact@example.test',
   director: 'Direction de test', vat: 'TVA non applicable, article 293 B du CGI', host: 'Hébergeur de test', mediator: 'Médiateur de test', processors: 'Relais de test', transfers: 'Aucun',
-  keep_account: 'test', keep_messages: 'test', keep_logs: 'test', keep_backups: 'test', keep_purchases: 'test', keep_requests: 'test', published: true };
+  keep_requests: 'test', published: true };

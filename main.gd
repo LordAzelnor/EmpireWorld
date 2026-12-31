@@ -2485,7 +2485,8 @@ func _refresh_open_settings() -> void:
 	var st := _state()
 	var panel := _info_panel as SettingsPanel
 	panel.set_identity({"username": _hud_pseudo() if st.has_society() else "", "company": str(st.society.get("name", "")),
-		"avatar": _avatar_index() if st.has_society() else 0, "level": st.level() if st.has_society() else 1})
+		"avatar": _avatar_index() if st.has_society() else 0, "level": st.level() if st.has_society() else 1,
+		"deletion_ms": (Authority.current as RemoteAuthority).account.get("deletion_ms") if Authority.is_remote else null})
 	panel.set_wallet(Money.amount(st.cash()), Money.grouped(st.empire_tokens))
 	if Authority.is_remote:
 		var remote := Authority.current as RemoteAuthority

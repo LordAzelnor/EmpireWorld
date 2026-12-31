@@ -2,6 +2,7 @@
 // L'identité de l'éditeur, l'hébergeur, le médiateur et les durées viennent de l'administration
 // (rubrique « Textes légaux ») : rien de personnel n'est écrit dans ce dépôt.
 import { privacyNotice } from './privacy.js';
+import { GRACE_DAYS } from './retention.js';
 
 export const TERMS_VERSION = '2026-12-31';
 export const PLAY_AGE = 16;
@@ -15,8 +16,7 @@ export const LEGAL_FIELDS = {
   phone: ['Téléphone', true], email: ['E-mail de contact', true], director: ['Directeur de la publication', true],
   vat: ['Régime de TVA', true], host: ['Hébergeur (nom, adresse, téléphone)', true], mediator: ['Médiateur de la consommation (nom, adresse, site)', true],
   processors: ['Autres prestataires (nom, rôle, pays)', true], transfers: ['Transferts hors Union européenne', true],
-  keep_account: ['Conservation : compte et progression', true], keep_messages: ['Conservation : messages', true], keep_logs: ['Conservation : journaux techniques', true],
-  keep_backups: ['Conservation : sauvegardes', true], keep_purchases: ['Conservation : preuves d’achat', true], keep_requests: ['Conservation : demandes et consentements', true],
+  keep_requests: ['Conservation : demandes et consentements', true],
 };
 export const missingLegal = (v = {}) => Object.entries(LEGAL_FIELDS).filter(([k, [, needed]]) => needed && !v[k]?.trim()).map(([, [label]]) => label);
 
@@ -77,7 +77,7 @@ export function legalSections(id, { world, config, offers = [], draws = [], coun
     ['Biens virtuels', 'Les Jetons d’Empire, ducats, employés, parcelles et autres biens du jeu sont un droit d’usage personnel, limité au jeu. Ils ne sont pas une monnaie, ne s’échangent pas contre de l’argent et ne se remboursent pas en euros, sauf droit de rétractation ou garantie légale. Il est interdit de vendre, d’acheter ou d’échanger contre de l’argent réel un compte, des jetons, des ducats, un employé ou tout autre bien du jeu.'],
     ['Achats', `Les achats sont facultatifs et régis par les conditions générales de vente : ${link('cgv')}.`],
     ['Disponibilité et évolution', 'L’éditeur peut interrompre le service pour maintenance, corriger ou équilibrer le jeu. Une modification importante de ce que tu as acheté t’est annoncée à l’avance, avec les droits prévus par le Code de la consommation.'],
-    ['Fin du compte', 'Tu peux demander la suppression de ton compte depuis Paramètres › Compte, ou depuis la page publique ' + new URL('/v1/account/ui/?action=supprimer', config.publicOrigin).href + '.'],
+    ['Fin du compte', 'Tu peux demander la suppression de ton compte depuis Paramètres › Compte, ou depuis la page publique ' + new URL('/v1/account/ui/?action=supprimer', config.publicOrigin).href + `. Elle a lieu ${GRACE_DAYS} jours plus tard, et tu peux l’annuler jusque-là. Tes annonces, enchères et contrats sont alors annulés, tes parcelles libérées ; tes employés, tes ducats et les Jetons d’Empire restants sont perdus, sauf droit à remboursement. Demande donc d’abord tes remboursements. Tes messages restent sous le nom « Joueur supprimé » jusqu’à la fin de leur durée de conservation.`],
     ['Propriété intellectuelle', 'Le jeu, ses textes et ses images sont protégés. Les ressources sous licence libre sont citées dans Paramètres › Général › Crédits et licences. Tu gardes tes droits sur tes messages et tu autorises leur affichage dans le jeu.'],
     ['Données personnelles', `Voir la politique de confidentialité : ${link('confidentialite')}.`],
     ['Modification de ces conditions', 'Une nouvelle version doit être acceptée à la connexion suivante. La version acceptée et sa date sont conservées. En cas de refus, tu peux demander la suppression du compte.'],
