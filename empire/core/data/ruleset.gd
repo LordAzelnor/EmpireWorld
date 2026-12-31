@@ -447,6 +447,11 @@ func training_minutes() -> int:
 	return maxi(1, int(world.get("training_minutes", EmployeeRules.training_hours(self) * 60)))
 
 
+## Employés du monde, par compagnie fondée. Au-delà, le bureau de recrutement ne crée plus personne.
+func staff_per_company() -> int:
+	return maxi(1, int(world.get("staff_per_company", 20)))
+
+
 func listing_hours() -> int:
 	return maxi(1, int(world.get("listing_hours", ListingRules.LISTING_HOURS)))
 

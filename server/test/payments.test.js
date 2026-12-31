@@ -175,8 +175,7 @@ test('achats en euros : vérifiés, livrés une seule fois, remboursés au prora
     assert.equal(await tokens(), 50);
     assert.equal(buyer.game.state.society.cash, cash + 200000);
     assert.equal(buyer.game.state.employees.length, crew + 1);
-    const elise = buyer.game.state.employees.find((e) => e.name === 'Élise Moreau');
-    assert.equal(elise.spec, 'manufacturing');
+    assert.equal(buyer.game.state.employees.at(-1).rarity, 'C', 'rang promis');
     assert.equal((await api(buyer, 'POST', '/checkout', buy('fondateur', 499))).error, 'already_bought');
     assert.equal((await api(buyer, 'GET', '')).offers.fondateur.sold_out, true);
     assert.equal((await api(buyer, 'POST', '/withdraw', { id: o.id })).state, 'refund_requested', 'montant à fixer par l’éditeur');

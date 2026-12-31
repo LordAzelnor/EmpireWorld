@@ -225,6 +225,11 @@ export async function commitBatch(pool, batch) {
         WHERE id=$1 AND last_tick=$3 AND NOT ($2::bigint = ANY(junior_hires))`, [worldId, hire.payload.listing_id, batch.tick]);
       if (claimed.rowCount !== 1) throw new GuardFailed('listing_gone', 'recrue engagée ou rotation périmée');
     }
+    for (const { payload } of batch.events.filter((e) => e.type === 'EmployeeReleased'))
+      await c.query('INSERT INTO free_employees(world_id,id,employee) VALUES($1,$2,$3)', [worldId, payload.listing_id, payload.employee]);
+    const rehire = batch.events.find((e) => e.type === 'EmployeeRehired');
+    if (rehire && (await c.query('DELETE FROM free_employees WHERE world_id=$1 AND id=$2', [worldId, rehire.payload.listing_id])).rowCount !== 1)
+      throw new GuardFailed('listing_gone', 'employé déjà engagé');
     if (batch.events.some(e => e.type === 'RecruitmentRenewed')) {
       // Une reprise tardive d'un ancien tick ne doit jamais rouvrir des places déjà prises.
       if (batch.fromTick !== w.last_tick) throw new StaleState('rotation de recrutement déjà traitée');

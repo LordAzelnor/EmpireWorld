@@ -22,10 +22,8 @@ const refuse = (status, code, message) => { throw new HttpError(status, code, me
 
 const tokensOf = (offer) => offer.rewards.filter((r) => r.type === 'tokens').reduce((n, r) => n + Number(r.qty), 0);
 const tokensOnly = (offer) => offer.rewards.every((r) => r.type === 'tokens');
-/** Une offre qui donne une personne nommée ne s'achète qu'une fois par compte. */
-const once = (offer) => offer.rewards.some((r) => r.type === 'employee' && r.name);
 const deliverable = (offer) => offer.rewards?.length > 0 && offer.rewards.every((r) => Number.isSafeInteger(Number(r.qty)) && Number(r.qty) > 0 &&
-  (['tokens', 'ducats'].includes(r.type) || (r.type === 'recruit' && r.allowed?.length) || (r.type === 'employee' && r.name && r.family && Number(r.qty) === 1)));
+  (['tokens', 'ducats'].includes(r.type) || (r.type === 'recruit' && r.allowed?.length)));
 
 /** Fin du 14e jour, à Paris. Un délai qui tombe le week-end finit le lundi. */
 export function withdrawalEnd(paidAt) {
@@ -70,6 +68,7 @@ export class Payments {
   /** Offres en euros en vigueur : le catalogue du jeu, puis ce que l'administration a publié. */
   async offers() {
     const base = await catalogue(this.world), all = new Map(base.shop.map((o) => [o.id, o]));
+    const once = (o) => base.shop.some((x) => x.id === o.id && x.once);   // un seul achat par compte, quoi que publie l'administration
     for (const row of this.world.content?.values() ?? []) if (row.category === 'shop') {
       if (active(row.value, this.now())) all.set(row.item, row.value); else all.delete(row.item);
     }

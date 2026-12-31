@@ -98,7 +98,8 @@ export class World {
     for (const h of holdings) if (h.holding.founded) phase = Math.min(phase,h.extra.phase_ms ?? 0);
     this.ruleCursorMs = this.epochMs + this.tick * this.tickMs + (phase===this.tickMs ? 0 : phase);
     const records=await initializeContent(this);
-    const r = await this.link.request('reset', { ...(records.length?{records}:{}), tick: this.tick, tick_ms: this.tickMs, holdings, atlas, junior_hires: w.junior_hires });
+    const { rows: freeStaff } = await this.pool.query('SELECT id, employee FROM free_employees WHERE world_id=$1 ORDER BY id DESC', [this.worldId]);   // du plus ancien au plus récent
+    const r = await this.link.request('reset', { ...(records.length?{records}:{}), tick: this.tick, tick_ms: this.tickMs, holdings, atlas, junior_hires: w.junior_hires, free_staff: freeStaff });
     if (!r.ok) throw new Error(`Chargement du monde refusé · société ${r.holding_id ?? '?'} · ${r.detail ?? r.error}`);
     this.wakes.clear();
     this.rememberDeadlines(r.deadlines);

@@ -22,7 +22,7 @@ function purchasesPage(){
 }
 function purchaseDetail(p){
   if(!p)return;
-  const facts=[['Joueur',p.username+' · #'+p.account],['Contenu',p.rewards.map(r=>r.type==='employee'?r.name:num(r.qty)+' '+(r.type==='tokens'?'jetons':r.type==='ducats'?'ducats':r.type)).join(' + ')],['Prix payé',euros(p.price_cents)],['Paiement',channelNames[p.channel]+(p.test?' · essai':'')],['Pays',p.country||'—'],
+  const facts=[['Joueur',p.username+' · #'+p.account],['Contenu',p.rewards.map(r=>num(r.qty)+' '+({tokens:'jetons',ducats:'ducats',recruit:'employé rang '+r.allowed?.join(', ')}[r.type]??r.type)).join(' + ')],['Prix payé',euros(p.price_cents)],['Paiement',channelNames[p.channel]+(p.test?' · essai':'')],['Pays',p.country||'—'],
     ['Commandé',time(p.created_at)],['Payé',time(p.paid_at)],['Livré',time(p.credited_at)],...(p.channel==='google'?[['Consommé',time(p.consumed_at)]]:[]),['Livraison immédiate demandée',time(p.immediate_at)],['Conditions acceptées',p.terms_version],
     ['Jetons restants',p.tokens?num(p.left_qty)+' sur '+num(p.tokens):'—'],...(p.refund_cents!=null?[['Remboursement',euros(p.refund_cents)+' · '+(refundReasons[p.refund_reason]||'Prestataire')+' · '+time(p.refund_at)]]:[]),
     ['Référence',p.id],['Référence du prestataire',p.payment||'—'],...(p.last_error?[['Dernière erreur',p.last_error+' · '+p.attempts+' essai(s)']]:[]),...(p.blocked&&p.state==='paid'?[['En attente',({employee_cap_reached:'Équipe complète',warehouse_full:'Entrepôt plein'})[p.blocked]||p.blocked]]:[])];

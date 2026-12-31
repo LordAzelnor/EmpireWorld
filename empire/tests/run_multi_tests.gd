@@ -29,6 +29,7 @@ func _initialize() -> void:
 	test_catchup_and_deadlines()
 	test_employee_market()
 	test_junior_rotation()
+	test_recruitment_office()
 	test_bilateral_contracts()
 	print("--------------------------------")
 	if _failures.is_empty():
@@ -418,6 +419,64 @@ func test_junior_rotation() -> void:
 	check_eq(next.size(), 50, "nouvelle journée : cinquante offres")
 	check_eq(_reason(_do(1, "BuyListing", {"listing_id":int(offers[1].id)})), "listing_gone", "une ancienne offre encore affichée ne peut pas être achetée")
 	check_eq(GameState.from_dict(_host.view(1)).listing(int(next[0].id)).employee.train_level, 1, "carte lisible sur le client")
+
+## Employés rendus au bureau, limite du monde et achats de la boutique.
+func test_recruitment_office() -> void:
+	_host = WorldHost.new(_rs, 2026)
+	for i in [1, 2]:
+		_do(i, "FoundSociety", {"name": "Bureau %d" % i, "family": "agriculture"})
+	var office := func(hid: int) -> Array: return _host.view(hid).listings.filter(func(l: Dictionary) -> bool: return int(l.id) < -1)
+	var a: LocalAuthority = _host.engines[1]
+	var b: LocalAuthority = _host.engines[2]
+	var marc: Dictionary = a.state.employees[0].duplicate(true)
+	check_eq([_host.staff_count(), _host.staff_limit()], [2, 40], "deux compagnies, vingt employés chacune")
+	# Licenciement annulé, puis validé.
+	var pending := _host.process_command(1, {"type": "DismissEmployee", "payload": {"employee_id": int(marc.id)}})
+	_host.revert(int(pending.token))
+	check_eq([_host.free_staff.size(), a.state.employees.size()], [0, 1], "licenciement annulé : personne au bureau")
+	check(_events(_do(1, "DismissEmployee", {"employee_id": int(marc.id)}), "EmployeeReleased", 0).size() == 1, "départ annoncé à tous")
+	var offers: Array = office.call(2)
+	check_eq([offers.size(), offers[0].employee.name, offers[0].employee.rarity, offers[0].seller_name], [51, marc.name, "E", "Bureau de recrutement"], "l’ancien employé en tête, sans retirer de débutant de rang E")
+	check_eq(_host.staff_count(), 2, "un employé libre compte toujours")
+	# Même relu par le client, il garde son profil. L'acheteur paie le prix du bureau.
+	var lid := int(offers[0].id)
+	check_eq(GameState.from_dict(_host.view(2)).listing(lid).employee.talent, marc.talent, "profil conservé")
+	var cash := b.state.cash()
+	pending = _host.process_command(2, {"type": "BuyListing", "payload": {"listing_id": lid}})
+	_host.revert(int(pending.token))
+	check(_host.free_staff.has(lid) and b.state.cash() == cash, "embauche annulée : il est encore libre")
+	check(_events(_do(2, "BuyListing", {"listing_id": lid}), "EmployeeRehired", 0).size() == 1, "embauche annoncée")
+	var hired: Dictionary = b.state.employees.back()
+	check_eq([hired.name, hired.skills, hired.talent, b.state.cash()], [marc.name, marc.skills, marc.talent, cash - int(offers[0].unit_cents)], "même personne, prix payé")
+	check_eq(_reason(_do(1, "BuyListing", {"listing_id": lid})), "listing_gone", "une seule embauche")
+	# Un débutant licencié prend la place d'un débutant de même profil.
+	var junior: Dictionary = office.call(1)[0]
+	_do(1, "BuyListing", {"listing_id": int(junior.id)})
+	check_eq(office.call(1).size(), 49, "un débutant de moins")
+	_do(1, "DismissEmployee", {"employee_id": int(a.state.employees.back().id)})
+	offers = office.call(1)
+	check_eq([offers.size(), offers[0].employee.name], [49, junior.employee.name], "il revient à la place d’une création")
+	check(int(offers[0].id) < lid, "numéro d’offre jamais repris")
+	# Un employé mis en vente compte, puis revient au bureau si sa compagnie disparaît.
+	_do(2, "ListEmployee", {"employee_id": int(hired.id), "price_cents": 100})
+	check_eq(_host.staff_count(), 3, "employé en vente compté")
+	var service := preload("res://empire/server/service_world.gd")
+	for action in ["wind_down", "remove"]:
+		_host.confirm(int(service.apply(_host, {"action": action, "holding_id": 2}).token))
+	check_eq([_host.free_staff.size(), _host.staff_count(), _host.staff_limit()], [3, 3, 20], "compagnie supprimée : ses deux employés au bureau")
+	check(_host.free_staff.values().all(func(e: Dictionary) -> bool: return e.assigned == 0 and e.enterprise == 0 and not e.suspended), "tous disponibles")
+	# Limite atteinte : plus de création au bureau, mais la boutique livre toujours.
+	_rs.world.staff_per_company = 3
+	offers = office.call(1)
+	check_eq(offers.size(), 3, "limite atteinte : seulement les employés existants")
+	check_eq(_reason(_do(1, "BuyListing", {"listing_id": int(junior.id) - 5})), "listing_gone", "aucune création au bureau")
+	a.state.empire_tokens = 1000
+	var offer: Dictionary = _rs.premium_offers.filter(func(o: Dictionary) -> bool: return str(o.id).begins_with("releve"))[0]
+	check(_ok(_do(1, "BuyPremiumOffer", {"offer_id": offer.id, "price": offer.price, "weights": EmployeeRules.premium_weights(_rs, offer.rewards[0].allowed), "rewards": offer.rewards})), "recrutement en boutique livré au-delà de la limite")
+	check_eq(_host.staff_count(), 4, "un employé de plus que la limite")
+	_rs.world.staff_per_company = 20
+	check(office.call(1).size() > 3, "limite relevée : les débutants reviennent")
+
 
 func test_bilateral_contracts() -> void:
 	_host = WorldHost.new(_rs, 2026)

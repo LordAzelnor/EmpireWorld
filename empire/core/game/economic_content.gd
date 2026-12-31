@@ -5,7 +5,7 @@ extends RefCounted
 const LIMITS := {
 	"sale_xp":1000000, "cents_per_xp_sold":1000000000, "interval_hours":8760,
 	"weekly_hours":8760, "max_order_hours":8760, "listing_hours":8760,
-	"training_minutes":525600, "offline_cap_real_hours":8760
+	"training_minutes":525600, "offline_cap_real_hours":8760, "staff_per_company":1000
 }
 ## Réglage publié → [champ de levels.energy, minimum, maximum]. Les parts et les filières sont en millièmes.
 const ENERGY := {
@@ -27,6 +27,7 @@ static func economic_defaults(rs: Ruleset) -> Dictionary:
 		"max_order_hours":rs.sales.max_order_hours,
 		"listing_hours":rs.listing_hours(),
 		"training_minutes":rs.training_minutes(),
+		"staff_per_company":rs.staff_per_company(),
 		"offline_cap_real_hours":rs.retention.offline_cap_real_hours
 	}
 	for key: String in ENERGY:
@@ -64,7 +65,7 @@ static func apply_economy(rs: Ruleset, data: Dictionary, version: int) -> void:
 	for key in ["weekly_hours","interval_hours"]:
 		if data.has(key):
 			rs.sales.deals[key] = int(data[key])
-	for key in ["training_minutes","listing_hours"]:
+	for key in ["training_minutes","listing_hours","staff_per_company"]:
 		if data.has(key):
 			rs.world[key] = int(data[key])
 	if data.has("max_order_hours"):

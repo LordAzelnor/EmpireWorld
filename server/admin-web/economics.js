@@ -41,7 +41,7 @@ const cadences={
   training_minutes:['Formation','min',525600,'Prochaines formations.'],
   offline_cap_real_hours:['Plafond de rattrapage','h',8760,'Prochains calculs de progression hors connexion.']
 };
-const extraNames={sale_xp:'XP gagnée sur les ventes',cents_per_xp_sold:'Tranche brute cumulée',minutes:'Durée',materials:'Matériaux de chantier'};
+const extraNames={staff_per_company:'Employés par compagnie',sale_xp:'XP gagnée sur les ventes',cents_per_xp_sold:'Tranche brute cumulée',minutes:'Durée',materials:'Matériaux de chantier'};
 // Énergie : [intitulé, unité, valeur enregistrée pour une unité affichée, portée].
 const powers={
   energy_cap:['Réserve d’un bâtiment de niveau 1','points',1,'La réserve du joueur additionne celles de ses bâtiments. L’énergie déjà acquise est conservée.'],
@@ -78,6 +78,7 @@ function economicName(key,category){
 }
 function economicCell(k,v){
   if(k==='sale_xp')return num(v)+' XP';
+  if(k==='staff_per_company')return num(v)+' par compagnie';
   if(cadences[k])return durationLabel(v*(cadences[k][1]==='min'?1:60));
   const power=powerOf(k);
   if(power)return short(v/power[2])+' '+power[1];
@@ -114,7 +115,9 @@ function economicSection(index){
   if(index===1)return '<h3 class="fabCap">XP gagnée sur les ventes</h3>'+
     ecoField('sale_xp','XP attribuées','XP',1,1e6,'Au prochain encaissement éligible. Le reliquat acquis est conservé.')+
     ecoField('cents_per_xp_sold','Montant brut cumulé','D',1,1e9,'Avant déduction des frais. Ce réglage ne modifie pas les seuils de niveau.',100)+
-    `<div id="xpPreview"></div><div class="wrap">${B('ecoHelp','Choisir une vente et son fractionnement','cash')}</div>`;
+    `<div id="xpPreview"></div><div class="wrap">${B('ecoHelp','Choisir une vente et son fractionnement','cash')}</div>`+
+    '<h3 class="fabCap">Employés du monde</h3>'+ecoField('staff_per_company','Employés par compagnie','employés',...data.base.economy_ranges.staff_per_company,
+      'Limite du monde : ce nombre multiplié par les compagnies fondées. Au-delà, le bureau de recrutement ne propose plus que des employés déjà existants. Les achats de la boutique et les récompenses restent livrés.');
   if(index===4)return Object.entries(cadences).map(([k,[name,unit,max,scope]])=>ecoField(k,name,unit,1,max,scope)).join('')+
     `<p>Une heure de jeu vaut une heure réelle. Ces réglages s’appliquent après publication. Les échéances déjà promises sont conservées.</p>
     <small>Les minutes par recette et les chantiers par niveau se règlent dans Production.</small>`;

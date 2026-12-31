@@ -114,6 +114,8 @@ func _handle(line: String) -> void:
 			candidate.set_tick(int(req.get("tick", 0)))
 			for lid in req.get("junior_hires", []):
 				candidate.recruited_juniors.append(int(lid))
+			for row: Dictionary in req.get("free_staff", []):
+				candidate.free_staff[int(row.id)] = GameState._employee_from(row.employee)
 			for rows in req.get("holdings", []):
 				var issue := candidate.load_holding(rows)
 				if not issue.is_empty():

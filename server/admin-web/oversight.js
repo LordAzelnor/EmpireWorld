@@ -160,6 +160,7 @@ const gameEvents={
   CashChanged:'Mouvement de ducats',CheckedIn:'Connexion',DailyClaimed:'Récompense quotidienne reçue',
   DealDelivered:'Livraison d’un contrat',DealEnded:'Fin de contrat',DealSkipped:'Livraison reportée',DealUpdated:'Mise à jour de contrat',
   EmployeeAssigned:'Affectation d’un employé',EmployeeDismissed:'Départ d’un employé',EmployeeHired:'Embauche',
+  EmployeeReleased:'Employé rendu au bureau',EmployeeRehired:'Employé repris au bureau',
   GameReset:'Réinitialisation de partie',JuniorRecruited:'Recrutement de débutant',LandAuctionsChanged:'Actualisation des enchères',
   LandBidPlaced:'Enchère déposée',LandBidReleased:'Enchère libérée',LevelUp:'Montée de niveau',
   ListingBought:'Achat au marché',ListingCancelled:'Retrait du marché',ListingCreated:'Mise en vente',ListingExpired:'Annonce expirée',

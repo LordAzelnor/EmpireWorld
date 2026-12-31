@@ -25,6 +25,10 @@ Comparer la vente unique et les ventes fractionnées. L’exemple démarre à z�
 3. Dans **Production → Recettes**, modifier les quantités, les intrants ou la durée. Basculer entre **Prix de référence** et **Cours actuels**. La comparaison par lot prend le rendement nominal. Les cours tiennent compte de la saturation de l’entreprise si un contexte d’entreprise a été choisi. La commande simulée affiche ses propres besoins et son énergie.
 4. Lire séparément les valeurs de sortie et de matières, la marge par lot, par heure réelle et par point d’énergie. Le nombre de lots pour couvrir la construction arrondit au supérieur le coût initial en Ducats divisé par la marge positive. Cette estimation exclut salaires, commissions et matériaux ponctuels de chantier. Une marge nulle ou négative ne couvre pas ce coût.
 
+## Limiter les employés du monde
+
+Dans **Économie → Joueurs et progression → Employés du monde**, fixer le nombre d'employés par compagnie fondée. La limite du monde suit le nombre de compagnies. La baisser ne retire personne : le bureau cesse seulement de créer des débutants.
+
 ## Régler l’énergie
 
 Une production, une mise en rayon ou une livraison prend toute son énergie au lancement. L’arrêter rend la part des unités non produites ou non vendues.

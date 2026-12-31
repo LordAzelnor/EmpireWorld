@@ -78,7 +78,10 @@ async function content(w,a,k,services){
     if(k==='daily')result.base.daily=Array.from({length:7},(_,i)=>reference(b,k,String(i+1)));
   }
   if(k==='economy')result.summary=(await w.pool.query(`SELECT sum(cash_cents) cash, avg(cash_cents) mean,
-    percentile_cont(0.5) WITHIN GROUP (ORDER BY cash_cents) median,sum((extra->>'empire_tokens')::bigint) tokens
+    percentile_cont(0.5) WITHIN GROUP (ORDER BY cash_cents) median,sum((extra->>'empire_tokens')::bigint) tokens,
+    count(*) FILTER(WHERE founded)::int companies,
+    (sum(jsonb_array_length(COALESCE(extra->'employees','[]')))+(SELECT count(*) FROM listings WHERE world_id=$1 AND kind='employee'))::int hired,
+    (SELECT count(*) FROM free_employees WHERE world_id=$1)::int free
     FROM holdings WHERE world_id=$1`,[w.worldId])).rows[0];
   if(['config','sales','legal'].includes(k))result.base[k]=reference(b,k,'world');
   if(k==='sales')Object.assign(result,{missing:services.payments.readiness(),live:services.payments.live,

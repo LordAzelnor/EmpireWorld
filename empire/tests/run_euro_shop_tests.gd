@@ -79,7 +79,7 @@ func _check_odds() -> void:
 				var gap := absf(float(drawn.get(grade, 0)) / DRAWS - chance)
 				check(gap <= 4.0 * sqrt(chance * (1.0 - chance) / DRAWS) + 0.00006, "%s, rang %s : affiché %.4f, tiré %.4f" % [offer.name, grade, chance, float(drawn.get(grade, 0)) / DRAWS])
 			check(absf(total - 1.0) < 0.0003 and drawn.keys().all(func(grade: String) -> bool: return shown.has(grade)), "%s : les chances font 100 %% et aucun autre rang ne sort" % offer.name)
-	check(tested == 3, "trois gammes tirées au sort")
+	check(tested == 4, "trois gammes et le Pack Fondateur tirés au sort")
 
 
 func _check_values() -> void:
@@ -116,7 +116,7 @@ func _check_buying() -> void:
 	await settle()
 	check(store.calls.back() == ["settings", {"enabled": true, "adult": true, "cap_cents": 2000}] and box._step == "order", "réglages envoyés puis commande")
 	var words := texts(box)
-	check("Élise Moreau" in words and StoreFront.euros(499) in words and "Un seul achat" in words, "contenu exact et prix")
+	check("1 employé au hasard, rang C" in words and StoreFront.euros(499) in words and "Un seul achat" in words, "contenu exact et prix")
 	check(box._go.disabled and box._go.text == "Commander et payer " + StoreFront.euros(499), "bouton de paiement explicite, fermé sans la case")
 	check(box._go.get_theme_font("font").get_string_size(box._go.text, HORIZONTAL_ALIGNMENT_LEFT, -1, box._go.get_theme_font_size("font_size")).x <= box._go.size.x, "texte du bouton entier")
 	await press(box.find_child("Consent", true, false).box)
@@ -231,7 +231,7 @@ class FakeStore extends StoreFront:
 
 	static func shop(enabled: bool) -> Dictionary:
 		return {"open": true, "adult_age": 18, "channels": {"stripe": true, "google": false}, "test": true, "terms_version": "v1", "links": {"cgv": "https://exemple.test/v1/legal/cgv"},
-			"offers": {"fondateur": {"price_cents": 499, "content": "Élise Moreau, ingénieure + 2 000 ducats + 50 jetons", "once": true, "sold_out": false},
+			"offers": {"fondateur": {"price_cents": 499, "content": "1 employé au hasard, rang C + 2 000 ducats + 50 Jetons d’Empire", "once": true, "sold_out": false},
 				"bourse_imperiale": {"price_cents": 299, "content": "250 jetons", "once": false, "sold_out": false}},
 			"settings": {"enabled": enabled, "adult": enabled, "cap_cents": 2000 if enabled else null, "next_cap_cents": null, "next_cap_from": null, "spent_cents": 0}}
 

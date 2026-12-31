@@ -34,7 +34,7 @@ test('textes légaux, acceptation, demandes et interventions sur un compte', asy
     const { rarities } = JSON.parse(readFileSync(new URL('../../empire/data/employees.json', import.meta.url)));
     const pool = rarities.filter((r) => ['E', 'D', 'C', 'B'].includes(r.id)), total = pool.reduce((n, r) => n + r.weight, 0);
     const best = (pool.find((r) => r.id === 'B').weight * 100 / total).toLocaleString('fr-FR', { maximumFractionDigits: 2 });
-    for (const text of ['Pack Fondateur : 4,99', 'Élise Moreau', '80 Jetons', `rang B ${best}`, 'médiateur', 'Me rétracter']) assert.ok(cgv.includes(text), text);
+    for (const text of ['Pack Fondateur : 4,99', '1 employé au hasard, rang C', '80 Jetons', `rang B ${best}`, 'médiateur', 'Me rétracter']) assert.ok(cgv.includes(text), text);
     assert.match((await page('mentions')).text, /À compléter par l’éditeur/);
     assert.doesNotMatch((await page('confidentialite')).text, /Neon|provisoire/);
   });

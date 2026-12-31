@@ -39,8 +39,7 @@ const percent = (n) => `${n.toLocaleString('fr-FR', { maximumFractionDigits: 2 }
 
 export function describeReward(r) {
   const n = Number(r.qty ?? 1).toLocaleString('fr-FR');
-  return ({ tokens: `${n} Jetons d’Empire`, ducats: `${n} ducats`, recruit: `${n} employé${r.qty > 1 ? 's' : ''} au hasard, rang ${r.allowed?.join(', ')}`,
-    employee: `${r.name}, ${r.label ?? 'employé'} (employé nommé)` })[r.type] ?? r.type;
+  return ({ tokens: `${n} Jetons d’Empire`, ducats: `${n} ducats`, recruit: `${n} employé${r.qty > 1 ? 's' : ''} au hasard, rang ${r.allowed?.join(', ')}` })[r.type] ?? r.type;
 }
 export const describeOffer = (offer) => offer.rewards.map(describeReward).join(' + ');
 

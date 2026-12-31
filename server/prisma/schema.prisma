@@ -258,6 +258,14 @@ model GoodsSettlement {
   @@map("goods_settlements")
 }
 
+model FreeEmployee {
+  worldId Int @map("world_id")
+  id BigInt
+  employee Json
+  @@id([worldId, id])
+  @@map("free_employees")
+}
+
 model MarketingChoice {
   id BigInt @id @default(autoincrement())
   accountId BigInt @map("account_id")

@@ -10,13 +10,14 @@
 			"illustration": "res://empire/atlas/boutique/fondateur.webp",
 			"currency": "eur_cents",
 			"price": 499,
+			"once": true,
 			"rewards": [
 				{
-					"type": "employee",
+					"type": "recruit",
 					"qty": 1,
-					"label": "ingénieure",
-					"family": "manufacturing",
-					"name": "Élise Moreau"
+					"allowed": [
+						"C"
+					]
 				},
 				{
 					"type": "ducats",

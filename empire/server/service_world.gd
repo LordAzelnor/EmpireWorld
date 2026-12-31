@@ -111,12 +111,17 @@ static func _wind_down(host: WorldHost, hid: int) -> void:
 		Exchange.close(host, a, sale, "cancelled", "Vente annulée.")
 	for key: String in a.state.society.get("land_bids", {}).keys():
 		a.release_bid(int(key))
+	for l: Dictionary in a.state.listings:
+		if l.seller == "player" and l.kind == "employee":
+			host.release_staff(l.employee)
 	a.state.listings = a.state.listings.filter(func(l: Dictionary) -> bool: return str(l.seller) != "player")
 
 
-## Second temps : terrains rendus au monde, employés, stocks, argent et jetons effacés. La société redevient vierge.
+## Second temps : terrains rendus au monde, employés rendus au bureau, stocks, argent et jetons effacés. La société redevient vierge.
 static func _remove(host: WorldHost, hid: int) -> void:
 	var a: LocalAuthority = host.engines[hid]
+	for person: Dictionary in a.state.employees:
+		host.release_staff(person)
 	a.state = GameState.new()
 	a.state.tick = host.tick
 	a.state.world_owners = host.owners_all

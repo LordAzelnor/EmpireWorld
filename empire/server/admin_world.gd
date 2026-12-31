@@ -9,13 +9,14 @@ static func baseline(rs: Ruleset) -> Dictionary:
 
 static func staff(host: WorldHost) -> Dictionary:
 	var employees := []
-	for hid in host.holding_ids():
-		var state: GameState = host.engines[hid].state
-		for person: Dictionary in state.employees:
+	var teams := host.holding_ids().map(func(hid: int) -> Array: return [host.holding_name(hid), host.engines[hid].state.employees])
+	teams.append(["Bureau de recrutement", host.free_staff.values()])
+	for team: Array in teams:
+		for person: Dictionary in team[1]:
 			var employee := EmployeeRules.with_profile(person.duplicate(true))
 			var talent: Dictionary = employee.talent
 			talent.erase("origin")
-			employees.append({"company": host.holding_name(hid), "name": employee.name,
+			employees.append({"company": team[0], "name": employee.name,
 				"family": employee.spec, "rank": employee.rarity, "talent": talent,
 				"portrait": EmployeeRules.portrait_index(host.rs, employee),
 				"wage": EmployeeRules.wage_cents_per_day(host.rs, employee),

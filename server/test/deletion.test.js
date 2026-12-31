@@ -157,6 +157,8 @@ test('EW-070 · supprimer un compte sans rien prendre aux autres', { timeout: 24
     const [h] = await f.sql('SELECT * FROM holdings WHERE id=$1', [a.game.holdingId]);
     assert.deepEqual([h.name, h.registration_name, h.founded, h.avatar, h.extra.employees?.length ?? 0, h.extra.empire_tokens ?? 0], ['', '', false, null, 0, 0]);
     assert.doesNotMatch(JSON.stringify([h, account]), /partante/i);
+    const free = await f.sql('SELECT employee FROM free_employees');
+    assert.deepEqual(free.map((r) => [r.employee.name, r.employee.assigned]), [['Marc Lefèvre', 0]], 'son employé attend au bureau');
     const [proof] = await f.sql('SELECT p.state,d.proof,l.left_qty FROM purchases p JOIN account_deletions d USING(account_id) JOIN token_lots l ON l.purchase_id=p.id WHERE d.completed_at IS NOT NULL');
     assert.deepEqual([proof.state, proof.proof, proof.left_qty], ['credited', { username: 'Partante', email: 'partante@example.test' }, 0]);
     const talk = (await b.game.http('GET', '/v1/chat/global')).messages.find((m) => m.body === 'Bonjour @Voisin');

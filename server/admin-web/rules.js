@@ -45,9 +45,9 @@ const ecoInfo=[
 ],ecoGroups=[['Marché et commissions',[0,1,3]],['Joueurs et progression',[2,9,8]],['Production et stocks',[10]],['Parcelles et travaux',[6,7,11]],['Durées',[4]],['Prix et bâtiments',[]],['Énergie',[5]]];
 const valEco=(i,v)=>num(v,Number.isInteger(v)?0:2)+' '+ecoDefs[i][1];
 function economy(){
- const S=ecoState(), {cash,mean,median,tokens}=data.summary;
+ const S=ecoState(), {cash,mean,median,tokens,companies,hired,free}=data.summary;
  prepareEconomy();
- let top=head('Compare les réglages au monde en vigueur. Les changements prennent effet à la publication, après validation.',B('ecoHelp','Simuler une vente','cash'))+stats([['Ducats en circulation',money(cash/100)],['Solde moyen',money(mean/100)],['Solde médian',money(median/100)],['Jetons en circulation',num(tokens)]])+tools('',[],tab(['Paramètres','Versions']));
+ let top=head('Compare les réglages au monde en vigueur. Les changements prennent effet à la publication, après validation.',B('ecoHelp','Simuler une vente','cash'))+stats([['Ducats en circulation',money(cash/100)],['Solde moyen',money(mean/100)],['Solde médian',money(median/100)],['Jetons en circulation',num(tokens)],['Employés, dont '+num(free)+' au bureau',num(hired+free)+' / '+num(companies*activeValue('world').staff_per_company)]])+tools('',[],tab(['Paramètres','Versions']));
  if(sub)return top+panel('Versions précédentes',versionList());
  return top+`<form id="eco"><div class="wrap econTabs">${ecoGroups.map(([name],j)=>B('ecoSection:'+j,name,'','btn compact')).join('')}</div>${ecoGroups.map(([title,list],j)=>`<section class="panel ecoGroup" id="eg${j}"><h2>${title}</h2>${list.map(i=>{
  let [n,u,base,max]=ecoDefs[i],[name,desc,ex]=ecoInfo[i];

@@ -247,7 +247,8 @@ func _pitch(offer: Dictionary) -> String:
 		var count := int(reward.qty)
 		var unit := str(reward.get("label", ""))
 		if reward.type == "recruit":
-			unit = "employé%s, rang %s minimum" % ["s" if count > 1 else "", reward.allowed.front() if reward.get("allowed") is Array and not reward.allowed.is_empty() else "—"]
+			var ranks: Array = reward.allowed if reward.get("allowed") is Array else []
+			unit = "employé%s, rang %s%s" % ["s" if count > 1 else "", "—" if ranks.is_empty() else ranks.front(), "" if ranks.size() == 1 else " minimum"]
 		elif reward.type == "tokens":
 			unit = ("jeton" if count == 1 else "jetons") + (" d’Empire" if offer.rewards.size() == 1 else "")
 		elif reward.type == "ducats":

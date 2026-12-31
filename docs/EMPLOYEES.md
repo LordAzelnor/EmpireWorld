@@ -194,10 +194,10 @@ h(expérience) = min(1 + XP_totale / 2000, 1,5) ; tier : opérationnel × 1, cad
 - La valeur estimée est affichée sur chaque annonce ; l'**écart au prix** est visible (« bonne affaire », « cher »).
 
 ### 7.3 bis Sources d’employés en ligne
-Le Bureau de recrutement publie chaque jour de jeu 50 juniors communs au monde. Chacune des six spécialités reçoit huit ouvriers H, G ou F. Deux managers H ou G complètent la sélection. Tous commencent au niveau de formation 1. Les joueurs gardent leurs propres annonces et fixent leurs prix. Un employé peut aussi rejoindre la société par les voies suivantes.
+Le Bureau de recrutement publie chaque jour de jeu 50 juniors communs au monde. Chacune des six spécialités reçoit huit ouvriers H, G ou F. Deux managers H ou G complètent la sélection. Tous commencent au niveau de formation 1. Un employé licencié, ou celui d'une compagnie supprimée, revient au bureau et passe avant une création de même profil. Le monde est limité à 20 employés par compagnie fondée (réglable) : au-delà, le bureau ne propose plus que des employés existants ([EW-070](EW-070.md), lot 11). Les joueurs gardent leurs propres annonces et fixent leurs prix. Un employé peut aussi rejoindre la société par les voies suivantes.
 - l'**employé de départ** (rareté E) ;
 - un **gain** : mission ou tutoriel (`empire/data/missions.json`, premier bâtiment construit → un employé ordinaire de rareté E à H, tirage pondéré, déterministe, une seule fois) ;
-- un **achat** à un autre joueur au prix fixé par le vendeur (la future **boutique premium** sera une troisième source, à définir) ;
+- un **achat** à un autre joueur au prix fixé par le vendeur ou un recrutement en **boutique**, toujours livré même quand la limite du monde est atteinte ;
 puis il est **utilisé** (affecté à un bâtiment, formé) ou **vendu** à un autre joueur. Le vendeur encaisse le prix plein ; l'acheteur reçoit un nouvel identifiant d'employé (≥ 2 000 000) pour éviter les collisions entre sociétés.
 Le mode **solo** garde le pool PNJ ci-dessous (démonstration/entraînement) en complément des juniors.
 
