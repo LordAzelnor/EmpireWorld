@@ -12,3 +12,6 @@
 # secrets du staging
 /server/deploy/staging/.secrets.env
 /empire/data/build.json
+
+# facturation Google : téléchargée par le workflow « Google Play »
+/addons/GodotGooglePlayBilling/

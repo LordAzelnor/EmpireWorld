@@ -1,0 +1,86 @@
+name: Google Play
+# À lancer à la main : onglet « Actions » › « Google Play » › « Run workflow ».
+# Produit l'AAB signé à déposer dans la Play Console. N'envoie rien à Google. Mode d'emploi : docs/GOOGLE_PLAY.md.
+# Réglages du dépôt : variables ANDROID_PACKAGE et EMPIRE_SERVER_URL ; secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD et ANDROID_KEY_ALIAS.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  aab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      PACKAGE: ${{ vars.ANDROID_PACKAGE }}
+      SERVER_URL: ${{ vars.EMPIRE_SERVER_URL }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # le numéro de version est le nombre de commits
+      - name: Noter la version avant tout autre changement
+        run: bash tools/stamp-build.sh
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Vérifier la clé de signature
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          [ -n "$KEYSTORE" ] && [ -n "$PASSWORD" ] && [ -n "$ALIAS" ] || { echo "::error::Secrets de signature absents : voir docs/GOOGLE_PLAY.md."; exit 1; }
+          printf %s "$KEYSTORE" | base64 --decode > "$RUNNER_TEMP/play.keystore"
+          keytool -list -keystore "$RUNNER_TEMP/play.keystore" -storepass:env PASSWORD -alias "$ALIAS" > /dev/null
+      - name: Installer Godot, ses modèles, la facturation Google et bundletool
+        run: |
+          cd "$RUNNER_TEMP"
+          GODOT=https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable
+          curl --retry 3 -fsSL "$GODOT/Godot_v4.7.2-stable_linux.x86_64.zip" -o godot.zip
+          curl --retry 3 -fsSL "$GODOT/Godot_v4.7.2-stable_export_templates.tpz" -o templates.tpz
+          curl --retry 3 -fsSL https://github.com/godot-sdk-integrations/godot-google-play-billing/releases/download/3.3.0/godot-google-play-billing.zip -o billing.zip
+          curl --retry 3 -fsSL https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar -o bundletool.jar
+          sha256sum --check <<'SUMS'
+          cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4  godot.zip
+          f298490b8d44d934be425a5a65a51bf15f422428b229a06a6e11d9ffea248011  templates.tpz
+          20d75623d6f337f08d8283c83098b73678d5f575e39247af5a8eb80588b18568  billing.zip
+          a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29  bundletool.jar
+          SUMS
+          unzip -q godot.zip
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.7.2.stable" "$HOME/.config/godot" billing
+          unzip -jq templates.tpz 'templates/android_*' 'templates/version.txt' -d "$HOME/.local/share/godot/export_templates/4.7.2.stable"
+          unzip -q billing.zip -d billing
+          FOUND="$(find billing -type d -name GodotGooglePlayBilling | head -1)"
+          test -n "$FOUND"
+          mkdir -p "$GITHUB_WORKSPACE/addons"
+          cp -r "$FOUND" "$GITHUB_WORKSPACE/addons/"
+          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\n' "$ANDROID_HOME" "$JAVA_HOME" > "$HOME/.config/godot/editor_settings-4.7.tres"
+      - name: Importer les ressources
+        run: |
+          "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64" --headless --path . --editor --import
+          git checkout -- project.godot   # l'import réécrit project.godot : on garde celui du dépôt
+      - name: Préparer l'identifiant, la version et la facturation
+        run: bash tools/android-release.sh
+      - name: Exporter l'AAB signé
+        env:
+          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          GODOT_ANDROID_KEYSTORE_RELEASE_USER: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          export GODOT_ANDROID_KEYSTORE_RELEASE_PATH="$RUNNER_TEMP/play.keystore"
+          "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64" --headless --path . --install-android-build-template --export-release Android "$RUNNER_TEMP/EmpireWorld.aab"
+          test -s "$RUNNER_TEMP/EmpireWorld.aab"
+      - name: Contrôler le fichier produit
+        run: |
+          set -o pipefail
+          cd "$RUNNER_TEMP"
+          java -jar bundletool.jar validate --bundle=EmpireWorld.aab > /dev/null
+          java -jar bundletool.jar dump manifest --bundle=EmpireWorld.aab > manifeste.xml
+          unzip -Z1 EmpireWorld.aab > fichiers.txt
+          jarsigner -verify EmpireWorld.aab > signature.txt
+          grep "jar verified" signature.txt
+          python3 "$GITHUB_WORKSPACE/tools/check_android.py" manifeste.xml fichiers.txt --package "$PACKAGE" --code "$(git -C "$GITHUB_WORKSPACE" rev-list --count HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EmpireWorld-GooglePlay
+          path: ${{ runner.temp }}/EmpireWorld.aab
+          if-no-files-found: error
