@@ -491,3 +491,118 @@ model AdminReport {
 
   @@map("admin_reports")
 }
+
+// EW-070 · achats en euros, provenance des jetons (contraintes complètes : migration 0024).
+model Purchase {
+  id           String    @id @db.Uuid
+  accountId    BigInt    @map("account_id")
+  worldId      Int       @map("world_id")
+  holdingId    BigInt    @map("holding_id")
+  channel      String
+  test         Boolean
+  offerId      String    @map("offer_id")
+  offer        Json
+  once         Boolean
+  priceCents   BigInt    @map("price_cents")
+  tokens       BigInt
+  state        String
+  claim        String?
+  reference    String?
+  payment      String?
+  country      String?
+  termsVersion String    @map("terms_version")
+  immediateAt  DateTime  @map("immediate_at") @db.Timestamptz(6)
+  createdAt    DateTime  @map("created_at") @db.Timestamptz(6)
+  expiresAt    DateTime? @map("expires_at") @db.Timestamptz(6)
+  paidAt       DateTime? @map("paid_at") @db.Timestamptz(6)
+  creditedAt   DateTime? @map("credited_at") @db.Timestamptz(6)
+  consumedAt   DateTime? @map("consumed_at") @db.Timestamptz(6)
+  closedAt     DateTime? @map("closed_at") @db.Timestamptz(6)
+  receipt      Json?
+  blocked      String?
+  refundCents  BigInt?   @map("refund_cents")
+  refundTokens BigInt?   @map("refund_tokens")
+  refundReason String?   @map("refund_reason")
+  refundManual Boolean   @default(false) @map("refund_manual")
+  refundAt     DateTime? @map("refund_at") @db.Timestamptz(6)
+  attempts     Int       @default(0)
+  nextTry      DateTime? @map("next_try") @db.Timestamptz(6)
+  lastError    String?   @map("last_error")
+
+  @@index([accountId, createdAt(sort: Desc)], map: "purchases_account")
+  @@map("purchases")
+}
+
+model TokenLot {
+  id         BigInt   @id @default(autoincrement())
+  worldId    Int      @map("world_id")
+  holdingId  BigInt   @map("holding_id")
+  source     String
+  purchaseId String?  @unique @map("purchase_id") @db.Uuid
+  qty        BigInt
+  leftQty    BigInt   @map("left_qty")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("token_lots")
+}
+
+model PurchaseSettings {
+  accountId    BigInt    @id @map("account_id")
+  enabled      Boolean   @default(false)
+  adultAt      DateTime? @map("adult_at") @db.Timestamptz(6)
+  capCents     BigInt?   @map("cap_cents")
+  nextCapCents BigInt?   @map("next_cap_cents")
+  nextCapFrom  DateTime? @map("next_cap_from") @db.Timestamptz(6)
+  changedAt    DateTime  @map("changed_at") @db.Timestamptz(6)
+
+  @@map("purchase_settings")
+}
+
+model PaymentEvent {
+  channel    String
+  id         String
+  kind       String
+  purchaseId String?  @map("purchase_id") @db.Uuid
+  receivedAt DateTime @map("received_at") @db.Timestamptz(6)
+  outcome    String
+
+  @@id([channel, id])
+  @@map("payment_events")
+}
+
+model PaymentFailure {
+  id      BigInt   @id @default(autoincrement())
+  channel String
+  reason  String
+  at      DateTime @db.Timestamptz(6)
+
+  @@map("payment_failures")
+}
+
+model AccountFlag {
+  id         BigInt    @id @default(autoincrement())
+  accountId  BigInt    @map("account_id")
+  kind       String
+  detail     String
+  purchaseId String?   @map("purchase_id") @db.Uuid
+  at         DateTime  @db.Timestamptz(6)
+  resolvedAt DateTime? @map("resolved_at") @db.Timestamptz(6)
+  resolvedBy BigInt?   @map("resolved_by")
+  resolution String?
+
+  @@map("account_flags")
+}
+
+model ServiceMail {
+  id        BigInt    @id @default(autoincrement())
+  accountId BigInt?   @map("account_id")
+  address   String
+  subject   String
+  body      String
+  createdAt DateTime  @map("created_at") @db.Timestamptz(6)
+  sendDue   DateTime? @map("send_due") @db.Timestamptz(6)
+  attempts  Int       @default(0)
+  sentAt    DateTime? @map("sent_at") @db.Timestamptz(6)
+
+  @@map("service_mails")
+}

@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { settleTokens } from './ledger.js';
 const fees = JSON.parse(readFileSync(new URL('../../empire/data/sales.json', import.meta.url)));
 // Écritures SQL du monde. Une seule transaction par commande ou par lot de ticks :
 //   état des sociétés touchées + résultat de la commande + journal d'événements + échéances + dernier tick réglé.
@@ -267,6 +268,7 @@ export async function commitBatch(pool, batch) {
     if (hids.length) await c.query('DELETE FROM parcel_owners WHERE world_id=$1 AND holding_id=ANY($2::bigint[])', [worldId, hids]);
     const newVersions = new Map();
     for (const hid of hids) newVersions.set(hid, await replaceHolding(c, worldId, hid, batch.rows[String(hid)], batch.tick, batch.versions.get(hid)));
+    await settleTokens(c, worldId, batch.rows, batch.tokenMove);
     // échéances : réécrites pour chaque société écrite
     for (const hid of hids) {
       await c.query('DELETE FROM deadlines WHERE world_id=$1 AND holding_id=$2', [worldId, hid]);

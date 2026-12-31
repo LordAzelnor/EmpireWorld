@@ -8,16 +8,18 @@ import { cashHistory, transactions } from './finance.js';
 import { attachFriends } from './friends.js';
 import { attachChat } from './chat.js';
 import { attachWorlds } from './worlds.js';
+import { attachShop, attachWebhook } from './payments/routes.js';
 import { VERSION } from './version.js';
 import { HttpError, CrashSimulated } from './world.js';
 
 export const PROTOCOL = 2;
 
-export function createApp({ world, auth, config, log }) {
+export function createApp({ world, auth, config, log, payments }) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', config.http.trustProxy);
-  attachAdmin(app,world);
+  attachAdmin(app,world,{auth,payments});
+  attachWebhook(app, payments);
   app.use(['/v1/auth/register','/v1/account/update','/v1/account/form/register','/v1/account/form/update'], express.json({limit:'150kb'}));
   app.use(express.json({limit:'64kb'}));
 
@@ -78,10 +80,11 @@ export function createApp({ world, auth, config, log }) {
     if(!r.rowCount)throw new HttpError(404,'report','Joueur absent.');
     res.status(201).json(r.rows[0]);
   });
-  attachAccountRoutes(app,{auth,world,config,needAuth,gameAccess,limitAuth});
+  attachAccountRoutes(app,{auth,world,config,needAuth,gameAccess,limitAuth,payments});
   attachChat(app, world, needGame);
   attachFriends(app, world, needGame);
   attachWorlds(app, { world, auth, config, limitAuth });
+  attachShop(app, { payments, world, needAuth, needGame });
 
   app.get('/healthz', (_req, res) => res.json({ ok: true, tick: world.tick, godot: world.link.up, ...VERSION }));
 

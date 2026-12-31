@@ -65,9 +65,15 @@ static func validate(rs: Ruleset, entry: Dictionary) -> String:
 						return issue
 				if item.kind=="resource" and rs.product(item.product).is_empty():
 					return "Produit inconnu."
-		"events","news","config","moderation","market","adjust": pass
+		"rename":
+			var name:=str(data.get("name","")).strip_edges()
+			if name.length()<2 or name.length()>24:
+				return "Nom de 2 à 24 caractères attendu."
+		"events","news","config","moderation","market","adjust","purchase","revoke","sales","legal": pass
 		_: return "Action inconnue."
 	return ""
+
+const INDIVIDUAL := ["adjust","market","grant","purchase","revoke","rename"]
 
 static func preview(host: WorldHost, req: Dictionary) -> Dictionary:
 	var entry: Dictionary=req.entry
@@ -157,7 +163,7 @@ static func preview(host: WorldHost, req: Dictionary) -> Dictionary:
 				pair[1].split_xp=earned
 				pair[1].fraction=(gross_cents%unit)*rate%unit
 				pair[1].denominator=unit
-	if entry.category in ["adjust","market","grant"]:
+	if entry.category in INDIVIDUAL:
 		var a: LocalAuthority=host.engines.get(int(req.get("holding_id",0)))
 		if a==null or not a.state.has_society():
 			return {"ok":false,"error":"Société introuvable."}
@@ -205,7 +211,7 @@ static func apply(host: WorldHost, req: Dictionary) -> Dictionary:
 	if not result.ok:
 		return result
 	var hid:=int(req.get("holding_id",0))
-	var individual: bool=entry.category in ["adjust","market","grant"]
+	var individual: bool=entry.category in INDIVIDUAL
 	var touched: Array=[hid] if individual else (host.engines.keys() if entry.category in ["production","economy"] else [])
 	var token:=host._begin(touched)
 	var rows: Dictionary={}
@@ -235,6 +241,22 @@ static func apply(host: WorldHost, req: Dictionary) -> Dictionary:
 				var receipt:=WorldRewards.grant(a,data.items,req.reference)
 				issue=receipt.get("error","")
 				result.receipt=receipt
+			"purchase":
+				var delivered:=WorldRewards.purchase(a,data.offer,req.reference)
+				issue=delivered.get("error","")
+				result.receipt=delivered
+				if issue.is_empty():
+					events.append({"type":"PurchaseCredited","holding_id":hid,"tick":host.tick,"payload":{"purchase":req.reference,"offer_id":data.offer.id,"name":data.offer.name,"tokens":delivered.tokens,"cash":delivered.cash,"recruits":delivered.recruits}})
+			"revoke":
+				if int(data.tokens)<=0 or a.state.empire_tokens<int(data.tokens):
+					issue="Solde insuffisant ou plafond atteint."
+				else:
+					a.state.empire_tokens-=int(data.tokens)
+			"rename":
+				var name:=str(data.name).strip_edges()
+				a.state.society.name=name
+				a.state.enterprise(a.state.company_id()).name=name
+				events.append({"type":"SocietyRenamed","holding_id":hid,"tick":host.tick,"payload":{"name":name}})
 		if not issue.is_empty():
 			host.revert(token)
 			return {"ok":false,"error":issue}

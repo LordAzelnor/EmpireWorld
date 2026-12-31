@@ -18,7 +18,7 @@ function visibleRequest(actor,r){
   return details;
 }
 
-export function attachAdmin(app,w){
+export function attachAdmin(app,w,services={}){
   if(!w.config.adminOrigin)return;
   const url=new URL(w.config.adminOrigin);
   // Les cookies sont liés à un nom d'hôte et non à un port.

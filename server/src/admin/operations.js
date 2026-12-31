@@ -137,7 +137,7 @@ async function budget(c,w,actor,amounts){
 }
 
 // Le monde est déjà sous mutex. Les écritures et le journal utilisent le même client PostgreSQL.
-export async function execute(w,request,reference,save,extraEvents=[]) {
+export async function execute(w,request,reference,save,extraEvents=[],tokenMove=null) {
   if(w.recovering||!w.link.up)fail(503,'offline','Monde en reprise.');
   // Fixer l’instant d’effet avant une publication ou l’octroi d’un bonus.
   // Les transitions calendaires sont déjà découpées par advanceLocked.
@@ -150,7 +150,7 @@ export async function execute(w,request,reference,save,extraEvents=[]) {
     out=await w.link.request('admin_apply',{...request,reference});
     if(!out.ok)fail(409,'refused',out.error);
     const result=await commitBatch(w.pool,{worldId:w.worldId,rows:out.rows,versions:w.versions,events:[...out.events,...extraEvents],
-      deadlines:out.deadlines,tick:out.tick,adminCommit:c=>save(c,out.result),hooks:w.hooks});
+      deadlines:out.deadlines,tick:out.tick,tokenMove,adminCommit:c=>save(c,out.result),hooks:w.hooks});
     committed=true;
     const confirmed=await w.link.request('confirm',{token:out.token,refresh_deadlines:!!request.records});
     if(!confirmed.ok)throw Error('confirm');

@@ -1,48 +1,45 @@
-// Les valeurs de déploiement sont du texte, inséré avec textContent par le client.
-export function privacyNotice(config) {
+// Politique de confidentialité. Les valeurs saisies dans l'administration priment sur les variables PRIVACY_* du serveur.
+// Le client insère ces textes avec textContent. BROUILLON à faire relire avant publication.
+const todo = (what) => `[À compléter par l’éditeur : ${what}]`;
+
+export function privacyNotice(config, legal = {}) {
+  const v = (key, fallback, what) => legal[key]?.trim() || fallback || todo(what);
+  const publisher = v('publisher', config.publisher, 'identité'), email = v('email', config.privacyContact, 'e-mail de contact');
   return [
-    [
-      'Éditeur et contact',
-      [
-        config.publisher || 'Identité légale de l’éditeur à compléter avant publication.',
-        config.privacyContact ||
-          'Contact public à compléter. Les demandes sont accessibles dans Paramètres → Confidentialité.',
-      ].join(' '),
-    ],
+    ['Responsable et contact', `${publisher}${legal.address?.trim() ? `, ${legal.address.trim()}` : ''}. Pour toute question sur tes données : ${email}.`],
     [
       'Compte et jeu',
-      'Ton adresse privée sert à confirmer ton compte et recevoir les messages de service. Le pseudo, le nom de compagnie et l’avatar sont publics dans le monde. La session, la progression et les échanges sont traités pour exécuter le service demandé. Les participants reçoivent leurs messages privés.',
+      'Ton adresse e-mail sert à confirmer ton compte et à recevoir les messages de service. Ton pseudo, le nom de ta compagnie, ton avatar et tes annonces sont visibles des joueurs du monde. La session, la progression, les messages et les relations d’amis sont traités pour fournir le jeu (exécution du contrat). Un message privé est lu par son destinataire et, s’il est signalé, par la modération.',
     ],
     [
-      'Sécurité et droits',
-      'La prévention des abus et la sécurité des sessions relèvent de l’intérêt légitime de l’éditeur. Le suivi des demandes de droits répond à ses obligations légales.',
+      'Achats',
+      'Un achat enregistre l’offre, le prix, la date, le pays de facturation, la référence du paiement, ta confirmation de majorité et ta limite mensuelle. Ces données servent à livrer l’achat (contrat) et à respecter les obligations comptables et de protection du consommateur (obligation légale). Le numéro de ta carte n’est jamais reçu par le jeu.',
     ],
     [
-      'Offres facultatives',
-      'Les promotions nécessitent ton consentement et une adresse confirmée. Tu peux retirer cet accord dans les paramètres ou depuis chaque offre.',
+      'Sécurité et modération',
+      'Les signalements, les sanctions et les journaux techniques servent à protéger les joueurs et le service (intérêt légitime de l’éditeur). La version acceptée des conditions et sa date sont conservées comme preuve.',
     ],
+    ['Offres facultatives', 'Les promotions par e-mail nécessitent ton accord et une adresse confirmée. Tu peux le retirer dans les paramètres ou depuis chaque message.'],
     [
       'Destinataires',
-      config.privacyProcessors ||
-        'Le profil public est visible des joueurs du monde. Les personnes habilitées de l’éditeur assurent le support. Sur le staging, la passerelle est à Paris, Cloudflare relaie les connexions et Neon héberge PostgreSQL à Francfort. Infomaniak reçoit l’adresse destinataire et le contenu du message pour acheminer les e-mails de service et, avec ton accord, les offres.',
+      `Les personnes habilitées de l’éditeur assurent l’assistance et la modération. Hébergement : ${v('host', '', 'hébergeur')}. Paiement sur le web : Stripe Payments Europe, qui reçoit ton adresse e-mail, le montant et tes données de paiement. Paiement sur Android : Google (Google Play), qui transmet au jeu la référence et l’état de l’achat. Autres prestataires : ${v('processors', config.privacyProcessors, 'prestataires, rôle et pays')}`,
     ],
     [
       'Conservation',
-      config.privacyRetention ||
-        'Le compte, la progression et les messages sont conservés pendant la vie du compte et le traitement de sa clôture. Les formulaires temporaires expirent après 30 minutes, les liens de confirmation après 24 heures, et les sessions après la durée configurée par le serveur. La preuve de consentement et les demandes sont conservées pour justifier les choix et le traitement des droits. Les délais de purge des archives et des sauvegardes restent à préciser.',
+      config.privacyRetention && !legal.keep_account ? config.privacyRetention : [
+        `Compte et progression : ${v('keep_account', '', 'durée')}`, `Messages : ${v('keep_messages', '', 'durée')}`, `Journaux techniques : ${v('keep_logs', '', 'durée')}`,
+        `Sauvegardes : ${v('keep_backups', '', 'durée')}`, `Preuves d’achat : ${v('keep_purchases', '', 'durée')}`, `Demandes et consentements : ${v('keep_requests', '', 'durée')}`,
+        'Formulaires temporaires : 30 minutes. Liens de confirmation : 24 heures.',
+      ].join('\n'),
     ],
-    [
-      'Transferts',
-      config.privacyTransfers ||
-        'Pays de traitement et garanties applicables aux transferts hors EEE à préciser avec les prestataires avant publication.',
-    ],
+    ['Transferts hors Union européenne', v('transfers', config.privacyTransfers, 'pays et garanties')],
     [
       'Stockage et traceurs',
-      'Le client Web utilise le stockage local Godot (IndexedDB) pour la session, les préférences et la sauvegarde solo. L’application native utilise ses fichiers privés. Le jeu n’intègre aucun SDK publicitaire, pixel de suivi ni outil de mesure d’audience. Aucun traceur facultatif à activer.',
+      'La version web utilise le stockage local du navigateur pour la session, les préférences et la partie solo. L’application utilise ses fichiers privés. Aucune publicité, aucun pixel de suivi, aucune mesure d’audience. Stripe et Google déposent leurs propres cookies sur leurs pages de paiement.',
     ],
     [
       'Tes droits',
-      'Demande l’accès, la rectification ou l’effacement dans Paramètres → Confidentialité. Tu peux également demander la limitation, la portabilité ou exercer ton opposition auprès de l’éditeur, retirer ton consentement et déposer une réclamation auprès de la CNIL (www.cnil.fr).',
+      `Tu peux demander l’accès, la rectification ou l’effacement dans Paramètres › Compte, ou depuis la page publique ${new URL('/v1/account/ui/?action=supprimer', config.publicOrigin).href}. Tu peux aussi demander la limitation ou la portabilité, t’opposer à un traitement et retirer un accord, en écrivant à ${email}. Tu peux déposer une réclamation auprès de la CNIL (https://www.cnil.fr/fr/plaintes).`,
     ],
   ];
 }
