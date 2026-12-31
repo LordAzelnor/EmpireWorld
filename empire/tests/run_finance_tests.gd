@@ -30,6 +30,25 @@ func _pick(chart: FinanceChart, i: int) -> void:
 	check(chart.chosen == i, "point %d sélectionné dans la série de %d" % [i + 1, chart.points.size()])
 
 
+## Licencier depuis la fiche, sur le vrai serveur : la confirmation annonce le bureau, puis l'équipe et le marché se mettent à jour.
+func _dismiss_online(game: Node) -> void:
+	game._go_back()
+	game._on_notification_activated({"target":{"type":"menu","id":"employees","employee_id":1000000}})
+	await settle()
+	var person: Dictionary = game._state().employee(1000000).duplicate()
+	await press(game._panel.window.find_child("Dismiss", true, false))
+	var ask: NightDialog = game._info_panel.dialog
+	check(ask.find_children("*", "Label", true, false).any(func(l: Label) -> bool: return "bureau de recrutement" in l.text), "le retour au bureau est annoncé")
+	await press(ask.foot.find_child("DismissConfirm", true, false))
+	for i in 100:
+		if game._state().employee(1000000).is_empty():
+			break
+		await create_timer(0.1).timeout
+	check(game._state().employee(1000000).is_empty() and game._info_panel == null, "employé licencié en ligne")
+	var office: Array = game._state().listings.filter(func(l: Dictionary) -> bool: return int(l.id) < -1 and l.kind == "employee" and l.employee.name == person.name and l.employee.talent == person.talent)
+	check(office.size() == 1, "proposé au bureau de recrutement")
+
+
 func _exceptional_history(panel: CompaniesPanel) -> void:
 	var report := panel.report
 	var stub := HistoryStub.new(root, "")
@@ -161,5 +180,7 @@ func _run() -> void:
 		check(sheet != null and sheet._info.id == game._stocks.desk.product, "vente du produit de la recherche")
 		check(sheet != null and sheet._go.is_visible_in_tree() and sheet._qty_edit.is_visible_in_tree(), "formulaire partagé de vente sur le stock sélectionné")
 
+	if output.is_empty():   # EW-070 : en captures, les tailles suivantes relisent cet employé
+		await _dismiss_online(game)
 	print("EW-005 · EW-033 ", root.size, " · ", errors, " échec(s)")
 	quit(0 if errors == 0 else 1)

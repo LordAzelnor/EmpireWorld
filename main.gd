@@ -5019,6 +5019,7 @@ func _attach_employees() -> void:
 		_open_market()
 		_market_panel.set_tab("employees"))
 	_emp_panel.sell_pressed.connect(_ask_price_employee)
+	_emp_panel.dismiss_pressed.connect(_ask_dismiss)
 	_emp_panel.assign_pressed.connect(_on_assign_request)
 	_emp_panel.line_pressed.connect(func(pid: int, slot: int, line: int) -> void: _on_parcel_asked("line", [pid, slot, line]))
 	_emp_panel.unassign_pressed.connect(func(id: int) -> void:
@@ -5044,6 +5045,24 @@ func _attach_employees() -> void:
 						_emp_panel.hide_training()
 					else:
 						_emp_panel.show_training(fresh)))
+
+
+## Licencier ne rapporte rien et ne se reprend pas : une confirmation dit où va l'employé et ce qui est perdu.
+func _ask_dismiss(id: int) -> void:
+	var e := _state().employee(id)
+	if e.is_empty():
+		return
+	if _market_sale_status(_state(), e) == "Production en cours":
+		_hud.toast("Production en cours. Termine ou arrête la commande pour libérer cet employé.")
+		return
+	_open_form("Licencier %s ?" % str(e.name), "", func(dialog: NightDialog) -> void:
+		_form_text(dialog, "Départ immédiat, sans contrepartie. " + ("Les autres joueurs pourront l’engager au bureau de recrutement, avec son niveau et ses talents." if Authority.is_remote else "Tu ne pourras pas annuler."), UiNight.TEXT)
+		if EmployeeRules.is_training(e):
+			_form_text(dialog, "Sa formation en cours sera perdue.", UiNight.ALERT)
+		dialog.add_action("Annuler", "neutral", _close_info).name = "DismissCancel"
+		dialog.add_action("Licencier", "sure", func() -> void:
+			_close_info()
+			_send("DismissEmployee", {"employee_id": id}, "%s a quitté ta compagnie" % str(e.name))).name = "DismissConfirm")
 
 
 func _close_employees() -> void:

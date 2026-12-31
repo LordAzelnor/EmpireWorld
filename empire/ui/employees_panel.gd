@@ -5,6 +5,7 @@ extends Node
 
 signal market_pressed()
 signal sell_pressed(employee_id: int)
+signal dismiss_pressed(employee_id: int)
 signal assign_pressed(employee_id: int)
 signal unassign_pressed(employee_id: int)
 signal picker_chosen(choice_id: String)
@@ -450,6 +451,14 @@ func _sheet_person(card: Dictionary) -> void:
 				face.content_margin_right = 2.0 * k
 				button.add_theme_stylebox_override(state, face)
 		more.add_child(button)
+	var leave := UiNight.button("Licencier", "danger", k, dismiss_pressed.emit.bind(id))
+	leave.name = "Dismiss"
+	leave.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if _w.small:   # une action de plus en bas pousserait la liste hors de l'écran : le bouton finit la fiche qui défile
+		_w.side.add_child(NightKit.gap(8.0 * k))
+		_w.side.add_child(leave)
+	else:   # à côté de la dernière action, ou seul sur toute la largeur
+		(more if actions.size() % 2 == 1 else _w.foot).add_child(leave)
 
 
 func _sheet_assign(card: Dictionary) -> void:

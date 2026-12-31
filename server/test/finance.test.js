@@ -131,4 +131,6 @@ test('EW-005 · clôtures réelles, vente, salaire hors connexion, rejeu et fron
     assert.match(stdout,/EW-005 .* 0 échec/);
     t.diagnostic(stdout.split('\n').find(line => line.startsWith('EW-005')).trim());
   }
+  // EW-070 : le client vient de licencier son employé depuis la fiche.
+  if (!captures) assert.equal((await svc.pool.query('SELECT 1 FROM free_employees WHERE world_id=1')).rowCount,1);
 });
