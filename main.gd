@@ -88,6 +88,7 @@ var _ranking_player := -1
 
 func _ready() -> void:
 	UiTheme.install_symbol_font()
+	_audio = GameAudio.of(get_tree())
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	GameSettings.apply_ui_scale(get_window())
 	var back := ColorRect.new()
@@ -127,6 +128,7 @@ func _close_loading() -> void:
 		_loading.stop()
 		_loading.queue_free()
 		_loading = null
+	_audio.start_music()
 
 
 # --- Monde en ligne ------------------------------------------------------------------------------
@@ -945,6 +947,8 @@ func _refresh_tick_energy(tick: int) -> void:
 
 ## Centre de notifications : fins de production, travaux, ventes, contrats, formations, finances (cloche + badges des menus).
 var _notifications := NotificationCenter.new()
+var _last_notice := 0
+var _audio: GameAudio
 var _notif_panel: NotificationsPanel = null
 const NOTIF_MENUS: Array = ["companies", "market", "finance", "ranking"]
 
@@ -1070,6 +1074,9 @@ func _on_blocks_changed() -> void:
 
 
 func _on_notifications_changed() -> void:
+	if is_ready and _notifications.latest() > _last_notice:   # à l'ouverture du monde, l'arriéré reste silencieux
+		_audio.play("message")
+	_last_notice = _notifications.latest()
 	_hud.set_unread(_notifications.alert_unread_total())   # la cloche ne compte pas les messages privés (badge Social)
 	_hud.set_company_idle(_notifications.has_idle())
 	for m in NOTIF_MENUS:
@@ -2737,6 +2744,7 @@ func _new_reward(caption: String, compact := false) -> RecruitReveal:
 		_reward_layer.layer = 42
 		add_child(_reward_layer)
 	_reward_view = RecruitReveal.new(caption, compact, _missions_dock.shortcut("gift") if compact else null)
+	_reward_view.revealed.connect(_audio.play.bind("recrutement"))
 	if compact:
 		_reward_view.bars = Vector2(_hud.status_bottom(), _hud.nav_top())
 	_reward_layer.add_child(_reward_view)

@@ -135,7 +135,7 @@ func _scenarios(game: Node, view: Vector2i) -> void:
 	var state: GameState = game._state()
 	var phone := UiTheme.phone_layout()
 	var soon_before := {}
-	for key: String in ["music", "sound", "notifications", "language"]:
+	for key: String in ["notifications", "language"]:
 		soon_before[key] = gs.get_value(key)
 
 	# 1. Ouverture : onglet Général, en-tête complet, soldes réels, repère du tutoriel.
@@ -175,9 +175,10 @@ func _scenarios(game: Node, view: Vector2i) -> void:
 	await snap("general-" + _size_tag(view))
 
 	# 2. Général : le contenu vient du schéma ; les réglages absents sont sous « Bientôt », inactifs.
-	for key: String in ["ui_scale", "reduced_motion", "show_tutorial"]:
+	for key: String in ["ui_scale", "reduced_motion", "show_tutorial", "music", "sound"]:
 		check(window.find_child("Setting_" + key, true, false) != null, tag + "ligne " + key)
-	for key: String in ["music", "sound", "notifications", "language"]:
+	check(window.find_child("Setting_language", true, false) == null and window.find_child("Soon_language", true, false) == null, tag + "aucun réglage Langue tant que le jeu n’est qu’en français")
+	for key: String in ["notifications"]:
 		check(window.find_child("Soon_" + key, true, false) != null and window.find_child("Switch_" + key, true, false) == null and window.find_child("Choice_" + key, true, false) == null, tag + "« Bientôt » : " + key + " grisé et sans commande")
 	var shown := " ".join(_texts(window))
 	check(shown.contains("Bientôt") and shown.contains("Raccourcis" if not phone else "Commandes tactiles"), tag + "titres « Bientôt » et raccourcis")
@@ -185,7 +186,7 @@ func _scenarios(game: Node, view: Vector2i) -> void:
 	for scroll: ScrollContainer in [panel.window._left_scroll, panel.window._side_scroll]:
 		check(not scroll.get_h_scroll_bar().visible, tag + "aucun défilement horizontal")
 		check((scroll.get_child(0) as Control).size.x <= scroll.size.x + 1.0, tag + "contenu à la largeur de la fenêtre")
-	for key: String in ["ui_scale", "reduced_motion", "show_tutorial"]:
+	for key: String in ["ui_scale", "reduced_motion", "show_tutorial", "music", "sound"]:
 		var row: Control = window.find_child("Setting_" + key, true, false)
 		_inside(row, window, tag + "ligne " + key)
 		if phone:
@@ -227,9 +228,15 @@ func _scenarios(game: Node, view: Vector2i) -> void:
 	check(changes.back() == ["show_tutorial", true] and bool(gs.get_value("show_tutorial")), tag + "Aide de jeu activée")
 	await _tap(window.find_child("Switch_show_tutorial", true, false))
 	check(not bool(gs.get_value("show_tutorial")) and int(gs.get_value("tutorial_step")) == step_before, tag + "Aide de jeu coupée sans toucher à la progression du tutoriel")
+	for key: String in ["music", "sound"]:
+		var before := bool(gs.get_value(key))
+		await _tap(window.find_child("Switch_" + key, true, false))
+		check(changes.back() == [key, not before] and bool(gs.get_value(key)) != before, tag + "interrupteur " + key)
+		await _tap(window.find_child("Switch_" + key, true, false))
+		check(bool(gs.get_value(key)) == before, tag + "interrupteur " + key + " remis")
 	for pair: Array in changes:
-		check(pair[0] in ["reduced_motion", "show_tutorial"], tag + "aucun réglage indisponible modifié")
-	for key: String in ["music", "sound", "notifications", "language"]:
+		check(pair[0] in ["reduced_motion", "show_tutorial", "music", "sound"], tag + "aucun réglage indisponible modifié")
+	for key: String in ["notifications", "language"]:
 		check(gs.get_value(key) == soon_before[key], tag + "« Bientôt » non modifié : " + key)
 	# clavier : un interrupteur et un choix répondent à Entrée / Espace
 	var hit := window.find_child("Switch_reduced_motion", true, false) as Button

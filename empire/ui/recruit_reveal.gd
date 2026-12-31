@@ -2,6 +2,7 @@ extends NightDialog
 ## Présentation du reçu fourni par l’autorité, avec fermeture en deux étapes : l'animation, puis le résultat.
 signal open_gift
 signal consulted(roster: bool)
+signal revealed()                 # les recrues viennent d'apparaître
 
 const WIDTHS := [430.0, 430.0, 640.0, 900.0, 1160.0]   # par nombre de recrues
 
@@ -197,6 +198,7 @@ func show_results() -> void:
 	if phase != "opening":
 		return
 	phase = "result"
+	revealed.emit()
 	if _tween:
 		_tween.kill()
 	rebuild()

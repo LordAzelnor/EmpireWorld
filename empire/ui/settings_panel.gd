@@ -12,13 +12,14 @@ const Credits := preload("res://empire/ui/credits_page.gd")
 ## Clé du schéma → pictogramme et libellé. Une clé inconnue garde son libellé du schéma et un cadenas.
 const LOOK: Dictionary = {
 	"ui_scale": ["resize", ""], "reduced_motion": ["motion", ""], "show_tutorial": ["book", ""],
-	"music": ["music", "Musique"], "sound": ["sound", "Effets sonores"], "notifications": ["bell", "Notifications"], "language": ["map", "Langue"],
+	"music": ["music", "Musique"], "sound": ["sound", "Effets sonores"], "notifications": ["bell", "Notifications"],
 }
 const SUBTITLE: Dictionary = {
 	"ui_scale": {"0": "Adaptée à ton écran", "1": "Taille standard", "0.85": "Affichage compact"},
 }
 const DETAIL: Dictionary = {
 	"reduced_motion": "Limite les effets de mouvement", "show_tutorial": "Affiche les conseils du tutoriel",
+	"music": "Trois morceaux calmes", "sound": "Boutons, achats, ventes et messages",
 }
 const RESET_TEXT := "Recommencer une partie efface ta société et tes parcelles."
 

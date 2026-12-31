@@ -4,6 +4,7 @@ extends RefCounted
 ## poser d'un coup (85 000 caractères) bloquerait l'image sur téléphone.
 
 const CC_BY := "https://creativecommons.org/licenses/by/4.0/deed.fr"
+const CC0 := "https://creativecommons.org/publicdomain/zero/1.0/deed.fr"
 const DEJAVU := "res://empire/fonts/LICENSE-DejaVu.txt"
 const WRAPPED := 55                # au-delà, un retour à la ligne vient de la largeur du fichier et non du texte
 
@@ -19,7 +20,15 @@ const SECTIONS := [
 	["Images", [
 		{"id": "avatars", "icon": "people", "title": "Avatars de profil", "detail": "100 avatars, CC0 1.0",
 			"text": "Collection « Empire World, 100 avatars de profil », sous licence CC0 1.0 Universel : usage, modification et redistribution libres.",
-			"links": [["Licence CC0 1.0", "https://creativecommons.org/publicdomain/zero/1.0/deed.fr"]]},
+			"links": [["Licence CC0 1.0", CC0]]},
+	]],
+	["Sons et musique", [
+		{"id": "sounds", "icon": "sound", "title": "Kenney", "detail": "Effets sonores, CC0 1.0",
+			"text": "Les effets sonores viennent de trois collections de Kenney, sous licence CC0 1.0 Universel : Interface Sounds, RPG Audio et Music Jingles. Aigus adoucis et volume égalisé. Licences vérifiées le 31 décembre 2026.",
+			"links": [["Interface Sounds", "https://kenney.nl/assets/interface-sounds"], ["RPG Audio", "https://kenney.nl/assets/rpg-audio"], ["Music Jingles", "https://kenney.nl/assets/music-jingles"], ["Licence CC0 1.0", CC0]]},
+		{"id": "music", "icon": "music", "title": "Musique", "detail": "Trois morceaux, CC0 1.0",
+			"text": "« Exploration » de johnclark, « Beautiful Forest » de nene et « Town Theme RPG » de cynicmusic, publiés sur OpenGameArt sous licence CC0 1.0 Universel. Volume égalisé, entrées et sorties en fondu. Licences vérifiées le 31 décembre 2026.",
+			"links": [["Exploration", "https://opengameart.org/content/exploration-0"], ["Beautiful Forest", "https://opengameart.org/content/beautiful-forest-orchestra"], ["Town Theme RPG", "https://opengameart.org/content/town-theme-rpg"], ["Licence CC0 1.0", CC0]]},
 	]],
 	["Polices", [
 		{"id": "poppins", "icon": "book", "title": "Poppins", "detail": "SIL Open Font License 1.1", "file": "res://empire/fonts/OFL-Poppins.txt"},
