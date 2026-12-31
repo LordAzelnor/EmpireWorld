@@ -2,6 +2,7 @@
 // Le service répond par une mise à jour complète (état + événements manqués depuis le curseur), puis pousse chaque changement APRÈS sa validation en base.
 import { policy } from './admin/schedule.js';
 import { WebSocketServer } from 'ws';
+import { buildOf, outdated } from './client_version.js';
 
 export function attachLive({ server, world, auth, log }) {
   const wss = new WebSocketServer({ noServer: true, perMessageDeflate: { threshold: 1024 }, maxPayload: 16 * 1024 });
@@ -23,6 +24,7 @@ export function attachLive({ server, world, auth, log }) {
         ws.send(JSON.stringify(obj));
       },
       invalidate() { ws.close(4401, 'session expirée'); },
+      refuseOld() { if (!outdated(world, client.build)) return false; ws.close(4426, 'mise à jour requise'); return true; },
       close() { try { ws.close(1001, 'arrêt du service'); } catch { /* ignoré */ } },
     };
     const authTimer = setTimeout(() => ws.close(4001, 'auth requise'), 5000);
@@ -35,6 +37,8 @@ export function attachLive({ server, world, auth, log }) {
         if (msg.type === 'auth') {
           if (authenticating) { ws.close(4401, 'session déjà attribuée'); return; }
           authenticating = true;
+          client.build = buildOf(msg.client);
+          if (client.refuseOld()) return;
           const account = await auth.authenticate(msg.token);
           if (!account) { ws.close(4401, 'session invalide'); return; }
           if (ws.readyState !== ws.OPEN) return;

@@ -43,6 +43,35 @@ func catalogue() -> void:
 	check(count==11, "climats terrestres")
 
 
+## EW-070 : un skin remplace ciel, sol et chemins en forêt tempérée, et teinte les bâtiments ; ailleurs, le décor d'origine reste.
+func check_skins(view: Vector2) -> void:
+	var town := display(5)
+	configure(town, false)
+	var ground := scene._ground
+	var spots := scene._layers.map(func(layer: Dictionary) -> Rect2: return layer.rect)
+	for skin: Dictionary in rs.skins.skins:
+		var worn := town.merged({"skin": skin.id})
+		for read_only: bool in [false, true]:
+			configure(worn, read_only)
+			check(scene._soil.texture.resource_path.ends_with("/%s/sol.webp" % skin.id) and scene._roads.resource_path.ends_with("/%s/decor.webp" % skin.id), "sol et décors · " + skin.id)
+			check(scene._soil.texture.get_size() == Art.BOARD.size and scene._soil.material == null, "calque entier · " + skin.id)
+			check(scene._sky.visible and not scene._paper.visible, "ciel à la place du fond · " + skin.id)
+			check(Rect2(scene._sky.position, scene._sky.size).grow(0.5).encloses(Rect2(Vector2.ZERO, scene.size)), "ciel sur toute la vue · " + skin.id)
+			check(scene._skin.tint == Color(skin.tint[0], skin.tint[1], skin.tint[2]), "teinte · " + skin.id)
+			check(scene._layers.map(func(layer: Dictionary) -> Rect2: return layer.rect) == spots, "bâtiments à leur place · " + skin.id)
+			await snap("skin-%s%s" % [skin.id, "-visite" if read_only else ""])
+	scene.place(Rect2(view * 0.1, Art.BOARD.size * (view.y * 0.6 / Art.BOARD.size.y)))
+	check(Rect2(scene._sky.position, scene._sky.size).grow(0.5).encloses(Rect2(Vector2.ZERO, scene.size)), "ciel quand la vue place le plateau")
+	scene.place(Rect2())
+	for biome: String in ["ice", "desert", "rainforest"]:
+		configure(town.merged({"skin": "hiver"}), false, biome)
+		check(scene._skin.is_empty() and not scene._sky.visible and scene._soil.material != null, "climat d’origine · " + biome)
+	configure(town.merged({"skin": "inconnu"}), false)
+	check(scene._ground == ground and not scene._sky.visible, "skin inconnu : décor d’origine")
+	configure(town, true)
+	check(scene._ground == ground and scene._paper.visible, "retour à l’original")
+
+
 func display(level: int) -> Dictionary:
 	return {"level":7,"sites":[["refinery",0,level],["office",1,level],["concrete_plant",2,level]],
 		"pads":[["warehouse",0,level],["logistics",1,level],["management",2,level]]}
@@ -205,6 +234,7 @@ func run() -> void:
 	n = actions.size()
 	tap(scene.pad_center(1))
 	check(n==actions.size(), "aucune interaction en lecture seule")
+	await check_skins(view)
 	for i in 45:
 		plot.id += 1
 		configure(display(i%10+1),true,["temperate","ice","rainforest","desert"][i%4])

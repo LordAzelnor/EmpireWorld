@@ -51,6 +51,11 @@ func admin_notice(p: Dictionary) -> bool:
 	return true
 
 
+## Numéro de la dernière notification reçue : il augmente à chaque nouvelle, jamais quand on en lit une.
+func latest() -> int:
+	return _next_id - 1
+
+
 func reset_session() -> void:
 	items.clear()
 	_idle.clear()

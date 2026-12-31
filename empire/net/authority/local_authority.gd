@@ -147,6 +147,16 @@ func submit(command: GameCommand) -> CommandResult:
 				state.society.avatar = avatar
 				_save()
 				result = CommandResult.ok([GameEvent.make("AvatarChanged", {"avatar": avatar}, state.tick)])
+		"ChooseSkin":
+			var skin := str(command.payload.get("skin", ""))
+			if not state.has_society():
+				result = CommandResult.rejected("no_society")
+			elif skin != "" and (skin not in state.owned_skins or _rs.skin(skin).is_empty()):
+				result = CommandResult.rejected("skin_missing")
+			else:
+				state.society.parcel_skin = skin
+				_save()
+				result = CommandResult.ok([GameEvent.make("SkinChosen", {"skin": skin}, state.tick)])
 		"AccelerateTask":
 			result = _accelerate(command)
 		"BuyPremiumOffer":
@@ -301,6 +311,7 @@ func _buy_premium_offer(command: GameCommand) -> CommandResult:
 	society.premium_purchases[offer_id] = int(bought.get(offer_id,0))+1
 	var tokens := state.empire_tokens - cost
 	var recruits := []
+	var skins := state.owned_skins.duplicate()
 	var rng := RandomNumberGenerator.new()
 	rng.randomize()
 	for reward: Dictionary in offer.rewards:
@@ -325,6 +336,13 @@ func _buy_premium_offer(command: GameCommand) -> CommandResult:
 				society.cash += qty * Money.CENTS_PER_UNIT
 			"tokens":
 				tokens += qty
+			"skin":   # gardé définitivement : un second achat ne débite rien
+				var skin := str(reward.get("skin", ""))
+				if _rs.skin(skin).is_empty():
+					return CommandResult.rejected("offer_unavailable")
+				if skin in skins:
+					return CommandResult.rejected("skin_owned")
+				skins.append(skin)
 			_:
 				return CommandResult.rejected("offer_unavailable")
 	if tokens < int(command.payload.get("after_tokens", 0)) or int(society.cash) < int(command.payload.get("after_cash", 0)) or not _same_json(command.payload.get("rewards", []), offer.rewards):
@@ -339,10 +357,11 @@ func _buy_premium_offer(command: GameCommand) -> CommandResult:
 	society.cash = state.cash()
 	_cash_entry(society, entries, reward_cash, "Récompense de la boutique", str(offer.get("name", offer_id)), {})
 	var receipts := _receipt(command, "PremiumOfferBought", data)
-	if not _save({"society": society, "empire_tokens": tokens, "employees": employees, "shop_receipts": receipts, "cash_entries": entries}):
+	if not _save({"society": society, "empire_tokens": tokens, "employees": employees, "owned_skins": skins, "shop_receipts": receipts, "cash_entries": entries}):
 		return CommandResult.rejected("save_failed")
 	state.society = society
 	state.employees = employees
+	state.owned_skins = skins
 	state.empire_tokens = tokens
 	state.shop_receipts = receipts
 	state.cash_entries = entries

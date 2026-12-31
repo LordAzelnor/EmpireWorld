@@ -2,7 +2,7 @@ class_name WorldRewards
 extends RefCounted
 
 ## Le lot complet est contrôlé avant le premier tirage ou mouvement.
-static func grant(a: LocalAuthority, items: Array, reference: String) -> Dictionary:
+static func grant(a: LocalAuthority, items: Array, reference: String, reason: String="Récompense", source: String="Administration") -> Dictionary:
 	var rs: Ruleset=a._rs
 	var st: GameState=a.state
 	var headcount:=0
@@ -70,12 +70,27 @@ static func grant(a: LocalAuthority, items: Array, reference: String) -> Diction
 					e.line=0
 					st.employees.append(e)
 					recruits.append(e.duplicate(true))
-	a.record_cash(cash,"Récompense","Administration",{"reference":reference})
+	a.record_cash(cash,reason,source,{"reference":reference})
 	st.empire_tokens+=tokens
 	a._gain_xp(xp)
 	if not recruits.is_empty():
 		a._keep_recruit_receipt(st.society,"gift:"+reference,recruits)
 	return {"cash":cash,"tokens":tokens,"xp":xp,"recruits":recruits}
+
+## Contenu d’une offre payée en euros, livré après vérification du paiement par la passerelle.
+static func purchase(a: LocalAuthority, offer: Dictionary, reference: String) -> Dictionary:
+	var items: Array=[]
+	for reward: Dictionary in offer.rewards:
+		var n:=int(reward.get("qty",1))
+		match reward.type:
+			"tokens": items.append({"kind":"tokens","qty":n})
+			"ducats": items.append({"kind":"ducats","qty":n*Money.CENTS_PER_UNIT})
+			"recruit": items.append({"kind":"pack","qty":n,"allowed":reward.get("allowed",[])})
+			_: return {"error":"unknown_reward"}
+	if items.is_empty():
+		return {"error":"unknown_reward"}
+	return grant(a,items,reference,"Achat en boutique",str(offer.get("name","")))
+
 
 ## Figer les règles du jour dès le pointage. Le bonus de niveau n’est
 ## appliqué qu’à la lecture du lot et ne modifie jamais la version conservée.

@@ -23,7 +23,7 @@ static func layout(rs: Ruleset, display: Dictionary) -> Dictionary:
 			continue
 		pads[slot] = {"kind":kind,"level":int(row[2])}
 		buildings.append([SERVICES[kind],int(row[2])])
-	return {"sites":sites,"hq_pads":pads,"buildings":buildings}
+	return {"sites":sites,"hq_pads":pads,"buildings":buildings,"skin":str(display.get("skin",""))}
 
 
 static func describe(rs: Ruleset, p: Dictionary, region: String, coords: String, display: Dictionary) -> Dictionary:

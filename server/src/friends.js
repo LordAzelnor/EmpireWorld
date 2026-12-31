@@ -1,6 +1,7 @@
 import { tx } from './db.js';
 import { HttpError } from './world.js';
 import { emit as notifyParticipants } from './chat.js';
+import { checkContact } from './blocks.js';
 
 // L'identité et le monde proviennent exclusivement de la session authentifiée.
 async function list(pool, worldId, me) {
@@ -33,6 +34,7 @@ export function attachFriends(app, world, needGame) {
           AND id IN ($2,$3) AND founded ORDER BY id FOR KEY SHARE`, pair);
         if (eligible.rowCount !== 2)
           throw new HttpError(404, 'unknown_player', 'Joueur indisponible.');
+        await checkContact(c, wid, me, peer);
         const added = await c.query(`INSERT INTO friendships(world_id,lo,hi,sender)
           VALUES ($1,$2,$3,$4) ON CONFLICT (world_id,lo,hi) DO NOTHING`, [...pair, me]);
         return added.rowCount === 1;

@@ -47,6 +47,12 @@ static func version() -> String:
 	return "%s.%s" % [major_minor(str(d["version"])), str(d["count"]) if str(d["count"]) != "" else "0"]
 
 
+## Nombre de commits de cette version, comparé par le serveur à la version minimale. « 0 » si l'export ne l'a pas noté.
+static func number() -> String:
+	var n := str(_load()["count"])
+	return n if n.is_valid_int() else "0"
+
+
 static func build() -> String:
 	return str(_load()["build"])
 

@@ -6,6 +6,7 @@ extends SceneTree
 
 const DEFAULT_PORT: int = 47001
 const AdminWorld = preload("res://empire/server/admin_world.gd")
+const ServiceWorld = preload("res://empire/server/service_world.gd")
 
 var _tcp := TCPServer.new()
 var _peer: StreamPeerTCP = null
@@ -113,6 +114,8 @@ func _handle(line: String) -> void:
 			candidate.set_tick(int(req.get("tick", 0)))
 			for lid in req.get("junior_hires", []):
 				candidate.recruited_juniors.append(int(lid))
+			for row: Dictionary in req.get("free_staff", []):
+				candidate.free_staff[int(row.id)] = GameState._employee_from(row.employee)
 			for rows in req.get("holdings", []):
 				var issue := candidate.load_holding(rows)
 				if not issue.is_empty():
@@ -136,6 +139,8 @@ func _handle(line: String) -> void:
 			_reply(rid,AdminWorld.preview(_host,req))
 		"admin_apply":
 			_reply(rid,AdminWorld.apply(_host,req))
+		"service_apply":
+			_reply(rid, ServiceWorld.apply(_host, req))
 		"ensure":
 			_host.ensure_holding(int(req["holding_id"]))
 			_reply(rid, {"ok": true})

@@ -258,7 +258,7 @@ func _frame(frame: Control, label: String, between := false) -> void:
 		var at := control.get_global_rect()
 		var text := str(control.get("text"))
 		var strip := control.get_parent().get_parent() if control.get_parent() != null else null
-		while strip != null and strip.name != "Strip":
+		while strip != null and strip.name not in ["Strip", "Catalogue"]:   # Catalogue : les offres de la boutique, qui défilent au-delà de quatre
 			strip = strip.get_parent()
 		if strip == null:   # une rangée qui défile coupe exprès son dernier élément
 			check(at.position.x >= rect.position.x - 1 and at.end.x <= rect.end.x + 1, "%s · « %s » dans la fenêtre" % [label, text])

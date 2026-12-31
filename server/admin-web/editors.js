@@ -1,5 +1,5 @@
 "use strict";
-const fieldNames={name:'Nom',message:'Message',chat:'Tchat',join:'Inscriptions',maintenance:'Maintenance',hours:'Heures',inputs:'Intrants',qty:'Quantité',items:'Bonus',target:'Cible',action:'Action',currency:'Devise',direction:'Sens',amount:'Quantité',expected:'Solde initial',...Object.fromEntries(ecoKeys.map((k,i)=>[k,ecoInfo[i][0]]))};
+const fieldNames={name:'Nom',message:'Message',chat:'Tchat',join:'Inscriptions',maintenance:'Maintenance',min_client:'Version minimale du jeu',hours:'Heures',inputs:'Intrants',qty:'Quantité',items:'Bonus',target:'Cible',action:'Action',currency:'Devise',direction:'Sens',amount:'Quantité',expected:'Solde initial',...Object.fromEntries(ecoKeys.map((k,i)=>[k,ecoInfo[i][0]]))};
 const bonusNames={pack:'Pack d’employés',person:'Employé',ducats:'Ducats',tokens:'Jetons',resource:'Ressource',xp:'XP',energy:'Énergie',full:'Énergie pleine',boost:'Bonus de production'};
 const cycles={once:'Une fois',daily:'Chaque jour',weekly:'Chaque semaine'};
 const channels={notification:'Notification',announcement:'Annonce',chat:'Tchat'};
@@ -31,10 +31,12 @@ const chips=(items,b=data.base)=>items.map(x=>`<span class="rewardChip ${['pack'
 const shopRanks=b=>[...new Set(b.shop.flatMap(x=>x.rewards.flatMap(r=>r.type==='recruit'?r.allowed:[])))].sort((a,b)=>b.localeCompare(a));
 function offerArt(x){
   const rec=x.rewards?.find(r=>r.type==='recruit');
-  if(rec)return `<div class="pack" style="background-position:${rec.allowed[0]==='C'?100:rec.allowed[0]==='D'?50:0}% center"></div>`;
+  if(rec&&!x.illustration)return `<div class="pack" style="background-position:${rec.allowed[0]==='C'?100:rec.allowed[0]==='D'?50:0}% center"></div>`;
+  const skin=x.rewards?.find(r=>r.type==='skin')?.skin;
+  if(skin)return `<img alt="" src="/art/skin_${encodeURIComponent(skin)}.webp">`;
   return `<img alt="" src="${x.illustration?'/art/'+encodeURIComponent(x.illustration.split('/').pop()):x.tab==='Ducats'?'/money/ducat.png':'/money/jeton_empire.png'}">`;
 }
-const descOf=x=>x.body||x.text||(x.rewards?x.rewards.map(r=>r.type==='recruit'?r.qty+' employé'+(r.qty>1?'s':'')+' · Rang '+r.allowed[0]+' minimum':r.qty+' '+(r.type==='employee'?'employée':titleFor(r.type))).join(' · '):x.items?cycles[x.repeat||'once']+' · '+(x.scope==='account'?'Compte #'+x.account:x.scope==='level'?'Dès le niveau '+x.level:'Tous les joueurs'):'Production · '+(dict(data.base.families)[x.family]||'Toutes les filières')+' · '+x.percent+' %');
+const descOf=x=>x.body||x.text||(x.rewards?x.rewards.map(r=>r.type==='recruit'?r.qty+' employé'+(r.qty>1?'s':'')+' · Rang '+r.allowed[0]+(r.allowed.length>1?' minimum':''):r.qty+' '+titleFor(r.type)).join(' · '):x.items?cycles[x.repeat||'once']+' · '+(x.scope==='account'?'Compte #'+x.account:x.scope==='level'?'Dès le niveau '+x.level:'Tous les joueurs'):'Production · '+(dict(data.base.families)[x.family]||'Toutes les filières')+' · '+x.percent+' %');
 function card(x,preview=false){
   const t=source(),shop=t==='shop',st=stateOf(x),i=entries.indexOf(x),sales=data.sales?.filter(r=>r.offer===x.id),delivered=data.deliveries?.filter(r=>r.item===x.id),progress=data.progress?.find(r=>r.id===x.id);
   return `<article class="panel offer">${shop?`<div class="art">${offerArt(x)}${tag(st)}</div>`:''}<div class="body">${!shop?`<div class="between">${tile(icons[page],t==='missions'?'blue':'gold')}${tag(st)}</div>`:''}<h2>${esc(x.name||x.title)}${shop&&x.quantity?' ×'+esc(x.quantity):''}</h2><p class="desc">${esc(descOf(x))}</p>
@@ -109,7 +111,9 @@ function readEditor(){
   if(t==='shop'){
     val.base_price=Math.round(d.base_price*(d.currency==='tokens'?1:100));val.price=Math.round(val.base_price*(100-d.discount)/100);
     const ranks=shopRanks(editorBase);
-    if(d.content!=='original')val.rewards=[d.content==='recruit'?{type:'recruit',qty:d.quantity,allowed:ranks.slice(ranks.indexOf(d.rank))}:{type:d.content,qty:d.quantity}];
+    if(d.content==='skin')val.rewards=[{type:'skin',qty:1,skin:d.skin}];
+    else if(d.content!=='original')val.rewards=[d.content==='recruit'?{type:'recruit',qty:d.quantity,allowed:ranks.slice(ranks.indexOf(d.rank))}:{type:d.content,qty:d.quantity}];
+    delete val.skin;
   }
   editing.value=val;
   return val;
@@ -154,11 +158,12 @@ function paintEditor(){
     s+=fld(isMission?'title':'name',isMission||isNews?'Titre':'Nom',x.name||x.title||'','text','','wide');
     if(shop){
       const gift=x.rewards?.[0],k=gift?.type,ranks=shopRanks(b);
-      const original=x.rewards?.length>1||k==='employee';
+      const original=x.rewards?.length>1;
       s+=fld('tab','Catégorie',x.tab||'Employés',['Employés','Ducats','Jetons','Packs','Skins'])+choose('currency','Devise',x.currency||'tokens',{tokens:'Jetons',eur_cents:'Euro · paiement désactivé'})+
        F('base_price','Prix avant remise',(x.base_price||x.price||1)/(x.currency==='eur_cents'?100:1),.01,1e8,.01)+F('discount','Remise (%)',x.discount||0,0,99)+F('limit','Plafond par joueur (0 = illimité)',x.limit||0,0,10000)+
        choose('illustration','Illustration',x.illustration||'',{'':'Automatique',...Object.fromEntries(b.shop.filter(y=>y.illustration).map(y=>[y.illustration,y.name]))})+
-       choose('content','Contenu',original?'original':k||'recruit',{...(original?{original:'Pack existant'}:{}),recruit:'Employés',ducats:'Ducats',tokens:'Jetons'})+
+       choose('content','Contenu',original?'original':k||'recruit',{...(original?{original:'Pack existant'}:{}),recruit:'Employés',ducats:'Ducats',tokens:'Jetons',skin:'Skin de parcelle'})+
+       choose('skin','Skin',gift?.skin||b.skins[0].id,dict(b.skins))+
        F('quantity','Quantité',gift?.qty||1)+fld('rank','Rang minimal garanti',gift?.allowed?.[0]||'E',ranks)+F('portrait','Portrait',x.portrait??0,0,99);
     }
     if(t==='events')s+=choose('family','Filière',x.family||'all',{all:'Toutes',...dict(b.families)})+F('percent','Cadence (%)',x.percent??10,-90,100);
@@ -194,8 +199,10 @@ function paintEditor(){
     }
     if(f.content){
       f.rank.closest('label').hidden=f.content.value!=='recruit';
-      f.quantity.closest('label').hidden=f.content.value==='original';
-      f.quantity.disabled=f.content.value==='original';
+      f.skin.closest('label').hidden=f.content.value!=='skin';
+      for(const field of [f.illustration,f.portrait])field.closest('label').hidden=f.content.value==='skin';
+      f.quantity.closest('label').hidden=['original','skin'].includes(f.content.value);
+      f.quantity.disabled=['original','skin'].includes(f.content.value);
       f.quantity.max=f.content.value==='recruit'?3:1e6;
       f.base_price.min=f.base_price.step=f.currency.value==='tokens'?1:.01;
     }

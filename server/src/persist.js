@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { settleTokens } from './ledger.js';
 const fees = JSON.parse(readFileSync(new URL('../../empire/data/sales.json', import.meta.url)));
 // Écritures SQL du monde. Une seule transaction par commande ou par lot de ticks :
 //   état des sociétés touchées + résultat de la commande + journal d'événements + échéances + dernier tick réglé.
@@ -224,6 +225,11 @@ export async function commitBatch(pool, batch) {
         WHERE id=$1 AND last_tick=$3 AND NOT ($2::bigint = ANY(junior_hires))`, [worldId, hire.payload.listing_id, batch.tick]);
       if (claimed.rowCount !== 1) throw new GuardFailed('listing_gone', 'recrue engagée ou rotation périmée');
     }
+    for (const { payload } of batch.events.filter((e) => e.type === 'EmployeeReleased'))
+      await c.query('INSERT INTO free_employees(world_id,id,employee) VALUES($1,$2,$3)', [worldId, payload.listing_id, payload.employee]);
+    const rehire = batch.events.find((e) => e.type === 'EmployeeRehired');
+    if (rehire && (await c.query('DELETE FROM free_employees WHERE world_id=$1 AND id=$2', [worldId, rehire.payload.listing_id])).rowCount !== 1)
+      throw new GuardFailed('listing_gone', 'employé déjà engagé');
     if (batch.events.some(e => e.type === 'RecruitmentRenewed')) {
       // Une reprise tardive d'un ancien tick ne doit jamais rouvrir des places déjà prises.
       if (batch.fromTick !== w.last_tick) throw new StaleState('rotation de recrutement déjà traitée');
@@ -267,6 +273,7 @@ export async function commitBatch(pool, batch) {
     if (hids.length) await c.query('DELETE FROM parcel_owners WHERE world_id=$1 AND holding_id=ANY($2::bigint[])', [worldId, hids]);
     const newVersions = new Map();
     for (const hid of hids) newVersions.set(hid, await replaceHolding(c, worldId, hid, batch.rows[String(hid)], batch.tick, batch.versions.get(hid)));
+    await settleTokens(c, worldId, batch.rows, batch.tokenMove);
     // échéances : réécrites pour chaque société écrite
     for (const hid of hids) {
       await c.query('DELETE FROM deadlines WHERE world_id=$1 AND holding_id=$2', [worldId, hid]);

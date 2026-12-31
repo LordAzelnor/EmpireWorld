@@ -1,8 +1,8 @@
 "use strict";
-const sections=['stats','players','companies','economy','shop','rewards','missions','events','market','staff','news','moderation','config','history','unlocks','team','production'];
-const labels={owner:'Propriétaire',admin:'Administrateur',moderator:'Modérateur',animator:'Animateur',active:'Actif',invited:'Invité',enroll:'Enrôlement',revoked:'Révoqué',done:'Validé',pending:'En attente',cancelled:'Annulé',expired:'Expiré',refused:'Refusé',ducats:'Ducats',tokens:'Jetons d’Empire',energy:'Énergie',daily:'Connexion',adjust:'Ajustement',grant:'Cadeau',...Object.fromEntries(sections.map((key,i)=>[key,names[i]]))};
+const sections=['stats','players','companies','economy','shop','rewards','missions','events','market','staff','news','moderation','config','history','unlocks','team','production','purchases','requests','sales','legal','status','messages'];
+const labels={owner:'Propriétaire',admin:'Administrateur',moderator:'Modérateur',animator:'Animateur',active:'Actif',invited:'Invité',enroll:'Enrôlement',revoked:'Révoqué',done:'Validé',pending:'En attente',cancelled:'Annulé',expired:'Expiré',refused:'Refusé',ducats:'Ducats',tokens:'Jetons d’Empire',energy:'Énergie',daily:'Connexion',adjust:'Ajustement',grant:'Cadeau',skin:'skin de parcelle',...Object.fromEntries(sections.map((key,i)=>[key,names[i]]))};
 let me,csrf='',page=0,sub=0,period=7,pg=0,q='',filter='',area=0,metric=0,month=0,timeout,handler,listData=[],data={},drafts={},busy=false,backTo,loadNo=0,logFilters={};
-const allow=key=>me?.actor.permissions.includes(key), visible=i=>i===13||allow(i===2?'players':sections[i]);
+const allow=key=>me?.actor.permissions.includes(key), visible=i=>i===13||allow(i===2?'players':i===22?'moderation':sections[i]);
 const norm=x=>String(x??'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
 const match=(list,term=q)=>list.some(x=>norm(x).includes(norm(term)));
 const pending=()=>me.requests.filter(x=>x.state==='pending'), current=()=>sections[page];
@@ -60,9 +60,9 @@ async function enter(){
 }
 function shell(){
   const m=me.actor;
-  $('aside').innerHTML=`<div class="brand row"><button data-a="go:${sections.findIndex((_,i)=>visible(i))}">${crest}<span style="text-align:left"><span class="ser">Empire World</span><small>Administration</small></span></button><button id="navclose" data-a="hide" aria-label="Fermer">${I('close')}</button></div><nav>${[[0,1,2,3],[4,5,6,7,16,14],[8,9,10,11],[12,15,13]].map((g,j)=>{
+  $('aside').innerHTML=`<div class="brand row"><button data-a="go:${sections.findIndex((_,i)=>visible(i))}">${crest}<span style="text-align:left"><span class="ser">Empire World</span><small>Administration</small></span></button><button id="navclose" data-a="hide" aria-label="Fermer">${I('close')}</button></div><nav>${[[0,1,2,3],[4,5,6,7,16,14],[8,9,10,11,22],[17,18,19,20],[12,15,21,13]].map((g,j)=>{
     const entries=g.filter(visible);
-    return entries.length?`<div class="group">${['Pilotage','Contenu du jeu','Gestion','Système'][j]}</div>`+entries.map(i=>B('go:'+i,names[i]+(i===15&&pending().length?`<span class="count">${pending().length}</span>`:''),icons[i],page===i?'active':'')).join(''):'';
+    return entries.length?`<div class="group">${['Pilotage','Contenu du jeu','Gestion','Ventes et droits','Système'][j]}</div>`+entries.map(i=>B('go:'+i,names[i]+(i===15&&pending().length?`<span class="count">${pending().length}</span>`:''),icons[i],page===i?'active':'')).join(''):'';
   }).join('')}</nav><button class="account" data-a="about">${ava(m.avatar||0)}<span><b>${esc(m.username)}</b><small style="display:block">${labels[m.role]}</small></span>${I('gear')}</button>`;
   $('header').innerHTML=`<button class="menu ico" data-a="menu" aria-label="Menu">${I('menu')}</button><button data-a="search" class="search" aria-label="Rechercher">${I('search')}<span>Rechercher un joueur, une rubrique…</span><span class="key">Ctrl K</span></button><div class="grow"></div><button class="env" data-a="about" title="${esc(me.name||me.world)}"><i class="dot live"></i><span>${esc(me.name||me.world)}</span> ${I('down')}</button><button class="tag" style="--t:var(--gold)" data-a="about">${esc(me.environment)}</button><button class="ico ${pending().length?'bell':''}" data-a="bell" aria-label="Notifications">${I('bell')}</button>`;
 }
@@ -83,7 +83,7 @@ async function navigate(index,tabIndex=0,keep=false){
 }
 function render(){
   const f=document.activeElement, key=f?.id,pos=f?.selectionStart;
-  root.innerHTML=[dashboard,players,()=>players(true),economy,contentPage,rewardsPage,contentPage,contentPage,market,staffPage,contentPage,moderation,configPage,historyPage,unlockPage,teamPage,productionPage][page]();
+  root.innerHTML=[dashboard,players,()=>players(true),economy,contentPage,rewardsPage,contentPage,contentPage,market,staffPage,contentPage,moderation,configPage,historyPage,unlockPage,teamPage,productionPage,purchasesPage,requestsPage,salesPage,legalPage,statusPage,messagesPage][page]();
   if(key&&document.getElementById(key)){const el=document.getElementById(key);el.focus({preventScroll:true});if(pos!=null)el.setSelectionRange(pos,pos);}
   if(page===16)simulate();if(page===3)simulateEco();
 }
@@ -120,6 +120,7 @@ const changeNames={...Object.fromEntries(['Dénomination','Niveau minimal','Taux
 function diffCell(k,v,d,category){
   if(v==null||v==='')return '—';
   if(typeof v==='boolean')return v?'Oui':'Non';
+  if(Array.isArray(v)&&v.every(x=>typeof x==='string'))return esc(v.join(', '))||'—';
   if(category==='economy')return economicCell(k,v);
   if(k==='minutes')return durationLabel(v);
   if(k==='materials')return v.map(x=>num(x.qty)+' × '+esc(dict(data.base?.products)[x.product]||x.product)).join('<br>')||'Ducats seuls';

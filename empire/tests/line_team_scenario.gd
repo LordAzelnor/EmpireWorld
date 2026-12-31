@@ -11,6 +11,8 @@ func check(ok: bool, label: String) -> void:
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
+	if DisplayServer.get_name() == "headless":   # la fenêtre simulée ne fait que 64 × 64 : aucun bouton n’y est visible
+		get_window().size = Vector2i(844, 390)
 	if args.has("--viewport"):
 		var dims := args[args.find("--viewport") + 1].split("x")
 		get_window().borderless = true
@@ -62,7 +64,7 @@ func run() -> void:
 	var other := EmployeeRules.starter(a._rs, "agriculture", 900000, "Ana")
 	a.state.employees.append(other)
 	command("AssignEmployee", {"employee_id":other.id,"building_id":b.id,"line":0})
-	command("StartProduction", {"parcel_id":plot,"building_id":b.id,"line":0,"recipe":0,"count":1})
+	command("StartProduction", {"parcel_id":plot,"building_id":b.id,"line":0,"recipe":0,"count":100})
 	var initial_order: Dictionary = b.lines[0].queue[0].duplicate(true)
 	var effect := EmployeeRules.effects(miner, "agriculture")
 	check(not effect[0].active and effect[1].active, "hors métier, trait compatible")
@@ -168,7 +170,9 @@ func run() -> void:
 	await hit(dlg._go)
 	check(int(worker.assigned) == int(b.id) and int(miner.assigned) == int(b.id) and int(miner.line) == 1, "équipe engagée ensemble")
 	check(old_energy - a.state.energy_pool == full_cost, "aperçu et prélèvement identiques")
-	check(b.lines[0].queue[0] == initial_order and int(other.line) == 0, "ordre voisin inchangé")
+	# L’ordre voisin avance en temps réel (une unité en 72 s) : comparer ce qui l’identifie, pas son avancement.
+	var near: Dictionary = b.lines[0].queue[0] if not b.lines[0].queue.is_empty() else {}
+	check(near.get("task_id") == initial_order.task_id and near.get("qty0") == initial_order.qty0 and near.get("energy_paid") == initial_order.energy_paid and int(other.line) == 0, "ordre voisin inchangé")
 	var reload := GameState.from_dict(JSON.parse_string(JSON.stringify(a.snapshot())))
 	check(reload.employee(miner.id).talent == miner.talent and reload.team_of_line(b.id, 1).size() == 2, "rechargement de la ligne")
 	check(reload.building_by_id(b.id).lines[1].queue.size() == 1, "un seul ordre rechargé")

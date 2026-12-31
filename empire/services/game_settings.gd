@@ -13,21 +13,22 @@ const DEFAULTS: Dictionary = {
 	"music": true,
 	"reduced_motion": false,
 	"notifications": true,
+	"notices_asked": false,           # l'autorisation d'Android n'est demandée d'elle-même qu'une fois
 	"game_speed": 1,
 	"language": "fr",
 	"show_tutorial": true,
 	"tutorial_step": 0,
 }
 
-## Description des paramètres affichés dans l'écran Paramètres : [clé, libellé, type, options/null, disponible en V1].
+## Paramètres affichés dans l'écran Paramètres : [clé, libellé, type, options/null].
 const SCHEMA: Array = [
-	["ui_scale", "Taille de l'interface", "choice", [[0.0, "Auto"], [1.0, "Normale"], [0.85, "Réduite"]], true],
-	["reduced_motion", "Réduire les animations", "bool", null, true],
-	["show_tutorial", "Aide de jeu", "bool", null, true],
-	["sound", "Son", "bool", null, false],
-	["music", "Musique", "bool", null, false],
-	["notifications", "Notifications", "bool", null, false],
-	["language", "Langue", "choice", [["fr", "Français"]], false],
+	["ui_scale", "Taille de l'interface", "choice", [[0.0, "Auto"], [1.0, "Normale"], [0.85, "Réduite"]]],
+	["reduced_motion", "Réduire les animations", "bool", null],
+	["show_tutorial", "Aide de jeu", "bool", null],
+	["music", "Musique", "bool", null],
+	["sound", "Effets sonores", "bool", null],
+	["notifications", "Notifications", "bool", null],
+	# « language » reste enregistré, mais n'est pas proposé tant que le jeu n'existe qu'en français.
 ]
 
 var values: Dictionary = {}

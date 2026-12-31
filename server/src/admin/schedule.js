@@ -17,6 +17,7 @@ export async function initializeContent(world) {
   setContent(world,await current(world.pool,world.worldId));
   world.enforcePolicy=()=>{
     for(const client of world.clients){
+      if(client.refuseOld())continue;
       try{policy(world,client.accountId,'chat');}
       catch(e){if(e.code!=='chat_closed')client.invalidate();}
     }
@@ -205,7 +206,7 @@ export async function refresh(w){
           'active',(SELECT count(DISTINCT holding_id) FROM commands WHERE world_id=$1 AND accepted AND created_at >= $4 AND created_at < $2),
           'sales',(SELECT coalesce(sum(s.gross),0)::text FROM goods_settlements s JOIN commands c USING(world_id,account_id,command_id)
             WHERE c.world_id=$1 AND c.created_at >= $4 AND c.created_at < $2))
-        FROM holdings h JOIN accounts a ON h.account_id=a.id WHERE world_id=$1 ON CONFLICT DO NOTHING`,[w.worldId,at,Object.keys(w.onlineSince()).length,start]);
+        FROM holdings h JOIN accounts a ON h.account_id=a.id WHERE world_id=$1 AND h.removed_at IS NULL ON CONFLICT DO NOTHING`,[w.worldId,at,Object.keys(w.onlineSince()).length,start]);
       w.nextMetric=hour+3600000;
     });
   }finally{w.refreshing=false;}

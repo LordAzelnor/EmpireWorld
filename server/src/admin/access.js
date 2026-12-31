@@ -12,7 +12,7 @@ const defaults = {
 };
 const options = { admin:['ducats','tokens','energy','economy','production','unlocks'], moderator:['news'], animator:['staff'] };
 export const roles = Object.fromEntries(Object.keys(defaults).map(role=>[role,{defaults:defaults[role],options:options[role]}]));
-const permissions = [...new Set([...Object.values(defaults).flat(),...Object.values(options).flat(),'market','team','config','approve','history'])];
+const permissions = [...new Set([...Object.values(defaults).flat(),...Object.values(options).flat(),'market','team','config','approve','history','purchases','requests','sales','legal','status'])];
 export const random = () => crypto.randomBytes(32).toString('base64url');
 export const digest = value => crypto.createHash('sha256').update(String(value)).digest();
 // Le code transmis hors session cesse aussi de fonctionner si l'adresse vérifiée change.

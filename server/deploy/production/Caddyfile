@@ -1,0 +1,31 @@
+# Production : certificats automatiques (Let's Encrypt). Le jeu et l'administration ont chacun leur nom.
+@DOMAINE@ {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+	}
+	redir / /jeu/ 302
+	redir /jeu /jeu/ 302
+	handle_path /jeu/* {
+		root * /srv/empire-world-web/actuelle
+		header Cache-Control "no-cache"
+		file_server {
+			precompressed gzip
+		}
+	}
+	handle {
+		reverse_proxy 127.0.0.1:8080 {
+			# /v1/live reste ouverte : pas de délai de lecture.
+			transport http {
+				read_timeout 0
+			}
+		}
+	}
+}
+
+@DOMAINE_ADMIN@ {
+	encode zstd gzip
+	header Strict-Transport-Security "max-age=31536000"
+	reverse_proxy 127.0.0.1:8080
+}

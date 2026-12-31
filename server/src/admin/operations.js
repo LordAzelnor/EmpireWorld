@@ -11,7 +11,7 @@ const conflict=()=>fail(409,'conflict','La version a changé. Rechargez les donn
 const uuid=value=>typeof value==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value)?value:fail(400,'uuid','Référence invalide.');
 const accessible=(world,a)=>a?.status==='active'&&(a.role==='owner'||a.world_id===world.worldId);
 const ranks={owner:4,admin:3,moderator:2,animator:1};
-async function target(w,a,account,c=w.pool){
+export async function target(w,a,account,c=w.pool){
   const {rows:[t]}=await c.query(`SELECT h.id::text hid,m.role,m.status,a.username FROM holdings h JOIN accounts a ON a.id=h.account_id
     LEFT JOIN admin_members m ON a.id=m.account_id WHERE h.world_id=$1 AND h.account_id=$2`,[w.worldId,id(account)]);
   if(!t||account===a.id||t.status==='active'&&ranks[t.role]>=ranks[a.role]||t.role==='owner')fail(403,'protected','Compte absent ou protégé.');
@@ -137,7 +137,7 @@ async function budget(c,w,actor,amounts){
 }
 
 // Le monde est déjà sous mutex. Les écritures et le journal utilisent le même client PostgreSQL.
-export async function execute(w,request,reference,save,extraEvents=[]) {
+export async function execute(w,request,reference,save,extraEvents=[],tokenMove=null) {
   if(w.recovering||!w.link.up)fail(503,'offline','Monde en reprise.');
   // Fixer l’instant d’effet avant une publication ou l’octroi d’un bonus.
   // Les transitions calendaires sont déjà découpées par advanceLocked.
@@ -147,10 +147,11 @@ export async function execute(w,request,reference,save,extraEvents=[]) {
   }
   let out,committed=false;
   try {
-    out=await w.link.request('admin_apply',{...request,reference});
+    const {op='admin_apply',...body}=request;
+    out=await w.link.request(op,{...body,reference,elapsed_ms:Date.now()-w.epochMs,online_since:w.onlineSince()});
     if(!out.ok)fail(409,'refused',out.error);
     const result=await commitBatch(w.pool,{worldId:w.worldId,rows:out.rows,versions:w.versions,events:[...out.events,...extraEvents],
-      deadlines:out.deadlines,tick:out.tick,adminCommit:c=>save(c,out.result),hooks:w.hooks});
+      deadlines:out.deadlines,tick:out.tick,tokenMove,adminCommit:c=>save(c,out.result),hooks:w.hooks});
     committed=true;
     const confirmed=await w.link.request('confirm',{token:out.token,refresh_deadlines:!!request.records});
     if(!confirmed.ok)throw Error('confirm');

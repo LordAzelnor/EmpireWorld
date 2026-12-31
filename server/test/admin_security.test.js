@@ -113,8 +113,13 @@ test('A01 · installation vierge et migration sur une copie de la version 0018 s
       // L’ajout de l’horloge EW-066 ne doit ni activer la bascule ni changer un champ historique.
       const after=await snapshot(copy);
       assert.deepEqual(JSON.parse(after.worlds),{...JSON.parse(before.worlds),clock_epoch_ms:null});
-      delete after.worlds;
-      delete before.worlds;
+      // La suppression de compte (EW-070) ajoute une date, vide pour tous les comptes et sociétés existants.
+      assert.deepEqual(JSON.parse(after.accounts),{...JSON.parse(before.accounts),deleted_at:null});
+      assert.deepEqual(JSON.parse(after.holdings),{...JSON.parse(before.holdings),removed_at:null});
+      for(const name of ['worlds','accounts','holdings']){
+        delete after[name];
+        delete before[name];
+      }
       assert.deepEqual(after,before);
       assert.equal((await copy.query('SELECT * FROM admin_members')).rowCount,0);
       assert.equal((await copy.query('SELECT * FROM admin_sessions')).rowCount,0);

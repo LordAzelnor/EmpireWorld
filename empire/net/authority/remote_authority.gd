@@ -14,6 +14,8 @@ signal chat_event(event: Dictionary)
 signal chat_connected()
 signal friends_changed()
 signal friend_snapshot(relations: Array)
+signal blocks_changed()
+var blocked: Dictionary = {}      # joueurs que je bloque : société → { id, username, name }
 var _friend_seq := 0
 var _friend_applied := 0
 signal form_closed()
@@ -21,6 +23,7 @@ signal verification_required()
 signal account_changed()
 signal empire_tokens_changed(count: int)
 signal profiles_changed()
+signal update_required()                  # version du jeu trop ancienne pour ce monde
 signal session_lost()                     # le serveur refuse la session (expirée) : il faut se reconnecter
 
 const BACKOFF_S: Array = [1.0, 2.0, 4.0, 8.0, 15.0]
@@ -76,11 +79,20 @@ func _init(host: Node, p_base_url: String) -> void:
 	net.ws_opened.connect(_on_ws_opened)
 	net.ws_closed.connect(_on_ws_closed)
 	net.ws_text.connect(_on_ws_text)
+	net.outdated.connect(_refuse_version)
 	_ping_timer = Timer.new()
 	_ping_timer.wait_time = PING_EVERY_S
 	_ping_timer.one_shot = false
 	_ping_timer.timeout.connect(_on_ping_timer)
 	host.add_child(_ping_timer)
+
+
+## Le direct s'arrête : inutile de se reconnecter avec une version refusée.
+func _refuse_version() -> void:
+	_live = false
+	net.close_ws()
+	_ping_timer.stop()
+	update_required.emit()
 
 
 func dispose() -> void:
@@ -103,6 +115,7 @@ func login(p_username: String, password: String, create: bool = false, registrat
 	var wj: Dictionary = w["json"]
 	if int(wj.get("protocol", 0)) != 2:
 		last_error = "protocol_incompatible"
+		_refuse_version()
 		return {"ok": false, "error": last_error}
 	if not _accept_atlas(wj):
 		last_error = "atlas_incompatible"
@@ -136,6 +149,12 @@ func login(p_username: String, password: String, create: bool = false, registrat
 		last_error = "server_unreachable"
 		return {"ok": false, "error": last_error}
 	return {"ok": true, "error": ""}
+
+
+## Version des conditions à accepter pour créer un compte. Le joueur, lui, les accepte dans le formulaire du serveur.
+func terms_version() -> String:
+	var r := await net.request(HTTPClient.METHOD_GET, "/v1/terms")
+	return str(r.json.get("version", "")) if int(r.status) == 200 else ""
 
 
 func refresh_account() -> Dictionary:
@@ -235,6 +254,7 @@ func resume(p_username: String, p_token: String) -> Dictionary:
 	var wj: Dictionary = w["json"]
 	if int(wj.get("protocol", 0)) != 2:
 		last_error = "protocol_incompatible"
+		_refuse_version()
 		return {"ok": false, "error": last_error}
 	if not _accept_atlas(wj):
 		last_error = "atlas_incompatible"
@@ -509,7 +529,7 @@ func _set_status(s: String) -> void:
 func _on_ws_opened() -> void:
 	_ws_ready = false
 	_last_message_s = Time.get_unix_time_from_system()
-	net.send_ws({"type": "auth", "token": token, "after": cursor})
+	net.send_ws({"type": "auth", "token": token, "after": cursor, "client": RemoteNet.client_id()})
 
 
 func _on_ws_text(text: String) -> void:
@@ -527,9 +547,12 @@ func _on_ws_text(text: String) -> void:
 				_ping_timer.start()
 				_set_status("online")
 				refresh_profiles()
+				block_request()
 				chat_connected.emit()
 		"friends_changed":
 			friends_changed.emit()
+		"blocks_changed":
+			block_request()
 		"profiles_changed":
 			if int(msg.get("holding_id", -1)) == holding_id:
 				await refresh_account()
@@ -537,7 +560,7 @@ func _on_ws_text(text: String) -> void:
 			refresh_profiles()
 		"account_changed":
 			refresh_account()
-		"chat_message", "chat_read", "chat_mentions_read":
+		"chat_message", "chat_read", "chat_mentions_read", "chat_removed":
 			chat_event.emit(msg)
 		"pong":
 			_read_clock(msg)
@@ -547,6 +570,9 @@ func _on_ws_closed(code: int) -> void:
 	_ws_ready = false
 	_ping_timer.stop()
 	if not _live:
+		return
+	if code == 4426:
+		_refuse_version()
 		return
 	if code == 4403:
 		verification_required.emit()
@@ -623,6 +649,25 @@ func friend_request(data: Variant = null) -> Dictionary:
 		_friend_applied = seq
 		friend_snapshot.emit(r.json.relations)
 	return r.json
+
+## Liste des joueurs bloqués (sans donnée), ou blocage et déblocage : { peer, block }.
+func block_request(data: Variant = null) -> Dictionary:
+	var session_token := token
+	var r := await net.request(HTTPClient.METHOD_GET if data == null else HTTPClient.METHOD_POST, "/v1/blocks", data, session_token)
+	if session_token != token or r.net_error:
+		return {"error": "Connexion interrompue"}
+	if int(r.status) == 401:
+		session_lost.emit()
+	if int(r.status) != 200 or not r.json.get("blocked") is Array:
+		return {"error": str(r.json.get("message", "Service indisponible"))}
+	var now := {}
+	for player: Dictionary in r.json.blocked:
+		now[int(player.id)] = player
+	if now != blocked:
+		blocked = now
+		blocks_changed.emit()
+	return r.json
+
 
 func server_time_seconds() -> float:
 	return _server_now_ms() / 1000.0

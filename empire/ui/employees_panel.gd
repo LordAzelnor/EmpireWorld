@@ -5,6 +5,7 @@ extends Node
 
 signal market_pressed()
 signal sell_pressed(employee_id: int)
+signal dismiss_pressed(employee_id: int)
 signal assign_pressed(employee_id: int)
 signal unassign_pressed(employee_id: int)
 signal picker_chosen(choice_id: String)
@@ -151,7 +152,8 @@ func _list_team() -> void:
 	var bar := HBoxContainer.new()
 	bar.add_theme_constant_override("separation", roundi(NightKit.px(14.0, 8.0) * k))
 	NightKit.tools(_w.left, bar, k)
-	bar.add_child(NightKit.heading(k, "Ton équipe", ""))
+	var title := NightKit.heading(k, "Ton équipe", "")
+	bar.add_child(title)
 	var count := UiNight.label("%d sur %d" % [int(_info.get("count", 0)), int(_info.get("cap", 0))], NightKit.px(15.0, 13.0) * k, UiNight.SOFT)
 	count.name = "Count"
 	bar.add_child(count)
@@ -167,6 +169,10 @@ func _list_team() -> void:
 	var hire := NightKit.small_button(k, "Recruter", "", market_pressed.emit)
 	hire.name = "Recruit"
 	bar.add_child(hire)
+	if UiNight.phone():   # petit téléphone : le titre laisse sa place, l'onglet dit déjà « Employés » et « Recruter » reste entier
+		var lane := bar.get_parent() as Control
+		var need := bar.get_combined_minimum_size().x - 2.0 * k
+		lane.resized.connect(func() -> void: title.visible = lane.size.x >= need)
 	_w.left.add_child(NightKit.gap(NightKit.px(10.0, 4.0) * k))
 	var list := NightKit.Rows.new(k)
 	_w.left.add_child(list)
@@ -450,6 +456,14 @@ func _sheet_person(card: Dictionary) -> void:
 				face.content_margin_right = 2.0 * k
 				button.add_theme_stylebox_override(state, face)
 		more.add_child(button)
+	var leave := UiNight.button("Licencier", "danger", k, dismiss_pressed.emit.bind(id))
+	leave.name = "Dismiss"
+	leave.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if _w.small:   # une action de plus en bas pousserait la liste hors de l'écran : le bouton finit la fiche qui défile
+		_w.side.add_child(NightKit.gap(8.0 * k))
+		_w.side.add_child(leave)
+	else:   # à côté de la dernière action, ou seul sur toute la largeur
+		(more if actions.size() % 2 == 1 else _w.foot).add_child(leave)
 
 
 func _sheet_assign(card: Dictionary) -> void:

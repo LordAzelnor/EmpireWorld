@@ -13,6 +13,7 @@ static var slots := {}
 static var order := []
 static var _textures := {}
 static var _warnings := {}
+static var _skins := {}
 
 
 static func missing(key: String) -> void:
@@ -42,10 +43,10 @@ static func prepare() -> void:
 	order = manifest.get("draw_order", [])
 
 
-static func texture(relative: String) -> Texture2D:
+static func texture(relative: String, folder := ROOT) -> Texture2D:
 	if relative.is_empty():
 		return null
-	var path := ROOT + relative
+	var path := folder + relative
 	var tex: Texture2D = _textures.get(path)
 	if tex != null:
 		_textures.erase(path)
@@ -77,6 +78,24 @@ static func terrain(biome: String) -> Dictionary:
 		if soil != null and roads != null and silhouette != null:
 			return {"soil":soil, "roads":roads, "silhouette":silhouette}
 	missing("terrain/" + biome)
+	return {}
+
+
+## Calques d'un skin de parcelle : ciel, sol (chemins compris), décors et teinte des bâtiments. {} : garder le décor d'origine,
+## parce que le skin est inconnu, incomplet ou n'existe pas pour ce climat.
+static func skin(id: String, biome: String) -> Dictionary:
+	if id.is_empty():
+		return {}
+	if _skins.is_empty():
+		_skins = DataLoader.load_json("res://empire/data/skins.json")
+	if BIOMES.get(biome, biome) not in _skins.get("climates", []):
+		return {}
+	for entry: Dictionary in _skins.skins:
+		if entry.id == id:
+			var out := {"tint": Color(entry.tint[0], entry.tint[1], entry.tint[2])}
+			for layer: String in ["ciel", "sol", "decor"]:
+				out[layer] = texture("%s/%s.webp" % [id, layer], "res://empire/atlas/skins/")
+			return {} if null in out.values() else out
 	return {}
 
 

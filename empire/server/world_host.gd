@@ -12,6 +12,7 @@ extends RefCounted
 
 const Exchange = preload("res://empire/server/parcel_exchange.gd")
 const MAX_CATCHUP_TICKS: int = 24
+const FREE_STAFF_SHOWN := 50   # au-delà, les anciens employés attendent leur tour
 
 var rs: Ruleset
 var seed_value: int = 0
@@ -20,6 +21,8 @@ var tick: int = 0
 var online_since := {}
 var epoch_ms: int = 0
 var recruited_juniors: Array[int] = []  # identifiants vendus dans le monde pendant la journée de jeu
+var free_staff := {}   # employés rendus au bureau : numéro d'offre -> employé, du plus ancien au plus récent
+var _last_free := 0
 var _junior_epoch: int = -1
 var _junior_catalog: Dictionary = {}
 var engines: Dictionary = {}       # id de société (int) -> LocalAuthority
@@ -108,7 +111,7 @@ func _begin(hids: Array) -> int:
 	var pre: Dictionary = {}
 	for hid in hids:
 		pre[int(hid)] = (engines[hid] as LocalAuthority).state.to_dict()
-	_open = {"token": token, "pre": pre, "tick": tick, "junior_hires": recruited_juniors.duplicate()}
+	_open = {"token": token, "pre": pre, "tick": tick, "junior_hires": recruited_juniors.duplicate(), "free_staff": free_staff.duplicate()}
 	_sink.clear()
 	return token
 
@@ -137,6 +140,7 @@ func revert(token: int) -> bool:
 		a.state.world_owners = owners_all
 	tick = int(_open["tick"])
 	recruited_juniors.assign(_open["junior_hires"])
+	free_staff = _open["free_staff"]
 	_open = {}
 	_sink.clear()
 	_rebuild_owners()
@@ -233,7 +237,7 @@ func process_command(hid: int, cmd: Dictionary, elapsed_ms: int = -1) -> Diction
 	elif type == "ResetGame":
 		result = CommandResult.rejected("unsupported_online")   # on n'efface pas une société d'un monde partagé
 	elif type == "BuyListing" and view_lid <= -2:
-		result = _hire_junior(hid, view_lid)
+		result = _hire_at_office(hid, view_lid)
 	elif type == "BuyListing" and TradeRules.is_view_id(view_lid):
 		result = _buy_player_listing(hid, seller, payload)
 	else:
@@ -244,10 +248,13 @@ func process_command(hid: int, cmd: Dictionary, elapsed_ms: int = -1) -> Diction
 		gc.command_id = "srv-%d" % _seq
 		gc.type = type
 		gc.payload = payload
+		var leaving: Dictionary = a.state.employee(int(payload.get("employee_id", -1))).duplicate(true) if type == "DismissEmployee" else {}
 		if type == "AccelerateTask":
 			a.boost_phase = func() -> int: return maxi(0, elapsed_ms - a.state.tick * a.tick_milliseconds)
 		result = a.submit(gc)
 		a.boost_phase = Callable()
+		if result.accepted and not leaving.is_empty():
+			release_staff(leaving)
 	var events: Array = _sink.duplicate()
 	_sink.clear()
 	events.append_array(_public_events(touched, before_public))
@@ -375,12 +382,63 @@ func _junior_offers() -> Dictionary:
 	return _junior_catalog
 
 
-func _hire_junior(hid: int, lid: int) -> CommandResult:
+## Employés du monde : au travail, en vente entre joueurs ou libres au bureau.
+func staff_count() -> int:
+	var n := free_staff.size()
+	for a: LocalAuthority in engines.values():
+		n += a.state.employees.size()
+		for l: Dictionary in a.state.listings:
+			n += int(l.seller == "player" and l.kind == "employee")
+	return n
+
+
+func staff_limit() -> int:
+	return rs.staff_per_company() * engines.values().filter(func(a: LocalAuthority) -> bool: return a.state.has_society()).size()
+
+
+## Un employé quitte sa compagnie sans être vendu : il garde son profil et attend au bureau.
+## Le numéro d'offre vient de l'heure, il ne sert donc jamais deux fois.
+func release_staff(person: Dictionary) -> void:
+	var e := person.duplicate(true)
+	e.merge({"id": 0, "assigned": 0, "line": 0, "enterprise": 0, "suspended": false, "training": {}}, true)
+	_last_free = mini(_last_free - 1, -roundi(Time.get_unix_time_from_system() * 1000))
+	free_staff[_last_free] = e
+	_sink.append({"holding_id": 0, "type": "EmployeeReleased", "payload": {"listing_id": _last_free, "employee": e}, "tick": tick})
+
+
+static func _profile(e: Dictionary) -> String:
+	return "%s|%s|%s" % [e.spec, e.rarity, e.get("role", "worker")]
+
+
+## Offres du bureau, communes au monde. Un ancien employé passe avant une création : il prend la place d'un débutant de même
+## spécialité, même rang et même rôle. Une fois la limite du monde atteinte, le bureau ne crée plus personne.
+func office_offers() -> Dictionary:
+	var offers := {}
+	var filled := {}
+	for lid: int in free_staff.keys().slice(0, FREE_STAFF_SHOWN):
+		var person: Dictionary = free_staff[lid]
+		offers[lid] = ListingRules.office_offer(rs, lid, person)
+		filled[_profile(person)] = int(filled.get(_profile(person), 0)) + 1
+	if staff_count() >= staff_limit():
+		return offers
+	var juniors := _junior_offers()
+	for lid: int in juniors:
+		if recruited_juniors.has(lid):
+			continue
+		var place := _profile(juniors[lid].employee)
+		if int(filled.get(place, 0)) > 0:
+			filled[place] -= 1
+		else:
+			offers[lid] = juniors[lid]
+	return offers
+
+
+func _hire_at_office(hid: int, lid: int) -> CommandResult:
 	var buyer: LocalAuthority = engines[hid]
-	var offer: Dictionary = _junior_offers().get(lid, {})
+	var offer: Dictionary = office_offers().get(lid, {})
 	if not buyer.state.has_society():
 		return CommandResult.rejected("no_society")
-	if offer.is_empty() or recruited_juniors.has(lid):
+	if offer.is_empty():
 		return CommandResult.rejected("listing_gone")
 	var reason := EmployeeRules.hire_blocked(rs, buyer.state, offer.employee, int(offer.unit_cents))
 	if reason != "":
@@ -388,8 +446,10 @@ func _hire_junior(hid: int, lid: int) -> CommandResult:
 	var events := buyer.apply_player_employee_purchase(lid, offer.employee, int(offer.unit_cents))
 	for ev: GameEvent in events:
 		buyer.event_emitted.emit(ev)
-	recruited_juniors.append(lid)
-	_sink.append({"holding_id": 0, "type": "JuniorRecruited", "payload": {"listing_id": lid}, "tick": tick})
+	var former := free_staff.erase(lid)
+	if not former:
+		recruited_juniors.append(lid)
+	_sink.append({"holding_id": 0, "type": "EmployeeRehired" if former else "JuniorRecruited", "payload": {"listing_id": lid}, "tick": tick})
 	return CommandResult.ok(events)
 
 
@@ -628,9 +688,8 @@ func view(hid: int) -> Dictionary:
 		sale.erase("leader")
 	d["world_owners"] = wo
 	if a.state.has_society():
-		for offer: Dictionary in _junior_offers().values():
-			if not recruited_juniors.has(int(offer.id)):
-				d["listings"].append(offer.duplicate(true))
+		for offer: Dictionary in office_offers().values():
+			d["listings"].append(offer.duplicate(true))
 	d["foreign_listings"] = public_listings(hid)
 	d["world_players"] = public_players(hid)
 	d["holding_id"] = hid

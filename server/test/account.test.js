@@ -1,3 +1,4 @@
+import { TERMS_VERSION } from '../src/legal.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -53,6 +54,8 @@ test('Comptes, changement de profil, sept jours, préférences et reprise', asyn
     company_name: 'Alpha SARL',
     marketing: true,
     timezone: 'Europe/Paris',
+    terms: true,
+    terms_version: `${TERMS_VERSION}-brouillon`,
   };
   assert.equal((await post(a, '/v1/auth/register', { ...registration, email: 'err' })).error, 'bad_email');
   const signed = await post(a, '/v1/auth/register', registration);

@@ -217,7 +217,7 @@ func _initialize() -> void:
 	if args.has("--profile"):
 		scene.call("_open_profile")
 		await process_frame
-	var sti: int = args.find("--settings")   # --settings [compte|confirm] : fenêtre Paramètres (onglet Compte, ou confirmation « Nouvelle partie »)
+	var sti: int = args.find("--settings")   # --settings [compte|confirm|credits] : fenêtre Paramètres (onglet Compte, confirmation « Nouvelle partie » ou page des crédits)
 	if sti >= 0:
 		scene.call("_open_settings")
 		await process_frame
@@ -225,6 +225,8 @@ func _initialize() -> void:
 		var which: String = args[sti + 1] if sti + 1 < args.size() and not args[sti + 1].begins_with("--") else ""
 		if which in ["compte", "confirm"]:
 			(scene.get("_info_panel") as SettingsPanel).select_page("account")
+		if which == "credits":
+			(scene.get("_info_panel") as SettingsPanel).select_page("credits")
 		if which == "confirm":
 			(scene.get("_info_panel") as SettingsPanel).call("_open_confirmation")
 		await process_frame

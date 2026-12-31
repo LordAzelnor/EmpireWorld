@@ -38,7 +38,7 @@ export function startMail(auth, config, log) {
         );
         if (!row) {
           const { rows: [reset] } = await c.query('SELECT * FROM password_resets WHERE send_due<=$1 ORDER BY send_due FOR UPDATE SKIP LOCKED LIMIT 1',[now]);
-          if (!reset) return false;
+          if (!reset) return service(c, now);
           const secret = crypto.randomBytes(32).toString('base64url');
           const url = link(config, 'reset', secret);
           try {
@@ -77,6 +77,20 @@ export function startMail(auth, config, log) {
       });
       if (!found) break;
     }
+  }
+  /** Achats, rétractations et demandes : texte déjà rédigé, remis dans l'ordre. */
+  async function service(c, now) {
+    const { rows: [m] } = await c.query('SELECT * FROM service_mails WHERE send_due<=$1 ORDER BY send_due,id FOR UPDATE SKIP LOCKED LIMIT 1', [now]);
+    if (!m) return false;
+    try {
+      await transport.sendMail({ from: config.mailFrom, to: m.address, subject: m.subject, text: m.body });
+    } catch {
+      await c.query('UPDATE service_mails SET attempts=attempts+1,send_due=$2 WHERE id=$1', [m.id, new Date(+now + 60000 * Math.min(60, 2 ** Math.min(6, m.attempts)))]);
+      log('mail', 'remise SMTP différée');
+      return true;
+    }
+    await c.query('UPDATE service_mails SET sent_at=$2,send_due=NULL WHERE id=$1', [m.id, now]);
+    return true;
   }
   function wake() {
     if (!stopped && transport && !running)

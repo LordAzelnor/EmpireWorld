@@ -7,17 +7,21 @@ import { attachAccountRoutes } from './account_routes.js';
 import { cashHistory, transactions } from './finance.js';
 import { attachFriends } from './friends.js';
 import { attachChat } from './chat.js';
+import { attachBlocks } from './blocks.js';
 import { attachWorlds } from './worlds.js';
+import { attachShop, attachWebhook } from './payments/routes.js';
 import { VERSION } from './version.js';
+import { CLIENT_HEADER, buildOf, outdated } from './client_version.js';
 import { HttpError, CrashSimulated } from './world.js';
 
 export const PROTOCOL = 2;
 
-export function createApp({ world, auth, config, log }) {
+export function createApp({ world, auth, config, log, payments, watch, deletions }) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', config.http.trustProxy);
-  attachAdmin(app,world);
+  attachAdmin(app,world,{auth,payments,deletions});
+  attachWebhook(app, payments);
   app.use(['/v1/auth/register','/v1/account/update','/v1/account/form/register','/v1/account/form/update'], express.json({limit:'150kb'}));
   app.use(express.json({limit:'64kb'}));
 
@@ -26,7 +30,7 @@ export function createApp({ world, auth, config, log }) {
     if (origin && config.http.corsOrigins.includes(origin)) {
       res.set('Access-Control-Allow-Origin', origin);
       res.set('Vary', 'Origin');
-      res.set('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+      res.set('Access-Control-Allow-Headers', `Authorization, Content-Type, ${CLIENT_HEADER}`);
       res.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     }
     if (req.method === 'OPTIONS') return res.sendStatus(204);
@@ -52,10 +56,16 @@ export function createApp({ world, auth, config, log }) {
 
   const gameAccess = (req, _res, next) => {
     policy(world,req.account.accountId,req.originalUrl.toLowerCase().startsWith('/v1/chat')?'chat':'game');
-    if (+auth.now() >= req.account.verificationDue) throw new HttpError(403,'verification_required','Confirme ton adresse e-mail pour jouer.');
+    if (+auth.now() >= req.account.verificationDue) throw new HttpError(403,'verification_required',req.account.termsDue?'Accepte les nouvelles conditions pour jouer.':'Confirme ton adresse e-mail pour jouer.');
     next();
   };
-  const needGame = [needAuth, gameAccess];
+  const tooOld = (req) => outdated(world, buildOf(req.get(CLIENT_HEADER)));
+  const needClient = (req, _res, next) => {
+    if (tooOld(req)) throw new HttpError(426, 'client_outdated', 'Mets le jeu à jour pour continuer.');
+    next();
+  };
+  const needGame = [needClient, needAuth, gameAccess];
+  app.post(['/v1/auth/register', '/v1/auth/login'], needClient);
   app.post(['/v1/auth/register','/v1/account/form/register'],(_req,_res,next)=>{policy(world,null,'register');next();});
   app.post('/v1/auth/login',(_req,_res,next)=>{policy(world,null);next();});
   app.post('/v1/reports',needGame,async(req,res)=>{
@@ -78,14 +88,18 @@ export function createApp({ world, auth, config, log }) {
     if(!r.rowCount)throw new HttpError(404,'report','Joueur absent.');
     res.status(201).json(r.rows[0]);
   });
-  attachAccountRoutes(app,{auth,world,config,needAuth,gameAccess,limitAuth});
+  attachAccountRoutes(app,{auth,world,config,needAuth,gameAccess,limitAuth,payments,deletions});
   attachChat(app, world, needGame);
   attachFriends(app, world, needGame);
+  attachBlocks(app, world, needGame);
   attachWorlds(app, { world, auth, config, limitAuth });
+  attachShop(app, { payments, world, needAuth, needGame });
 
+  app.get('/v1/status', (_req, res) => { const s = watch.state(); res.set('Cache-Control', 'no-store').status(s.ok ? 200 : 503).json(s); });
   app.get('/healthz', (_req, res) => res.json({ ok: true, tick: world.tick, godot: world.link.up, ...VERSION }));
 
-  app.get('/v1/world', (_req, res) => res.set('Cache-Control', 'no-store').json({ protocol: PROTOCOL, code: config.worldCode, ...world.publicSettings(), atlas_version: atlasVersion, ...world.atlas, seed: config.worldSeed, tick: world.tick, ...VERSION, ...world.clock() }));
+  // Les applications d'avant la version minimale ne connaissent que le protocole : un protocole nul leur fait afficher « Mise à jour nécessaire ».
+  app.get('/v1/world', (req, res) => res.set('Cache-Control', 'no-store').json({ protocol: tooOld(req) ? 0 : PROTOCOL, code: config.worldCode, ...world.publicSettings(), atlas_version: atlasVersion, ...world.atlas, seed: config.worldSeed, tick: world.tick, ...VERSION, ...world.clock() }));
 
   app.post('/v1/auth/register', async (req, res) => { limitAuth(req); res.set('Cache-Control','no-store').status(201).json(await auth.register(req.body || {})); auth.wakeMailer(); });
   app.post('/v1/auth/login', async (req, res) => { limitAuth(req); res.set('Cache-Control','no-store').json(await auth.login(req.body?.username, req.body?.password, req.body?.timezone)); });

@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { audit, can, closeRequests, csrfForRequest, digest, fail, identity, keepCookie, publicActor, roles, session, team } from './access.js';
 import { preview, publish } from './operations.js';
 import { readSection, saveDraft, exportCsv, dismissReport } from './queries.js';
+import { act, accountExport } from './actions.js';
 import { HttpError } from '../world.js';
 
 const dir=relative=>fileURLToPath(new URL(relative,import.meta.url));
@@ -18,7 +19,7 @@ function visibleRequest(actor,r){
   return details;
 }
 
-export function attachAdmin(app,w){
+export function attachAdmin(app,w,services={}){
   if(!w.config.adminOrigin)return;
   const url=new URL(w.config.adminOrigin);
   // Les cookies sont liés à un nom d'hôte et non à un port.
@@ -75,12 +76,14 @@ export function attachAdmin(app,w){
       name:w.content.get('config|world')?.value.name,environment:w.config.adminEnvironment,now,verified:a.verified_at,
       roles:a.role==='owner'?roles:undefined,requests:requests.map(r=>visibleRequest(a,r))});
   });
-  router.get('/api/data/:section',async(req,res)=>res.json(await readSection(w,req)));
+  router.get('/api/data/:section',async(req,res)=>res.json(await readSection(w,req,services)));
+  router.get('/api/export/account',async(req,res)=>res.attachment('compte-'+String(req.query.account).replace(/\D/g,'')+'.json').type('application/json').send(await accountExport(w,req)));
   router.get('/api/export/:section',async(req,res)=>res.attachment('empire.csv').type('text/csv').send(await exportCsv(w,req)));
   router.post('/api/team',async(req,res)=>res.json(await team(w,req)));
   router.post('/api/draft',async(req,res)=>res.json(await saveDraft(w,req)));
   router.post('/api/preview',async(req,res)=>res.json(await preview(w,req.actor,req.body)));
   router.post('/api/publish',async(req,res)=>res.json(await publish(w,req)));
+  router.post('/api/act',async(req,res)=>res.json(await act(w,req,services)));
   router.post('/api/dismiss',async(req,res)=>res.json(await dismissReport(w,req)));
   router.post('/api/decision',async(req,res)=>res.json(await publish(w,req,true)));
   router.use('/fonts',express.static(dir('../../../empire/fonts')));

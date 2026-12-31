@@ -55,9 +55,16 @@ export function loadConfig(overrides = {}) {
     accountNow: () => new Date(),
     adminOrigin: env.ADMIN_ORIGIN, adminKey:env.ADMIN_MFA_KEY, adminEnvironment:env.ADMIN_ENVIRONMENT,
     publicOrigin: env.PUBLIC_ORIGIN || 'https://staging.empworld.fun',
+    backupStamp: env.BACKUP_STAMP,   // fichier touché après chaque sauvegarde vérifiée
+    deletionsFile: env.DELETIONS_FILE,   // registre des comptes supprimés, hors de la base (hosting.js pose l'emplacement habituel)
     smtpUrl: env.SMTP_URL, mailFrom: env.MAIL_FROM || 'Empire World <contact@empworld.fun>',
-    publisher: env.PRIVACY_PUBLISHER || 'SOVR (éditeur provisoire)', privacyContact: env.PRIVACY_CONTACT || 'contact@sovr.fr',
-    privacyProcessors: env.PRIVACY_PROCESSORS, privacyTransfers: env.PRIVACY_TRANSFERS, privacyRetention: env.PRIVACY_RETENTION,
+    publisher: env.PRIVACY_PUBLISHER || '', privacyContact: env.PRIVACY_CONTACT || '',
+    privacyProcessors: env.PRIVACY_PROCESSORS, privacyTransfers: env.PRIVACY_TRANSFERS,
+    payments: {   // Clés saisies sur le serveur. Sans clé, la vente reste fermée.
+      live: env.PAYMENTS_LIVE === '1',
+      stripeKey: env.STRIPE_SECRET_KEY, stripeWebhook: env.STRIPE_WEBHOOK_SECRET,
+      googleCredentials: env.GOOGLE_PLAY_CREDENTIALS, googlePackage: env.GOOGLE_PLAY_PACKAGE,
+    },
     sessionDays: int(env.SESSION_DAYS, 30),
     fault: env.NODE_ENV === 'production' ? '' : env.EMPIRE_FAULT || '',   // injection de pannes pour les tests (jamais en production)
     commandRate: { windowMs: 10000, max: 60 },

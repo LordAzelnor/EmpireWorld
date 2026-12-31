@@ -226,6 +226,11 @@ func hq_at(parcel_id: int, slot: int) -> String:
 	return ""
 
 
+## Skin posé sur toutes les parcelles. "" : le décor d'origine.
+func parcel_skin() -> String:
+	return str(society.get("parcel_skin", ""))
+
+
 ## Données strictement visuelles. Aucun identifiant de bâtiment, cycle, stock ou salarié.
 func public_plots() -> Dictionary:
 	var out := {}
@@ -237,6 +242,8 @@ func public_plots() -> Dictionary:
 			if int(service_data.level) > 0:
 				pads.append([kind, int(service_data.slot), int(service_data.level)])
 		out[int(pid)] = {"level":int(plot.level), "sites":[], "pads":pads}
+		if parcel_skin() != "":
+			out[int(pid)].skin = parcel_skin()
 	for b: Dictionary in buildings:
 		var pid := int(b.parcel_id)
 		if out.has(pid) and int(b.level) > 0:

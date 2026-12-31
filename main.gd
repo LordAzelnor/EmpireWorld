@@ -66,6 +66,7 @@ const WorkMaterials := preload("res://empire/core/game/work_materials.gd")
 var _info_panel: InfoPanel = null
 var _boost_layer: CanvasLayer
 var _boost_pending := false
+var _store: StoreFront              # vente en euros, en ligne seulement
 var _shop_pending := ""
 const RecruitReveal := preload("res://empire/ui/recruit_reveal.gd")
 const GIFT_MISSION := "first_employee"
@@ -87,6 +88,9 @@ var _ranking_player := -1
 
 func _ready() -> void:
 	UiTheme.install_symbol_font()
+	_audio = GameAudio.of(get_tree())
+	_notices = LocalNotices.new()
+	_notices.clear()                  # celles de la dernière fois : le jeu est de nouveau ouvert
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	GameSettings.apply_ui_scale(get_window())
 	var back := ColorRect.new()
@@ -126,6 +130,7 @@ func _close_loading() -> void:
 		_loading.stop()
 		_loading.queue_free()
 		_loading = null
+	_audio.start_music()
 
 
 # --- Monde en ligne ------------------------------------------------------------------------------
@@ -178,6 +183,7 @@ func _cmd_arg(name: String) -> String:
 
 func _enter_online(url: String, known: Dictionary = {}) -> void:
 	var remote: RemoteAuthority = Authority.use_remote(url)
+	remote.update_required.connect(_show_update)
 	var saved: Dictionary = known
 	if saved.is_empty() and _cmd_arg("--user") == "":
 		saved = _load_session(url)
@@ -194,12 +200,22 @@ func _enter_online(url: String, known: Dictionary = {}) -> void:
 			return
 		if str(out["error"]) == "server_unreachable":
 			notice = LoginScreen.reason_text("server_unreachable")
+		elif str(out["error"]) == "protocol_incompatible" or str(out["error"]) == "client_outdated":
+			notice = LoginScreen.reason_text("protocol_incompatible")   # la session reste gardée pour la nouvelle version
 		else:
 			_clear_session()
 	_close_loading()
 	await _show_login(remote, prefill, notice)
 	_save_session(url, remote)
 	_open_loading()
+
+
+## Version refusée par le serveur : un seul écran, par-dessus tout le reste.
+func _show_update() -> void:
+	if get_node_or_null("UpdateScreen") == null:
+		var screen := UpdateScreen.new()
+		screen.name = "UpdateScreen"
+		add_child(screen)
 
 
 func _show_login(remote: RemoteAuthority, prefill: String = "", notice: String = "") -> void:
@@ -363,8 +379,8 @@ func _go_back() -> bool:
 		if not (_info_panel as PremiumShop).cancel_confirmation():
 			_close_info()
 		return true
-	if _info_panel is SettingsPanel:   # d'abord la confirmation « Nouvelle partie », ensuite la fenêtre
-		if not (_info_panel as SettingsPanel).cancel_confirmation():
+	if _info_panel is SettingsPanel:   # d'abord la confirmation « Nouvelle partie » ou la page des crédits, ensuite la fenêtre
+		if not (_info_panel as SettingsPanel).step_back():
 			_close_info()
 		return true
 	if _hud != null and _hud.close_filter():
@@ -647,6 +663,10 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED:
 		if Authority != null and Authority.current != null and Authority.current.has_method("touch"):
 			Authority.current.touch(Time.get_unix_time_from_system())
+	if what == NOTIFICATION_APPLICATION_PAUSED:
+		_plan_notices()
+	elif what == NOTIFICATION_APPLICATION_RESUMED and _notices != null:
+		_notices.clear()
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		_go_back()
 
@@ -748,6 +768,9 @@ func _start() -> void:
 		remote.profiles_changed.connect(_refresh_open_profile)
 		remote.account_changed.connect(_refresh_open_profile)
 		remote.empire_tokens_changed.connect(_refresh_wallet)
+		_store = StoreFront.new(remote)
+		add_child(_store)
+		_store.refresh()   # reprend aussi un achat Google Play interrompu
 		_email_reminder = Button.new()
 		_email_reminder.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 		_email_reminder.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -788,6 +811,7 @@ func _start() -> void:
 		friends_api.friend_snapshot.connect(_sync_invites)
 		friends_api.chat_connected.connect(_refresh_invites)
 		friends_api.friends_changed.connect(_refresh_invites)
+		friends_api.blocks_changed.connect(_on_blocks_changed)
 		_refresh_invites()
 	_chat.setup(Authority.current as RemoteAuthority)
 	_setup_guide()
@@ -929,8 +953,33 @@ func _refresh_tick_energy(tick: int) -> void:
 
 ## Centre de notifications : fins de production, travaux, ventes, contrats, formations, finances (cloche + badges des menus).
 var _notifications := NotificationCenter.new()
+var _last_notice := 0
+var _notices: LocalNotices        # notifications du téléphone, pour les fins connues d'avance
+var _audio: GameAudio
 var _notif_panel: NotificationsPanel = null
 const NOTIF_MENUS: Array = ["companies", "market", "finance", "ranking"]
+
+
+## Le jeu quitte l'écran : le téléphone préviendra lui-même des fins à venir.
+func _plan_notices() -> void:
+	if _notices == null or not is_ready:
+		return
+	if bool(GameSettings.get_value("notifications")) and _state().has_society():
+		_notices.plan(Time.get_ticks_msec() / 1000.0)
+	else:
+		_notices.clear()
+
+
+## Première production lancée sur ce téléphone : Android demande l'autorisation, une seule fois.
+func _ask_notices() -> void:
+	if _notices.available() and bool(GameSettings.get_value("notifications")) and not bool(GameSettings.get_value("notices_asked")):
+		GameSettings.set_value("notices_asked", true)
+		_notices.ask()
+
+
+## Les réglages qui servent sur cet appareil : les notifications n'existent que dans l'application Android.
+func _settings_schema() -> Array:
+	return GameSettings.SCHEMA.filter(func(spec: Array) -> bool: return spec[0] != "notifications" or _notices.available())
 
 
 func _building_label(building_id: int) -> String:
@@ -1047,7 +1096,16 @@ func _refresh_invites() -> void:
 	(Authority.current as RemoteAuthority).friend_request()
 
 
+func _on_blocks_changed() -> void:
+	_refresh_open_settings()
+	if is_instance_valid(_info_panel) and _info_panel.ranking != null:
+		_info_panel.ranking.refresh_blocks()
+
+
 func _on_notifications_changed() -> void:
+	if is_ready and _notifications.latest() > _last_notice:   # à l'ouverture du monde, l'arriéré reste silencieux
+		_audio.play("message")
+	_last_notice = _notifications.latest()
 	_hud.set_unread(_notifications.alert_unread_total())   # la cloche ne compte pas les messages privés (badge Social)
 	_hud.set_company_idle(_notifications.has_idle())
 	for m in NOTIF_MENUS:
@@ -1237,6 +1295,7 @@ func _refresh_wallet(tokens: int, state: GameState = null) -> void:
 		if state == null:
 			state = _state()
 		(_info_panel as PremiumShop).refresh_catalog(state.society.get("premium_purchases",{}))
+		(_info_panel as PremiumShop).update_skins(state.owned_skins, state.parcel_skin())
 		(_info_panel as PremiumShop).update_wallet(state.cash(), tokens, DataRegistry.ruleset.max_employees(state.level()) - state.employees.size(), _shop_pending)
 
 
@@ -1273,6 +1332,8 @@ func _refresh_all() -> void:
 	_refresh_plot_sheet()
 	_activity = ActivityFeed.all(rs, st, _sale_rate) if st.has_society() else []
 	_refresh_activity()
+	if _notices.available():
+		_notices.track(_activity + LocalNotices.other_rows(rs, st, GameClock.tick_real_seconds() / GameTime.HOUR_MS) if st.has_society() else [], Time.get_ticks_msec() / 1000.0)
 
 
 # --- Textes --------------------------------------------------------------------------------
@@ -1288,6 +1349,7 @@ func _reason_text(code: String) -> String:
 		"quote_changed": return "Les conditions ont changé. Vérifie le nouveau devis."
 		"invalid_pool": return "Le recrutement est indisponible."
 		"skin_owned": return "Ce skin est déjà dans ta collection."
+		"skin_missing": return "Ce skin n’est pas dans ta collection."
 		"insufficient_tokens": return "Solde de jetons insuffisant."
 		"offer_unavailable": return "Cette offre est indisponible."
 		"offer_changed": return "Le prix a changé. Rouvre la boutique."
@@ -1305,6 +1367,7 @@ func _reason_text(code: String) -> String:
 		"not_sellable_here": return "Ce bâtiment ne vend pas ce produit aux PNJ."
 		"storage_full": return "Stockage plein : monte le bâtiment ou l'entrepôt de niveau."
 		"resigned": return "résilié"
+		"account_removed": return "ce joueur a quitté le jeu"
 		"done": return "livraison unique effectuée"
 		"bad_recurrence": return "Récurrence invalide."
 		"no_sale": return "Aucune vente en cours ici."
@@ -2250,6 +2313,10 @@ func _open_shop() -> void:
 	_window_host().add_child(shop)
 	shop.closed.connect(_close_info)
 	shop.purchase_requested.connect(_buy_shop_offer)
+	shop.skin_picked.connect(_choose_skin)
+	if Authority.is_remote:
+		shop.use_store(_store)
+		_store.refresh()
 	_refresh_wallet(_state().empire_tokens)
 	_resume_shop_receipt()
 
@@ -2285,6 +2352,13 @@ func _buy_shop_offer(quote: Dictionary) -> void:
 			_info_panel.purchase_result(message, result.accepted, result.reason_code in ["offer_changed", "insufficient_tokens", "employee_cap_reached"])
 		else:
 			_hud.toast(message))
+
+
+func _choose_skin(skin: String) -> void:
+	Authority.send(GameCommand.make("ChooseSkin", {"skin": skin}), func(result: CommandResult) -> void:
+		_refresh_all()
+		if not result.accepted:
+			_hud.toast(_reason_text(result.reason_code)))
 
 
 ## Où ouvrir un devis : au-dessus des grandes fenêtres (couche 38) quand l'une d'elles est affichée.
@@ -2395,7 +2469,7 @@ func _fill_boost(dialog: NightDialog, target: Dictionary, mode: String, notice: 
 	facts.add("Fini", due, UiNight.TEXT, null, "hors pauses" if chosen.limited else "")
 	if target.kind == "production":
 		facts.add("À livrer", ActivityFeed.unit(int(chosen.units), "unité", "unités"))
-	facts.add("Prix", Money.grouped(chosen.price), UiNight.GOLD_LIGHT, NightKit.TOKEN)
+	facts.add("Prix", Money.grouped(chosen.price), UiNight.GOLD_LIGHT, NightKit.TOKEN, StoreFront.euro_value(DataRegistry.ruleset, int(chosen.price)))
 	if chosen.after_tokens >= 0:
 		facts.add("Il te restera", Money.grouped(chosen.after_tokens), UiNight.TEXT, NightKit.TOKEN)
 	if chosen.limited:
@@ -2423,6 +2497,7 @@ func _open_settings() -> void:
 	_close_info()
 	var remote := Authority.current as RemoteAuthority
 	var panel := SettingsPanel.new(remote.server_version, remote.server_build) if remote != null else SettingsPanel.new()
+	panel.server = remote.base_url if remote != null else Authority.online_url()
 	_info_panel = panel
 	_window_host().add_child(panel)
 	panel.closed.connect(_close_info)
@@ -2432,7 +2507,9 @@ func _open_settings() -> void:
 			_tut_welcome = false
 		_refresh_tutorial(_state())
 		GameSettings.apply_ui_scale(get_window())
-		panel.show_settings(GameSettings.SCHEMA, GameSettings.values, _settings_buttons()))
+		if key == "notifications" and value:
+			_notices.ask()
+		panel.show_settings(_settings_schema(), GameSettings.values, _settings_buttons()))
 	panel.action_pressed.connect(func(id: String) -> void:
 		if id == "profile":
 			_open_profile()
@@ -2440,10 +2517,14 @@ func _open_settings() -> void:
 			_settings_account()
 		elif id == "switch_account":
 			_switch_account()
+		elif id.begins_with("unblock:"):
+			var gone := await remote.block_request({"peer": int(id.get_slice(":", 1)), "block": false})
+			if gone.has("error"):
+				_hud.toast(str(gone.error))
 		elif id == "reset":   # le panneau a déjà demandé la confirmation « Nouvelle partie »
 			_close_info()
 			_on_modal_choice("reset"))
-	panel.show_settings(GameSettings.SCHEMA, GameSettings.values, _settings_buttons())
+	panel.show_settings(_settings_schema(), GameSettings.values, _settings_buttons())
 	_refresh_open_settings()
 
 
@@ -2454,8 +2535,13 @@ func _refresh_open_settings() -> void:
 	var st := _state()
 	var panel := _info_panel as SettingsPanel
 	panel.set_identity({"username": _hud_pseudo() if st.has_society() else "", "company": str(st.society.get("name", "")),
-		"avatar": _avatar_index() if st.has_society() else 0, "level": st.level() if st.has_society() else 1})
+		"avatar": _avatar_index() if st.has_society() else 0, "level": st.level() if st.has_society() else 1,
+		"deletion_ms": (Authority.current as RemoteAuthority).account.get("deletion_ms") if Authority.is_remote else null})
 	panel.set_wallet(Money.amount(st.cash()), Money.grouped(st.empire_tokens))
+	if Authority.is_remote:
+		var remote := Authority.current as RemoteAuthority
+		panel.set_blocked(remote.blocked.values().map(func(player: Dictionary) -> Dictionary:
+			return player.merged({"avatar": AvatarAtlas.index_in(remote.profiles.get(int(player.id), {}))})))
 
 
 func _settings_buttons() -> Array:
@@ -2701,6 +2787,7 @@ func _new_reward(caption: String, compact := false) -> RecruitReveal:
 		_reward_layer.layer = 42
 		add_child(_reward_layer)
 	_reward_view = RecruitReveal.new(caption, compact, _missions_dock.shortcut("gift") if compact else null)
+	_reward_view.revealed.connect(_audio.play.bind("recrutement"))
 	if compact:
 		_reward_view.bars = Vector2(_hud.status_bottom(), _hud.nav_top())
 	_reward_layer.add_child(_reward_view)
@@ -3848,7 +3935,7 @@ func _parcel_view_info(st: GameState, pid: int, slot: int = 0) -> Dictionary:
 		"rarity": rarity, "rarity_color": WorldMapView.RARITY_COLORS.get(rarity, UiTheme.GREY),
 		"owner_text": str(st.enterprise(eid).get("name", "?")), "filters": _family_filters(), "built": false, "bonuses": _parcel_bonuses(rs, parcel), "pool": [],
 		"can_auction":Authority.is_remote and (not st.building_on(pid).is_empty() or not st.plot_state(pid).services.is_empty()), "owned": eid >= 0, "foreign_owner": st.taken_by_other(pid), "has_activity": not st.building_on(pid).is_empty(), "rows": _parcel_sheet_rows(rs, st, parcel), "rank":st.owned_count()+1, "price": rs.purchase_price(parcel, st.owned_count()), "price_text": _land_price_text(rs.purchase_price(parcel, st.owned_count())),
-		"action": "owned", "blocked_text": "", "biome_key": parcel.get("biome_key", "temperate"),
+		"action": "owned", "blocked_text": "", "biome_key": parcel.get("biome_key", "temperate"), "skin": st.parcel_skin() if eid >= 0 else "",
 	}
 	if eid < 0:
 		var act: Dictionary = _acquire_action(rs, st, parcel)
@@ -4851,6 +4938,7 @@ func _launch_line_team(ids: Array, expected: Array, li: int, recipe: int, count:
 	Authority.send(cmd, func(res: CommandResult) -> void:
 		if res.accepted:
 			_hud.toast("Production lancée !")
+			_ask_notices()
 		if reply.is_valid():
 			reply.call(res.accepted, res.detail if not res.detail.is_empty() else _reason_text(res.reason_code), res.reason_code))
 
@@ -4931,6 +5019,7 @@ func _attach_employees() -> void:
 		_open_market()
 		_market_panel.set_tab("employees"))
 	_emp_panel.sell_pressed.connect(_ask_price_employee)
+	_emp_panel.dismiss_pressed.connect(_ask_dismiss)
 	_emp_panel.assign_pressed.connect(_on_assign_request)
 	_emp_panel.line_pressed.connect(func(pid: int, slot: int, line: int) -> void: _on_parcel_asked("line", [pid, slot, line]))
 	_emp_panel.unassign_pressed.connect(func(id: int) -> void:
@@ -4956,6 +5045,24 @@ func _attach_employees() -> void:
 						_emp_panel.hide_training()
 					else:
 						_emp_panel.show_training(fresh)))
+
+
+## Licencier ne rapporte rien et ne se reprend pas : une confirmation dit où va l'employé et ce qui est perdu.
+func _ask_dismiss(id: int) -> void:
+	var e := _state().employee(id)
+	if e.is_empty():
+		return
+	if _market_sale_status(_state(), e) == "Production en cours":
+		_hud.toast("Production en cours. Termine ou arrête la commande pour libérer cet employé.")
+		return
+	_open_form("Licencier %s ?" % str(e.name), "", func(dialog: NightDialog) -> void:
+		_form_text(dialog, "Départ immédiat, sans contrepartie. " + ("Les autres joueurs pourront l’engager au bureau de recrutement, avec son niveau et ses talents." if Authority.is_remote else "Tu ne pourras pas annuler."), UiNight.TEXT)
+		if EmployeeRules.is_training(e):
+			_form_text(dialog, "Sa formation en cours sera perdue.", UiNight.ALERT)
+		dialog.add_action("Annuler", "neutral", _close_info).name = "DismissCancel"
+		dialog.add_action("Licencier", "sure", func() -> void:
+			_close_info()
+			_send("DismissEmployee", {"employee_id": id}, "%s a quitté ta compagnie" % str(e.name))).name = "DismissConfirm")
 
 
 func _close_employees() -> void:

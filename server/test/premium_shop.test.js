@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { freePort, startDb, startGodot, startNode, Player, assertOk, newId, rawQuery } from './helpers/stack.js';
+import { freePort, startDb, startGodot, startNode, Player, assertOk, newId, rawQuery, waitFor } from './helpers/stack.js';
 
 test('boutique en ligne : achat en jetons unique, rejeu après redémarrage et inventaire privé', async () => {
   const db = await startDb();
@@ -26,6 +26,15 @@ test('boutique en ligne : achat en jetons unique, rejeu après redémarrage et i
     const other = new Player(service.base, 'voisinboutique');
     await other.register();
     assertOk(await other.cmd('FoundSociety', { name: 'La Verrerie', family: 'agriculture' }));
+    // Sans textes publiés, ni clé de paiement, ni relais SMTP : on joue, on dépense ses jetons, l'euro reste fermé.
+    const shop = await buyer.http('GET', '/v1/shop');
+    assert.deepEqual([shop.status, shop.open, shop.settings.enabled], [200, false, false]);
+    for (const [path, body, error] of [['checkout', { offer_id: 'jetons_80', price_cents: 99, immediate: true }, 'sales_closed'], ['google/start', { offer_id: 'jetons_80', price_cents: 99, immediate: true }, 'sales_closed']]) {
+      const refused = await buyer.http('POST', '/v1/shop/' + path, body);
+      assert.equal(refused.error, error, path);
+    }
+    for (const page of ['cgu', 'cgv', 'mentions', 'confidentialite']) assert.match(await (await buyer.http('GET', '/v1/legal/' + page, undefined, { raw: true })).text(), /Brouillon/);
+    await waitFor(async () => (await buyer.http('GET', '/v1/status')).status === 200, { what: 'aucune alerte sans paiement' });
     const rewards = [{ type: 'recruit', qty: 3, allowed: ['E','D','C','B'] }];
     const payload = { offer_id: 'releve_3', price: 75, weights: {E:22,D:22,C:15,B:7}, rewards, after_tokens: 45 };
     assert.equal((await buyer.cmd('BuyPremiumOffer', payload)).reason, 'insufficient_tokens');

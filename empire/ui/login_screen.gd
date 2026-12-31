@@ -27,7 +27,7 @@ var _busy: bool = false
 
 static func reason_text(code: String) -> String:
 	match code:
-		"protocol_incompatible": return "Mise à jour nécessaire pour rejoindre cette version du monde."
+		"protocol_incompatible", "client_outdated": return "Mise à jour nécessaire pour rejoindre cette version du monde."
 		"atlas_incompatible": return "Le client et le serveur utilisent des atlas différents. Vérifie la version du monde."
 		"server_unreachable": return "Serveur injoignable. Vérifie ta connexion puis réessaie."
 		"bad_credentials": return "Pseudo ou mot de passe incorrect."
@@ -167,10 +167,12 @@ func set_notice(text: String) -> void:
 	_status.text = text
 
 
-## Connexion automatique (lancement avec --user / --password : tests, captures, développement).
+## Connexion automatique (lancement avec --user / --password : tests, captures, développement). `--register` vaut acceptation des conditions.
 func auto_submit(username: String, password: String, create: bool, details: Dictionary = {}) -> void:
 	_user.text = username
 	_pass.text = password
+	if create:
+		details.merge({"terms": true, "terms_version": await _remote.terms_version()})
 	_submit(create, details)
 
 

@@ -115,6 +115,8 @@ async function act(button){
       fld('reason','Motif','','text','minlength="3"','wide'),'Classer'),false,d=>sensitive('dismiss',{report:x.id,reason:d.reason}));
   }
   if(a==='teamForm'||a==='teamEdit')return teamForm(data.members[i]);
+  if(a==='noop')return;
+  if(/^(purchase|accPurchase|buy.+|flag|demand|message1|acc|dataExport)$/.test(a))return businessAction(a,k);
   if(a==='member'){teamSelection=k;$('#teamFind').innerHTML=tag(button.textContent);return;}
   if(a==='teamLogs'){logFilters={author:data.members[i].username};return navigate(13);}
   if(a==='disconnect'||a==='revoke'){
@@ -138,7 +140,8 @@ document.addEventListener('submit',e=>{
   e.preventDefault();
   const el=e.target,d=values(el);
   run(()=>{
-    if(el.id==='config')return review(worldInput(d));
+    if(el.id==='config')return review(worldInput({...d,min_client:Number(d.min_client)}));
+    if(el.id==='sales'||el.id==='legal')return businessForm(el,d);
     if(el.id==='filters'){logFilters=d;return navigate(13);}
     if(el.id==='eco')return economyAction('publishEco');
     if(el.closest('dialog')||!me)return handler(d);

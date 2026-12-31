@@ -23,10 +23,13 @@ var _board := Node2D.new()
 var _soil := Sprite2D.new()
 var _art := Node2D.new()
 var _paper := ColorRect.new()
+var _sky := TextureRect.new()              # ciel d’un skin, à la place du papier ou de la région floutée
 var _fade := ShaderMaterial.new()
 var _cutout := ShaderMaterial.new()
 var _frame_at := Rect2()                   # place du plateau à l'écran, donnée par la vue parcelle
-var _roads: Texture2D
+var _roads: Texture2D                     # chemins ; avec un skin, ses décors : ses chemins sont déjà sur le sol
+var _skin := {}
+var _worn := ""                           # skin demandé, même si ce climat garde le décor d’origine
 var _biome := ""
 var _legacy := false
 var _by_key := {}
@@ -62,6 +65,11 @@ func _init() -> void:
 	_paper.hide()
 	add_child(_paper)
 	_paper.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	_sky.mouse_filter = MOUSE_FILTER_IGNORE
+	_sky.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_sky.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_sky.hide()
+	add_child(_sky)
 	_board.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	add_child(_board)
 	_fade.shader = preload("res://empire/ui/parcel_ground.gdshader")
@@ -108,10 +116,11 @@ static func level_frame(level: int) -> Rect2:
 	var n := clampi(level, 1, 10) - 1
 	return Rect2(Vector2(n % 5, floori(n / 5.0)) * FRAME, FRAME)
 
-func _set_terrain(biome: String) -> void:
-	if _biome == biome and _ground != null:
+func _set_terrain(biome: String, skin: String) -> void:
+	if _biome == biome and _worn == skin and _ground != null:
 		return
 	_biome = biome
+	_worn = skin
 	var terrain := Visuals.terrain(biome)
 	_legacy = terrain.is_empty()
 	_ground = terrain.get("soil")
@@ -126,6 +135,14 @@ func _set_terrain(biome: String) -> void:
 	if not _legacy:
 		_soil.material = _fade if visit_only else _cutout
 		_cutout.set_shader_parameter("silhouette", terrain.silhouette)
+	_skin = {} if _legacy else Visuals.skin(skin, biome)
+	if not _skin.is_empty():
+		_soil.texture = _skin.sol
+		_soil.material = null
+		_ground = _skin.sol
+		_roads = _skin.decor
+	_sky.texture = _skin.get("ciel")
+	_sky.visible = not _skin.is_empty()
 	if _ground:
 		_soil.scale = _bounds().size / _ground.get_size()
 
@@ -141,8 +158,8 @@ func configure(info: Dictionary, selected: int, preview: String = "") -> void:
 		_elapsed = float(int(info.id) % 17)
 		_highlight("")
 	_pid = int(info.id)
-	_paper.visible = visit_only
-	_set_terrain(str(info.get("biome_key", "")))
+	_set_terrain(str(info.get("biome_key", "")), str(info.get("skin", "")))
+	_paper.visible = visit_only and _skin.is_empty()
 	_built = bool(info.built)
 	var building: Dictionary = info.get("building", {})
 	var kind := str(building.get("type", preview))
@@ -332,6 +349,13 @@ func _highlight(spot: String) -> void:
 func _view_changed() -> void:
 	_board.position = _origin()
 	_board.scale = Vector2.ONE * _scale_factor()
+	# Le ciel garde le repère du plateau, agrandi autour de lui jusqu'à couvrir la vue.
+	var board := Rect2(_origin(), _bounds().size * _scale_factor())
+	var middle := board.get_center()
+	var reach := middle.max(size - middle) / (board.size * 0.5)
+	board.size *= maxf(1.0, maxf(reach.x, reach.y))
+	_sky.position = middle - board.size * 0.5
+	_sky.size = board.size
 	_art.queue_redraw()
 
 
@@ -428,13 +452,14 @@ static func _dashes(center: Vector2, radius: Vector2) -> PackedVector2Array:
 func _draw_sprite(data: Dictionary) -> void:
 	var rect: Rect2 = data.rect
 	var tex: Texture2D = data.tex
+	var tint: Color = _skin.get("tint", Color.WHITE)
 	if data.legacy:
-		_art.draw_texture_rect_region(tex, rect, data.frame)
+		_art.draw_texture_rect_region(tex, rect, data.frame, tint)
 	else:
 		if visit_only:   # ombre de contact sur l’alpha réel, sans moduler le sprite
 			for offset: Vector2 in [Vector2(1,4), Vector2(5,4), Vector2(3,2), Vector2(3,6)]:
 				_art.draw_texture_rect(tex, Rect2(rect.position + offset, rect.size), false, Color("#3f311b12"))
-		_art.draw_texture_rect(tex, rect, false)
+		_art.draw_texture_rect(tex, rect, false, tint)
 	if data.get("active", false):
 		_draw_activity(data.smoke, data.workers, data.center, data.radius)
 

@@ -1,5 +1,5 @@
 extends "res://empire/tests/gameplay_ui_test.gd"
-## EW-043 · fenêtre Paramètres : onglets Général / Compte, soldes réels, sélecteur de taille, interrupteurs, réglages « Bientôt »,
+## EW-043 · fenêtre Paramètres : onglets Général / Compte, soldes réels, sélecteur de taille, interrupteurs,
 ## actions du compte, confirmation « Nouvelle partie », Échap / retour système, mise en page.
 ##   godot --headless --path . --script res://empire/tests/run_settings_tests.gd -- --1280x720 | --1920x1080 | --667x320 | --844x390 | --915x412 [--phone]
 ## --phone active l'aperçu téléphone (UiTheme.preview_phone). Les tailles ≤ 915 px de large doivent être lancées avec --phone.
@@ -134,9 +134,6 @@ func _scenarios(game: Node, view: Vector2i) -> void:
 	var gs := root.get_node("GameSettings")
 	var state: GameState = game._state()
 	var phone := UiTheme.phone_layout()
-	var soon_before := {}
-	for key: String in ["music", "sound", "notifications", "language"]:
-		soon_before[key] = gs.get_value(key)
 
 	# 1. Ouverture : onglet Général, en-tête complet, soldes réels, repère du tutoriel.
 	gs.set_value("ui_scale", 0.0)
@@ -174,18 +171,18 @@ func _scenarios(game: Node, view: Vector2i) -> void:
 		check(_screen_rect(version).position.y >= _screen_rect(window.find_child("Hints", true, false)).end.y, tag + "version sous les raccourcis")
 	await snap("general-" + _size_tag(view))
 
-	# 2. Général : le contenu vient du schéma ; les réglages absents sont sous « Bientôt », inactifs.
-	for key: String in ["ui_scale", "reduced_motion", "show_tutorial"]:
+	# 2. Général : le contenu vient du schéma ; un réglage sans effet sur cet appareil n'est pas montré.
+	for key: String in ["ui_scale", "reduced_motion", "show_tutorial", "music", "sound"]:
 		check(window.find_child("Setting_" + key, true, false) != null, tag + "ligne " + key)
-	for key: String in ["music", "sound", "notifications", "language"]:
-		check(window.find_child("Soon_" + key, true, false) != null and window.find_child("Switch_" + key, true, false) == null and window.find_child("Choice_" + key, true, false) == null, tag + "« Bientôt » : " + key + " grisé et sans commande")
+	check(window.find_child("Setting_language", true, false) == null, tag + "aucun réglage Langue tant que le jeu n’est qu’en français")
+	check(window.find_child("Setting_notifications", true, false) == null, tag + "notifications : seulement dans l’application Android")
 	var shown := " ".join(_texts(window))
-	check(shown.contains("Bientôt") and shown.contains("Raccourcis" if not phone else "Commandes tactiles"), tag + "titres « Bientôt » et raccourcis")
+	check(not shown.contains("Bientôt") and shown.contains("Raccourcis" if not phone else "Commandes tactiles"), tag + "raccourcis, et plus rien sous « Bientôt »")
 	check(not (phone and shown.contains("Échap")) and (phone or shown.contains("Échap")), tag + "raccourcis clavier sur PC, commandes tactiles sur téléphone")
 	for scroll: ScrollContainer in [panel.window._left_scroll, panel.window._side_scroll]:
 		check(not scroll.get_h_scroll_bar().visible, tag + "aucun défilement horizontal")
 		check((scroll.get_child(0) as Control).size.x <= scroll.size.x + 1.0, tag + "contenu à la largeur de la fenêtre")
-	for key: String in ["ui_scale", "reduced_motion", "show_tutorial"]:
+	for key: String in ["ui_scale", "reduced_motion", "show_tutorial", "music", "sound"]:
 		var row: Control = window.find_child("Setting_" + key, true, false)
 		_inside(row, window, tag + "ligne " + key)
 		if phone:
@@ -227,10 +224,14 @@ func _scenarios(game: Node, view: Vector2i) -> void:
 	check(changes.back() == ["show_tutorial", true] and bool(gs.get_value("show_tutorial")), tag + "Aide de jeu activée")
 	await _tap(window.find_child("Switch_show_tutorial", true, false))
 	check(not bool(gs.get_value("show_tutorial")) and int(gs.get_value("tutorial_step")) == step_before, tag + "Aide de jeu coupée sans toucher à la progression du tutoriel")
+	for key: String in ["music", "sound"]:
+		var before := bool(gs.get_value(key))
+		await _tap(window.find_child("Switch_" + key, true, false))
+		check(changes.back() == [key, not before] and bool(gs.get_value(key)) != before, tag + "interrupteur " + key)
+		await _tap(window.find_child("Switch_" + key, true, false))
+		check(bool(gs.get_value(key)) == before, tag + "interrupteur " + key + " remis")
 	for pair: Array in changes:
-		check(pair[0] in ["reduced_motion", "show_tutorial"], tag + "aucun réglage indisponible modifié")
-	for key: String in ["music", "sound", "notifications", "language"]:
-		check(gs.get_value(key) == soon_before[key], tag + "« Bientôt » non modifié : " + key)
+		check(pair[0] in ["reduced_motion", "show_tutorial", "music", "sound"], tag + "aucun autre réglage modifié")
 	# clavier : un interrupteur et un choix répondent à Entrée / Espace
 	var hit := window.find_child("Switch_reduced_motion", true, false) as Button
 	hit.grab_focus()
@@ -312,6 +313,8 @@ func _scenarios(game: Node, view: Vector2i) -> void:
 	panel.show_settings(gs.SCHEMA, gs.values, game._settings_buttons())
 	await _close(game)
 
+	await _credits(game, view, tag)
+
 	# Les métadonnées du monde sont fournies à l'ouverture, sans connexion réseau dans ce test.
 	var saved_version := AppVersion._cache
 	AppVersion._cache = {"version":"0.1", "build":"abc1234", "count":""}
@@ -365,6 +368,45 @@ func _scenarios(game: Node, view: Vector2i) -> void:
 	await _tap(panel._dialog.find_child("ResetConfirm", true, false))
 	await settle()
 	check(game._info_panel == null and not game._state().has_society(), tag + "confirmer remet la partie à zéro (partie de test)")
+
+
+## « Crédits et licences » : l'entrée de Général, les sources exigées, chaque texte, puis le retour par étapes.
+func _credits(game: Node, view: Vector2i, tag: String) -> void:
+	var panel := await _open(game)
+	var entry := panel.window._panel.find_child("Action_credits", true, false) as Button
+	check(entry != null and entry.is_visible_in_tree(), tag + "entrée « Crédits et licences » dans Général")
+	panel.window._side_scroll.ensure_control_visible(entry)
+	await settle()
+	_inside(entry, panel.window._panel, tag + "entrée des crédits")
+	await _tap(entry)
+	check(panel.page() == "credits", tag + "la page des crédits s'ouvre")
+	var page: RefCounted = panel._credits
+	var said := func() -> String: return " ".join(_texts(panel.window.side))
+	var urls := func() -> Array: return panel.window.side.find_children("*", "Button", true, false).map(func(b: Button) -> String: return str(b.get_meta("url", "")))
+	check(said.call().contains("GeoNames") and said.call().contains("CC BY 4.0") and "https://www.geonames.org/" in urls.call() and page.CC_BY in urls.call(), tag + "GeoNames, sa licence et ses liens")
+	await snap("credits-" + _size_tag(view))
+	for id: String in page.rows:
+		var row: Control = page.rows[id]
+		panel.window._left_scroll.ensure_control_visible(row)
+		await settle()
+		await _tap(row)
+		check(page.chosen == id and row.picked and page.text_of(id).length() > 60 and said.call().contains(page.text_of(id)), tag + "texte affiché : " + id)
+		check((panel.window._side_scroll.get_child(0) as Control).size.x <= panel.window._side_scroll.size.x + 1.0, tag + "texte à la largeur : " + id)
+		if id in ["poppins", "components"]:
+			await snap("credits-%s-%s" % [id, _size_tag(view)])
+	for expected: Array in [["natural_earth", "domaine public"], ["avatars", "CC0"], ["poppins", "SIL OPEN FONT LICENSE"], ["playfair", "SIL OPEN FONT LICENSE"], ["dejavu", "Bitstream"], ["godot", "Juan Linietsky"], ["components", "FreeType"]]:
+		check(page.text_of(expected[0]).contains(expected[1]), tag + "contenu exigé : " + expected[0])
+	check(not page.text_of("dejavu").contains("GPL"), tag + "licence de l'empaquetage Debian écartée")
+	for component: Dictionary in Engine.get_copyright_info():
+		for part: Dictionary in component.parts:
+			for id: String in str(part.license).replace(" or ", " and ").split(" and "):
+				check(page.rows.has("license:" + id) or id == "Expat", tag + "licence « %s » lisible pour %s" % [id, component.name])
+	await _escape()
+	check(game._info_panel == panel and panel.page() == "general", tag + "Échap revient à Général")
+	panel.select_page("credits")
+	await settle()
+	check(game._go_back() and game._info_panel == panel and panel.page() == "general", tag + "retour système : Général d'abord")
+	await _close(game)
 
 
 func _size_tag(view: Vector2i) -> String:

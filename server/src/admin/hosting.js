@@ -74,6 +74,8 @@ export async function activateProfile(pool, config, profile, folder) {
 }
 
 export async function configureService(pool, config, log) {
+  // Dossier privé du service, repris par les sauvegardes.
+  if (process.platform === 'linux') config.deletionsFile ??= path.join(os.homedir(), '.config', 'empire-world', 'suppressions.jsonl');
   // Seul le binaire du déploiement Linux charge ce profil. Les autres installations
   // conservent le fonctionnement explicite par variables d'environnement.
   if (process.platform !== 'linux' || path.resolve(project) !== '/opt/empire-world' ||

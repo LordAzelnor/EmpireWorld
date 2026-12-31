@@ -1,5 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { fail, id, requireRight } from './access.js';
+import { LEGAL_FIELDS } from '../legal.js';
+import { serverBuild } from '../client_version.js';
 
 const bad=(message='Paramètres invalides.')=>fail(400,'validation',message);
 const text=(s,n=120)=>typeof s==='string' && s.trim() && s.length<=n && !/[\x00-\x08\x0b-\x1f]/.test(s)?s.trim():bad('Texte manquant ou trop long.');
@@ -8,7 +10,7 @@ const choice=(s,options)=>options.includes(s)?s:bad('Option indisponible.');
 const obj=x=>x&&typeof x==='object'&&!Array.isArray(x)?x:bad();
 const bool=x=>typeof x==='boolean'?x:bad();
 const date=s=>!s?null:typeof s==='string'&&Number.isFinite(Date.parse(s))?new Date(s).toISOString():bad('Date invalide.');
-export const categories=['shop','staff','missions','daily','rewards','events','economy','unlocks','production','news','moderation','config','market','adjust','grant'];
+export const categories=['shop','staff','missions','daily','rewards','events','economy','unlocks','production','news','moderation','config','market','adjust','grant','sales','legal'];
 export const versioned=k=>!['adjust','market','grant'].includes(k);
 export const keyFor=(category,item)=>category+'|'+item;
 export const nowOf=w=>w.config.accountNow();
@@ -70,12 +72,14 @@ export function reference(base,category,item) {
     const r=base.retention, i=Number(item)-1;
     return {items:[{kind:'ducats',qty:r.daily_cash_cents[i]},{kind:'xp',qty:r.daily_xp[i]},...(r.energy_refill_days.includes(i+1)?[{kind:'full',qty:1}]:[])]};
   }
-  if(category==='config')return {name:base.code,chat:true,join:true,maintenance:false,message:''};
+  if(category==='sales')return {open:false,countries:['FR'],testers:[]};
+  if(category==='legal')return {...Object.fromEntries(Object.keys(LEGAL_FIELDS).map(k=>[k,''])),published:false};
+  if(category==='config')return {name:base.code,chat:true,join:true,maintenance:false,message:'',min_client:0};
   return null;
 }
 export function validKey(category,item) {
   if(typeof item!=='string'||!/^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,80}$/.test(item)||
-    (['economy','unlocks','config'].includes(category)&&item!=='world')||
+    (['economy','unlocks','config','sales','legal'].includes(category)&&item!=='world')||
     (category==='daily'&&!/^[1-7]$/.test(item))) bad('Identifiant de contenu invalide.');
   return item;
 }
@@ -127,7 +131,19 @@ export async function normalize(world,a,map,category,item,raw,restoring=false){
     case 'adjust': return {currency:v.currency,direction:choice(v.direction,['credit','debit']),amount:num(v.amount,1e12),expected:num(v.expected,Number.MAX_SAFE_INTEGER,0),compensation:v.compensation?text(v.compensation,64):null};
     case 'market': return {listing:num(v.listing,Number.MAX_SAFE_INTEGER)};
     case 'grant': return {items:items()};
-    case 'config': return {name:text(v.name,64),message:v.message?text(v.message,400):'',join:bool(v.join),chat:bool(v.chat),maintenance:bool(v.maintenance)};
+    case 'config': return {name:text(v.name,64),message:v.message?text(v.message,400):'',join:bool(v.join),chat:bool(v.chat),maintenance:bool(v.maintenance),min_client:num(v.min_client??0,serverBuild,0)};
+    case 'sales': {
+      if(!Array.isArray(v.countries)||v.countries.length>60||v.countries.some(c=>!/^[A-Z]{2}$/.test(c)))bad('Pays : codes à deux lettres, par exemple FR.');
+      // Les tirages payants y sont traités comme un jeu d'argent.
+      if(v.countries.includes('BE'))bad('La Belgique est exclue de la vente.');
+      if(!Array.isArray(v.testers)||v.testers.length>100)bad();
+      return {open:bool(v.open),countries:[...new Set(v.countries)],testers:[...new Set(v.testers.map(id))]};
+    }
+    case 'legal': {
+      const out=Object.fromEntries(Object.keys(LEGAL_FIELDS).map(k=>[k,v[k]?text(v[k],1200):'']));
+      if(bool(v.published)&&Object.entries(LEGAL_FIELDS).some(([k,[,needed]])=>needed&&!out[k]))bad('Complète tous les champs avant de publier les textes.');
+      return {...out,published:v.published};
+    }
     case 'moderation': return {action:choice(v.action,['warn','mute','suspend','ban','lift']),message:text(v.message,400),end:['mute','suspend'].includes(v.action)?date(v.end):null,report:v.report?id(v.report):null};
     case 'production': {
       if(item.startsWith('work:')){
@@ -179,6 +195,7 @@ export async function normalize(world,a,map,category,item,raw,restoring=false){
           return {type:'recruit',qty:num(r.qty,3),allowed:[...new Set(r.allowed.map(rank=>choice(rank,ranks)))]};
         }
         if(['ducats','tokens'].includes(r.type))return {type:r.type,qty:num(r.qty,1e6)};
+        if(r.type==='skin'&&offer.currency==='tokens')return {type:'skin',qty:1,skin:choice(r.skin,b.skins.map(x=>x.id))};
         if(offer.currency==='eur_cents'&&b.shop.some(o=>o.currency==='eur_cents'&&o.rewards.some(x=>isDeepStrictEqual(x,r))))return r;
         bad('Contenu inconnu.');
       });

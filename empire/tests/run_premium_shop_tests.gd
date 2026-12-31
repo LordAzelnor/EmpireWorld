@@ -45,6 +45,45 @@ func _run() -> void:
 	quit(1 if errors else 0)
 
 
+## Onglet Skins : l'original et quatre décors ; un achat, sa pose sur toutes les parcelles, le retour à l'original.
+func _check_skins(game: Node, auth: LocalAuthority, shop: PremiumShop, size_tag: String) -> void:
+	check(shop._buttons.keys() == ["skin_original", "skin_palais_dore", "skin_station_orbitale", "skin_hiver", "skin_cerisiers"], "l’original et quatre skins")
+	check(shop._buttons.skin_original.text == "Utilisé" and shop._buttons.skin_original.disabled, "l’original est posé au départ")
+	check(shop._buttons.values().slice(1).map(func(b: Button) -> String: return b.text) == ["350 jetons", "300 jetons", "200 jetons", "150 jetons"], "prix des skins")
+	check("toutes tes parcelles en forêt tempérée" in texts(shop.window).to_lower(), "le climat concerné est annoncé")
+	await snap("skins-" + size_tag)
+	await press(shop._buttons.skin_palais_dore)
+	check(shop._confirm.disabled and "insuffisant" in shop._notice.text, "skin trop cher")
+	await press(shop.find_child("CancelPurchase", true, false))
+	auth.state.empire_tokens += 200
+	game._refresh_all()
+	await press(shop._buttons.skin_hiver)
+	check("sans aucun bonus" in texts(shop.dialog) and "Jetons après achat | 120" in texts(shop.dialog), "devis d’un skin")
+	await snap("skin-devis-" + size_tag)
+	await press(shop._confirm)
+	check(auth.state.owned_skins == ["hiver"] and auth.state.empire_tokens == 120 and auth.state.parcel_skin() == "", "acheté, débité une fois, pas encore posé")
+	check(shop._confirm.visible and shop._confirm.text == "Utiliser", "poser le skin depuis le reçu")
+	await press(shop._confirm)
+	check(auth.state.parcel_skin() == "hiver" and shop.dialog == null, "skin posé")
+	check(shop._buttons.skin_hiver.text == "Utilisé" and shop._buttons.skin_original.text == "Utiliser", "onglet à jour")
+	auth.submit(GameCommand.make("AcquireParcel", {"parcel_id": 570, "price_cents": auth._rs.purchase_price(auth._parcels[570], 0)}))
+	check(auth.state.public_plots()[570].get("skin") == "hiver", "les visiteurs voient le skin")
+	# Retiré de la vente, un skin acheté reste utilisable.
+	var sold: Array = auth._rs.premium_offers
+	auth._rs.premium_offers = sold.filter(func(offer: Dictionary) -> bool: return offer.id != "skin_hiver")
+	game._refresh_all()
+	check(shop._buttons.has("skin_hiver") and shop._buttons.skin_hiver.text == "Utilisé", "hors saison, le skin acheté reste proposé")
+	await press(shop._buttons.skin_original)
+	check(auth.state.parcel_skin() == "" and not auth.state.public_plots()[570].has("skin"), "retour à l’original")
+	auth._rs.premium_offers = sold
+	auth.submit(GameCommand.make("ResetGame"))
+	auth.submit(GameCommand.make("FoundSociety", {"name":"Recette", "family":"agriculture"}))
+	auth.state.society.cash = 164403
+	auth.state.empire_tokens = 120
+	game._refresh_all()
+	await settle()
+
+
 func _check_shop(game: Node, auth: LocalAuthority, shop: PremiumShop) -> void:
 	var size_tag := "%dx%d" % [root.size.x, root.size.y]
 	var camera: Vector2 = game._map._view
@@ -52,7 +91,7 @@ func _check_shop(game: Node, auth: LocalAuthority, shop: PremiumShop) -> void:
 	await snap("packs-" + size_tag)
 	check(shop._buttons.fondateur.disabled and shop._buttons.bourse_imperiale.disabled, "paiements en euros indisponibles")
 	await press(shop.window.tab_button("Skins"))
-	check(texts(shop.window).contains("Bientôt disponible") and shop._buttons.is_empty(), "onglet Skins")
+	await _check_skins(game, auth, shop, size_tag)
 	await press(shop.window.tab_button("Jetons"))
 	check(shop._buttons.keys() == ["jetons_80", "bourse_imperiale", "jetons_550", "jetons_1200"], "quatre offres de jetons")
 	if DisplayServer.get_name() != "headless":

@@ -1,22 +1,21 @@
 class_name SettingsPanel
 extends InfoPanel
-## Fenêtre « Paramètres » (roue dentée) : réglages et raccourcis dans Général, identité et gestion dans Compte.
+## Fenêtre « Paramètres » (roue dentée) : réglages et raccourcis dans Général, identité et gestion dans Compte ; « Crédits et
+## licences » s'ouvre depuis Général, et Échap ou Retour y ramène.
 ## Le contenu vient de GameSettings.SCHEMA et des valeurs effectives ; main.gd fournit l'identité, les soldes et les actions.
 ## Ce panneau n'écrit rien lui-même : il émet `setting_changed(clé, valeur)`, une fois par changement de l'utilisateur,
 ## et `action_pressed(id)` (profile, account, switch_account, reset = remise à zéro confirmée).
 
 const PAGES := [["general", "Général"], ["account", "Compte"]]
+const Credits := preload("res://empire/ui/credits_page.gd")
 
-## Clé du schéma → pictogramme et libellé. Une clé inconnue garde son libellé du schéma et un cadenas.
-const LOOK: Dictionary = {
-	"ui_scale": ["resize", ""], "reduced_motion": ["motion", ""], "show_tutorial": ["book", ""],
-	"music": ["music", "Musique"], "sound": ["sound", "Effets sonores"], "notifications": ["bell", "Notifications"], "language": ["map", "Langue"],
-}
 const SUBTITLE: Dictionary = {
 	"ui_scale": {"0": "Adaptée à ton écran", "1": "Taille standard", "0.85": "Affichage compact"},
 }
 const DETAIL: Dictionary = {
 	"reduced_motion": "Limite les effets de mouvement", "show_tutorial": "Affiche les conseils du tutoriel",
+	"music": "Trois morceaux calmes", "sound": "Boutons, achats, ventes et messages",
+	"notifications": "Productions, ventes, travaux et formations terminés",
 }
 const RESET_TEXT := "Recommencer une partie efface ta société et tes parcelles."
 
@@ -29,6 +28,7 @@ var _actions: Array = []
 var _identity: Dictionary = {}
 var _cash_text := ""
 var _tokens_text := ""
+var server := ""                  # adresse du monde en ligne : elle sert aussi les textes légaux
 var _version_text: String
 var _page := "general"
 var _segments: Dictionary = {}      # clé → choix
@@ -37,6 +37,8 @@ var _subtitles: Dictionary = {}     # clé → texte d'aide
 var _account_rows: Dictionary = {}  # action → ligne
 var _identity_box: VBoxContainer
 var _reset: Button
+var _credits := Credits.new(window)
+var _blocked: Variant = null
 
 
 func _init(server_version: String = "", server_build: String = "") -> void:
@@ -82,8 +84,19 @@ func title_text() -> String:
 	return "Paramètres"
 
 
+## Joueurs bloqués : [{ id, username, name, avatar }]. `null` : pas de compte en ligne.
+func set_blocked(players: Variant) -> void:
+	if players == _blocked:
+		return
+	_blocked = players
+	if _page == "blocked":
+		_build()
+	else:
+		_sync_state()
+
+
 func select_page(page_id: String) -> void:
-	_page = page_id if page_id in ["general", "account"] else "general"
+	_page = page_id if page_id in ["general", "account", "credits", "blocked"] else "general"
 	_build()
 	window.scroll_to_top()
 	window.scroll_to_top(true)
@@ -97,18 +110,21 @@ func confirming() -> bool:
 	return is_instance_valid(_dialog)
 
 
-## Retour système / Échap : referme d'abord la confirmation. Vrai si une confirmation a été fermée.
-func cancel_confirmation() -> bool:
-	if not confirming():
-		return false
-	_close_confirmation()
-	return true
+## Retour système / Échap : referme d'abord la confirmation, puis la page des crédits. Faux s'il ne reste qu'à fermer la fenêtre.
+func step_back() -> bool:
+	if confirming():
+		_close_confirmation()
+		return true
+	if _page in ["credits", "blocked"]:
+		select_page("general" if _page == "credits" else "account")
+		return true
+	return false
 
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.is_action_pressed("ui_cancel") and window.is_visible_in_tree():
 		get_viewport().set_input_as_handled()
-		if not cancel_confirmation():
+		if not step_back():
 			closed.emit()
 
 
@@ -123,28 +139,18 @@ func _build() -> void:
 		known.clear()
 	_identity_box = null
 	_reset = null
-	if _page == "general":
-		_general()
-	else:
-		_account()
+	match _page:
+		"general": _general()
+		"credits": _credits.draw()
+		"blocked": _blocked_page()
+		_: _account()
 	_sync_state()
 
 
 func _general() -> void:
 	var k := window.k
 	for spec: Array in _schema:
-		if bool(spec[4]):
-			window.left.add_child(_setting(spec))
-	var soon := _schema.filter(func(spec: Array) -> bool: return not bool(spec[4]))
-	if not soon.is_empty():
-		window.left.add_child(NightKit.gap(NightKit.px(14.0, 2.0) * k))
-		var head := NightKit.heading(k, "Bientôt")
-		window.left.add_child(head)
-		var grid := NightKit.grid(k, 2)
-		grid.name = "Future"
-		window.left.add_child(grid)
-		for spec: Array in soon:
-			grid.add_child(_soon(spec))
+		window.left.add_child(_setting(spec))
 	var touch := UiTheme.phone_layout()
 	window.side.add_child(NightKit.heading(k, "Commandes tactiles" if touch else "Raccourcis"))
 	var hints := NightKit.Facts.new(k)
@@ -154,6 +160,13 @@ func _general() -> void:
 	hints.add_control("Rechercher", _key("", "search"))
 	hints.add_control("Zoomer", _key("Deux doigts" if touch else "Molette"))
 	hints.add_control("Déplacer la carte", _key("Glisser" if touch else "Clic glissé"))
+	window.side.add_child(NightKit.gap(NightKit.px(14.0, 6.0) * k))
+	var more := NightKit.Rows.new(k)
+	window.side.add_child(more)
+	_link(more, "credits", "book", "Crédits et licences", "", select_page.bind("credits"))
+	if not server.is_empty():
+		for text: Array in [["cgu", "Conditions d’utilisation"], ["confidentialite", "Confidentialité"], ["cgv", "Conditions de vente"], ["mentions", "Mentions légales"]]:
+			_link(more, text[0], "contract", text[1], "", func() -> void: StoreFront.open_legal(server, text[0]))
 	var version := NightKit.paragraph(_version_text, NightKit.px(13.0, 12.0) * k, UiNight.PALE)
 	version.name = "Version"
 	window.foot.add_child(version)
@@ -184,23 +197,6 @@ func _setting(spec: Array) -> Control:
 		face.row.add_child(choice)
 		_segments[key] = choice
 	return face
-
-
-func _soon(spec: Array) -> Control:
-	var k := window.k
-	var look: Array = LOOK.get(str(spec[0]), ["lock", ""])
-	var item := HBoxContainer.new()
-	item.name = "Soon_" + str(spec[0])
-	item.custom_minimum_size.y = NightKit.px(34.0, 26.0) * k
-	item.size_flags_horizontal = SIZE_EXPAND_FILL
-	item.add_theme_constant_override("separation", roundi(NightKit.px(10.0, 8.0) * k))
-	var sign := UiNight.icon(look[0], NightKit.px(20.0, 17.0) * k, UiNight.PALE)
-	sign.size_flags_vertical = SIZE_SHRINK_CENTER
-	item.add_child(sign)
-	item.add_child(NightKit.line(str(look[1]) if str(look[1]) != "" else str(spec[1]), NightKit.px(15.0, 13.0) * k, UiNight.PALE))
-	if str(spec[2]) == "choice" and not (spec[3] as Array).is_empty():
-		item.add_child(UiNight.label(str(spec[3][0][1]), NightKit.px(14.0, 12.0) * k, UiNight.PALE))
-	return item
 
 
 ## Une touche ou un geste, dessiné comme une touche de clavier.
@@ -235,6 +231,7 @@ func _account() -> void:
 	var manage := NightKit.Rows.new(k)
 	window.side.add_child(manage)
 	_link(manage, "account", "shield", "Compte et confidentialité", "")
+	_link(manage, "blocked", "lock", "Joueurs bloqués", "", select_page.bind("blocked"))
 	_link(manage, "switch_account", "logout", "Changer de compte", "")
 	var alone := NightKit.paragraph("Tu joues sur cet appareil, sans compte en ligne.", NightKit.px(15.0, 13.0) * k)
 	alone.name = "Alone"
@@ -247,7 +244,35 @@ func _account() -> void:
 	window.foot.add_child(_reset)
 
 
-func _link(rows: NightKit.Rows, id: String, icon: String, caption: String, detail: String) -> void:
+func _blocked_page() -> void:
+	var k := window.k
+	window.left.add_child(NightKit.heading(k, "Joueurs bloqués"))
+	var players: Array = _blocked if _blocked is Array else []
+	if players.is_empty():
+		window.left.add_child(NightKit.paragraph("Aucun joueur bloqué.", NightKit.px(15.0, 13.0) * k))
+	var rows := NightKit.Rows.new(k)
+	window.left.add_child(rows)
+	for player: Dictionary in players:
+		var side := NightKit.px(44.0, 38.0) * k
+		var pseudo := str(player.username)
+		var face := Control.new()
+		face.custom_minimum_size = Vector2(side, side)
+		face.size_flags_vertical = SIZE_SHRINK_CENTER
+		face.add_child(AvatarAtlas.badge(int(player.get("avatar", 0)), pseudo, side))
+		var row := NightKit.Row.new(k, face, pseudo, "" if str(player.name) == pseudo else str(player.name))
+		row.name = "Blocked_%d" % int(player.id)
+		var undo := NightKit.small_button(k, "Débloquer", "", func() -> void: action_pressed.emit("unblock:%d" % int(player.id)))
+		undo.name = "Unblock_%d" % int(player.id)
+		undo.size_flags_vertical = SIZE_SHRINK_CENTER
+		row.line_box.add_child(undo)
+		rows.add_child(row)
+	window.side.add_child(NightKit.heading(k, "Effet du blocage"))
+	for text: String in ["Tu ne vois plus ses messages. Il ne peut plus t’écrire, te demander en ami ni te proposer de contrat.", "Il n’est pas prévenu. Les contrats en cours, le marché et les enchères ne changent pas."]:
+		window.side.add_child(NightKit.paragraph(text, NightKit.px(15.0, 13.0) * k))
+
+
+## `here` : la ligne ouvre une page de cette fenêtre ; sinon elle demande une action à main.gd, qui dit aussi si elle existe.
+func _link(rows: NightKit.Rows, id: String, icon: String, caption: String, detail: String, here := Callable()) -> void:
 	var k := window.k
 	var row := NightKit.Row.new(k, NightKit.disc(k, icon, NightKit.px(44.0, 38.0) * k), caption, detail)
 	row.name = "Row_" + id
@@ -255,8 +280,13 @@ func _link(rows: NightKit.Rows, id: String, icon: String, caption: String, detai
 	var go := UiNight.icon("right", 18.0 * k, UiNight.PALE)
 	go.size_flags_vertical = SIZE_SHRINK_CENTER
 	row.line_box.add_child(go)
-	row.pressed.connect(func() -> void: action_pressed.emit(id))
 	rows.add_child(row)
+	if here.is_valid():
+		row.pressed.connect(here)
+		if id == "blocked":
+			_account_rows[id] = row
+		return
+	row.pressed.connect(func() -> void: action_pressed.emit(id))
 	_account_rows[id] = row
 
 
@@ -307,7 +337,7 @@ func _sync_state() -> void:
 					_subtitles[key].text = SUBTITLE[key][step]
 	var ids := _actions.map(func(entry: Array) -> String: return str(entry[0]))
 	for id: String in _account_rows:
-		_account_rows[id].visible = id == "profile" or ids.has(id)
+		_account_rows[id].visible = _blocked is Array if id == "blocked" else id == "profile" or ids.has(id)
 	if is_instance_valid(_reset):
 		_reset.visible = ids.has("reset")
 		window.foot.get_node("Warning").visible = _reset.visible
@@ -335,8 +365,15 @@ func _sync_identity() -> void:
 		company.size_flags_stretch_ratio = 3.0
 		company.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		company.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	if _identity.get("deletion_ms") != null:
+		facts.add("Compte supprimé le", _day(float(_identity.deletion_ms)), UiNight.GOLD).name = "Deletion"
 	facts.add("Ducats", _cash_text, UiNight.TEXT, NightKit.DUCAT).name = "Cash"
 	facts.add("Jetons d’Empire", _tokens_text, UiNight.TEXT, NightKit.TOKEN).name = "Tokens"
+
+
+static func _day(ms: float) -> String:
+	var d := Time.get_date_dict_from_unix_time(int(ms / 1000.0) + int(Time.get_time_zone_from_system().bias) * 60)
+	return "%02d/%02d/%d" % [d.day, d.month, d.year]
 
 
 ## Ligne de réglage avec son filet.

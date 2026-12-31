@@ -50,10 +50,13 @@ static func junior_offers(rs: Ruleset, world_seed: int, tick: int) -> Array:
 	var ep := epoch(tick)
 	var out: Array = []
 	for employee: Dictionary in EmployeeRules.junior_roster(rs, world_seed, ep):
-		var lid := -(ep * 100 + out.size() + 2)
-		out.append({"id": lid, "kind": "employee", "seller": "npc", "seller_name": "Bureau de recrutement",
-			"product": "", "qty": 1, "unit_cents": EmployeeRules.pool_price_cents(rs, employee), "employee": employee})
+		out.append(office_offer(rs, -(ep * 100 + out.size() + 2), employee))
 	return out
+
+
+static func office_offer(rs: Ruleset, lid: int, employee: Dictionary) -> Dictionary:
+	return {"id": lid, "kind": "employee", "seller": "npc", "seller_name": "Bureau de recrutement",
+		"product": "", "qty": 1, "unit_cents": EmployeeRules.pool_price_cents(rs, employee), "employee": employee}
 
 
 ## Chance (‰) par heure qu'un acheteur PNJ prenne une annonce, selon prix / référence (‰).

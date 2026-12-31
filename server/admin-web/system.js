@@ -61,7 +61,7 @@ async function employee(x,nested=false,base=null){
 }
 function configPage(){
   const x=activeValue('world');
-  return head('Les changements concernent le monde '+esc(me.world)+' uniquement.')+`<div class="two">${panel('Monde · '+(me.name||me.world),`<form class="form" id="config">${fld('name','Nom du monde',x.name,'text','','wide')}${fld('join','Accepter les inscriptions',x.join,'check','','wide')}${fld('chat','Activer le tchat général',x.chat,'check','','wide')}${fld('maintenance','Mode maintenance',x.maintenance,'check','','wide')}<label class="wide">Message de maintenance<textarea name="message" maxlength="400">${esc(x.message)}</textarea></label><div class="fn wide"><button class="btn main">Enregistrer</button></div></form>`)}<div class="stack">${panel('Accès administrateur',line('about',ava(me.actor.avatar||0),me.actor.username,titleFor(me.actor.role))+line('go:15',tile('users'),'Équipe','Gérer les accès'))}${panel('Versions',versionList(),B('worldOrigin','Référence','clock'))}</div></div>`;
+  return head('Les changements concernent le monde '+esc(me.world)+' uniquement.')+`<div class="two">${panel('Monde · '+(me.name||me.world),`<form class="form" id="config">${fld('name','Nom du monde',x.name,'text','','wide')}${fld('join','Accepter les inscriptions',x.join,'check','','wide')}${fld('chat','Activer le tchat général',x.chat,'check','','wide')}${fld('maintenance','Mode maintenance',x.maintenance,'check','','wide')}<label class="wide">Message de maintenance<textarea name="message" maxlength="400">${esc(x.message)}</textarea></label>${fld('min_client','Version minimale du jeu (0 : aucune)',x.min_client??0,'number','min="0"','wide')}<small class="wide">Le numéro est le dernier nombre de la version : 184 pour v0.1.184. Une application plus ancienne doit se mettre à jour pour entrer. Vérifie d’abord que cette version est disponible sur Google Play.</small><div class="fn wide"><button class="btn main">Enregistrer</button></div></form>`)}<div class="stack">${panel('Accès administrateur',line('about',ava(me.actor.avatar||0),me.actor.username,titleFor(me.actor.role))+line('go:15',tile('users'),'Équipe','Gérer les accès'))}${panel('Versions',versionList(),B('worldOrigin','Référence','clock'))}</div></div>`;
 }
 const sanctionNames={warn:'Avertir',mute:'Restreindre le tchat',suspend:'Suspendre',ban:'Bannir',lift:'Lever la restriction'};
 function moderation(){
@@ -119,7 +119,9 @@ function teamForm(m){
 }
 async function notifications(){
   const reports=allow('moderation')?(await request('data/moderation')).reports.filter(r=>!r.resolution):[];
-  const items=reports.map(r=>line('reported:'+r.id,tile('shield','red'),r.reason,r.username+' · '+ts(r.created_at))).join('')+
+  const demands=allow('requests')?(await request('data/requests')).requests.filter(r=>!r.completed_at).length:0;
+  const buys=allow('purchases')?await request('data/purchases'):null,late=buys?buys.purchases.filter(toHandle).length+buys.flags.filter(f=>!f.resolved_at).length:0;
+  const items=(demands?line('go:18',tile('bell'),'Demandes de joueurs',num(demands)+' en attente'):'')+(late?line('go:17',tile('coin'),'Achats à traiter',num(late)+' en attente'):'')+reports.map(r=>line('reported:'+r.id,tile('shield','red'),r.reason,r.username+' · '+ts(r.created_at))).join('')+
     me.requests.map((x,i)=>line('request:'+i,tile('clock'),titleFor(x.category)+(x.item?' · '+x.item:''),x.username+' · '+time(x.created_at),tag(titleFor(x.state)))).join('')+
     (allow('events')?line('agenda',tile('date'),'Calendrier','Consulter les prochaines publications'):'');
   modal('Notifications',items||empty('Aucune demande en attente.'));

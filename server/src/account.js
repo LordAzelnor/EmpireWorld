@@ -2,6 +2,7 @@
 import crypto from 'node:crypto';
 import { tx } from './db.js';
 import { HttpError, companyName } from './world.js';
+import { PLAY_AGE, legalUrl, published, termsVersion } from './legal.js';
 
 export const MARKETING_VERSION = '2026-11-30';
 export const digest = (value) => crypto.createHash('sha256').update(value).digest();
@@ -61,6 +62,14 @@ export async function recordChoice(c, id, agreed, now) {
       [id, agreed, now, MARKETING_VERSION],
     );
 }
+/** Garde la version acceptée et sa date. Le joueur confirme son âge en même temps. */
+export async function acceptTerms(c, world, id, version, agreed, now) {
+  if (agreed !== true) throw bad('terms_required', `Confirme que tu as ${PLAY_AGE} ans ou plus et que tu acceptes les conditions.`);
+  if (version !== termsVersion(world)) throw new HttpError(409, 'terms_changed', 'Les conditions viennent de changer. Relis-les, puis accepte-les.');
+  await c.query('INSERT INTO terms_acceptances(account_id,version,minimum_age,accepted_at) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING', [id, version, PLAY_AGE, now]);
+}
+export const termsView = (world, config) => ({ version: termsVersion(world), draft: !published(world), age: PLAY_AGE,
+  links: Object.fromEntries(['cgu', 'cgv', 'mentions', 'confidentialite'].map((d) => [d, legalUrl(config, d)])) });
 export async function requestLink(c, id, rawAddress, now, resend = false) {
   const account = (await c.query('SELECT last_email_request FROM accounts WHERE id=$1 FOR UPDATE', [id]))
     .rows[0];
@@ -88,17 +97,22 @@ export async function accountView(auth, a) {
   } = await auth.pool.query(
     `SELECT a.username,a.verification_due_at,a.marketing,h.id AS holding_id,
     coalesce(nullif(h.name,''), h.registration_name) AS company_name,h.avatar,
-    confirmed.address AS email, pending.address AS pending_email
+    confirmed.address AS email, pending.address AS pending_email,
+    EXISTS(SELECT 1 FROM terms_acceptances t WHERE t.account_id=a.id AND t.version=$3) AS terms_accepted,
+    (SELECT (extract(epoch FROM d.due_at)*1000)::bigint FROM account_deletions d WHERE d.account_id=a.id AND d.cancelled_at IS NULL AND d.completed_at IS NULL) AS deletion_ms
     FROM accounts a JOIN holdings h ON h.account_id=a.id AND h.world_id=$2
     LEFT JOIN account_emails confirmed ON confirmed.account_id=a.id AND confirmed.confirmed
     LEFT JOIN account_emails pending ON pending.account_id=a.id AND NOT pending.confirmed WHERE a.id=$1`,
-    [a.accountId, auth.world.worldId],
+    [a.accountId, auth.world.worldId, termsVersion(auth.world)],
   );
   const { verification_due_at, ...fields } = r;
+  // Un brouillon n'est jamais imposé aux comptes existants : seul le texte publié l'est.
+  const terms = published(auth.world) && !r.terms_accepted;
   return {
     ...fields,
     due_ms: +verification_due_at,
-    blocked: !r.email && +auth.now() >= +verification_due_at,
+    terms_required: terms,
+    blocked: terms || (!r.email && +auth.now() >= +verification_due_at),
     needs_email: !r.email && !r.pending_email,
   };
 }
@@ -170,6 +184,9 @@ export async function updateAccount(auth, a, body) {
           break;
         case 'resend':
           await requestLink(c, id, null, now, true);
+          break;
+        case 'terms':
+          await acceptTerms(c, world, id, body.version, body.value, now);
           break;
         case 'marketing':
           await recordChoice(c, id, body.value, now);
