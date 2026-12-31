@@ -11,6 +11,10 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # le numéro de version compte les commits
+      - name: Inscrire la version affichée dans Paramètres et annoncée au serveur
+        run: bash tools/stamp-build.sh
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
