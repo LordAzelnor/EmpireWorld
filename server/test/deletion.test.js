@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fixture } from './helpers/admin.js';
 import { LEGAL, providers } from './helpers/pay.js';
-import { Player, assertOk, newId, pickParcels, purchaseQuote, rawQuery, waitFor } from './helpers/stack.js';
+import { Player, assertOk, newId, purchaseQuote, rawQuery, waitFor } from './helpers/stack.js';
 import { TERMS_VERSION } from '../src/legal.js';
 import { purge } from '../src/retention.js';
 
@@ -19,7 +19,8 @@ test('EW-070 · supprimer un compte sans rien prendre aux autres', { timeout: 24
   const pay = await providers(t);
   const f = await fixture(t, 'https://console.test', 150000, { payments: pay.config, deletionsFile: registry });
   t.after(() => rm(folder, { recursive: true, force: true }));
-  const [p1, p2, q] = await pickParcels(f.godot.port, 'agriculture', 3);
+  // Par la liaison du serveur : le monde n'en garde qu'une, en ouvrir une seconde peut couper l'une ou l'autre.
+  const { ids: [p1, p2, q] } = await f.svc.world.link.request('pick_parcels', { family: 'agriculture', count: 3, skip: [], owned: 0 });
   const owner = await f.register('patronne'), a = await f.register('Partante'), b = await f.register('Voisin'), c = await f.register('Temoin');
   await owner.enroll(await f.provision(owner.id));
   const lines = () => readFileSync(registry, 'utf8').trim().split('\n').map((l) => JSON.parse(l));

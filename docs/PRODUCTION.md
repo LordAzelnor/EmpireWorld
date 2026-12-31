@@ -81,6 +81,24 @@ La passerelle contrôle chaque minute :
 - Après trois contrôles de suite, un e-mail part aux propriétaires. Un autre part au retour à la normale. Historique : Administration › État du service.
 - **`GET /v1/status` est à surveiller depuis l'extérieur** : 200 si tout va bien, 503 sinon, avec les clés en défaut et aucun détail. C'est la seule alerte possible si la machine ou les e-mails tombent. `/healthz` répond `ok` même quand le monde est arrêté : il ne suffit pas.
 
+### Contrôle extérieur, à brancher à la mise en production
+
+Un service extérieur visite le serveur et envoie un e-mail s'il ne répond plus. Rien n'est ajouté au jeu ni au serveur.
+
+UptimeRobot convient : le 31/12/2026, son offre gratuite visite toutes les 5 minutes, prévient par e-mail et [admet l'usage commercial](https://help.uptimerobot.com/en/articles/11604710-who-should-use-uptimerobot-s-free-plan). Relire ses conditions le jour venu. Tout service équivalent se règle de la même façon.
+
+1. Ouvrir un compte avec une adresse lue tous les jours et **qui ne dépend pas de la machine du jeu**.
+2. Ajouter un contrôle de type HTTP(S) sur `https://<domaine du jeu>/v1/status`, toutes les 5 minutes.
+3. Laisser la règle par défaut : toute réponse autre que 200 compte comme une panne. Un monde arrêté répond 503, une machine éteinte ne répond pas.
+4. Activer aussi l'alerte d'expiration du certificat, si l'offre la propose.
+5. Vérifier : arrêter la passerelle quelques minutes avant l'ouverture au public. L'e-mail de panne puis celui du retour doivent arriver.
+
+L'adresse ne donne que l'état et le nom des clés en défaut : aucune donnée de joueur ne part chez ce service.
+
+### Plantages de l'application
+
+Aucun outil tiers dans le jeu. Une fois l'application sur Google Play : Play Console › Qualité › Android vitals montre les plantages et les blocages, version par version. Y activer les alertes par e-mail. Un APK installé à la main n'y apparaît pas.
+
 ## Ce qui est essayé
 
 | Élément | Essai |
