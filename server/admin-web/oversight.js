@@ -73,7 +73,7 @@ async function player(id,i=0,reuse=false){
   }
   const metrics=showTreasury(p)?'<div class="two">'+kpi('Ducats',coin()+' '+num(p.cash_cents/100,2))+kpi('Jetons d’Empire',coin(true)+' '+num(p.tokens))+
     kpi('Énergie',num(profile.energy/1000)+(profile.energy_capacity?' / '+num(profile.energy_capacity/1000):''))+kpi('Expérience',num(p.xp)+' XP')+'</div>':'';
-  const labels=['Aperçu',...(moderator()?[]:['Inventaire','Historique']),...(allow('moderation')?['Modération']:[])];
+  const labels=['Aperçu',...(moderator()?[]:['Inventaire','Historique']),...(allow('moderation')?['Modération',...(profile.account?['Compte']:[])]:[])];
   const body=[
     metrics+line('company:'+id,tile('office'),p.name||'Entreprise non fondée',num(p.parcels)+(Number(p.parcels)>1?' parcelles':' parcelle')+(family?' · '+family:''))+
       '<div class="cardactions">'+adjust+gift+message+'</div>',
@@ -84,7 +84,8 @@ async function player(id,i=0,reuse=false){
       '<div class="cardactions">'+gift+'</div>',
       '<p>Compte créé le '+time(p.created_at)+'</p>'+table(['Date','Action','Heure du monde'],history.map(e=>['',time(e.created_at),esc(gameEventLabel(e.kind)),e.tick]))
     ]),
-    '<div class="pad">Compte · '+(p.status==='ban'?'Banni':p.status==='suspend'?'Suspendu':'Actif')+'<br>Tchat · '+(p.status==='mute'?'Restreint':'Autorisé')+'</div><div class="cardactions">'+mod+message+'</div>'
+    '<div class="pad">Compte · '+(p.status==='ban'?'Banni':p.status==='suspend'?'Suspendu':'Actif')+'<br>Tchat · '+(p.status==='mute'?'Restreint':'Autorisé')+'</div><div class="cardactions">'+mod+message+'</div>',
+    ...(profile.account?[accountPanel(p,canAct)]:[])
   ];
   modal('Fiche joueur',`<div class="between"><div class="row">${ava(p.avatar||0)}<div><h2>${esc(p.username)}</h2><small>#${id} · ${region?esc(region)+' · ':''}Niv. ${p.level}</small></div></div>${tag(statusPlayer(p))}</div>`+
     tab(labels,i,'profile')+body[i],true);
@@ -113,7 +114,7 @@ function market(){
       return ['listing:'+data.listings.indexOf(x),esc(products[x.product]||x.employee.name),allow('players')?who({n:x.username,pic:x.avatar||0,id:x.account}):esc(x.username),x.qty+' / '+x.qty0,moneyD(x.unit_cents),price?num((x.unit_cents/price-1)*100,1)+' %':'—',tag('En vente'),I('right')];
     })))));
 }
-const actionTitles={'owner.init':'Premier accès','owner.recover':'Réinitialisation du propriétaire','mfa.enroll':'Double authentification activée','mfa.recovery':'Code de secours utilisé','team.invite':'Invitation','team.reissue':'Invitation renouvelée','team.revoke':'Accès retiré','team.disconnect':'Fermeture de sessions','team.edit':'Délégation modifiée','invite.decline':'Invitation refusée','rewards.deliver':'Distribution','news.deliver':'Envoi','verify':'Connexion','logout':'Déconnexion','reauth':'Réauthentification','export':'Export','schedule':'Calendrier','refusal':'Refus','ok':'Réussi','denied':'Refusé','restored':'Restauré'};
+const actionTitles={'account.username':'Pseudo modifié','account.company':'Compagnie renommée','account.logout':'Sessions fermées','account.link':'Lien envoyé','purchases.off':'Achats coupés','purchases.refund':'Remboursement','purchases.refunded':'Remboursement fait','purchases.refund_refused':'Rétractation refusée','purchases.retry':'Achat relancé','purchases.flag':'Signalement classé','requests.answer':'Réponse à une demande','requests.export':'Données exportées','messages.remove':'Message retiré','messages.restore':'Message rétabli','owner.init':'Premier accès','owner.recover':'Réinitialisation du propriétaire','mfa.enroll':'Double authentification activée','mfa.recovery':'Code de secours utilisé','team.invite':'Invitation','team.reissue':'Invitation renouvelée','team.revoke':'Accès retiré','team.disconnect':'Fermeture de sessions','team.edit':'Délégation modifiée','invite.decline':'Invitation refusée','rewards.deliver':'Distribution','news.deliver':'Envoi','verify':'Connexion','logout':'Déconnexion','reauth':'Réauthentification','export':'Export','schedule':'Calendrier','refusal':'Refus','ok':'Réussi','denied':'Refusé','restored':'Restauré'};
 const actionLabel=k=>actionTitles[k]||(k?.startsWith('access.')?'Tentative refusée':titleFor(k));
 function historyPage(){
   const fields=Object.entries({start:'Du (UTC)',end:'Au (exclu, UTC)',author:'Auteur'}).map(([k,t])=>fld(k,t,logFilters[k]||'',k==='start'||k==='end'?'date':'text','optional')).join('');
@@ -164,7 +165,7 @@ const gameEvents={
   ListingRelisted:'Remise en vente',ListingSold:'Vente au marché',ManagerAssigned:'Affectation d’un manager',
   MarketTick:'Actualisation du marché',MissionClaimed:'Récompense de mission reçue',ParcelAcquired:'Achat de parcelle',
   ParcelCeded:'Cession de parcelle',ParcelOwnerChanged:'Changement de propriétaire',ParcelUpgraded:'Amélioration de parcelle',
-  PremiumOfferBought:'Achat en boutique',ProductSold:'Vente de marchandises',ProductionDone:'Production terminée',
+  PremiumOfferBought:'Achat en boutique',PurchaseCredited:'Achat en euros livré',ProductSold:'Vente de marchandises',ProductionDone:'Production terminée',
   ProductionOrderDone:'Commande terminée',ProductionQueued:'Commande programmée',PublicListingRemoved:'Retrait d’annonce',
   PublicListingUpserted:'Mise à jour d’annonce',RecruitRevealSeen:'Présentation d’une recrue',RecruitmentRenewed:'Nouvelles recrues',
   RemoteSynced:'Synchronisation',RenameSociety:'Changement de nom d’entreprise',SaleCancelled:'Vente annulée',

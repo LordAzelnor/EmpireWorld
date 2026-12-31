@@ -11,7 +11,7 @@ const conflict=()=>fail(409,'conflict','La version a changé. Rechargez les donn
 const uuid=value=>typeof value==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value)?value:fail(400,'uuid','Référence invalide.');
 const accessible=(world,a)=>a?.status==='active'&&(a.role==='owner'||a.world_id===world.worldId);
 const ranks={owner:4,admin:3,moderator:2,animator:1};
-async function target(w,a,account,c=w.pool){
+export async function target(w,a,account,c=w.pool){
   const {rows:[t]}=await c.query(`SELECT h.id::text hid,m.role,m.status,a.username FROM holdings h JOIN accounts a ON a.id=h.account_id
     LEFT JOIN admin_members m ON a.id=m.account_id WHERE h.world_id=$1 AND h.account_id=$2`,[w.worldId,id(account)]);
   if(!t||account===a.id||t.status==='active'&&ranks[t.role]>=ranks[a.role]||t.role==='owner')fail(403,'protected','Compte absent ou protégé.');

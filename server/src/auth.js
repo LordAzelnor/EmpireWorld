@@ -1,7 +1,8 @@
 // Comptes et sessions. Mot de passe : scrypt (Node, sans dépendance native). Jeton de session : 32 octets aléatoires, seul son SHA-256 est stocké.
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
-import { beginGrace, cleanAvatar, requestLink, recordChoice, conflict, accountView } from './account.js';
+import { acceptTerms, beginGrace, cleanAvatar, requestLink, recordChoice, conflict, accountView } from './account.js';
+import { published, termsVersion } from './legal.js';
 import { tx } from './db.js';
 import { HttpError, companyName } from './world.js';
 
@@ -45,13 +46,13 @@ export class Auth {
     await client.query('UPDATE sessions SET revoked_at=$3 WHERE account_id=$1 AND id<>$2 AND revoked_at IS NULL', [accountId, sessionId, now]);
   }
 
-  async createSession(client, accountId) {
+  async createSession(client, accountId, minutes = this.sessionDays * 1440) {
     const token = crypto.randomBytes(32).toString('base64url');
-    await client.query('INSERT INTO sessions (account_id, token_hash, expires_at) VALUES ($1,$2, now() + ($3 || \' days\')::interval)', [accountId, sha256(token), String(this.sessionDays)]);
+    await client.query('INSERT INTO sessions (account_id, token_hash, expires_at) VALUES ($1,$2, now() + ($3 || \' minutes\')::interval)', [accountId, sha256(token), String(minutes)]);
     return token;
   }
 
-  async register({username,password,email,company_name,avatar,marketing=false,timezone}, onRegistered) {
+  async register({username,password,email,company_name,avatar,marketing=false,timezone,terms,terms_version}, onRegistered) {
     this.validateUsername(username);
     this.validatePassword(password);
     const company = companyName(company_name);
@@ -63,6 +64,7 @@ export class Auth {
       out = await tx(this.pool, async (c) => {
         const a = await c.query('INSERT INTO accounts (username, username_key, password_hash) VALUES ($1,$2,$3) RETURNING id', [username, username.toLowerCase(), hash]);
         const accountId = a.rows[0].id;
+        await acceptTerms(c,this.world,accountId,terms_version,terms,now);
         await beginGrace(c,accountId,now,timezone);
         await requestLink(c,accountId,email,now);
         await recordChoice(c,accountId,marketing,now);
@@ -116,15 +118,16 @@ export class Auth {
   async authenticate(token) {
     if (typeof token !== 'string' || token.length < 20 || token.length > 100) return null;
     const r = await this.pool.query(
-      `SELECT s.id AS session_id, s.expires_at, a.id AS account_id, a.username, h.id AS holding_id,a.verification_due_at, EXISTS(SELECT 1 FROM account_emails e WHERE e.account_id=a.id AND e.confirmed) AS verified
+      `SELECT s.id AS session_id, s.expires_at, a.id AS account_id, a.username, h.id AS holding_id,a.verification_due_at, EXISTS(SELECT 1 FROM account_emails e WHERE e.account_id=a.id AND e.confirmed) AS verified,
+              ($3::text IS NOT NULL AND NOT EXISTS(SELECT 1 FROM terms_acceptances t WHERE t.account_id=a.id AND t.version=$3)) AS terms_due
          FROM sessions s JOIN accounts a ON a.id = s.account_id JOIN holdings h ON h.account_id = a.id AND h.world_id = $2
-        WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now()`, [sha256(token), this.world.worldId]);
+        WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now()`, [sha256(token), this.world.worldId, published(this.world) ? termsVersion(this.world) : null]);
     const row = r.rows[0];
     if (row && !row.verification_due_at) {
       await beginGrace(this.pool,row.account_id,this.now());
       return this.authenticate(token);
     }
-    return row ? { verificationDue:row.verified ? Infinity : +row.verification_due_at, sessionId: row.session_id, expiresAt: row.expires_at.getTime(), accountId: row.account_id, username: row.username, holdingId: row.holding_id } : null;
+    return row ? { termsDue: row.terms_due, verificationDue:row.terms_due ? 0 : row.verified ? Infinity : +row.verification_due_at, sessionId: row.session_id, expiresAt: row.expires_at.getTime(), accountId: row.account_id, username: row.username, holdingId: row.holding_id } : null;
   }
 
   async logout(sessionId) {

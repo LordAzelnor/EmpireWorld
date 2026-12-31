@@ -104,6 +104,23 @@ L’accord du propriétaire est activé par défaut pour les interventions sensi
 
 Consulter les demandes dans les notifications, vérifier le contenu exact et motiver la décision avant 24 h. Une modification nécessite une nouvelle demande. L’auteur peut suivre le statut de sa demande. Le journal conserve les décisions et les expirations. Corriger un solde par un mouvement compensatoire lié à l’original, sans effacer l’historique.
 
+## Ventes, droits et comptes (EW-070)
+
+| Rubrique | Ce qu'on y fait | Droit |
+| --- | --- | --- |
+| Achats | Voir chaque achat et sa provenance, rembourser, accepter ou refuser une rétractation, relancer une livraison bloquée, classer un compte signalé, exporter | Propriétaire |
+| Demandes | Répondre par e-mail aux demandes d'accès, de rectification et de suppression, télécharger les données d'un compte | Propriétaire |
+| Paiements | Ouvrir ou fermer la vente, régler les pays et les comptes testeurs, voir ce qui manque | Propriétaire |
+| Textes légaux | Saisir l'éditeur, l'hébergeur, le médiateur et les durées, publier les textes relus | Propriétaire |
+| État du service | Avance du monde, moteur, e-mails, paiements en échec, sauvegarde | Propriétaire |
+| Messages | Retirer ou rétablir un message du tchat général | Modération |
+| Fiche joueur › Compte | Renommer le joueur ou sa compagnie, fermer ses sessions, envoyer un lien de mot de passe ou de confirmation, couper ses achats, exporter ses données | Selon l'action |
+
+- Chaque intervention demande un motif et s'inscrit dans l'historique. Les interventions sensibles redemandent la double authentification après le délai habituel.
+- Un message retiré disparaît du jeu et reste lisible dans la console. Les messages privés ne sont visibles que joints à un signalement.
+- Un nom de compagnie modifié est annoncé au joueur avec le motif.
+- Les clés Stripe et Google se saisissent sur le serveur, jamais dans la console : voir [PAIEMENTS.md](PAIEMENTS.md).
+
 ## Récupérer un accès perdu
 
 1. **Téléphone perdu avec un code de secours disponible.** Après le mot de passe, fournir un code de secours inutilisé à la place du TOTP. Ce code ouvre uniquement un nouvel enrôlement et révoque les sessions administratives du compte. Terminer l’enrôlement et remplacer la liste de secours. En cas d’interruption, utiliser un autre code.

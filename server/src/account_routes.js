@@ -2,7 +2,9 @@ import crypto from 'node:crypto';
 import express from 'express';
 import { fileURLToPath } from 'node:url';
 import { tx } from './db.js';
-import { accountView, updateAccount, confirmAddress, digest, recordChoice } from './account.js';
+import { accountView, updateAccount, confirmAddress, digest, recordChoice, termsView } from './account.js';
+import { verifyPassword } from './auth.js';
+import { legalOf } from './legal.js';
 import { HttpError } from './world.js';
 import { requestMail, resetPassword } from './recovery.js';
 import { privacyNotice } from './privacy.js';
@@ -10,7 +12,7 @@ import { privacyNotice } from './privacy.js';
 const formsDir = fileURLToPath(new URL('../account-web/', import.meta.url));
 const denied = () => new HttpError(401, 'form_expired', 'Formulaire expiré. Rouvre-le depuis le jeu.');
 const token = () => crypto.randomBytes(32).toString('base64url');
-export function attachAccountRoutes(app, { auth, world, config, needAuth, gameAccess, limitAuth }) {
+export function attachAccountRoutes(app, { auth, world, config, needAuth, gameAccess, limitAuth, payments }) {
   const pool = auth.pool;
   const frameOrigins = config.http.corsOrigins
     .filter((origin) => URL.canParse(origin) && /^https?:$/.test(new URL(origin).protocol))
@@ -37,7 +39,8 @@ export function attachAccountRoutes(app, { auth, world, config, needAuth, gameAc
       },
     }),
   );
-  app.get('/v1/privacy', (_req, res) => res.json({ sections: privacyNotice(config) }));
+  app.get('/v1/privacy', (_req, res) => res.json({ sections: privacyNotice(config, legalOf(world)) }));
+  app.get('/v1/terms', (_req, res) => res.set('Cache-Control', 'no-store').json(termsView(world, config)));
   app.get(['/v1/email/confirm', '/v1/email/unsubscribe','/v1/email/reset'], (req, res) =>
     res.redirect(303, '/v1/account/ui/?action=' + req.path.split('/').pop()),
   );
@@ -76,9 +79,9 @@ export function attachAccountRoutes(app, { auth, world, config, needAuth, gameAc
       throw new HttpError(400, 'bad_field', 'Choisis une information à modifier.');
     if (
       +auth.now() >= req.account.verificationDue &&
-      !['email', 'resend', 'marketing'].includes(req.body.field)
+      !['email', 'resend', 'marketing', 'terms'].includes(req.body.field)
     )
-      throw new HttpError(403, 'verification_required', 'Confirme ton adresse e-mail.');
+      throw new HttpError(403, 'verification_required', 'Accepte les conditions et confirme ton adresse e-mail.');
     res.json(await updateAccount(auth, req.account, req.body));
     auth.wakeMailer();
   }
@@ -110,6 +113,27 @@ export function attachAccountRoutes(app, { auth, world, config, needAuth, gameAc
     );
     res.json({ launch, poll });
   });
+  // Page publique, sans le jeu : l'identité est prouvée par le mot de passe. La session créée ne sert qu'à ce formulaire.
+  const nobody = 'scrypt$16384$8$1$AAAAAAAAAAAAAAAAAAAAAA==$' + Buffer.alloc(64).toString('base64');
+  app.post('/v1/account/open', async (req, res) => {
+    limitAuth(req);
+    const { login, password } = req.body || {};
+    const refused = new HttpError(401, 'bad_credentials', 'Pseudo, adresse ou mot de passe incorrect.');
+    if (typeof login !== 'string' || login.length > 254 || typeof password !== 'string' || password.length > 200) throw refused;
+    const key = login.trim().toLowerCase();
+    const { rows: [a] } = await pool.query(
+      `SELECT id,password_hash FROM accounts WHERE username_key=$1
+      OR id=(SELECT account_id FROM account_emails WHERE address=$1 AND confirmed) ORDER BY username_key=$1 DESC LIMIT 1`, [key]);
+    if (!(await verifyPassword(password, a?.password_hash ?? nobody)) || !a) throw refused;
+    await auth.enterWorld(a.id);
+    const launch = token(), now = auth.now();
+    await tx(pool, async (c) => {
+      const session = digest(await auth.createSession(c, a.id, 30));
+      await c.query(`INSERT INTO account_forms(world_id,mode,launch_hash,poll_hash,session_id,expires_at)
+        SELECT $1,'settings',$2,$3,id,$4 FROM sessions WHERE token_hash=$5`, [world.worldId, digest(launch), digest(token()), new Date(+now + 30 * 60000), session]);
+    });
+    res.json({ launch });
+  });
   const formAuth = async (req, _res, next) => {
     const secret = (req.headers.authorization || '').replace(/^Bearer /, '');
     const {
@@ -131,13 +155,13 @@ export function attachAccountRoutes(app, { auth, world, config, needAuth, gameAc
       ]);
       req.account = { accountId: f.account_id, holdingId: h.id, sessionId: f.session_id };
       const view = await accountView(auth, req.account);
-      req.account.verificationDue = view.email ? Infinity : view.due_ms;
+      req.account.verificationDue = view.blocked ? 0 : view.email ? Infinity : view.due_ms;
     }
     next();
   };
   app.use('/v1/account/form', formAuth);
   app.get('/v1/account/form', async (req, res) =>
-    res.json({ mode: req.form.mode, account: req.account ? await accountView(auth, req.account) : null }),
+    res.json({ mode: req.form.mode, terms: termsView(world, config), account: req.account ? await accountView(auth, req.account) : null }),
   );
   app.post('/v1/account/form/register', async (req, res) => {
     if (req.form.mode !== 'register') throw denied();
@@ -163,19 +187,42 @@ export function attachAccountRoutes(app, { auth, world, config, needAuth, gameAc
     const details = typeof req.body.details === 'string' ? req.body.details.trim() : '';
     if (details.length > 1500)
       throw new HttpError(400, 'bad_details', 'Limite ta demande à 1 500 caractères.');
-    const {
-      rows: [r],
-    } = await pool.query(
-      `INSERT INTO privacy_requests(account_id,kind,details) VALUES($1,$2,$3)
-      ON CONFLICT(account_id,kind) WHERE completed_at IS NULL DO UPDATE SET details=excluded.details RETURNING id`,
-      [req.account.accountId, kind, details],
-    );
-    res.json({ reference: r.id });
+    limitAuth(req);
+    const id = req.account.accountId;
+    if (kind === 'erasure') {
+      const { rows: [a] } = await pool.query('SELECT password_hash FROM accounts WHERE id=$1', [id]);
+      if (typeof req.body.current !== 'string' || req.body.current.length > 200 || !(await verifyPassword(req.body.current, a.password_hash)))
+        throw new HttpError(400, 'current_password', 'Saisis ton mot de passe actuel pour confirmer ton identité.');
+    }
+    const reference = await tx(pool, async (c) => {
+      const { rows: [r] } = await c.query(
+        `INSERT INTO privacy_requests(account_id,kind,details,created_at) VALUES($1,$2,$3,$4)
+        ON CONFLICT(account_id,kind) WHERE completed_at IS NULL DO UPDATE SET details=excluded.details RETURNING id,(xmax=0) AS fresh`,
+        [id, kind, details, auth.now()],
+      );
+      const subject = { access: 'd’accès', rectification: 'de rectification', erasure: 'de suppression de compte' }[kind];
+      if (r.fresh) await c.query(
+        `INSERT INTO service_mails(account_id,address,subject,body,created_at,send_due) SELECT account_id,address,$2,$3,$4,$4 FROM account_emails WHERE account_id=$1 AND confirmed`,
+        [id, `Empire World · Demande ${subject} reçue`, `Ta demande ${subject} est bien reçue sous le numéro ${r.id}.\n\nUne personne la traite et te répond à cette adresse, au plus tard dans un mois.${kind === 'erasure' ? ' D’ici là, ton compte reste ouvert.' : ''}\n\nSi tu n’es pas à l’origine de cette demande, change ton mot de passe et réponds à ce message.`, auth.now()],
+      );
+      return r.id;
+    });
+    auth.wakeMailer();
+    res.json({ reference });
+  });
+  app.get('/v1/account/form/purchases', async (req, res) => {
+    if (!req.account) throw denied();
+    res.json({ purchases: await payments.history(req.account.accountId) });
+  });
+  app.post('/v1/account/form/withdraw', async (req, res) => {
+    if (!req.account) throw denied();
+    limitAuth(req);
+    res.json(await payments.refund(req.body?.id, { account: req.account.accountId }));
   });
   app.post('/v1/account/form/finish', async (req, res) => {
     const out = req.body?.logout === true && !!req.account;
     if (req.form.mode === 'verify' && !out && (await accountView(auth, req.account)).blocked)
-      throw new HttpError(403, 'verification_required', 'Adresse encore à confirmer.');
+      throw new HttpError(403, 'verification_required', 'Conditions à accepter ou adresse à confirmer.');
     await pool.query('UPDATE account_forms SET finished=true,signed_out=$2 WHERE launch_hash=$1', [
       req.form.launch_hash,
       out,
@@ -194,10 +241,10 @@ export function attachAccountRoutes(app, { auth, world, config, needAuth, gameAc
       if (!f) throw denied();
       if (!f.finished && f.mode === 'verify') {
         const ok = await c.query(
-          'SELECT 1 FROM sessions s JOIN account_emails e ON e.account_id=s.account_id AND e.confirmed WHERE s.id=$1 AND s.revoked_at IS NULL AND s.expires_at>now()',
+          'SELECT s.account_id FROM sessions s JOIN account_emails e ON e.account_id=s.account_id AND e.confirmed WHERE s.id=$1 AND s.revoked_at IS NULL AND s.expires_at>now()',
           [f.session_id],
         );
-        if (ok.rowCount) f.finished = true;
+        if (ok.rowCount && !(await accountView(auth, { accountId: ok.rows[0].account_id })).blocked) f.finished = true;
       }
       if (!f.finished) return { done: false };
       await c.query('DELETE FROM account_forms WHERE poll_hash=$1', [f.poll_hash]);

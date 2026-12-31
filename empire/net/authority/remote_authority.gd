@@ -138,6 +138,12 @@ func login(p_username: String, password: String, create: bool = false, registrat
 	return {"ok": true, "error": ""}
 
 
+## Version des conditions à accepter pour créer un compte. Le joueur, lui, les accepte dans le formulaire du serveur.
+func terms_version() -> String:
+	var r := await net.request(HTTPClient.METHOD_GET, "/v1/terms")
+	return str(r.json.get("version", "")) if int(r.status) == 200 else ""
+
+
 func refresh_account() -> Dictionary:
 	var result := await net.request(HTTPClient.METHOD_GET, "/v1/account", null, token)
 	if int(result.status) != 200:
@@ -537,7 +543,7 @@ func _on_ws_text(text: String) -> void:
 			refresh_profiles()
 		"account_changed":
 			refresh_account()
-		"chat_message", "chat_read", "chat_mentions_read":
+		"chat_message", "chat_read", "chat_mentions_read", "chat_removed":
 			chat_event.emit(msg)
 		"pong":
 			_read_clock(msg)

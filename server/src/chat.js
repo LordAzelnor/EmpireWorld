@@ -120,7 +120,7 @@ export function attachChat(app, world, needAuth) {
       params.push(after && cursor === '0' ? 0 : number(cursor));
       filter += ` AND m.id ${after ? '>' : '<'} $${params.length}`;
     }
-    const { rows } = await world.pool.query(`SELECT ${selection} FROM ${sources} WHERE m.world_id=$1 AND ${filter}
+    const { rows } = await world.pool.query(`SELECT ${selection} FROM ${sources} WHERE m.world_id=$1 AND m.removed_at IS NULL AND ${filter}
       ORDER BY m.id ${after ? 'ASC' : 'DESC'} LIMIT ${PAGE + 1}`, params);
     const page = rows.slice(0, PAGE).map(message => forViewer(message, me));
     res.json({ messages: after ? page : page.reverse(), more: rows.length > PAGE });

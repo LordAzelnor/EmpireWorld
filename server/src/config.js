@@ -55,6 +55,7 @@ export function loadConfig(overrides = {}) {
     accountNow: () => new Date(),
     adminOrigin: env.ADMIN_ORIGIN, adminKey:env.ADMIN_MFA_KEY, adminEnvironment:env.ADMIN_ENVIRONMENT,
     publicOrigin: env.PUBLIC_ORIGIN || 'https://staging.empworld.fun',
+    backupStamp: env.BACKUP_STAMP,   // fichier touché après chaque sauvegarde vérifiée
     smtpUrl: env.SMTP_URL, mailFrom: env.MAIL_FROM || 'Empire World <contact@empworld.fun>',
     publisher: env.PRIVACY_PUBLISHER || '', privacyContact: env.PRIVACY_CONTACT || '',
     privacyProcessors: env.PRIVACY_PROCESSORS, privacyTransfers: env.PRIVACY_TRANSFERS, privacyRetention: env.PRIVACY_RETENTION,

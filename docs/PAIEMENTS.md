@@ -36,7 +36,7 @@ Hors production, seuls les comptes testeurs saisis dans l'administration peuvent
 
 `created` → `paid` → `credited`, puis au besoin `refund_requested`, `refunding`, `refunded` ou `disputed`.
 
-1. Le joueur a activé les achats : majorité confirmée, limite mensuelle choisie.
+1. Le joueur a activé les achats : majorité confirmée, limite mensuelle facultative.
 2. Commande : le serveur vérifie le prix, la limite, les conditions acceptées et la demande de livraison immédiate. L'offre est figée.
 3. Paiement chez Stripe ou Google Play.
 4. Preuve : webhook signé, ou lecture de l'achat auprès de Google. Le montant, la devise, la commande et le pays doivent concorder.
@@ -68,7 +68,7 @@ Les jetons ne changent jamais de joueur. Ils bougent seulement par la boutique, 
 
 ## Limite de dépense
 
-Mois civil, heure de Paris. Baisser la limite prend effet tout de suite. L'augmenter prend effet au mois suivant (**à confirmer**).
+Mois civil, heure de Paris. Baisser la limite prend effet tout de suite. L'augmenter ou la retirer prend effet au mois suivant (**à confirmer**).
 
 ## Essais
 

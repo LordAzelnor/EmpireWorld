@@ -3,6 +3,8 @@ import { audit,can,id,requireRight,fail,session,reason } from './access.js';
 import { current,shown,active,normalize,validKey,versioned,permit,nowOf,keyFor,reference } from './content.js';
 import { catalogue } from './operations.js';
 import { tx } from '../db.js';
+import { accountSheet, isActionSection, purchaseRows, readActionSection } from './actions.js';
+import { DOCUMENTS, LEGAL_FIELDS, missingLegal, termsVersion } from '../legal.js';
 
 const conflict=()=>fail(409,'conflict','Version ou brouillon plus récent disponible. Rechargez la fiche.');
 // Classer une preuve ne change jamais la sanction active de la personne signalée.
@@ -47,7 +49,7 @@ export async function saveDraft(w,req){
   });
 }
 const priced=(p,v)=>({...p,base_price_cents:v[p.id==='wheat'?'wheat':'price:'+p.id]??p.base_price_cents});
-async function content(w,a,k){
+async function content(w,a,k,services){
   permit(a,k);
   const b=await catalogue(w), map=await current(w.pool,w.worldId), result={base:{},records:[],versions:[]};
   const all=category=>[...map.values()].filter(r=>r.category===category).map(r=>({...r,value:shown(r.value)}));
@@ -78,7 +80,11 @@ async function content(w,a,k){
   if(k==='economy')result.summary=(await w.pool.query(`SELECT sum(cash_cents) cash, avg(cash_cents) mean,
     percentile_cont(0.5) WITHIN GROUP (ORDER BY cash_cents) median,sum((extra->>'empire_tokens')::bigint) tokens
     FROM holdings WHERE world_id=$1`,[w.worldId])).rows[0];
-  if(k==='config')result.base.config=reference(b,k,'world');
+  if(['config','sales','legal'].includes(k))result.base[k]=reference(b,k,'world');
+  if(k==='sales')Object.assign(result,{missing:services.payments.readiness(),live:services.payments.live,
+    channels:{stripe:services.payments.stripe.problem,google:services.payments.google.problem},offers:await services.payments.offers()});
+  if(k==='legal')Object.assign(result,{fields:LEGAL_FIELDS,documents:DOCUMENTS,version:termsVersion(w),missing:missingLegal(map.get('legal|world')?.value),
+    origin:w.config.publicOrigin,accepted:(await w.pool.query('SELECT count(*)::int n FROM terms_acceptances WHERE version=$1',[termsVersion(w)])).rows[0].n});
   const sql=async(q,args=[w.worldId,k])=>(await w.pool.query(q,args)).rows;
   result.drafts=await sql('SELECT item,value,changed,version FROM admin_drafts WHERE world_id=$1 AND category=$2 AND author=$3',[w.worldId,k,a.id]);
   result.versions=await sql('SELECT item,version,at,author::text,reviewer::text,reference FROM admin_versions WHERE world_id=$1 AND category=$2 ORDER BY at DESC,version DESC');
@@ -99,10 +105,11 @@ async function content(w,a,k){
     FROM holdings h CROSS JOIN LATERAL jsonb_each(extra->'society'->'mission_progress') pair WHERE world_id=$1 GROUP BY pair.key`,[w.worldId]);
   return result;
 }
-export async function readSection(w,req){
+export async function readSection(w,req,services={}){
   const a=req.actor,k=req.params.section, q=req.query, now=nowOf(w),wid=w.worldId;
   const sql=async(query,args=[wid])=>(await w.pool.query(query,args)).rows;
   const search=String(q.search||'').slice(0,100);
+  if(isActionSection(k))return readActionSection(w,a,k,search);
   if(k==='stats'){
     requireRight(a,'stats');
     const days=[1,7,30,90].includes(+q.days)?+q.days:7;
@@ -141,6 +148,7 @@ export async function readSection(w,req){
     const parcels=await sql('SELECT parcel_id,name,region FROM world_parcels JOIN parcel_owners USING(world_id,parcel_id) WHERE world_id=$1 AND holding_id=$2',[wid,p.holding]);
     const base=await catalogue(w);
     const profile={user:p,parcels,regionNames,families:base.families,sites:base.buildings.map(({id,name})=>({id,name}))};
+    if(can(a,'moderation')||can(a,'requests')||can(a,'purchases'))profile.account=await accountSheet(w,a,p.id);
     if(a.role==='moderator')return {...profile,buildings:(s.buildings||[]).map(({id,type,level,parcel_id})=>({id,type,level,parcel_id})),history:[]};
     const history=await sql('SELECT kind,created_at,tick FROM events WHERE world_id=$1 AND holding_id=$2 ORDER BY seq DESC LIMIT 100',[wid,p.holding]);
     return {...profile,buildings:s.buildings,employees:s.employees,stocks:s.stocks,energy:s.energy_ready?s.energy_pool:s.energy_capacity,energy_capacity:s.energy_capacity,
@@ -173,13 +181,13 @@ export async function readSection(w,req){
     }
     return {rows};
   }
-  return content(w,a,k);
+  return content(w,a,k,services);
 }
 export async function exportCsv(w,req){
   const k=req.params.section;
-  if(!['stats','history','players','companies','market'].includes(k))fail(403,'denied','Export indisponible.');
+  if(!['stats','history','players','companies','market','purchases'].includes(k))fail(403,'denied','Export indisponible.');
   const result=await readSection(w,req);
-  let rows=result.rows||result.users||result.listings||[...result.series.filter(x=>+x.at>=+result.now-result.days*86400000).map(x=>({at:x.at,...x.stats})),{at:result.now,...result.stats}];
+  let rows=k==='purchases'?await purchaseRows(w):result.rows||result.users||result.listings||[...result.series.filter(x=>+x.at>=+result.now-result.days*86400000).map(x=>({at:x.at,...x.stats})),{at:result.now,...result.stats}];
   if(k==='market'){
     const {view,search='',filter}=req.query;
     const contains=list=>list.some(v=>String(v??'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().includes(String(search).normalize('NFD').replace(/\p{M}/gu,'').toLowerCase()));

@@ -167,10 +167,12 @@ func set_notice(text: String) -> void:
 	_status.text = text
 
 
-## Connexion automatique (lancement avec --user / --password : tests, captures, développement).
+## Connexion automatique (lancement avec --user / --password : tests, captures, développement). `--register` vaut acceptation des conditions.
 func auto_submit(username: String, password: String, create: bool, details: Dictionary = {}) -> void:
 	_user.text = username
 	_pass.text = password
+	if create:
+		details.merge({"terms": true, "terms_version": await _remote.terms_version()})
 	_submit(create, details)
 
 

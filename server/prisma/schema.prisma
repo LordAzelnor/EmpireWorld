@@ -202,6 +202,10 @@ model ChatMessage {
   readAt      DateTime? @map("read_at") @db.Timestamptz(6)
 
   @@unique([worldId, authorId, sendId])
+  // EW-070 : retiré du jeu par la modération, conservé pour instruire un recours.
+  removedAt DateTime? @map("removed_at") @db.Timestamptz(6)
+  removedBy BigInt?   @map("removed_by")
+
   @@index([worldId, pairLow, pairHigh, id(sort: Desc)], map: "chat_thread_idx")
   @@index([worldId, recipientId, id(sort: Desc)], map: "chat_inbox_idx")
   @@index([worldId, authorId, createdAt(sort: Desc)], map: "chat_author_idx")
@@ -270,7 +274,18 @@ model PrivacyRequest {
   details String @default("")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   completedAt DateTime? @map("completed_at") @db.Timestamptz(6)
+  answer String?
+  closedBy BigInt? @map("closed_by")
   @@map("privacy_requests")
+}
+
+model TermsAcceptance {
+  accountId BigInt @map("account_id")
+  version String
+  minimumAge Int @map("minimum_age") @db.SmallInt
+  acceptedAt DateTime @map("accepted_at") @db.Timestamptz(6)
+  @@id([accountId, version])
+  @@map("terms_acceptances")
 }
 
 model AccountForm {

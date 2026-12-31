@@ -119,7 +119,9 @@ function teamForm(m){
 }
 async function notifications(){
   const reports=allow('moderation')?(await request('data/moderation')).reports.filter(r=>!r.resolution):[];
-  const items=reports.map(r=>line('reported:'+r.id,tile('shield','red'),r.reason,r.username+' · '+ts(r.created_at))).join('')+
+  const demands=allow('requests')?(await request('data/requests')).requests.filter(r=>!r.completed_at).length:0;
+  const buys=allow('purchases')?await request('data/purchases'):null,late=buys?buys.purchases.filter(toHandle).length+buys.flags.filter(f=>!f.resolved_at).length:0;
+  const items=(demands?line('go:18',tile('bell'),'Demandes de joueurs',num(demands)+' en attente'):'')+(late?line('go:17',tile('coin'),'Achats à traiter',num(late)+' en attente'):'')+reports.map(r=>line('reported:'+r.id,tile('shield','red'),r.reason,r.username+' · '+ts(r.created_at))).join('')+
     me.requests.map((x,i)=>line('request:'+i,tile('clock'),titleFor(x.category)+(x.item?' · '+x.item:''),x.username+' · '+time(x.created_at),tag(titleFor(x.state)))).join('')+
     (allow('events')?line('agenda',tile('date'),'Calendrier','Consulter les prochaines publications'):'');
   modal('Notifications',items||empty('Aucune demande en attente.'));

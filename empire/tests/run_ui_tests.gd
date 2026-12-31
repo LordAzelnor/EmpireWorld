@@ -352,6 +352,22 @@ func _chat_bbcode(tag: String) -> void:
 	check(ChatThread.mention_bbcode("mail a@b.fr") == "mail a@b.fr" and ChatThread.mention_bbcode("fin @Bob.") == "fin [b]@Bob[/b].", tag + "adresse courriel ignorée, point final exclu")
 
 
+func _chat_removed(scene: Node, tag: String) -> void:
+	var thread := ChatThread.new()
+	scene.add_child(thread)
+	thread.setup(null, "global", "Général", {})
+	for id in [1, 2, 3]:
+		thread.receive({"type": "chat_message", "message": {"id": id, "is_own": false, "author_id": 7, "author_username": "Anna", "recipient_id": null, "body": "Message %d" % id, "time_ms": 1767000000000 + id * 1000}})
+	thread.receive({"type": "chat_removed", "id": 1})
+	thread.receive({"type": "chat_removed", "id": 99})
+	check(thread._messages.keys() == [2, 3] and thread._messages[2].heading.visible and not thread._messages[3].heading.visible, tag + "message retiré : il disparaît et le suivant reprend le nom de l’auteur")
+	thread._repaint_badges()
+	thread.receive({"type": "chat_removed", "id": 2})
+	thread.receive({"type": "chat_removed", "id": 3})
+	check(thread._messages.is_empty() and thread._badges.is_empty() and thread._empty.visible, tag + "dernier message retiré : fil vide")
+	thread.queue_free()
+
+
 func _mention_completion(scene: Node, tag: String) -> void:
 	var edit := LineEdit.new()
 	edit.max_length = 500
@@ -501,6 +517,7 @@ func _run(size: Vector2i) -> void:
 	scene.call("_go_back")
 	check(not chat._open, tag + "retour referme le tiroir (privé)")
 	_mention_completion(scene, tag)
+	_chat_removed(scene, tag)
 	await _outside_modal(scene, chat, tag)
 	_map_filter(scene, tag)
 	if OS.get_environment("UI_DEBUG") != "":

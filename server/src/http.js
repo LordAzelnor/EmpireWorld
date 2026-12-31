@@ -54,7 +54,7 @@ export function createApp({ world, auth, config, log, payments }) {
 
   const gameAccess = (req, _res, next) => {
     policy(world,req.account.accountId,req.originalUrl.toLowerCase().startsWith('/v1/chat')?'chat':'game');
-    if (+auth.now() >= req.account.verificationDue) throw new HttpError(403,'verification_required','Confirme ton adresse e-mail pour jouer.');
+    if (+auth.now() >= req.account.verificationDue) throw new HttpError(403,'verification_required',req.account.termsDue?'Accepte les nouvelles conditions pour jouer.':'Confirme ton adresse e-mail pour jouer.');
     next();
   };
   const needGame = [needAuth, gameAccess];

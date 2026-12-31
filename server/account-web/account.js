@@ -5,7 +5,7 @@ const content = document.querySelector('#content'),
 const launch = location.hash.slice(1),
   action = new URLSearchParams(location.search).get('action');
 history.replaceState(null, '', location.pathname + location.search);
-let account, mode;
+let account, mode, terms, launched = launch, secret;
 const offers = 'Je souhaite recevoir par e-mail les offres et promotions d’Empire World.';
 function el(tag, text, parent, attrs = {}) {
   const node = document.createElement(tag);
@@ -21,7 +21,7 @@ async function api(path, data) {
     credentials: 'omit',
     headers: {
       'Content-Type': 'application/json',
-      ...(launch && path.startsWith('account/form') ? { Authorization: 'Bearer ' + launch } : {}),
+      ...(launched && path.startsWith('account/form') ? { Authorization: 'Bearer ' + launched } : {}),
     },
     body: data === undefined ? undefined : JSON.stringify(data),
   });
@@ -127,6 +127,92 @@ function checkbox(parent, id, label, checked) {
   l.append(document.createTextNode(label));
   return box;
 }
+const euros = (cents) => (cents / 100).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });
+/** Liens vers les textes, puis les deux cases : jamais cochées d'avance. */
+function agreement(parent) {
+  const box = el('div', null, parent, { class: 'terms' });
+  const p = el('p', 'À lire avant de jouer : ', box);
+  el('a', 'Conditions générales d’utilisation', p, { href: terms.links.cgu, target: '_blank', rel: 'noopener' });
+  p.append(' et ');
+  el('a', 'Politique de confidentialité', p, { href: terms.links.confidentialite, target: '_blank', rel: 'noopener' });
+  p.append('.');
+  const age = checkbox(box, 'age', `J’ai ${terms.age} ans ou plus.`, false);
+  const agreed = checkbox(box, 'terms', 'J’accepte les conditions générales d’utilisation.', false);
+  const err = el('small', '', box, { class: 'error', role: 'alert' });
+  age.onchange = agreed.onchange = () => (err.textContent = '');
+  return () => {
+    if (age.checked && agreed.checked) return true;
+    err.textContent = age.checked ? 'Accepte les conditions pour continuer.' : `Le jeu est réservé aux personnes de ${terms.age} ans et plus.`;
+    (age.checked ? agreed : age).focus();
+    return false;
+  };
+}
+const states = { created: 'Paiement en attente', paid: 'Livraison en cours', credited: 'Livré', refund_requested: 'Rétractation demandée', refunding: 'Remboursement en cours', refunded: 'Remboursé', disputed: 'En litige' };
+async function purchases(parent) {
+  const list = el('div', null, parent);
+  async function draw() {
+    const rows = (await api('account/form/purchases')).purchases;
+    list.replaceChildren();
+    if (!rows.length) el('p', 'Aucun achat sur ce compte.', list);
+    for (const p of rows) {
+      const card = el('div', null, list, { class: 'purchase' });
+      el('strong', `${p.name} · ${euros(p.price_cents)}${p.test ? ' · essai' : ''}`, card);
+      el('p', `${new Date(p.at).toLocaleString('fr')} · ${p.blocked ? 'En attente d’une place dans ton équipe' : states[p.state]}${p.refund_cents ? ' · ' + euros(p.refund_cents) + ' remboursés' : ''}`, card);
+      el('p', p.content + (p.tokens && p.state === 'credited' ? ` · ${p.tokens_left} jeton(s) non utilisé(s)` : ''), card);
+      el('small', 'Référence ' + p.id, card);
+      if (p.withdraw === 'used') el('p', 'Tous les jetons de cet achat ont été utilisés : il n’y a plus rien à rembourser.', card);
+      if (!['auto', 'request'].includes(p.withdraw)) continue;
+      el('p', `Tu peux te rétracter jusqu’au ${new Date(new Date(p.until) - 1000).toLocaleDateString('fr')}. ` + (p.withdraw === 'auto' ? `Montant remboursé : ${euros(p.withdraw_cents)}.` : 'L’éditeur te répond par e-mail avec le montant.'), card);
+      const ask = button(card, 'Me rétracter', () => {
+        ask.remove();
+        button(card, 'Confirmer la rétractation', async () => {
+          const r = await api('account/form/withdraw', { id: p.id });
+          notice.textContent = r.state === 'refund_requested' ? 'Demande reçue. Un accusé de réception t’est envoyé par e-mail.' : `Rétractation enregistrée. ${euros(r.refund_cents)} te sont remboursés.`;
+          await draw();
+        }, true);
+        button(card, 'Annuler', draw);
+      });
+    }
+  }
+  await draw();
+}
+function rightsForm(parent, kinds) {
+  el('label', 'Précisions sur ta demande (facultatif)', parent, { for: 'details' });
+  const details = el('textarea', '', parent, { id: 'details', maxlength: 1500, rows: 2 });
+  const labels = { access: 'Demander l’accès', rectification: 'Demander une rectification', erasure: 'Demander la suppression du compte' };
+  const send = async (kind, current) => {
+    const r = await api('account/form/rights', { kind, details: details.value, current });
+    notice.textContent = 'Demande enregistrée sous la référence ' + r.reference + '. Une réponse t’est envoyée par e-mail au plus tard dans un mois.';
+  };
+  for (const kind of kinds.filter((k) => k !== 'erasure')) button(parent, labels[kind], () => send(kind));
+  if (!kinds.includes('erasure')) return;
+  el('p', 'Une personne traite ta demande et te répond par e-mail avant toute suppression. Les preuves d’achat exigées par la loi sont conservées.', parent);
+  if (secret) return button(parent, labels.erasure, () => send('erasure', secret));
+  const f = el('form', null, parent), pass = field(f, 'identity', 'Mot de passe actuel, pour confirmer ton identité', 'password', { autocomplete: 'current-password', enterkeyhint: 'done' });
+  submit(f, labels.erasure, async () => {
+    try { await send('erasure', pass.value); f.reset(); } catch (e) { report(pass, e.message); }
+  });
+}
+/** Page publique : identité d'abord, puis la seule rubrique demandée. */
+function identify(next) {
+  const f = el('form', null, content);
+  f.noValidate = true;
+  const login = field(f, 'login', 'Pseudo ou adresse e-mail confirmée', 'text', { autocomplete: 'username' });
+  const pass = field(f, 'pass', 'Mot de passe', 'password', { autocomplete: 'current-password', enterkeyhint: 'done' });
+  submit(f, 'Continuer', async () => {
+    try { launched = (await api('account/open', { login: login.value, password: pass.value })).launch; } catch (e) { return report(pass, e.message); }
+    secret = pass.value;
+    const view = await api('account/form');
+    account = view.account; terms = view.terms;
+    content.replaceChildren();
+    notice.textContent = '';
+    el('p', `Compte ${account.username} · ${account.company_name || ''}`, content);
+    await next();
+    button(content, 'Terminer', async () => { await api('account/form/finish', { logout: true }); complete('Tu peux fermer cette page.'); });
+  });
+  el('a', 'Mot de passe oublié ?', el('p', null, content), { href: '?action=forgot' });
+  backToGame();
+}
 async function policy(parent) {
   const d = el('details', null, parent);
   el('summary', 'Politique de confidentialité', d);
@@ -167,14 +253,17 @@ function register() {
     enterkeyhint: 'done',
   });
   const avatar = avatarPicker(f);
+  const accepted = agreement(f);
   const marketing = checkbox(f, 'marketing', offers, false);
-  policy(f).catch((e) => (notice.textContent = e.message));
   submit(f, 'Créer mon compte', async () => {
     if (!email.value.trim() || !email.validity.valid)
       return report(email, 'Indique une adresse e-mail valide.');
     if (pass.value !== repeat.value) return report(repeat, 'Les mots de passe ne correspondent pas.');
+    if (!accepted()) return;
     try {
       await api('account/form/register', {
+        terms: true,
+        terms_version: terms.version,
         email: email.value,
         username: user.value.trim(),
         company_name: company.value.trim(),
@@ -260,7 +349,25 @@ let companyInput;
 function renderAccount() {
   content.replaceChildren();
   const gate = mode === 'verify';
-  title.textContent = gate ? 'Vérification de l’adresse' : 'Compte et confidentialité';
+  title.textContent = gate ? 'Vérification du compte' : 'Compte et confidentialité';
+  if (account.terms_required) {
+    title.textContent = 'Nouvelles conditions';
+    const f = el('form', null, content);
+    el('p', 'Les conditions du jeu ont changé. Accepte-les pour reprendre ta partie.', f);
+    const accepted = agreement(f);
+    submit(f, 'Accepter et continuer', async () => {
+      if (!accepted()) return;
+      account = await update('terms', true, { version: terms.version });
+      if (gate && !account.blocked) return finish();
+      notice.textContent = 'Conditions acceptées.';
+      renderAccount();
+    });
+    const rights = el('details', null, content);
+    el('summary', 'Je refuse : supprimer mon compte', rights);
+    rightsForm(rights, ['erasure']);
+    if (gate) button(content, 'Se déconnecter', () => finish(true));
+    return;
+  }
   if (!account.email)
     el(
       'p',
@@ -322,19 +429,17 @@ function renderAccount() {
     notice.textContent = 'Préférence enregistrée.';
   });
   policy(privacy).catch((e) => (notice.textContent = e.message));
+  const texts = el('p', null, privacy);
+  for (const [key, label] of [['cgu', 'Conditions d’utilisation'], ['cgv', 'Conditions de vente'], ['mentions', 'Mentions légales']]) {
+    if (texts.childNodes.length) texts.append(' · ');
+    el('a', label, texts, { href: terms.links[key], target: '_blank', rel: 'noopener' });
+  }
   const rights = el('details', null, privacy);
-  el('summary', 'Exercer mes droits', rights);
-  el('label', 'Précisions sur ta demande (facultatif)', rights, { for: 'details' });
-  const details = el('textarea', '', rights, { id: 'details', maxlength: 1500, rows: 2 });
-  for (const [key, label] of [
-    ['access', 'Demander l’accès'],
-    ['rectification', 'Demander une rectification'],
-    ['erasure', 'Demander l’effacement'],
-  ])
-    button(rights, label, async () => {
-      const r = await api('account/form/rights', { kind: key, details: details.value });
-      notice.textContent = 'Demande enregistrée sous la référence ' + r.reference + '.';
-    });
+  el('summary', 'Exercer mes droits, supprimer mon compte', rights);
+  rightsForm(rights, ['access', 'rectification', 'erasure']);
+  const bought = el('details', null, content);
+  el('summary', 'Mes achats', bought);
+  bought.ontoggle = () => { if (bought.open && bought.children.length === 1) purchases(bought).catch((e) => (notice.textContent = e.message)); };
   button(content, gate ? 'Continuer vers le jeu' : 'Revenir au jeu', () => finish(), true);
   if (gate) button(content, 'Se déconnecter', () => finish(true));
 }
@@ -355,6 +460,22 @@ function requestEmail(reset) {
 }
 async function start() {
   if (action === 'forgot') return requestEmail(true);
+  if (action === 'supprimer') {
+    title.textContent = 'Supprimer mon compte ou exercer mes droits';
+    el('p', 'Demande la suppression de ton compte Empire World, l’accès à tes données ou leur rectification. Identifie-toi : la réponse arrive à ton adresse confirmée.', content);
+    return identify(() => rightsForm(section('Ma demande'), ['erasure', 'access', 'rectification']));
+  }
+  if (action === 'achats') {
+    title.textContent = 'Mes achats et rétractation';
+    el('p', 'Consulte tes achats en euros et rétracte-toi dans les 14 jours, sans motif.', content);
+    return identify(() => purchases(section('Mes achats')));
+  }
+  if (action === 'paye' || action === 'annule') {
+    const done = action === 'paye';
+    title.textContent = done ? 'Paiement terminé' : 'Paiement annulé';
+    el('p', done ? 'Merci ! Reviens dans le jeu : ton achat est livré dès que le paiement est vérifié, en général en quelques secondes. Un e-mail de confirmation suit.' : 'Rien n’a été débité. Tu peux fermer cette page et revenir dans le jeu.', content);
+    return;
+  }
   if (action === 'reset') {
     title.textContent = 'Choisir un nouveau mot de passe';
     const f = el('form', null, content);
@@ -391,6 +512,7 @@ async function start() {
   const view = await api('account/form');
   mode = view.mode;
   account = view.account;
+  terms = view.terms;
   if (mode === 'register') register();
   else renderAccount();
 }

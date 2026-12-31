@@ -200,7 +200,32 @@ func _is_own(msg: Dictionary) -> bool:
 	# Compatibilité avec une passerelle antérieure pendant le déploiement.
 	return remote.holding_id > 0 and remote.holding_id == int(msg.author_id)
 
+## Message retiré par la modération : il disparaît aussi des écrans ouverts.
+func _remove(id: int) -> void:
+	if not _messages.has(id):
+		return
+	var gone: MessageRow = _messages[id]
+	_messages.erase(id)
+	_unread.erase(id)
+	_badges = _badges.filter(func(b: Dictionary) -> bool: return not gone.is_ancestor_of(b.slot))
+	_rows.remove_child(gone)
+	gone.queue_free()
+	var previous: MessageRow
+	var keys := _messages.keys()
+	keys.sort()
+	for key: int in keys:
+		var row: MessageRow = _messages[key]
+		row.arrange_after(previous)
+		previous = row
+	if _messages.is_empty():
+		_empty.text = "Commence la discussion"
+		_empty.show()
+
+
 func receive(event: Dictionary) -> void:
+	if event.type == "chat_removed":
+		_remove(int(event.id))
+		return
 	if event.type in ["chat_read", "chat_mentions_read"]:
 		if event.type == "chat_mentions_read" or str(int(event.peer)) == channel:
 			for id in event.ids:

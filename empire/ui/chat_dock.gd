@@ -146,7 +146,7 @@ func _connected() -> void:
 func _event(event: Dictionary) -> void:
 	if not visible:
 		return
-	if event.type == "chat_mentions_read":
+	if event.type in ["chat_mentions_read", "chat_removed"]:
 		if is_instance_valid(_global):
 			_global.receive(event)
 		_refresh_mentions()
