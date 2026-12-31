@@ -200,6 +200,66 @@
 					"qty": 10000
 				}
 			]
+		},
+		{
+			"id": "skin_palais_dore",
+			"name": "Palais doré",
+			"tab": "Skins",
+			"illustration": "res://empire/atlas/boutique/skin_palais_dore.webp",
+			"currency": "tokens",
+			"price": 350,
+			"rewards": [
+				{
+					"type": "skin",
+					"qty": 1,
+					"skin": "palais_dore"
+				}
+			]
+		},
+		{
+			"id": "skin_station_orbitale",
+			"name": "Station orbitale",
+			"tab": "Skins",
+			"illustration": "res://empire/atlas/boutique/skin_station_orbitale.webp",
+			"currency": "tokens",
+			"price": 300,
+			"rewards": [
+				{
+					"type": "skin",
+					"qty": 1,
+					"skin": "station_orbitale"
+				}
+			]
+		},
+		{
+			"id": "skin_hiver",
+			"name": "Hiver enchanté",
+			"tab": "Skins",
+			"illustration": "res://empire/atlas/boutique/skin_hiver.webp",
+			"currency": "tokens",
+			"price": 200,
+			"rewards": [
+				{
+					"type": "skin",
+					"qty": 1,
+					"skin": "hiver"
+				}
+			]
+		},
+		{
+			"id": "skin_cerisiers",
+			"name": "Jardin des cerisiers",
+			"tab": "Skins",
+			"illustration": "res://empire/atlas/boutique/skin_cerisiers.webp",
+			"currency": "tokens",
+			"price": 150,
+			"rewards": [
+				{
+					"type": "skin",
+					"qty": 1,
+					"skin": "cerisiers"
+				}
+			]
 		}
 	]
 }

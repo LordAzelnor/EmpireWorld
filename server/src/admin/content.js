@@ -195,6 +195,7 @@ export async function normalize(world,a,map,category,item,raw,restoring=false){
           return {type:'recruit',qty:num(r.qty,3),allowed:[...new Set(r.allowed.map(rank=>choice(rank,ranks)))]};
         }
         if(['ducats','tokens'].includes(r.type))return {type:r.type,qty:num(r.qty,1e6)};
+        if(r.type==='skin'&&offer.currency==='tokens')return {type:'skin',qty:1,skin:choice(r.skin,b.skins.map(x=>x.id))};
         if(offer.currency==='eur_cents'&&b.shop.some(o=>o.currency==='eur_cents'&&o.rewards.some(x=>isDeepStrictEqual(x,r))))return r;
         bad('Contenu inconnu.');
       });

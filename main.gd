@@ -1295,6 +1295,7 @@ func _refresh_wallet(tokens: int, state: GameState = null) -> void:
 		if state == null:
 			state = _state()
 		(_info_panel as PremiumShop).refresh_catalog(state.society.get("premium_purchases",{}))
+		(_info_panel as PremiumShop).update_skins(state.owned_skins, state.parcel_skin())
 		(_info_panel as PremiumShop).update_wallet(state.cash(), tokens, DataRegistry.ruleset.max_employees(state.level()) - state.employees.size(), _shop_pending)
 
 
@@ -1331,9 +1332,9 @@ func _refresh_all() -> void:
 	_refresh_plot_sheet()
 	_activity = ActivityFeed.all(rs, st, _sale_rate) if st.has_society() else []
 	_refresh_activity()
-
 	if _notices.available():
 		_notices.track(_activity + LocalNotices.other_rows(rs, st, GameClock.tick_real_seconds() / GameTime.HOUR_MS) if st.has_society() else [], Time.get_ticks_msec() / 1000.0)
+
 
 # --- Textes --------------------------------------------------------------------------------
 
@@ -1348,6 +1349,7 @@ func _reason_text(code: String) -> String:
 		"quote_changed": return "Les conditions ont changé. Vérifie le nouveau devis."
 		"invalid_pool": return "Le recrutement est indisponible."
 		"skin_owned": return "Ce skin est déjà dans ta collection."
+		"skin_missing": return "Ce skin n’est pas dans ta collection."
 		"insufficient_tokens": return "Solde de jetons insuffisant."
 		"offer_unavailable": return "Cette offre est indisponible."
 		"offer_changed": return "Le prix a changé. Rouvre la boutique."
@@ -2311,6 +2313,7 @@ func _open_shop() -> void:
 	_window_host().add_child(shop)
 	shop.closed.connect(_close_info)
 	shop.purchase_requested.connect(_buy_shop_offer)
+	shop.skin_picked.connect(_choose_skin)
 	if Authority.is_remote:
 		shop.use_store(_store)
 		_store.refresh()
@@ -2349,6 +2352,13 @@ func _buy_shop_offer(quote: Dictionary) -> void:
 			_info_panel.purchase_result(message, result.accepted, result.reason_code in ["offer_changed", "insufficient_tokens", "employee_cap_reached"])
 		else:
 			_hud.toast(message))
+
+
+func _choose_skin(skin: String) -> void:
+	Authority.send(GameCommand.make("ChooseSkin", {"skin": skin}), func(result: CommandResult) -> void:
+		_refresh_all()
+		if not result.accepted:
+			_hud.toast(_reason_text(result.reason_code)))
 
 
 ## Où ouvrir un devis : au-dessus des grandes fenêtres (couche 38) quand l'une d'elles est affichée.
@@ -3925,7 +3935,7 @@ func _parcel_view_info(st: GameState, pid: int, slot: int = 0) -> Dictionary:
 		"rarity": rarity, "rarity_color": WorldMapView.RARITY_COLORS.get(rarity, UiTheme.GREY),
 		"owner_text": str(st.enterprise(eid).get("name", "?")), "filters": _family_filters(), "built": false, "bonuses": _parcel_bonuses(rs, parcel), "pool": [],
 		"can_auction":Authority.is_remote and (not st.building_on(pid).is_empty() or not st.plot_state(pid).services.is_empty()), "owned": eid >= 0, "foreign_owner": st.taken_by_other(pid), "has_activity": not st.building_on(pid).is_empty(), "rows": _parcel_sheet_rows(rs, st, parcel), "rank":st.owned_count()+1, "price": rs.purchase_price(parcel, st.owned_count()), "price_text": _land_price_text(rs.purchase_price(parcel, st.owned_count())),
-		"action": "owned", "blocked_text": "", "biome_key": parcel.get("biome_key", "temperate"),
+		"action": "owned", "blocked_text": "", "biome_key": parcel.get("biome_key", "temperate"), "skin": st.parcel_skin() if eid >= 0 else "",
 	}
 	if eid < 0:
 		var act: Dictionary = _acquire_action(rs, st, parcel)
@@ -4928,6 +4938,7 @@ func _launch_line_team(ids: Array, expected: Array, li: int, recipe: int, count:
 	Authority.send(cmd, func(res: CommandResult) -> void:
 		if res.accepted:
 			_hud.toast("Production lancée !")
+			_ask_notices()
 		if reply.is_valid():
 			reply.call(res.accepted, res.detail if not res.detail.is_empty() else _reason_text(res.reason_code), res.reason_code))
 
@@ -4938,7 +4949,6 @@ func _game_date_ms(stamp: int) -> String:
 
 func _game_time_text(tick: int) -> String:
 	var d: Dictionary = GameTime.describe(tick)
-			_ask_notices()
 	return "An %d · Jour %d · %02d h" % [int(d["year"]) + 1, int(d["day_of_year"]) + 1, int(d["hour"])]
 
 

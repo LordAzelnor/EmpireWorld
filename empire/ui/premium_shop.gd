@@ -3,11 +3,13 @@ extends InfoPanel
 ## Boutique. Le catalogue décrit les offres ; l'autorité confirme chaque achat avant de modifier le portefeuille.
 
 signal purchase_requested(quote: Dictionary)
+signal skin_picked(id: String)
 
 const TABS := ["Packs", "Employés", "Ducats", "Skins", "Jetons"]
 const PACKS := preload("res://empire/atlas/boutique/pack_employes.png")
 const PACK_COLUMNS := {"releve": 0, "specialistes": 1, "elite": 2}
 const PACK_TINTS := [Color("#26bfaa"), Color("#459dfc"), Color("#b952e5")]
+const ORIGINAL := {"id": "skin_original", "name": "Original", "tab": "Skins", "currency": "", "skin": "", "rewards": []}
 const CARD := [[0.0, Color("#14283a")], [1.0, Color("#0c1a27")]]
 
 var window := NightWindow.new()
@@ -19,6 +21,8 @@ var _quantity := 1
 var _cash := 0
 var _tokens := 0
 var _free_posts := 0
+var _skins := []                   # skins achetés
+var _worn := ""                    # skin posé sur les parcelles ; vide : l’original
 var _pending := ""                 # offre dont l'achat attend le serveur
 var _cards: HBoxContainer
 var _mixed := false                # une offre en jetons est à l'écran : son équivalent en euros réserve une ligne sous chaque bouton
@@ -78,6 +82,8 @@ func _build() -> void:
 	var offers := _catalog.filter(func(offer: Dictionary) -> bool:
 		var here: bool = offer.tab == _tab or (_tab == "Packs" and offer.get("featured", false))
 		return here and (_tab != "Employés" or int(offer.get("quantity", _quantity)) == _quantity))
+	if _tab == "Skins":
+		offers = _wardrobe(offers)
 	_scroll = ScrollContainer.new()
 	_scroll.name = "Catalogue"
 	_scroll.size_flags_vertical = SIZE_EXPAND_FILL
@@ -93,7 +99,7 @@ func _build() -> void:
 	_cards.add_theme_constant_override("separation", roundi(NightKit.px(20.0, 12.0) * k))
 	_scroll.add_child(_cards)
 	_scroll.resized.connect(_fit_cards)
-	_mixed = offers.any(func(offer: Dictionary) -> bool: return offer.currency == "tokens")
+	_mixed = offers.any(func(offer: Dictionary) -> bool: return offer.currency == "tokens" and not _usable(offer))
 	for i in offers.size():
 		_add_offer(offers[i], i, offers.size())
 	if offers.is_empty():
@@ -108,6 +114,40 @@ func _build() -> void:
 		window.left.add_child(links)
 	_fit_cards()
 	_refresh_actions()
+
+
+## Onglet Skins : l'original, les offres, puis les skins achetés qui ne sont plus en vente : ils restent utilisables.
+func _wardrobe(offers: Array) -> Array:
+	var shown := offers.map(_skin_of)
+	var kept := []
+	for entry: Dictionary in _rules.skins.get("skins", []):
+		if entry.id in _skins and entry.id not in shown:
+			kept.append({"id": "skin_" + entry.id, "name": entry.name, "tab": "Skins", "currency": "", "skin": entry.id, "rewards": []})
+	return [ORIGINAL] + offers + kept
+
+
+## Skin que donne une offre, null si elle n'en donne pas. "" : l'original.
+static func _skin_of(offer: Dictionary) -> Variant:
+	if offer.has("skin"):
+		return offer.skin
+	for reward: Dictionary in offer.rewards:
+		if reward.type == "skin":
+			return str(reward.skin)
+	return null
+
+
+func _usable(offer: Dictionary) -> bool:
+	var skin: Variant = _skin_of(offer)
+	return skin != null and (skin == "" or skin in _skins)
+
+
+func update_skins(owned: Array, worn: String) -> void:
+	if owned == _skins and worn == _worn:
+		return
+	_skins = owned.duplicate()
+	_worn = worn
+	if _tab == "Skins":
+		_build()
 
 
 ## Trois ou quatre cartes de même largeur ; au-delà, le catalogue défile.
@@ -153,15 +193,22 @@ func _add_offer(offer: Dictionary, index: int, count: int) -> void:
 		words.add_child(text)
 	details.custom_minimum_size.y = NightKit.px(46.0, 0.0) * k
 	words.add_child(NightKit.gap(NightKit.px(14.0, 6.0) * k))
-	var sold: bool = offer.currency == "tokens"
+	var mine := _usable(offer)
+	var sold: bool = offer.currency == "tokens" and not mine
 	var open := sold or (_store != null and not _store.price(offer.id).is_empty() and not _store.sold_out(offer.id))
-	var buy := UiNight.button(_price(offer), "gold" if open else "neutral", k, _review.bind(offer) if sold else _open_euros.bind(offer))
+	var buy: Button
+	if mine:
+		var skin: String = _skin_of(offer)
+		buy = UiNight.button("Utilisé" if skin == _worn else "Utiliser", "neutral" if skin == _worn else "gold", k, skin_picked.emit.bind(skin))
+		buy.disabled = skin == _worn
+	else:
+		buy = UiNight.button(_price(offer), "gold" if open else "neutral", k, _review.bind(offer) if sold else _open_euros.bind(offer))
 	buy.name = "Price"
 	buy.clip_text = true
-	buy.accessibility_name = "%s, %s" % [offer.name, _price(offer)]
+	buy.accessibility_name = "%s, %s" % [offer.name, buy.text]
 	if sold:
 		NightKit.with_picture(buy, NightKit.TOKEN, NightKit.px(22.0, 20.0) * k, k)
-	elif not open:   # « Bientôt disponible » tient aussi dans quatre cartes
+	elif not open and not mine:   # « Bientôt disponible » tient aussi dans quatre cartes
 		buy.add_theme_font_size_override("font_size", roundi(NightKit.px(15.0, 13.0) * k))
 	words.add_child(buy)
 	if _mixed:
@@ -173,6 +220,8 @@ func _add_offer(offer: Dictionary, index: int, count: int) -> void:
 
 
 func _offer_art(offer: Dictionary, index: int, count: int) -> Control:
+	if _skin_of(offer) != null:
+		return Cover.new(load("res://empire/atlas/boutique/skin_%s.webp" % (_skin_of(offer) if _skin_of(offer) != "" else "original")), window.k, Rect2(0, 0, 1, 1), 0.5)
 	if offer.has("portrait") or (offer.has("quantity") and not offer.has("illustration")):
 		var column := int(PACK_COLUMNS.get(str(offer.id).rsplit("_", true, 1)[0], 0))
 		var many := clampi(int(offer.get("quantity", 1)), 1, 3)
@@ -187,6 +236,12 @@ func _offer_art(offer: Dictionary, index: int, count: int) -> Control:
 
 ## Ce que contient l'offre, sur une ligne. Quand le nom le dit déjà, le cours d'un jeton le complète.
 func _pitch(offer: Dictionary) -> String:
+	if _skin_of(offer) != null:
+		var places := PackedStringArray()
+		for biome: Dictionary in _rules.biomes:
+			if biome.key in _rules.skins.climates:
+				places.append(str(biome.name).to_lower())
+		return "Le décor de départ" if _skin_of(offer) == "" else "Toutes tes parcelles en " + ", ".join(places)
 	var parts := PackedStringArray()
 	for reward: Dictionary in offer.rewards:
 		var count := int(reward.qty)
@@ -246,7 +301,7 @@ static func _purse(value: int) -> String:
 
 func _refresh_actions() -> void:
 	for offer: Dictionary in _catalog:
-		if not _buttons.has(offer.id):
+		if not _buttons.has(offer.id) or _usable(offer):
 			continue
 		var button: Button = _buttons[offer.id]
 		button.text = _price(offer)
@@ -347,6 +402,8 @@ func _fill_review(box: NightDialog) -> void:
 		facts.add("Jetons après achat", Money.grouped(_quote.after_tokens), UiNight.TEXT, NightKit.TOKEN)
 		if _quote.after_cash != _cash:
 			facts.add("Ducats après achat", Money.amount(_quote.after_cash), UiNight.TEXT, NightKit.DUCAT)
+	if _skin_of(_selected) != null:
+		box.body.add_child(NightKit.paragraph("Un décor, sans aucun bonus. Tu le gardes, et tu peux revenir à l’original quand tu veux. Les visiteurs le voient aussi.", NightKit.px(14.0, 12.0) * k))
 	_notice = NightKit.paragraph("", NightKit.px(15.0, 13.0) * k, UiNight.ALERT)
 	_notice.name = "Notice"
 	box.body.add_child(_notice)
@@ -364,8 +421,10 @@ func _refresh_review() -> void:
 	var full := int(_selected.get("quantity", 0)) > _free_posts
 	var nobody: bool = _selected.has("quantity") and _quote.weights.is_empty()
 	var over: bool = _outcome.over
-	_confirm.disabled = over or _at_limit(_selected) or not enough or full or nobody or not _pending.is_empty()
-	_confirm.visible = not over
+	var ready: bool = over and _outcome.done and _usable(_selected) and _skin_of(_selected) != _worn   # acheté : reste à le poser
+	_confirm.text = "Utiliser" if ready else "Acheter"
+	_confirm.disabled = not ready and (over or _at_limit(_selected) or not enough or full or nobody or not _pending.is_empty())
+	_confirm.visible = not over or ready
 	(dialog.foot.get_node("CancelPurchase") as Button).text = "Fermer" if over else "Annuler"
 	var text := str(_outcome.text)
 	if over:
@@ -395,6 +454,10 @@ func _say(text: String, color: Color) -> void:
 
 func _confirm_purchase() -> void:
 	if _selected.is_empty() or not is_instance_valid(_confirm) or _confirm.disabled:
+		return
+	if _outcome.done:
+		skin_picked.emit(_skin_of(_selected))
+		cancel_confirmation()
 		return
 	var agreed := _quote
 	_update_quote()

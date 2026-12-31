@@ -1,6 +1,6 @@
 "use strict";
 const sections=['stats','players','companies','economy','shop','rewards','missions','events','market','staff','news','moderation','config','history','unlocks','team','production','purchases','requests','sales','legal','status','messages'];
-const labels={owner:'Propriétaire',admin:'Administrateur',moderator:'Modérateur',animator:'Animateur',active:'Actif',invited:'Invité',enroll:'Enrôlement',revoked:'Révoqué',done:'Validé',pending:'En attente',cancelled:'Annulé',expired:'Expiré',refused:'Refusé',ducats:'Ducats',tokens:'Jetons d’Empire',energy:'Énergie',daily:'Connexion',adjust:'Ajustement',grant:'Cadeau',...Object.fromEntries(sections.map((key,i)=>[key,names[i]]))};
+const labels={owner:'Propriétaire',admin:'Administrateur',moderator:'Modérateur',animator:'Animateur',active:'Actif',invited:'Invité',enroll:'Enrôlement',revoked:'Révoqué',done:'Validé',pending:'En attente',cancelled:'Annulé',expired:'Expiré',refused:'Refusé',ducats:'Ducats',tokens:'Jetons d’Empire',energy:'Énergie',daily:'Connexion',adjust:'Ajustement',grant:'Cadeau',skin:'skin de parcelle',...Object.fromEntries(sections.map((key,i)=>[key,names[i]]))};
 let me,csrf='',page=0,sub=0,period=7,pg=0,q='',filter='',area=0,metric=0,month=0,timeout,handler,listData=[],data={},drafts={},busy=false,backTo,loadNo=0,logFilters={};
 const allow=key=>me?.actor.permissions.includes(key), visible=i=>i===13||allow(i===2?'players':i===22?'moderation':sections[i]);
 const norm=x=>String(x??'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');

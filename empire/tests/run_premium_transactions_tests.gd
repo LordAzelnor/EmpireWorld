@@ -20,7 +20,7 @@ func _initialize() -> void:
 	a.setup(rs, 2026, path, world)
 	a.submit(GameCommand.make("FoundSociety", {"name":"Recette", "family":"agriculture"}))
 	a.state.society.level = 10
-	a.state.empire_tokens = 2500
+	a.state.empire_tokens = 3500
 	a.state.owned_skins = ["atelier_art_deco"]
 	var cmd := test_shop()
 	var old := a.state.to_dict()
@@ -33,7 +33,8 @@ func _initialize() -> void:
 		for employee: Dictionary in replay.events[0].payload.recruits:
 			check(a.state.employee(employee.id).name == employee.name, "même recrue après reconnexion")
 	check(a.state.empire_tokens == old.empire_tokens and a.state.employees.size() == old.employees.size(), "aucun nouveau tirage ou débit")
-	check(a.state.owned_skins == ["atelier_art_deco"], "anciens skins conservés")
+	check(a.state.owned_skins == ["atelier_art_deco", "palais_dore", "station_orbitale", "hiver", "cerisiers"], "skins gardés après redémarrage")
+	test_skins()
 	test_boost(world)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	print("EW028 transactions · %d vérifications · %d échec(s)" % [checks, errors])
@@ -46,6 +47,21 @@ func purchase(offer: Dictionary) -> GameCommand:
 		"weights":EmployeeRules.premium_weights(rs, reward.get("allowed")),
 		"rewards":offer.rewards.duplicate(true), "after_tokens":a.state.empire_tokens-int(offer.price),
 		"after_cash":a.state.cash() + (int(reward.qty)*100 if reward.type == "ducats" else 0)})
+
+
+## Un skin se garde, ne s'achète qu'une fois et ne se pose que s'il est à soi.
+func test_skins() -> void:
+	a.state.empire_tokens = 1000
+	var hiver: Dictionary = rs.premium_offers.filter(func(o: Dictionary) -> bool: return o.id == "skin_hiver")[0]
+	var before := a.state.to_dict()
+	check(a.submit(purchase(hiver)).reason_code == "skin_owned" and a.state.to_dict() == before, "un second achat ne débite rien")
+	for skin: String in ["inconnu", "atelier_art_deco"]:
+		check(a.submit(GameCommand.make("ChooseSkin", {"skin": skin})).reason_code == "skin_missing", "skin refusé · " + skin)
+	check(a.submit(GameCommand.make("ChooseSkin", {"skin": "hiver"})).accepted and a.state.parcel_skin() == "hiver", "skin posé")
+	check(GameState.from_dict(a.state.to_dict()).parcel_skin() == "hiver", "skin sauvegardé")
+	a.state.owned_skins.erase("cerisiers")
+	check(a.submit(GameCommand.make("ChooseSkin", {"skin": "cerisiers"})).reason_code == "skin_missing" and a.state.parcel_skin() == "hiver", "skin non acheté")
+	check(a.submit(GameCommand.make("ChooseSkin", {"skin": ""})).accepted and a.state.parcel_skin() == "", "retour à l’original")
 
 
 func test_shop() -> GameCommand:
@@ -67,6 +83,9 @@ func test_shop() -> GameCommand:
 			continue
 		if offer.tab == "Ducats":
 			check(a.state.cash() == cmd.payload.after_cash, "conversion en centimes · " + offer.id)
+			continue
+		if offer.tab == "Skins":
+			check(a.state.owned_skins.has(offer.rewards[0].skin) and result.events[0].payload.recruits.is_empty(), "skin ajouté · " + offer.id)
 			continue
 		var tier: String = offer.id.get_slice("_", 0)
 		var count := int(offer.quantity)

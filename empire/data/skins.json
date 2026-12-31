@@ -1,0 +1,9 @@
+{
+	"climates": ["temperate"],
+	"skins": [
+		{"id": "palais_dore", "name": "Palais doré", "tint": [0.74, 0.72, 0.86]},
+		{"id": "station_orbitale", "name": "Station orbitale", "tint": [0.66, 0.68, 1.0]},
+		{"id": "hiver", "name": "Hiver enchanté", "tint": [0.72, 0.78, 0.98]},
+		{"id": "cerisiers", "name": "Jardin des cerisiers", "tint": [1.0, 1.0, 1.0]}
+	]
+}

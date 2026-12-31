@@ -56,7 +56,7 @@ async function content(w,a,k,services){
   result.records=all(k);
   const refs={
     production:['production','products','families','buildings','works'],economy:['economy','economy_ranges','families','products','buildings','production'],unlocks:['unlocks','families','levels','buildings','rarities','plot_max_level'],
-    shop:['shop','traits'],events:['families'],staff:['families','traits','employees'],missions:['missions','products','levels'],
+    shop:['shop','traits','skins'],events:['families'],staff:['families','traits','employees'],missions:['missions','products','levels'],
     rewards:['products','levels'],daily:['products','retention'],news:['levels']
   };
   for(const name of refs[k]||[])result.base[name]=b[name];
@@ -152,7 +152,8 @@ export async function readSection(w,req,services={}){
     if(a.role==='moderator')return {...profile,buildings:(s.buildings||[]).map(({id,type,level,parcel_id})=>({id,type,level,parcel_id})),history:[]};
     const history=await sql('SELECT kind,created_at,tick FROM events WHERE world_id=$1 AND holding_id=$2 ORDER BY seq DESC LIMIT 100',[wid,p.holding]);
     return {...profile,buildings:s.buildings,employees:s.employees,stocks:s.stocks,energy:s.energy_ready?s.energy_pool:s.energy_capacity,energy_capacity:s.energy_capacity,
-      capacity:s.storage_capacity,parcel_development:s.parcel_development,history,products:base.products};
+      capacity:s.storage_capacity,parcel_development:s.parcel_development,history,products:base.products,
+      skins:base.skins.filter(x=>s.owned_skins?.includes(x.id)).map(x=>({name:x.name,worn:x.id===s.society?.parcel_skin}))};
   }
   if(k==='market'){
     requireRight(a,k);

@@ -3,7 +3,7 @@ const Economics := preload("res://empire/core/game/economic_content.gd")
 ## Commandes de service séparées du protocole joueur. Le jeton reste provisoire jusqu'au commit PostgreSQL.
 static func baseline(rs: Ruleset) -> Dictionary:
 	return {"works":Economics.work_catalog(rs),"production":WorldContent.recipes(rs),"economy":WorldContent.economy(rs),"economy_ranges":Economics.economic_ranges(rs),"unlocks":WorldContent.unlocks(rs),
-		"families":rs.families,"products":rs.products,"buildings":rs.buildings,"shop":rs.premium_offers,
+		"families":rs.families,"products":rs.products,"buildings":rs.buildings,"shop":rs.premium_offers,"skins":rs.skins.skins,
 		"missions":rs.missions,"retention":rs.retention,"traits":EmployeeRules.EFFECTS.data,"employees":rs.employees,
 		"levels":rs.levels,"plot_max_level":int(GameState.Land.rules.max_level),"hq":rs.hq,"rarities":rs.rarities}
 

@@ -81,6 +81,7 @@ async function player(id,i=0,reuse=false){
       `<h3>Stock commun · ${num(sum(stock,x=>x[1]))}${capacity!=null?' / '+num(capacity):''}</h3>`+
       table(['Produit','Quantité'],stock.map(([k,n])=>['',esc(dict(products)[k]||k),num(n)]))+
       table(['Employé','Rang','Formation'],(employees||[]).map(e=>['',esc(e.name),esc(e.rarity||e.rank),e.train_level??1]))+
+      '<h3>Skins de parcelle</h3>'+(profile.skins?.length?table(['Skin','État'],profile.skins.map(x=>['',esc(x.name),x.worn?'Utilisé':'Acheté'])):'<p>Aucun</p>')+
       '<div class="cardactions">'+gift+'</div>',
       '<p>Compte créé le '+time(p.created_at)+'</p>'+table(['Date','Action','Heure du monde'],history.map(e=>['',time(e.created_at),esc(gameEventLabel(e.kind)),e.tick]))
     ]),

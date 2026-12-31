@@ -18,6 +18,7 @@ var hq: Dictionary = {}
 var retention: Dictionary = {}
 var acceleration: Dictionary = {}
 var premium_offers: Array = []
+var skins: Dictionary = {}       # skins.json : décors de parcelle vendus en jetons
 var sales: Dictionary = {}
 var land: Dictionary = {}
 var atelier: Dictionary = {}
@@ -68,6 +69,7 @@ static func load_from_dir(dir: String = DEFAULT_DIR) -> Ruleset:
 			variant.price = entry.prices[i]
 			variant.rewards[0].qty = i + 1
 			rs.premium_offers.append(variant)
+	rs.skins = DataLoader.load_json(dir + "skins.json")
 	rs.sales = DataLoader.load_json(dir + "sales.json")
 	rs.missions = DataLoader.load_json(dir + "missions.json").get("missions", [])
 	rs.errors = DataValidator.validate(rs.rarities, rs.families, rs.levels, rs.world)
@@ -333,6 +335,13 @@ func minimum_bid(parcel: Dictionary, current: int) -> int:
 
 
 ## Réserve de l’enchère et valeur de cession du terrain nu, en centimes.
+func skin(id: String) -> Dictionary:
+	for entry: Dictionary in skins.get("skins", []):
+		if entry.id == id:
+			return entry
+	return {}
+
+
 func parcel_price_cents(rarity: String) -> int:
 	return scaled(int(land.classes[int(land.base[rarity])].prices[0]),"land")
 
