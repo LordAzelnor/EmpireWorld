@@ -212,7 +212,7 @@ func _add_offer(offer: Dictionary, index: int, count: int) -> void:
 		buy.add_theme_font_size_override("font_size", roundi(NightKit.px(15.0, 13.0) * k))
 	words.add_child(buy)
 	if _mixed:
-		var value := UiNight.label(StoreFront.euro_value(_rules, int(offer.price)) if sold else "", NightKit.px(13.0, 11.0) * k, UiNight.SOFT)
+		var value := UiNight.label(StoreFront.euro_value(_rules, int(offer.price)) if sold else "", NightKit.px(13.0, 12.0) * k, UiNight.SOFT)
 		value.name = "Euros"
 		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		words.add_child(value)
