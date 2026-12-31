@@ -23,8 +23,12 @@ func press(control: Control) -> void:
 	while parent != null and not parent is ScrollContainer:
 		parent = parent.get_parent()
 	if parent is ScrollContainer:
+		var target := "%s « %s »" % [control.name, str(control.get("text"))]
 		parent.ensure_control_visible(control)
 		await settle()
+		if not is_instance_valid(control):
+			check(false, "cible refaite pendant le geste : " + target)
+			return
 	var rect := control.get_global_rect()
 	if parent is ScrollContainer:
 		rect = rect.intersection(parent.get_global_rect())

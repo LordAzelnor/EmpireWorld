@@ -268,7 +268,9 @@ func _show_left() -> void:
 	var k := window.k
 	var listed := _listed()
 	var counts := BUCKETS.keys().map(func(id: String) -> int: return _peers(id).size())
-	var key := [k, window.small, _social, _bucket, page, metric, _metrics, listed, rows.size(), counts, _loaded, _loading and not _loaded, _problem]
+	# Le classement ne dépend pas des amis : leur réponse, juste après l’ouverture, ne refait pas les boutons sous le doigt.
+	var friends := [counts, _loaded, _loading and not _loaded] if _social == "friends" else []
+	var key := [k, window.small, _social, _bucket, page, metric, _metrics, listed, rows.size(), friends, _problem]
 	if key != _left_key:
 		var kept := window._left_scroll.scroll_vertical
 		_left_key = key

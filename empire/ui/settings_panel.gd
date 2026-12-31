@@ -1,11 +1,13 @@
 class_name SettingsPanel
 extends InfoPanel
-## Fenêtre « Paramètres » (roue dentée) : réglages et raccourcis dans Général, identité et gestion dans Compte.
+## Fenêtre « Paramètres » (roue dentée) : réglages et raccourcis dans Général, identité et gestion dans Compte ; « Crédits et
+## licences » s'ouvre depuis Général, et Échap ou Retour y ramène.
 ## Le contenu vient de GameSettings.SCHEMA et des valeurs effectives ; main.gd fournit l'identité, les soldes et les actions.
 ## Ce panneau n'écrit rien lui-même : il émet `setting_changed(clé, valeur)`, une fois par changement de l'utilisateur,
 ## et `action_pressed(id)` (profile, account, switch_account, reset = remise à zéro confirmée).
 
 const PAGES := [["general", "Général"], ["account", "Compte"]]
+const Credits := preload("res://empire/ui/credits_page.gd")
 
 ## Clé du schéma → pictogramme et libellé. Une clé inconnue garde son libellé du schéma et un cadenas.
 const LOOK: Dictionary = {
@@ -37,6 +39,7 @@ var _subtitles: Dictionary = {}     # clé → texte d'aide
 var _account_rows: Dictionary = {}  # action → ligne
 var _identity_box: VBoxContainer
 var _reset: Button
+var _credits := Credits.new(window)
 
 
 func _init(server_version: String = "", server_build: String = "") -> void:
@@ -83,7 +86,7 @@ func title_text() -> String:
 
 
 func select_page(page_id: String) -> void:
-	_page = page_id if page_id in ["general", "account"] else "general"
+	_page = page_id if page_id in ["general", "account", "credits"] else "general"
 	_build()
 	window.scroll_to_top()
 	window.scroll_to_top(true)
@@ -97,18 +100,21 @@ func confirming() -> bool:
 	return is_instance_valid(_dialog)
 
 
-## Retour système / Échap : referme d'abord la confirmation. Vrai si une confirmation a été fermée.
-func cancel_confirmation() -> bool:
-	if not confirming():
-		return false
-	_close_confirmation()
-	return true
+## Retour système / Échap : referme d'abord la confirmation, puis la page des crédits. Faux s'il ne reste qu'à fermer la fenêtre.
+func step_back() -> bool:
+	if confirming():
+		_close_confirmation()
+		return true
+	if _page == "credits":
+		select_page("general")
+		return true
+	return false
 
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.is_action_pressed("ui_cancel") and window.is_visible_in_tree():
 		get_viewport().set_input_as_handled()
-		if not cancel_confirmation():
+		if not step_back():
 			closed.emit()
 
 
@@ -123,10 +129,10 @@ func _build() -> void:
 		known.clear()
 	_identity_box = null
 	_reset = null
-	if _page == "general":
-		_general()
-	else:
-		_account()
+	match _page:
+		"general": _general()
+		"credits": _credits.draw()
+		_: _account()
 	_sync_state()
 
 
@@ -154,6 +160,10 @@ func _general() -> void:
 	hints.add_control("Rechercher", _key("", "search"))
 	hints.add_control("Zoomer", _key("Deux doigts" if touch else "Molette"))
 	hints.add_control("Déplacer la carte", _key("Glisser" if touch else "Clic glissé"))
+	window.side.add_child(NightKit.gap(NightKit.px(14.0, 6.0) * k))
+	var more := NightKit.Rows.new(k)
+	window.side.add_child(more)
+	_link(more, "credits", "book", "Crédits et licences", "", select_page.bind("credits"))
 	var version := NightKit.paragraph(_version_text, NightKit.px(13.0, 12.0) * k, UiNight.PALE)
 	version.name = "Version"
 	window.foot.add_child(version)
@@ -247,7 +257,8 @@ func _account() -> void:
 	window.foot.add_child(_reset)
 
 
-func _link(rows: NightKit.Rows, id: String, icon: String, caption: String, detail: String) -> void:
+## `here` : la ligne ouvre une page de cette fenêtre ; sinon elle demande une action à main.gd, qui dit aussi si elle existe.
+func _link(rows: NightKit.Rows, id: String, icon: String, caption: String, detail: String, here := Callable()) -> void:
 	var k := window.k
 	var row := NightKit.Row.new(k, NightKit.disc(k, icon, NightKit.px(44.0, 38.0) * k), caption, detail)
 	row.name = "Row_" + id
@@ -255,8 +266,11 @@ func _link(rows: NightKit.Rows, id: String, icon: String, caption: String, detai
 	var go := UiNight.icon("right", 18.0 * k, UiNight.PALE)
 	go.size_flags_vertical = SIZE_SHRINK_CENTER
 	row.line_box.add_child(go)
-	row.pressed.connect(func() -> void: action_pressed.emit(id))
 	rows.add_child(row)
+	if here.is_valid():
+		row.pressed.connect(here)
+		return
+	row.pressed.connect(func() -> void: action_pressed.emit(id))
 	_account_rows[id] = row
 
 

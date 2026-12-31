@@ -10,6 +10,10 @@ var _fails: int = 0
 
 
 func _initialize() -> void:
+	if _arg("--server").is_empty():
+		print("ÉCHEC : --server manquant. Lancer cette suite par server/test/client.test.js.")
+		quit(1)
+		return
 	_run()
 
 

@@ -1,12 +1,11 @@
 import test from 'node:test';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdir, mkdtemp } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
-import { purchaseQuote, startDb, startGodot, startNode, freePort, Player, assertOk, newId } from './helpers/stack.js';
+import { GODOT_BIN, PROJECT, purchaseQuote, startDb, startGodot, startNode, freePort, Player, assertOk, newId } from './helpers/stack.js';
 
 test('EW-005 · clôtures réelles, vente, salaire hors connexion, rejeu et frontière de monde', async t => {
   const db = await startDb(), engine = await startGodot(await freePort()), engine2 = await startGodot(await freePort());
@@ -115,19 +114,21 @@ test('EW-005 · clôtures réelles, vente, salaire hors connexion, rejeu et fron
   const justOut = await same.http('GET',yesterday+'&flow=out');
   assert.deepEqual(justOut.entries,[]);
   assert.equal(justOut.income,page1.income);
-  if (process.env.FINANCE_CAPTURE_DIR) {
-    const project = fileURLToPath(new URL('../../', import.meta.url));
-    for (const size of ['844x390','640x320','1440x810']) {
-      const dir = path.join(process.env.FINANCE_CAPTURE_DIR,size);
+  // Écran Finance du vrai client, sur ce monde : sans fenêtre à chaque passage, en trois tailles avec FINANCE_CAPTURE_DIR.
+  const captures = process.env.FINANCE_CAPTURE_DIR;
+  for (const size of captures ? ['844x390','640x320','1440x810'] : ['844x390']) {
+    const data = await mkdtemp(path.join(tmpdir(),'empire-finance-ui-'));
+    t.after(() => rm(data,{recursive:true,force:true}));
+    const args = ['--path',PROJECT,'--resolution',size,...(captures ? ['--rendering-method','gl_compatibility'] : ['--headless']),
+      '--script','res://empire/tests/run_finance_tests.gd','--','--server',svc.base,'--user',a.name,'--password','motdepasse-test'];
+    if (captures) {
+      const dir = path.join(captures,size);
       await mkdir(dir,{recursive:true});
-      const data = await mkdtemp(path.join(tmpdir(),'empire-finance-ui-'));
-      const { stdout } = await promisify(execFile)(process.env.GODOT_BIN || 'godot', [
-        '--path',project,'--rendering-method','gl_compatibility','--resolution',size,
-        '--script','empire/tests/run_finance_tests.gd','--','--server',svc.base,
-        '--user',a.name,'--password','motdepasse-test','--capture-dir',dir,
-      ],{timeout:50000,env:{...process.env,XDG_DATA_HOME:data,APPDATA:data,LOCALAPPDATA:data}});
-      assert.match(stdout,/0 échec/);
-      t.diagnostic(stdout.split('\n').find(line => line.startsWith('EW-005')));
+      args.push('--capture-dir',dir);
     }
+    const { stdout, stderr } = await promisify(execFile)(GODOT_BIN,args,{timeout:60000,env:{...process.env,XDG_DATA_HOME:data,APPDATA:data,LOCALAPPDATA:data}});
+    assert.doesNotMatch(stdout+stderr,/SCRIPT ERROR|ÉCHEC/);
+    assert.match(stdout,/EW-005 .* 0 échec/);
+    t.diagnostic(stdout.split('\n').find(line => line.startsWith('EW-005')).trim());
   }
 });

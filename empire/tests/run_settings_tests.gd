@@ -312,6 +312,8 @@ func _scenarios(game: Node, view: Vector2i) -> void:
 	panel.show_settings(gs.SCHEMA, gs.values, game._settings_buttons())
 	await _close(game)
 
+	await _credits(game, view, tag)
+
 	# Les métadonnées du monde sont fournies à l'ouverture, sans connexion réseau dans ce test.
 	var saved_version := AppVersion._cache
 	AppVersion._cache = {"version":"0.1", "build":"abc1234", "count":""}
@@ -365,6 +367,45 @@ func _scenarios(game: Node, view: Vector2i) -> void:
 	await _tap(panel._dialog.find_child("ResetConfirm", true, false))
 	await settle()
 	check(game._info_panel == null and not game._state().has_society(), tag + "confirmer remet la partie à zéro (partie de test)")
+
+
+## « Crédits et licences » : l'entrée de Général, les sources exigées, chaque texte, puis le retour par étapes.
+func _credits(game: Node, view: Vector2i, tag: String) -> void:
+	var panel := await _open(game)
+	var entry := panel.window._panel.find_child("Action_credits", true, false) as Button
+	check(entry != null and entry.is_visible_in_tree(), tag + "entrée « Crédits et licences » dans Général")
+	panel.window._side_scroll.ensure_control_visible(entry)
+	await settle()
+	_inside(entry, panel.window._panel, tag + "entrée des crédits")
+	await _tap(entry)
+	check(panel.page() == "credits", tag + "la page des crédits s'ouvre")
+	var page: RefCounted = panel._credits
+	var said := func() -> String: return " ".join(_texts(panel.window.side))
+	var urls := func() -> Array: return panel.window.side.find_children("*", "Button", true, false).map(func(b: Button) -> String: return str(b.get_meta("url", "")))
+	check(said.call().contains("GeoNames") and said.call().contains("CC BY 4.0") and "https://www.geonames.org/" in urls.call() and page.CC_BY in urls.call(), tag + "GeoNames, sa licence et ses liens")
+	await snap("credits-" + _size_tag(view))
+	for id: String in page.rows:
+		var row: Control = page.rows[id]
+		panel.window._left_scroll.ensure_control_visible(row)
+		await settle()
+		await _tap(row)
+		check(page.chosen == id and row.picked and page.text_of(id).length() > 60 and said.call().contains(page.text_of(id)), tag + "texte affiché : " + id)
+		check((panel.window._side_scroll.get_child(0) as Control).size.x <= panel.window._side_scroll.size.x + 1.0, tag + "texte à la largeur : " + id)
+		if id in ["poppins", "components"]:
+			await snap("credits-%s-%s" % [id, _size_tag(view)])
+	for expected: Array in [["natural_earth", "domaine public"], ["avatars", "CC0"], ["poppins", "SIL OPEN FONT LICENSE"], ["playfair", "SIL OPEN FONT LICENSE"], ["dejavu", "Bitstream"], ["godot", "Juan Linietsky"], ["components", "FreeType"]]:
+		check(page.text_of(expected[0]).contains(expected[1]), tag + "contenu exigé : " + expected[0])
+	check(not page.text_of("dejavu").contains("GPL"), tag + "licence de l'empaquetage Debian écartée")
+	for component: Dictionary in Engine.get_copyright_info():
+		for part: Dictionary in component.parts:
+			for id: String in str(part.license).replace(" or ", " and ").split(" and "):
+				check(page.rows.has("license:" + id) or id == "Expat", tag + "licence « %s » lisible pour %s" % [id, component.name])
+	await _escape()
+	check(game._info_panel == panel and panel.page() == "general", tag + "Échap revient à Général")
+	panel.select_page("credits")
+	await settle()
+	check(game._go_back() and game._info_panel == panel and panel.page() == "general", tag + "retour système : Général d'abord")
+	await _close(game)
 
 
 func _size_tag(view: Vector2i) -> String:

@@ -13,7 +13,7 @@ func _pick(chart: FinanceChart, i: int) -> void:
 	var local := chart._point(i, chart._area())
 	var screen := root.get_final_transform() * (chart.get_global_transform() * local)
 	for down in [true, false]:
-		if root.size.x < 1100:
+		if root.size.x < 1100 and DisplayServer.get_name() != "headless":
 			var finger := InputEventScreenTouch.new()
 			finger.position = screen
 			finger.pressed = down
@@ -66,6 +66,13 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
+	if not args.has("--server"):   # le journal et les 90 clôtures viennent du monde de recette
+		printerr("ÉCHEC : --server manquant. Lancer cette suite par server/test/finance.test.js.")
+		quit(1)
+		return
+	if DisplayServer.get_name() == "headless":
+		root.size = Vector2i(844, 390)
+		UiTheme.preview_phone = true
 	var pos := args.find("--capture-dir")
 	if pos >= 0:
 		output = args[pos + 1]
@@ -96,7 +103,8 @@ func _run() -> void:
 		var n: int = [5,15,30,90][i]
 		check(report._points.size() == n and report.period == n, "période %d" % n)
 		check(int(report._points.back().cents) == game._state().cash(), "clôture = solde du HUD")
-		check(game._hud._money_label.text == Money.amount(report._points.back().cents), "montant visible du HUD")
+		var cash := int(report._points.back().cents)
+		check(game._hud._money_label.text == (Money.grouped(cash / 100) if UiTheme.narrow_layout() else Money.amount(cash)), "montant visible du HUD")   # EW-069 : sans les centimes sur téléphone
 		var peak := int(report._points.front().cents)
 		for point: Dictionary in report._points:
 			peak = maxi(peak, int(point.cents))
@@ -113,6 +121,7 @@ func _run() -> void:
 	await press(report.chart)
 	check(report.chart.chosen >= 0 and report.chart.chosen < 29, "toucher un point historique")
 	await snap("02-finance")
+	var chosen := report.chart.chosen   # la courbe est refaite à chaque retour sur l’onglet : retenir le choix avant de la quitter
 	await press(panel.window.tab_button("transactions"))
 	check(panel.tab == "transactions" and panel == game._panel, "journal dans Finance")
 	while panel.journal._loading:
@@ -123,7 +132,6 @@ func _run() -> void:
 	if not payroll.is_empty():
 		await press(panel.journal._buttons[int(payroll[0].seq)])
 		await snap("19_Salaires")
-	var chosen := report.chart.chosen
 	await press(panel.window.tab_button("evolution"))
 	check(panel.report == report and report.chart.chosen == chosen and report.period == 30, "retour au rapport et à sa sélection")
 	await _exceptional_history(panel)

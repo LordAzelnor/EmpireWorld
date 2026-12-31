@@ -363,8 +363,8 @@ func _go_back() -> bool:
 		if not (_info_panel as PremiumShop).cancel_confirmation():
 			_close_info()
 		return true
-	if _info_panel is SettingsPanel:   # d'abord la confirmation « Nouvelle partie », ensuite la fenêtre
-		if not (_info_panel as SettingsPanel).cancel_confirmation():
+	if _info_panel is SettingsPanel:   # d'abord la confirmation « Nouvelle partie » ou la page des crédits, ensuite la fenêtre
+		if not (_info_panel as SettingsPanel).step_back():
 			_close_info()
 		return true
 	if _hud != null and _hud.close_filter():
