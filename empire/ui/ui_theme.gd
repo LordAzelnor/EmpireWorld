@@ -544,6 +544,14 @@ static func _android_density_ratio(density_dpi: int, fallback: float) -> float:
 	return float(density_dpi) / 160.0 if density_dpi > 0 else maxf(1.0, fallback)
 
 
+## Un dépliage peut changer la densité sans changer les dimensions annoncées.
+## Les aperçus de recette conservent leur densité simulée.
+static func refresh_density() -> float:
+	if not preview_phone and (OS.has_feature("mobile") or OS.has_feature("web")):
+		_pixel_ratio = 0.0
+	return pixel_ratio()
+
+
 ## Pixels physiques par unité logique sur le Web et les téléphones à haute densité.
 static func pixel_ratio() -> float:
 	if _pixel_ratio > 0.0:

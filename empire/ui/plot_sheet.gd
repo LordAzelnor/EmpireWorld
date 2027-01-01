@@ -363,15 +363,14 @@ class Lip extends StyleBox:
 
 ## Place la fiche entre la barre du haut et celle du bas ; sa hauteur suit son contenu.
 ## Sur téléphone, elle s'arrête avant le sélecteur de continent (`header_end`).
-func fit(view: Vector2, top: float, bottom: float, header_end: float) -> void:
+func fit(view: Vector2, top: float, bottom: float, header_end: float, left_limit := 0.0) -> void:
 	if not visible:
 		return
 	var edge := UiTheme.sp(6)
 	var wide := clampf(view.x - header_end - 2 * edge, UiTheme.sp(COMPACT_WIDTHS.x), UiTheme.sp(COMPACT_WIDTHS.y)) if _compact else WIDTH
-	if _compact:
-		_settle(edge if not on_right else view.x - wide - edge, wide, top, bottom)
-	else:
-		_settle(100.0 if not on_right else view.x - 700.0, wide, top, bottom)
+	var left := maxf(edge if _compact else 100.0, left_limit)
+	var right := view.x - wide - edge if _compact else view.x - 700.0
+	_settle(right if on_right else left, wide, top, bottom)
 
 
 ## Place la fiche au milieu de la vue parcelle.

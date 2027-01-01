@@ -354,6 +354,8 @@ func _on_session_lost() -> void:
 ## Retour arrière universel (bouton Retour Android, touche Échap) : ferme la couche la plus haute.
 ## Retourne false si on est déjà au niveau le plus haut (carte du monde).
 func _go_back() -> bool:
+	if _chat and _chat.is_visible_in_tree() and _chat.close_top():
+		return true
 	var root := get_tree().root
 	var detail := root.get_node_or_null("EmployeeDetailLayer/EmployeeDetails")
 	if is_instance_valid(detail):
@@ -384,8 +386,6 @@ func _go_back() -> bool:
 			_close_info()
 		return true
 	if _hud != null and _hud.close_filter():
-		return true
-	if _chat and _chat.visible and _chat.close_top():
 		return true
 	if _search != null and is_instance_valid(_search) and _search.close_top():
 		return true
@@ -427,6 +427,7 @@ func _go_back() -> bool:
 var _safe_poll := 0.0
 var _last_safe := Rect2()
 var _last_cutouts: Array = []
+var _last_density := 0.0
 
 
 func _process(_dt: float) -> void:
@@ -440,11 +441,14 @@ func _process(_dt: float) -> void:
 		_safe_poll -= _dt
 		if _safe_poll <= 0.0:
 			_safe_poll = 0.25
+			var density := UiTheme.refresh_density()
 			var safe := UiTheme.safe_rect(get_viewport().get_visible_rect().size)
 			var holes := UiTheme.window_cutouts()
-			if safe != _last_safe or holes != _last_cutouts:
+			if safe != _last_safe or holes != _last_cutouts or density != _last_density:
+				_last_density = density
 				_last_safe = safe
 				_last_cutouts = holes.duplicate()
+				_chat._layout_tab()
 				_chat._layout(UiTheme.available_rect(_chat.size))
 				_hud._fit_parcel_safe_area()
 				_missions_dock._layout_shortcuts()
@@ -453,7 +457,7 @@ func _process(_dt: float) -> void:
 	var world_view: bool = not is_instance_valid(_stocks) and not (_parcel_view != null and is_instance_valid(_parcel_view)) \
 		and not (_panel != null and is_instance_valid(_panel)) and not (_info_panel != null and is_instance_valid(_info_panel)) \
 		and not (_market_panel != null and is_instance_valid(_market_panel)) and not (_emp_panel != null and is_instance_valid(_emp_panel))
-	# Une fiche ouverte laisse la place aux raccourcis et au tchat sur grand écran, pas sur téléphone.
+	# Les raccourcis de la carte se replient sous une fiche sur téléphone.
 	_missions_dock.set_shown(world_view and not (UiTheme.compact_mode() and _hud.is_card_open()) and not is_instance_valid(_reward_view))
 	_globe.covered = not world_view
 	_search.visible = not _modal_over_search()
@@ -461,7 +465,6 @@ func _process(_dt: float) -> void:
 	_globe.fit_between(_hud.parcel_filter().button_bottom(), _hud.nav_top())
 	# Sur téléphone, la mini-carte se place à côté de la languette du tchat ou de la fiche.
 	_map.fit_between(_hud.parcel_filter().button_bottom(), _hud.nav_top(), maxf(_chat.tab_end(), _hud.map_left()) if UiTheme.compact_mode() else 0.0, _hud.map_right())
-	_chat.set_map_context(_map_only_view(true, not UiTheme.compact_mode()))
 
 
 ## La recherche s'efface sous une fenêtre qui prend l'écran ; elle reste au-dessus des grandes fenêtres de bureau, hors de leur cadre,
@@ -527,7 +530,7 @@ func _go_globe() -> void:
 func _build_picker() -> void:
 	var layer := CanvasLayer.new()
 	layer.name = "ServerLayer"
-	layer.layer = 33   # au-dessus de la recherche et du tchat, sous le fondu et les fenêtres
+	layer.layer = 33   # au-dessus de la recherche, sous le fondu et les fenêtres
 	add_child(layer)
 	_picker = ServerPicker.new()
 	_picker.hide()
@@ -606,7 +609,7 @@ func _on_world_chosen(world: Dictionary) -> void:
 
 func _build_veil() -> void:
 	var layer := CanvasLayer.new()
-	layer.layer = 34   # au-dessus de la recherche (30) et du tchat (32), sous les fenêtres
+	layer.layer = 34   # au-dessus de la recherche (30), sous les fenêtres
 	add_child(layer)
 	_veil = ColorRect.new()
 	_veil.name = "Veil"
@@ -645,9 +648,9 @@ func _shade_veil(progress: float, to_black: bool) -> void:
 
 
 ## Vrai quand seule la carte est à l'écran (globe ou continent) : aucun onglet, fiche, fenêtre ni popup ouvert.
-## La languette du tchat n'apparaît que dans ce cas ; les flèches du clavier déplacent aussi la carte à côté d'une fiche.
-func _map_only_view(include_terrain := false, beside_sheet := false) -> bool:
-	if is_instance_valid(_parcel_view) and (not include_terrain or _parcel_view.screen_visible() or (UiTheme.compact_mode() and _parcel_view.is_open())):
+## Le clavier ne déplace jamais la carte derrière le tchat.
+func _map_only_view(beside_sheet := false) -> bool:
+	if is_instance_valid(_parcel_view) or (_chat != null and _chat._open):
 		return false
 	for node: Variant in [_reward_view, _stocks, _panel, _info_panel, _market_panel, _emp_panel, _notif_panel]:
 		if is_instance_valid(node):   # variante : une fenêtre déjà libérée ne doit pas être typée en Node
@@ -800,7 +803,7 @@ func _start() -> void:
 	_search.field().focus_entered.connect(func() -> void: _tut_flag("search"))
 	_search.bar_control().set_meta("tut", "hud_search")
 	var chat_layer := CanvasLayer.new()
-	chat_layer.layer = 32
+	chat_layer.layer = ChatDock.LAYER
 	add_child(chat_layer)
 	_chat = ChatDock.new()
 	chat_layer.add_child(_chat)
@@ -832,7 +835,7 @@ func _start() -> void:
 	_map.parcel_selected.connect(_on_parcel_selected)
 	_map.empty_tapped.connect(_hud.hide_card)
 	_map.describe = _plot_tip
-	_map.keys_allowed = func() -> bool: return _map_only_view(false, true) and _popup() == null
+	_map.keys_allowed = func() -> bool: return _map_only_view(true) and _popup() == null
 	_hud.energy_pressed.connect(_open_energy)
 	_hud.properties_pressed.connect(_open_properties)
 	_hud.activity_pressed.connect(_open_activity)
@@ -2361,10 +2364,8 @@ func _choose_skin(skin: String) -> void:
 			_hud.toast(_reason_text(result.reason_code)))
 
 
-## Où ouvrir un devis : au-dessus des grandes fenêtres (couche 38) quand l'une d'elles est affichée.
+## Les confirmations disposent de leur propre couche au-dessus des fenêtres et du tchat replié.
 func _info_host() -> Node:
-	if not get_tree().get_nodes_in_group(NightWindow.GROUP).any(func(window: Control) -> bool: return window.is_visible_in_tree()):
-		return self
 	if not is_instance_valid(_boost_layer):
 		_boost_layer = CanvasLayer.new()
 		_boost_layer.layer = 39
@@ -2377,7 +2378,7 @@ func _info_host() -> Node:
 func _open_form(title: String, subtitle: String, fill: Callable) -> void:
 	var near := Rect2()
 	var host := _info_host()
-	if host == self:   # aucune grande fenêtre devant : la fiche de la carte ou du bourg reste visible
+	if not get_tree().get_nodes_in_group(NightWindow.GROUP).any(func(window: Control) -> bool: return window.is_visible_in_tree()):   # la fiche de la carte ou du bourg reste visible
 		for card: Control in [_hud._card, _parcel_view._plot_sheet if is_instance_valid(_parcel_view) else null]:
 			if card != null and card.is_visible_in_tree():
 				near = card.get_global_rect()
@@ -3536,7 +3537,7 @@ func _close_stocks() -> void:
 	_hud.highlight_nav()
 
 
-## Couche des grandes fenêtres : au-dessus de la recherche et du tchat, sous le guide et les petites fenêtres.
+## Couche des grandes fenêtres, sous le guide, les petites fenêtres et le tchat.
 func _window_host() -> CanvasLayer:
 	if not is_instance_valid(_window_layer):
 		_window_layer = CanvasLayer.new()
@@ -4828,9 +4829,6 @@ func _close_parcel_view(to_map: bool = false) -> void:
 
 
 func _sync_parcel_chrome() -> void:
-	var compact := is_instance_valid(_parcel_view) and _parcel_view.mobile_landscape()
-	if is_instance_valid(_chat):
-		_chat.set_parcel_mode(compact)
 	_refresh_reminder()
 
 

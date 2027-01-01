@@ -83,6 +83,7 @@ func _ready() -> void:
 		else:
 			action_pressed.emit(action, _card.plot))
 	_card.closed.connect(card_changed.emit)
+	_card.visibility_changed.connect(_fit_map_filter)
 	_build_toast()
 	_build_connection_banner()
 	_build_shop_tab()
@@ -256,7 +257,15 @@ func card_side(id: int, right: bool) -> bool:
 
 
 func _process(_delta: float) -> void:
-	_card.fit(size, top_inset() - global_position.y, nav_top() - global_position.y, _parcel_filter.header_end() - global_position.x)
+	if _card.visible:
+		# La fiche évite le tchat et les deux boutons de carte. On mesure le
+		# sélecteur au centre avant de le décaler pour éviter une oscillation.
+		var left := ChatDock.left_limit(self) - global_position.x
+		if _back_button.visible:
+			left = maxf(left, _server_chip.get_rect().end.x + UiTheme.sp(6))
+		var header := (get_viewport_rect().size.x + _parcel_filter._continent_row.size.x) * 0.5
+		_card.fit(size, top_inset() - global_position.y, nav_top() - global_position.y, header - global_position.x, left)
+		_fit_map_filter()
 	if _toast.visible:
 		_place_toast()
 
@@ -783,6 +792,7 @@ func _fit_parcel_safe_area() -> void:
 		set_nav(_nav_items, _base_nav)
 	_center_nav(band, safe)
 	_fit_status_bar()
+	_place_server_chip()
 	_fit_map_filter()
 
 
@@ -918,6 +928,14 @@ func _fit_map_filter() -> void:
 	if not is_instance_valid(_parcel_filter):
 		return
 	var center_shift := get_viewport_rect().size.x * 0.5 - global_position.x - size.x * 0.5
+	if _card.visible and UiTheme.compact_mode():
+		var extent := maxf(_parcel_filter._continent_row.size.x, _parcel_filter._button.size.x) * 0.5 + UiTheme.sp(6)
+		var room := size.x * 0.5 - extent
+		if _card.on_right:
+			center_shift = minf(center_shift, _card.position.x - size.x + room)
+		else:
+			center_shift = maxf(center_shift, _card.get_rect().end.x - room)
+		center_shift = clampf(center_shift, -maxf(0, room), maxf(0, room))
 	_parcel_filter.offset_left = maxf(0, 2 * center_shift)
 	_parcel_filter.offset_right = minf(0, 2 * center_shift)
 
@@ -1003,8 +1021,26 @@ func _place_server_chip() -> void:
 	_server_chip.text = _server_name + " · changer" if on_globe else _server_name
 	_server_chip.accessibility_name = "%s, changer de serveur" % _server_name
 	if UiTheme.compact_mode():
+		# Conserver la pile « Monde / Serveur » au-dessus de la cible centrale,
+		# y compris si une barre système réduit la hauteur disponible.
+		var stack := UiTheme.sp(48 + 44 + 4 + ChatDock.TARGET.y * 0.5)
+		_back_button.position.y = clampf(size.y * 0.5 - stack, UiTheme.sp(52), UiTheme.sp(62))
+		# Une caméra en bas à gauche ne doit pas pousser les deux raccourcis
+		# de la rangée haute sur le filtre et le sélecteur de continent.
+		var full := get_viewport_rect().size
+		var safe := UiTheme.safe_rect(full)
+		var top := safe.position.y + _back_button.position.y
+		var area := UiTheme.row_area(full, safe, top, top + UiTheme.sp(44 if on_globe else 92))
+		_back_button.position.x = 18.0 + area.position.x - safe.position.x
 		_server_chip.position = _back_button.position + Vector2(0, 0 if on_globe else UiTheme.sp(48))
-		_server_chip.size = Vector2(UiTheme.sp(172 if on_globe else 92), UiTheme.sp(44))
+		var width := UiTheme.sp(172 if on_globe else 92)
+		if on_globe and is_instance_valid(_parcel_filter):
+			var filter_width := _parcel_filter._button.size.x
+			var room := (full.x - filter_width) / 2.0 - _server_chip.global_position.x - UiTheme.sp(6)
+			if room < width:
+				width = maxi(UiTheme.sp(92), floori(room))
+				_server_chip.text = _server_name
+		_server_chip.size = Vector2(width, UiTheme.sp(44))
 	else:
 		_server_chip.position = Vector2(18, 100) if on_globe else Vector2(18, 210)
 		_server_chip.size = Vector2(300, 56) if on_globe else Vector2(190, 52)

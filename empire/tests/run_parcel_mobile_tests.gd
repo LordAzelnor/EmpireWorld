@@ -187,7 +187,7 @@ func check_preview(pid: int, expected: String) -> void:
 	var rect := card.get_global_rect()
 	check(rect.position.y >= hud.top_inset() and rect.end.y <= hud._nav_row.global_position.y, "fiche entre les deux barres n° %d" % pid)
 	var filter: ParcelFilter = hud.parcel_filter()
-	for control: Control in [filter._continent_row, filter._button]:
+	for control: Control in [filter._continent_row, filter._button, game._chat._tab]:
 		check(not rect.intersects(control.get_global_rect()), "sélecteur et filtre entièrement accessibles")
 	for b: Button in card.find_children("*", "Button", true, false):
 		if b.get_meta("atlas_action", "") == expected:
@@ -225,6 +225,7 @@ func _run() -> void:
 	game._refresh_all()
 	game._refresh_all()
 	await settle()
+	preload("res://empire/tests/session_chat_fixture.gd").attach(game._chat)
 	await check_resource_destinations()
 	for old_name in ["ZoomIn", "ZoomOut", "WorldHome", "MapLegend"]:
 		check(game._hud.find_child(old_name, true, false) == null, "commande de carte retirée · " + old_name)
@@ -375,7 +376,8 @@ func _run() -> void:
 	check(v._use_screen() and v._screen.visible, "la gestion de production s'ouvre en fenêtre plein écran")
 	var panel_rect: Rect2 = v._screen._panel.get_global_rect()
 	# EW-069 : la fenêtre occupe tout l'écran utile du téléphone ; sur PC elle se place entre les deux barres.
-	var useful := UiTheme.available_rect(v._screen.size)
+	var useful := ChatDock.reserve_left(v._screen, UiTheme.available_rect(v._screen.size))
+	check(not panel_rect.intersects(game._chat._tab.get_global_rect()), "tchat hors de la fenêtre de production")
 	var fits: bool = panel_rect.size.x > useful.size.x * 0.94 and panel_rect.size.y > useful.size.y * 0.92 if v._screen.small else panel_rect.position.y >= game._hud.status_bottom() and panel_rect.end.y <= game._hud.nav_top()
 	check(useful.encloses(panel_rect) and fits, "dimensions natives de la fenêtre de production")
 	check(v._screen.left.find_children("Line*", "PanelContainer", true, false).size() == authority._rs.building_lines(authority._rs.building_max_level()), "une carte par ligne de production, débloquée ou non")

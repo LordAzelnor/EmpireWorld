@@ -181,6 +181,7 @@ func verify_chat() -> void:
 	var chat: ChatDock = game._chat
 	var fixture := ChatSession.new(game, "")
 	fixture.username = "Recette"
+	fixture.status = "online"
 	chat.remote = fixture
 	chat._display_status("online")
 	chat._toggle(true)
@@ -215,6 +216,7 @@ func verify_chat() -> void:
 	await create_timer(0.23).timeout
 	check(game._parcel_view_id == field_plot and game._activity_slot == 1, "fermeture du tchat sans perdre le verger")
 	chat.remote = null
+	chat._display_status("solo")
 	general.remote = null
 	dm.remote = null
 	fixture.dispose()

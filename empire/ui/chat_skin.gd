@@ -2,10 +2,6 @@ class_name ChatSkin
 extends RefCounted
 ## Couleurs, pictogrammes et contrôles du tchat.
 
-# Languette de la carte : inchangée depuis la maquette Tchat.html.
-const TAB_PAPER := Color("#1b344a")
-const TAB_ENTRY := Color("#182e40")
-const TAB_GOLD := Color("#dfc78b")
 # Tiroir : nuit et or (maquette EW-069). Il est composé en unités de cette maquette, puis mis à l'échelle d'un bloc.
 const INK := UiNight.TEXT
 const BODY := Color("#dbe3eb")
@@ -44,27 +40,27 @@ static func band(parent: Control, style: StyleBoxFlat) -> PanelContainer:
 	return panel
 
 
-## Fond de la languette, dans ses propres teintes.
-static func tab_face(b: Button, fill: Color, ink: Color) -> void:
-	b.add_theme_font_override("font", UiTheme.bold_font())
-	b.add_theme_font_size_override("font_size", 13)
-	for state: String in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
-		var bg := fill
+## Le liseré et le focus restent dans la cible, y compris au bord d'une découpe.
+static func tab_face(button: Button, unit: float) -> void:
+	for state: String in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
+		var shape := UiNight.box(UiNight.BAR_TOP[0], 14.0 * unit)
+		shape.set_border_width_all(maxi(1, roundi(unit)))
+		shape.border_color = UiNight.FRAME
 		match state:
-			"hover": bg = fill.lerp(ink, 0.09)
-			"pressed", "hover_pressed": bg = fill.darkened(0.15)
-			"disabled": bg = Color("#344c60")
-		var face := box(bg, 8, 6, 0, Color("#49667d"))
-		face.border_width_bottom = 1 if state in ["pressed", "hover_pressed"] else 2
-		b.add_theme_stylebox_override(state, face)
-	for key: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color",
-			"icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color"]:
-		b.add_theme_color_override(key, ink)
-	b.add_theme_color_override("font_disabled_color", Color("#b1c6d6"))
-	b.add_theme_color_override("icon_disabled_color", Color("#b1c6d6"))
-	var focus := box(Color.TRANSPARENT, 8, 0, 0, UiTheme.A_FOCUS)
-	focus.set_border_width_all(2)
-	b.add_theme_stylebox_override("focus", focus)
+			"hover":
+				shape.bg_color = shape.bg_color.lerp(UiNight.GOLD, 0.1)
+				shape.border_color = UiNight.GOLD_LIGHT
+			"pressed", "hover_pressed":
+				shape.bg_color = UiNight.BAR_BOTTOM[1]
+				shape.border_color = UiNight.GOLD
+			"disabled":
+				shape.border_color = UiNight.PALE
+			"focus":
+				shape = UiNight.focus(unit, 12.0 * unit)
+				shape.set_expand_margin_all(0)
+		shape.corner_radius_top_left = 0
+		shape.corner_radius_bottom_left = 0
+		button.add_theme_stylebox_override(state, shape)
 
 
 ## Bouton du tiroir : « bare » (texte doré, sans fond), « quiet » (fond au survol) ou « gold ».

@@ -542,6 +542,8 @@ func close_all() -> void:
 # --- Clic en dehors ---------------------------------------------------------------------------------------------
 
 func _input(event: InputEvent) -> void:
+	if ChatDock.owns_input(self, event):
+		return
 	if not _active or is_modal_open():
 		return
 	if event is InputEventMouseButton and event.pressed:

@@ -292,7 +292,8 @@ func _mobile_panels(tag: String) -> void:
 		var card: Control = companies.window._panel if panel == companies else _modal_card(panel)
 		if panel == companies:   # EW-069 : plein écran avec sa marge sur téléphone, entre les deux barres sur PC
 			var start := (root.get_final_transform() * card.get_global_rect().position)
-			check((not UiNight.phone() or start.x <= 10 and start.y <= 10) and root.get_visible_rect().grow(1).encloses(card.get_global_rect()), tag + "cadre Entreprises dans la zone sûre avec sa marge")
+			var expected := root.get_final_transform() * Vector2(ChatDock.left_limit(panel), 0)
+			check((not UiNight.phone() or absf(start.x - expected.x) <= 1 and start.y <= 10) and root.get_visible_rect().grow(1).encloses(card.get_global_rect()), tag + "cadre Entreprises dans la zone sûre avec sa marge")
 		else:
 			check(card != null and card.get_global_rect().position.y >= UiTheme.modal_top() - 1 and card.get_global_rect().end.y <= UiTheme.view_size().y + 1.0, tag + "mobile : fenêtre sous la barre du haut et dans l'écran")
 		panel.queue_free()
@@ -396,6 +397,7 @@ func _outside_modal(scene: Node, chat: ChatDock, tag: String) -> void:
 	await create_timer(0.22).timeout  # La languette est de retour au bord après fermeture du tiroir.
 	var chat_point := chat._tab.get_global_rect().get_center()
 	chat_point.x = minf(chat_point.x, scene._panel.window._panel.get_global_rect().position.x * 0.5)
+	chat_point.y = chat._tab.get_global_rect().end.y + 2.0
 	var outside := root.get_final_transform() * chat_point
 	_click(outside, MOUSE_BUTTON_WHEEL_DOWN)
 	check(employees.is_picking() and scene._emp_panel == employees, tag + "la molette ne ferme pas le choix du poste")
@@ -460,21 +462,20 @@ func _run(size: Vector2i) -> void:
 	scene.call("_close_stocks")
 	var mail: Button = hud.find_child("NotificationsButton", true, false)
 	var chat: ChatDock = scene.get("_chat")
-	if UiTheme.phone_layout() and size.x > size.y:
-		var logical := UiTheme.window_size() / root.get_visible_rect().size
-		check((chat._tab.size * logical).distance_to(Vector2(72, 50)) < 1, tag + "languette mobile de 72 × 50")
-	else:
-		check(chat._tab.size.x >= ChatDock.TAB_WIDTH * maxf(70, UiTheme.sp(50)) - 0.01 and chat._tab.size.y >= ChatDock.TAB_HEIGHT * UiTheme.tap() - 0.01, tag + "languette sur toute sa cible tactile")
-		check(chat._tab.size.x < 1.25 * maxf(70, UiTheme.sp(50)) and chat._tab.size.y > 1.25 * UiTheme.tap(), tag + "languette moins large et plus haute")
-	# La languette de la carte et du terrain disparaît derrière les panneaux et modales.
-	await process_frame
-	await process_frame
+	check(not chat._tab.is_visible_in_tree(), tag + "pas de faux accès en solo")
+	chat.open_inbox()
+	check(not chat._open, tag + "la messagerie ne s'ouvre pas sans session en ligne")
+	preload("res://empire/tests/session_chat_fixture.gd").attach(chat)
+	await _frames(3)
+	var logical := UiTheme.window_size() / root.get_visible_rect().size
+	var reference := chat._tab.get_global_rect()
+	check((reference.size * logical).distance_to(ChatDock.TARGET) < 1, tag + "cible de 72 × 50")
 	check(chat._tab.is_visible_in_tree(), tag + "languette visible sur la carte")
 	for opener: String in ["_open_inventory", "_open_employees", "_open_market", "_open_settings", "_open_panel"]:
 		scene.call(opener)
 		await process_frame
 		await process_frame
-		check(not chat._tab.is_visible_in_tree(), tag + "languette masquée : " + opener)
+		check(chat._tab.is_visible_in_tree() and chat._tab.get_global_rect().is_equal_approx(reference), tag + "languette fixe · " + opener)
 		scene.call("_go_back")
 		await process_frame
 		await process_frame
@@ -486,12 +487,10 @@ func _run(size: Vector2i) -> void:
 	check(ThemeDB.fallback_font.has_char(0x26A1) and ThemeDB.fallback_font.has_char(0x2192) and ThemeDB.fallback_font.has_char(0x2605), tag + "police de symboles intégrée (⚡ → ★ sans dépendre de l'appareil)")
 	await _notifications(scene, hud, mail, tag)
 	await _mobile_panels(tag)
+	await _frames(3)
 	_shop_tab(scene, hud, chat, tag)
-	chat.open_inbox()
-	check(" ".join(_texts(chat)).contains("La messagerie nécessite le mode en ligne."), tag + "messagerie solo")
-	scene.call("_go_back")
 	chat._tab.pressed.emit()
-	check(chat._open and not chat._global._edit.editable, tag + "tchat solo explicite")
+	check(chat._open and chat._global._edit.editable, tag + "saisie disponible en session")
 	await create_timer(0.22).timeout
 	var globe: GlobeView = scene.get("_globe")
 	var distance := globe._distance
@@ -506,7 +505,7 @@ func _run(size: Vector2i) -> void:
 	check(chat._page == "general" and chat._general_holder.visible and not chat._private_holder.visible, tag + "tchat : onglet Général par défaut")
 	chat._tab_private.pressed.emit()
 	check(chat._page == "private" and chat._private_holder.visible and not chat._general_holder.visible, tag + "tchat : onglet Privé")
-	check(" ".join(_texts(chat._private_holder)).contains("La messagerie nécessite le mode en ligne."), tag + "tchat : liste privée en solo")
+	check(" ".join(_texts(chat._private_holder)).contains("Aucune conversation"), tag + "tchat : liste privée vide")
 	chat._tab_general.pressed.emit()
 	check(chat._page == "general", tag + "tchat : retour à l'onglet Général")
 	_click(root.get_final_transform() * Vector2(chat.size.x * 0.96, chat.size.y * 0.5))

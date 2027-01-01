@@ -813,16 +813,24 @@ static func options(k: float, entries: Array, current: String, action: Callable)
 	return made
 
 
-## Raccourcis sur une ligne : « 10 », « 50 », « Max »… `entries` : [[texte, action], …].
-static func shortcuts(k: float, entries: Array) -> HBoxContainer:
-	var row := HBoxContainer.new()
+## Quand le tchat réduit la colonne d'un rayon, « Au cours » peut passer
+## à la ligne au lieu de réduire les quatre autres cibles tactiles.
+static func shortcuts(k: float, entries: Array) -> Container:
+	var wrap := UiNight.phone() and entries.size() > 4
+	var row: Container = HFlowContainer.new() if wrap else HBoxContainer.new()
 	row.name = "Shortcuts"
 	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_theme_constant_override("separation", roundi(px(8.0, 6.0) * k))
+	if wrap:
+		row.add_theme_constant_override("h_separation", roundi(6.0 * k))
+		row.add_theme_constant_override("v_separation", 0)
+	else:
+		row.add_theme_constant_override("separation", roundi(px(8.0, 6.0) * k))
 	for entry: Array in entries:
 		var button := Button.new()
 		button.text = str(entry[0])
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		if wrap:
+			button.custom_minimum_size.x = 44.0 * k
 		button.size_flags_stretch_ratio = maxf(1.0, str(entry[0]).length() / 4.0)
 		button.custom_minimum_size.y = px(34.0, 44.0) * k
 		button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND

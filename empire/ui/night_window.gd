@@ -238,10 +238,10 @@ func _process(_delta: float) -> void:
 func area() -> Rect2:
 	var safe := UiTheme.available_rect(size)
 	if small:
-		return phone_area(size, safe, k)
+		return ChatDock.reserve_left(self, phone_area(size, safe, k))
 	var bars := bar_limits()
 	var wide := minf(1180.0 * k, minf(size.x - 200.0 * k, safe.size.x - 32.0 * k))
-	return Rect2((size.x - wide) * 0.5, bars.x + 14.0 * k, wide, bars.y - bars.x - 28.0 * k)
+	return ChatDock.reserve_left(self, Rect2((size.x - wide) * 0.5, bars.x + 14.0 * k, wide, bars.y - bars.x - 28.0 * k))
 
 
 ## Sur téléphone, tout l'écran utile : la marge ne s'ajoute pas à celle du poinçon, le clavier n'est retiré qu'une fois.

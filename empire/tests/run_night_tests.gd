@@ -41,6 +41,7 @@ func _run() -> void:
 	a = auth.current
 	root.get_node("GameClock").set_process(false)
 	_found()
+	preload("res://empire/tests/session_chat_fixture.gd").attach(game._chat)
 	await settle()
 	_words()
 	_heights()

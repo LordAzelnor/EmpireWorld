@@ -682,6 +682,8 @@ func fit_between(top: float, bottom: float, left: float, right: float) -> void:
 			_set_limits()
 	_mini.position = Vector2(left + 18.0, bottom - 15.0 - _mini.size.y).round()
 	_legend.position = Vector2(right - 22.0 - _legend.size.x, bottom - 14.0 - _legend.size.y).round()
+	if _mini.get_rect().intersects(_legend.get_rect()):
+		_mini.position.y = floorf(_legend.position.y - _mini.size.y - 6.0 * _unit)
 
 
 func _dress() -> void:

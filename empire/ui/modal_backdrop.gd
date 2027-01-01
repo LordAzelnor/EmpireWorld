@@ -52,6 +52,8 @@ func _outside(point: Vector2) -> bool:
 
 
 func _input(event: InputEvent) -> void:
+	if ChatDock.owns_input(self, event):
+		return
 	if not is_visible_in_tree() or not is_instance_valid(panel):
 		return
 	if event is InputEventMouseMotion:

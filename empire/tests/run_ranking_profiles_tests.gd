@@ -102,7 +102,7 @@ func run() -> void:
 		await press(_button(view,"Message"))
 		check(game._chat._open and game._chat._thread.channel == str(peer.id),"conversation privée du bon joueur")
 		game._go_back()
-		game._go_back()
+		check(not game._chat._open, "Retour referme le tchat privé en un geste")
 		while game._chat._drawer.visible:
 			await process_frame
 		await settle()

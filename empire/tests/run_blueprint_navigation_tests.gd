@@ -108,6 +108,7 @@ func views() -> void:
 	var fixture := ChatFixture.new(game, "")
 	fixture.username = "Camille"
 	fixture.profiles = {101: {"avatar": 15}, 102: {"avatar": 37}, 103: {"avatar": 42}}
+	fixture.status = "online"
 	chat.remote = fixture
 	chat._display_status("online")
 	await press(chat._tab)
@@ -126,6 +127,7 @@ func views() -> void:
 	chat.close_top()
 	await create_timer(0.35).timeout
 	chat.remote = null
+	chat._display_status("solo")
 	chat._global.remote = null
 	fixture.dispose()
 

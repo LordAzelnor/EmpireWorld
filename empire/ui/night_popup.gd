@@ -170,6 +170,7 @@ func _place() -> void:
 	var gap := (8.0 if small else 16.0) * _k
 	var edge := (8.0 if small else 20.0) * _k
 	var room := Rect2(safe.position.x + edge, top + gap, safe.size.x - edge * 2.0, bottom - top - gap * 2.0)
+	room = ChatDock.reserve_left(self, room)
 	var wide := minf(_wide * _k * (0.8 if small else 1.0), room.size.x)
 	var frame := panel.get_theme_stylebox("panel")
 	body.custom_minimum_size.x = 0.0
@@ -190,6 +191,8 @@ func _place() -> void:
 
 ## Un appui sur une barre ferme la fenêtre et garde son effet, sauf sur le bouton qui l'a ouverte : il ne fait que la fermer.
 func _input(event: InputEvent) -> void:
+	if ChatDock.owns_input(self, event):
+		return
 	var mouse := event as InputEventMouseButton
 	if mouse == null and not event is InputEventScreenTouch or is_queued_for_deletion() or not is_instance_valid(panel):
 		return

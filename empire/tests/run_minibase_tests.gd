@@ -142,8 +142,9 @@ func _run() -> void:
 	game._on_nav_pressed("p:back")
 	await create_timer(0.8).timeout
 	check(game._parcel_view == null and game._globe.visible and game._map.continent == "", "Monde ramène au globe")
-	await process_frame   # la languette du tchat n'est visible que sur la carte seule : elle suit la fiche à la image suivante
 	await process_frame
+	await process_frame
+	preload("res://empire/tests/session_chat_fixture.gd").attach(game._chat)
 	var chat: ChatDock = game._chat
 	var tab := chat._tab
 	for old_name in ["ZoomIn", "ZoomOut", "WorldHome", "MapLegend"]:

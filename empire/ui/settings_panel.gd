@@ -122,6 +122,8 @@ func step_back() -> bool:
 
 
 func _input(event: InputEvent) -> void:
+	if ChatDock.owns_input(self, event):
+		return
 	if event is InputEventKey and event.is_action_pressed("ui_cancel") and window.is_visible_in_tree():
 		get_viewport().set_input_as_handled()
 		if not step_back():

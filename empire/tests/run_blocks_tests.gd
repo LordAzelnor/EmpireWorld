@@ -58,6 +58,7 @@ func _run() -> void:
 	await settle()
 	var remote := BlockStub.new(root, "")
 	remote.holding_id = 1
+	remote.status = "online"
 	var dock := ChatDock.new()
 	root.add_child(dock)
 	dock.setup(remote)
@@ -69,6 +70,9 @@ func _run() -> void:
 	check(more.size() == 2, "un menu par message")
 	await press(more[0])
 	await _shot("Message")
+	check(dock._tab.disabled and dock.close_top() and dock._open, "Retour ferme le menu du message sans quitter le tchat")
+	await settle()
+	await press(more[0])
 	check(_find(root, "Report") != null and _find(root, "Block") != null, "Bloquer à côté de Signaler")
 	await press(_find(root, "Block"))
 	check(_find(root, "BlockConfirm") != null and remote.sent.is_empty(), "rien n'est envoyé avant la confirmation")

@@ -161,6 +161,8 @@ func _place() -> void:
 		return
 	var small := UiNight.phone()
 	var room := UiTheme.available_rect(size).grow(-(8.0 if small else 24.0) * k)
+	var center_x := room.get_center().x
+	room = ChatDock.reserve_left(self, room)
 	if bars.y > bars.x:
 		room = Rect2(room.position.x, bars.x + 8.0 * k, room.size.x, bars.y - bars.x - 16.0 * k)
 	var wide := minf(_wide * k * (0.92 if small else 1.0), room.size.x)
@@ -169,6 +171,7 @@ func _place() -> void:
 	var around := _stack.get_combined_minimum_size().y - _scroll.get_combined_minimum_size().y + frame.get_minimum_size().y
 	var tall := minf(ceilf(around + body.get_combined_minimum_size().y) + 1.0, room.size.y)
 	var at := room.get_center() - Vector2(wide, tall) * 0.5
+	at.x = maxf(room.position.x, center_x - wide * 0.5)
 	if is_instance_valid(anchor) and anchor.size.x > 0.0:
 		at = beside(anchor.get_global_rect(), Vector2(wide, tall), room, 10.0 * k)
 	elif near.has_area():

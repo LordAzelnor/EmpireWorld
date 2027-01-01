@@ -168,7 +168,7 @@ func _sync_screen() -> void:
 func _ensure_screen() -> void:
 	if _screen == null:
 		_screen_layer = CanvasLayer.new()
-		_screen_layer.layer = 38   # comme la boutique : recouvre le tchat ; les barres restent libres sur PC
+		_screen_layer.layer = 38   # comme la boutique, sous le tchat et les confirmations
 		add_child(_screen_layer)
 		_screen = NightWindow.new()
 		_screen.closed.connect(_close_screen)

@@ -4,16 +4,17 @@ extends Control
 signal unread_changed(count: int)
 signal threads_changed(threads: Array)
 
-const PHONE_TAB_WIDTH := 72
-const PHONE_TAB_HEIGHT := 50
-const PHONE_TAB_CENTER := 134
-const TAB_WIDTH := 1.05    # languette : moins large qu'avant (1,25) …
-const TAB_HEIGHT := 1.4     # … et un peu plus haute (1,25)
+const GROUP := &"session_chat"
+const LAYER := 43   # les fenêtres occupent 38 et 39, le signalement depuis le tchat 44
+const TARGET := Vector2(72, 50)
+const GAP := 6.0
 
 var remote: RemoteAuthority
 var _tab := Button.new()
 var _mention_badge: Label
 var _mention_revision := 0
+var _shield := Button.new()
+var _rail := Control.new()
 var _drawer := PanelContainer.new()
 var _tab_general: Button
 var _tab_private: Button
@@ -48,73 +49,83 @@ var _status_dot: Label
 var _pages: HBoxContainer
 var _sharp := false
 var _global_dot: Panel
-var _parcel_mode := false
-var _map_context := true   # la languette n'existe que sur le monde et les régions (main.gd la masque ailleurs)
-var _tab_symbols := HBoxContainer.new()
+var _tab_icon := TextureRect.new()
+var _tab_layout := []
+var _blocked := false
+
+
+## La zone réservée n'existe qu'en présence du tchat de session.
+static func left_limit(node: Node) -> float:
+	if not node.is_inside_tree():
+		return 0.0
+	var dock := node.get_tree().get_first_node_in_group(GROUP) as ChatDock
+	return dock.tab_end() + GAP * UiNight.pixel() if dock != null and dock._tab.is_visible_in_tree() else 0.0
+
+
+## Les fonds de fenêtre interceptent _input avant la distribution GUI. Ils doivent laisser
+## la languette et le tiroir traiter le geste en entier, sans fermer la fenêtre sous-jacente.
+static func owns_input(node: Node, event: InputEvent) -> bool:
+	var dock := node.get_tree().get_first_node_in_group(GROUP) as ChatDock
+	if dock == null or not dock._tab.is_visible_in_tree():
+		return false
+	if not dock._blocked and dock._shield.visible:
+		return true
+	return (event is InputEventMouse or event is InputEventScreenTouch or event is InputEventScreenDrag) and dock._contains(dock._tab, event.position)
+
+
+static func reserve_left(node: Node, room: Rect2) -> Rect2:
+	var end := room.end
+	room.position.x = maxf(room.position.x, left_limit(node))
+	room.end = end
+	return room
+
 
 func setup(authority: RemoteAuthority) -> void:
 	remote = authority
 	mouse_filter = MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
-	add_child(_drawer)
+	add_to_group(GROUP)
+	# Le voile transparent empêche un clic de fermeture de traverser le tiroir,
+	# même quand le toucher génère un second événement de souris.
+	_shield.mouse_force_pass_scroll_events = false
+	_shield.flat = true
+	_shield.focus_mode = FOCUS_NONE
+	_shield.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	for state in ["normal", "hover", "pressed", "hover_pressed"]:
+		_shield.add_theme_stylebox_override(state, StyleBoxEmpty.new())
+	_shield.pressed.connect(func() -> void: _toggle(false))
+	_shield.hide()
+	add_child(_shield)
+	_rail.clip_contents = true
+	_rail.mouse_filter = MOUSE_FILTER_IGNORE
+	add_child(_rail)
+	_rail.add_child(_drawer)
+	_drawer.mouse_force_pass_scroll_events = false
 	_drawer.mouse_filter = MOUSE_FILTER_STOP
 	_drawer.oversampling_with_scale = OVERSAMPLING_WITH_SCALE_ENABLED
 	_drawer.scale = Vector2.ONE * _canvas_units_per_pixel()
 	_drawer.add_theme_stylebox_override("panel", UiNight.frame(1.0, true, 6, 6, 7))
 	_drawer.hide()
 	_build_drawer()
-	var mobile := UiTheme.phone_layout() and UiTheme.window_size().aspect() > 1
-	var tab_ink := ChatSkin.TAB_ENTRY if mobile else ChatSkin.TAB_GOLD
-	ChatSkin.tab_face(_tab, Color("#efce87") if mobile else Color("#203e57"), tab_ink)
-	_tab.custom_minimum_size = tab_target()
-	_tab.tooltip_text = "Tchat global"
-	_tab.accessibility_name = "Tchat global"
-	for state: String in ["normal", "hover", "pressed"]:
-		var shape := _tab.get_theme_stylebox(state) as StyleBoxFlat
-		shape.set_corner_radius_all(UiTheme.sp(16))
-		shape.corner_radius_top_left = 0
-		shape.corner_radius_bottom_left = 0
-		shape.border_color = Color("#ffdf9a") if mobile else ChatSkin.TAB_GOLD
-		shape.set_border_width_all(1)
-	var symbols := _tab_symbols
-	symbols.mouse_filter = MOUSE_FILTER_IGNORE
-	symbols.add_theme_constant_override("separation", UiTheme.sp(5))
-	_tab.add_child(symbols)
-	symbols.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
-	symbols.alignment = BoxContainer.ALIGNMENT_CENTER
-	for glyph: ChatSkin.Glyph in [ChatSkin.Glyph.CHAT, ChatSkin.Glyph.NEXT]:
-		var pic := TextureRect.new()
-		var side := UiTheme.fs(36, 27) if glyph == ChatSkin.Glyph.CHAT else UiTheme.fs(17, 13)
-		pic.custom_minimum_size = Vector2(side, side)
-		pic.size_flags_vertical = SIZE_SHRINK_CENTER
-		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		pic.texture = ChatSkin.icon(glyph)
-		pic.modulate = tab_ink
-		pic.mouse_filter = MOUSE_FILTER_IGNORE
-		symbols.add_child(pic)
+	_tab.name = "SessionChat"
+	_tab.mouse_default_cursor_shape = CURSOR_POINTING_HAND
+	_tab.mouse_force_pass_scroll_events = false
+	_tab_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_tab_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_tab_icon.modulate = UiNight.GOLD_LIGHT
+	_tab_icon.mouse_filter = MOUSE_FILTER_IGNORE
+	_tab.add_child(_tab_icon)
 	_global_dot = Panel.new()
 	_global_dot.mouse_filter = MOUSE_FILTER_IGNORE
-	_global_dot.add_theme_stylebox_override("panel", ChatSkin.box(UiTheme.RED if mobile else ChatSkin.TAB_GOLD, 8))
 	_tab.add_child(_global_dot)
-	_global_dot.set_anchors_and_offsets_preset(PRESET_TOP_RIGHT)
-	_global_dot.offset_left = -UiTheme.sp(13)
-	_global_dot.offset_right = -UiTheme.sp(5)
-	_global_dot.offset_top = UiTheme.sp(5)
-	_global_dot.offset_bottom = UiTheme.sp(13)
-	_mention_badge = UiTheme.a_label("@", UiTheme.fs(20, 13), ChatSkin.TAB_GOLD if mobile else ChatSkin.TAB_PAPER, true)
+	_mention_badge = UiNight.label("@", 14, UiNight.INK, UiNight.SEMI)
 	_mention_badge.name = "MentionBadge"
-	_mention_badge.add_theme_stylebox_override("normal", ChatSkin.box(ChatSkin.TAB_ENTRY if mobile else ChatSkin.TAB_GOLD, 10, 4))
+	_mention_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_tab.add_child(_mention_badge)
-	_mention_badge.set_anchors_and_offsets_preset(PRESET_TOP_RIGHT)
-	_mention_badge.grow_horizontal = GROW_DIRECTION_BEGIN
 	_mention_badge.hide()
-	_tab.pressed.connect(func() -> void:
-		if _open:
-			_toggle(false)
-		else:
-			_show_page("general")
-			_toggle(true))
+	_tab.pressed.connect(func() -> void: _toggle(not _open))
 	add_child(_tab)
+	_layout_tab()
 	_update_tab()
 	if remote != null:
 		remote.status_changed.connect(_display_status)
@@ -133,7 +144,7 @@ func _refresh_mentions() -> void:
 func _set_mentioned(unread: bool) -> void:
 	_mention_badge.visible = unread
 	_update_tab()
-	_tab.accessibility_name = "Tchat global · mention non lue" if unread else "Tchat global"
+
 
 func _connected() -> void:
 	_refresh_mentions()
@@ -182,19 +193,18 @@ func _event(event: Dictionary) -> void:
 		_thread.receive(event)
 	refresh_inbox()
 
-## Vrai quand la carte (monde ou région) est seule à l'écran : sinon la languette est masquée, le tiroir reste utilisable.
-func set_map_context(on: bool) -> void:
-	if _map_context == on:
-		return
-	_map_context = on
-	if not on and _open and _page == "general" and UiTheme.phone_layout():
-		_toggle(false)
-	_update_tab()
-
-
 func _update_tab() -> void:
-	_tab.visible = not _open and _map_context
-	_global_dot.visible = _global_last > _global_seen and not _mention_badge.visible
+	_tab.visible = remote != null and remote.status != "offline"
+	_tab.disabled = _blocked or (not _open and remote != null and remote.status != "online")
+	_tab.modulate.a = 0.6 if _tab.disabled else 1.0
+	_tab.tooltip_text = "Replier le tchat" if _open else "Ouvrir le tchat"
+	_tab.accessibility_name = _tab.tooltip_text
+	if _mention_badge.visible:
+		_tab.accessibility_name += " · mention non lue"
+	elif _unread_total > 0 or _global_last > _global_seen:
+		_tab.accessibility_name += " · messages non lus"
+	_tab_icon.texture = ChatSkin.icon(ChatSkin.Glyph.FOLD if _open else ChatSkin.Glyph.CHAT)
+	_global_dot.visible = (_global_last > _global_seen or _unread_total > 0) and not _mention_badge.visible
 	if _tab_general != null:
 		var fresh: bool = _page != "general" and _global_last > _global_seen
 		_tab_general.text = "Général" + ("  •" if fresh else "")
@@ -218,6 +228,7 @@ func refresh_inbox() -> void:
 			_threads = r.threads
 			_unread_total = int(r.total)
 			_style_tabs()
+			_update_tab()
 			unread_changed.emit(_unread_total)
 			threads_changed.emit(_threads)
 		if is_instance_valid(_list):
@@ -234,16 +245,43 @@ func _new_chat(parent: Control, channel: String, display_name: String) -> ChatTh
 
 ## Bord droit de la languette, en coordonnées du viewport.
 func tab_end() -> float:
-	return _tab.get_global_rect().end.x
+	return _tab.get_global_rect().end.x if _tab.is_visible_in_tree() else 0.0
+
+
+func _can_open() -> bool:
+	return is_visible_in_tree() and remote != null and remote.status == "online" and _blocking_dialog() == null
+
+
+func _blocking_dialog() -> NightDialog:
+	for shade: ModalBackdrop in get_tree().get_nodes_in_group(&"modal_backdrops"):
+		if shade.get_parent() is NightDialog and shade.is_visible_in_tree() and not shade.get_parent().is_queued_for_deletion():
+			return shade.get_parent()
+	return null
+
+
+func _sync_blocker() -> void:
+	var dialog := _blocking_dialog()
+	if (dialog != null) == _blocked:
+		return
+	_blocked = dialog != null
+	var layer := get_canvas_layer_node()
+	if layer:
+		# Une confirmation garde systématiquement la priorité. La languette
+		# reste dessinée sous le voile et ne ferme pas la confirmation.
+		layer.layer = mini(LAYER, dialog._shade._layer() - 1) if _blocked else LAYER
+	_update_tab()
 
 
 func _toggle(open: bool) -> void:
+	if open == _open or (open and not _can_open()):
+		return
 	_open = open
 	if open:
-		_global_seen = _global_last
+		_shield.show()
 		_drawer.show()
-		_ensure_global()
-		_layout(_layout_key)
+		_show_page(_page)
+		_layout(UiTheme.available_rect(size))
+		_tab.grab_focus(true)
 	else:
 		_release_edit(_drawer)
 	if is_instance_valid(_global):
@@ -251,14 +289,20 @@ func _toggle(open: bool) -> void:
 	_update_tab()
 	if _tween:
 		_tween.kill()
+	if UiNight.still() or not _tab.visible:
+		_set_slide(1.0 if open else 0.0)
+		_end_slide()
+		return
 	_tween = create_tween()
 	_tween.tween_method(_set_slide, _slide, 1.0 if open else 0.0, 0.18).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	if open:
-		_tween.tween_callback(func() -> void:
-			if is_instance_valid(_global):
-				_global.set_process(true))
-	else:
-		_tween.tween_callback(_drawer.hide)
+	_tween.tween_callback(_end_slide)
+
+
+func _end_slide() -> void:
+	_drawer.visible = _open
+	_shield.visible = _open
+	if is_instance_valid(_global):
+		_global.set_process(_open)
 
 
 func _ensure_global() -> void:
@@ -337,6 +381,10 @@ func _style_tabs() -> void:
 func _display_status(status: String) -> void:
 	var labels := {"online": "En ligne", "reconnecting": "Reconnexion…", "offline": "Hors ligne", "solo": "Mode solo"}
 	_status.text = labels.get(status, "Hors ligne")
+	if is_instance_valid(_global_dot):
+		_update_tab()
+		if status == "offline":
+			_toggle(false)
 	_status_dot.add_theme_color_override("font_color", UiNight.MAKE if status == "online" else UiNight.SELL)
 
 
@@ -371,13 +419,17 @@ func _release_edit(parent: Control) -> void:
 
 func _set_slide(value: float) -> void:
 	_slide = value
-	_layout(_layout_key)
+	_drawer.position.x = lerpf(-_drawer.size.x - 1, 0.0, value) * _drawer.scale.x
 
 func _process(delta: float) -> void:
 	_layout_in -= delta
-	if not is_visible_in_tree() or _layout_in > 0:
+	if not is_visible_in_tree():
+		return
+	_sync_blocker()
+	if _layout_in > 0:
 		return
 	_layout_in = 0.10
+	_layout_tab()
 	var rect := UiTheme.available_rect(size)
 	if rect != _layout_key or size != _layout_canvas or _layout_unit != _canvas_units_per_pixel():
 		_layout_unit = _canvas_units_per_pixel()
@@ -400,18 +452,42 @@ static func shrink_for(area: Vector2, compact: bool) -> float:
 	return clampf(area.x / 1100.0, 0.6, 1.0)
 
 
-static func tab_target() -> Vector2:
-	if UiTheme.phone_layout() and UiTheme.window_size().aspect() > 1:
-		return Vector2(UiTheme.sp(PHONE_TAB_WIDTH), UiTheme.sp(PHONE_TAB_HEIGHT))
-	var target := Vector2(maxf(70, UiTheme.sp(50)) * TAB_WIDTH, UiTheme.tap() * TAB_HEIGHT)
-	if UiTheme.compact_mode() and UiTheme.window_size().aspect() > 1:
-		target.x += UiTheme.sp(6)
-	return target
+## L'ancrage ignore les vues, le défilement, l'animation et le clavier.
+## row_area ne restitue le bord que si la bande entière échappe à la découpe élargie.
+func _layout_tab() -> void:
+	if size.x <= 0 or size.y <= 0:
+		return
+	var safe := UiTheme.safe_rect(size)
+	var unit := UiNight.pixel()
+	var key := [size, safe, UiTheme.window_cutouts(), unit]
+	if _tab_layout == key:
+		return
+	_tab_layout = key.duplicate(true)
+	var target := (TARGET * unit).max(Vector2.ONE * UiTheme.tap())
+	var top := safe.get_center().y - target.y * 0.5
+	var band := UiTheme.row_area(size, safe, top, top + target.y)
+	_tab.custom_minimum_size = target
+	_tab.size = target
+	_tab.position = Vector2(band.position.x, top)
+	ChatSkin.tab_face(_tab, unit)
+	_tab_icon.size = Vector2.ONE * 32.0 * unit
+	_tab_icon.position = (target - _tab_icon.size) * 0.5
+	_global_dot.add_theme_stylebox_override("panel", UiNight.box(UiNight.BADGE, 5.0 * unit))
+	_global_dot.size = Vector2.ONE * 9.0 * unit
+	_global_dot.position = Vector2(target.x - 16.0 * unit, 6.0 * unit)
+	_mention_badge.add_theme_stylebox_override("normal", UiNight.box(UiNight.GOLD_LIGHT, 10.0 * unit))
+	_mention_badge.add_theme_font_size_override("font_size", roundi(12.0 * unit))
+	_mention_badge.size = Vector2.ONE * 20.0 * unit
+	_mention_badge.position = Vector2(target.x - 24.0 * unit, 3.0 * unit)
+	_layout_key = Rect2()   # le rail suit le déplacement du poinçon, même à taille constante
 
 
 func _layout(rect: Rect2) -> void:
 	if rect.size.x <= 0:
 		return
+	var left := maxf(rect.position.x, _tab.get_rect().end.x + GAP * UiNight.pixel())
+	_rail.position = Vector2(left, rect.position.y)
+	_rail.size = Vector2(maxf(1, rect.end.x - left), rect.size.y)
 	# Le papier est composé en pixels de référence, puis converti dans le canevas du jeu.
 	var unit := _canvas_units_per_pixel()
 	var area := rect.size / unit
@@ -451,38 +527,11 @@ func _layout(rect: Rect2) -> void:
 		_drawer.oversampling_with_scale = OVERSAMPLING_WITH_SCALE_DISABLED
 		_drawer.oversampling_with_scale = OVERSAMPLING_WITH_SCALE_ENABLED
 		_sharp = true
-	_drawer.size = Vector2(width, minf(845, maxf(1, area.y - top - bottom)))
-	_drawer.position = rect.position + Vector2(lerpf(-width - 10, inset, _slide), top) * unit
-	if UiTheme.phone_layout() and UiTheme.window_size().aspect() > 1:
-		# Même languette au-dessus des emplacements, sur la carte et sur le terrain.
-		# Extension purement visuelle derrière la caméra, jamais de cible sous la découpe.
-		_tab.custom_minimum_size = tab_target()
-		_tab.reset_size()
-		_tab_symbols.get_child(0).custom_minimum_size = Vector2.ONE * UiTheme.sp(34)
-		_tab_symbols.get_child(1).custom_minimum_size = Vector2.ONE * UiTheme.sp(14)
-		var y := maxf(rect.position.y, rect.end.y - UiTheme.sp(PHONE_TAB_CENTER) - _tab.size.y * 0.5)
-		var band := UiTheme.row_area(size, rect, y - UiTheme.sp(1), y + _tab.size.y + UiTheme.sp(1))
-		_tab.position = Vector2(band.position.x, y)
-		for state in ["normal", "hover", "pressed"]:
-			var skin := _tab.get_theme_stylebox(state) as StyleBoxFlat
-			skin.expand_margin_left = band.position.x
-		return
-	_tab.custom_minimum_size = Vector2.ONE * UiTheme.tap() if _parcel_mode else tab_target()
-	_tab.reset_size()
-	_tab.position = rect.position + Vector2(UiTheme.sp(8) if _parcel_mode else 0, rect.size.y - UiTheme.sp(106) - _tab.size.y if _parcel_mode else (rect.size.y - _tab.size.y) / 2)
+	width = minf(width, _rail.size.x / unit - inset)
+	_drawer.size = Vector2(maxf(1, width), minf(845, maxf(1, area.y - top - bottom)))
+	_drawer.position.y = top * unit
+	_set_slide(_slide)
 
-
-func set_parcel_mode(on: bool) -> void:
-	if UiTheme.phone_layout():
-		on = false
-	if _parcel_mode == on:
-		return
-	_parcel_mode = on
-	_tab_symbols.visible = not on
-	_tab.icon = UiIcon.atlas_texture(UiIcon.Kind.CHAT) if on else null
-	_tab.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_tab.add_theme_constant_override("icon_max_width", UiTheme.sp(18))
-	_layout(UiTheme.safe_rect(size))
 
 func _clear_private() -> void:
 	_release_edit(_private_holder)
@@ -495,27 +544,26 @@ func _clear_private() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if not visible or not _open:
+	if not is_visible_in_tree():
 		return
-	if event.is_action_pressed("ui_cancel"):
+	if _tab.disabled and owns_input(self, event) and not _shield.visible:
 		get_viewport().set_input_as_handled()
-		close_top()
 		return
-	# Un appui hors du tiroir (et de sa languette) le ferme ; une fenêtre modale ouverte garde la priorité.
-	var point := Vector2.ZERO
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
-		point = event.position
-	elif event is InputEventScreenTouch and event.pressed:
-		point = event.position
-	else:
+	if not _open:
 		return
-	for modal: ModalBackdrop in get_tree().get_nodes_in_group(&"modal_backdrops"):
-		if modal.is_visible_in_tree() and not modal.is_queued_for_deletion():
-			return
-	if _contains(_drawer, point) or (_tab.visible and _contains(_tab, point)):
+	if event.is_action_pressed("ui_cancel") and close_top():
+		get_viewport().set_input_as_handled()
 		return
-	get_viewport().set_input_as_handled()
-	_toggle(false)
+	if _blocked:
+		return
+	if event.is_action_pressed("ui_focus_next") or event.is_action_pressed("ui_focus_prev"):
+		var stops := find_children("*", "Control", true, false).filter(func(c: Control) -> bool:
+			return c.focus_mode == FOCUS_ALL and c.is_visible_in_tree() and not (c is BaseButton and c.disabled))
+		if not stops.is_empty():
+			var step := 1 if event.is_action_pressed("ui_focus_next") else -1
+			var focus := get_viewport().gui_get_focus_owner()
+			(stops[posmod(stops.find(focus) + step, stops.size())] as Control).grab_focus()
+		get_viewport().set_input_as_handled()
 
 
 func _contains(control: Control, point: Vector2) -> bool:
@@ -523,6 +571,8 @@ func _contains(control: Control, point: Vector2) -> bool:
 
 
 func open_thread(peer: int, display_name: String, _from_inbox := false) -> void:
+	if not _can_open():
+		return
 	_page = "private"
 	_general_holder.hide()
 	_private_holder.show()
@@ -534,6 +584,8 @@ func open_thread(peer: int, display_name: String, _from_inbox := false) -> void:
 
 
 func open_inbox(restore := false) -> void:
+	if not _can_open():
+		return
 	if not restore:
 		_inbox_y = 0
 	_show_page("private")
@@ -605,6 +657,7 @@ func admin_message(title: String, text: String) -> void:
 
 
 func _render_list() -> void:
+	var keep := _inbox_scroll.scroll_vertical
 	NightWindow.clear_box(_list)
 	if _inbox_error != "":
 		_list.add_child(NightKit.gap(8))
@@ -621,6 +674,7 @@ func _render_list() -> void:
 		_list.add_child(_paragraph("Empire World · " + text, ChatSkin.INK, UiNight.TONE))
 	for entry: Dictionary in _threads:
 		_list.add_child(_inbox_row(entry))
+	_inbox_scroll.set_deferred("scroll_vertical", keep)
 
 
 func _paragraph(text: String, color := ChatSkin.MUTED, fill := Color.TRANSPARENT) -> Label:
@@ -647,13 +701,17 @@ func _inbox_row(entry: Dictionary) -> NightKit.Row:
 
 
 func close_top() -> bool:
-	if _open:
-		if _page == "private" and _thread != null:
-			_back_to_inbox()
-		else:
-			_toggle(false)
+	if not _open:
+		return false
+	var dialog := _blocking_dialog()
+	if dialog != null:
+		if not is_ancestor_of(dialog):
+			return false
+		# La confirmation de blocage ou de signalement appartient au tchat.
+		dialog.dismissed.emit()
 		return true
-	return false
+	_toggle(false)
+	return true
 
 
 func reset_session() -> void:
@@ -667,6 +725,10 @@ func reset_session() -> void:
 	_general_holder.show()
 	_private_holder.hide()
 	_toggle(false)
+	if _tween:
+		_tween.kill()
+	_set_slide(0.0)
+	_end_slide()
 	if _global:
 		_general_holder.remove_child(_global)
 		_global.queue_free()
