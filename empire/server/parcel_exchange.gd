@@ -224,12 +224,9 @@ static func settle(host: WorldHost, ids: Array, now := -1) -> bool:
 static func transfer(rs: Ruleset, source: GameState, target: LocalAuthority, sale: Dictionary) -> void:
 	var pid := int(sale.pid)
 	var dest := target.state
-	# Le stock commun ne change pas. Une ancienne provenance ne redépose
-	# jamais chez l’acquéreur (StockRules.deposit vérifie le détenteur).
-	source.plot_stocks.erase(str(pid))
-	source.parcel_development.erase(str(pid))
-	source.owners.erase(pid)
-	source.buildings = source.buildings.filter(func(b): return int(b.parcel_id) != pid)
+	# Valorisation privée reprise chez le nouvel acquéreur. Le lot public
+	# et le montant de l'enchère n'interviennent jamais dans le registre.
+	var ledger := GameState.Investment
 	dest.owners[pid] = dest.company_id()
 	dest.society.plot_epoch = int(dest.society.get("plot_epoch",0)) + 1
 	var plot := GameState.Land.fresh()
@@ -238,6 +235,12 @@ static func transfer(rs: Ruleset, source: GameState, target: LocalAuthority, sal
 	dest.parcel_development[str(pid)] = plot
 	for row: Array in sale.lot.pads:
 		plot.services[row[0]] = {"slot":int(row[1]), "level":int(row[2]), "upgrade_to":0, "upgrade_left":0}
+		var service := source.service(pid, str(row[0]))
+		var pad: Dictionary = plot.services[row[0]]
+		if service.has("investment"):
+			pad.investment = service.investment.duplicate(true)
+			pad.investment.instance = ledger.identity(pid, int(plot.epoch), int(pad.slot), str(row[0]), 0, str(sale.id))
+		ledger.progress(source.society, pid, str(row[0]), int(row[2]))
 	if not sale.lot.sites.is_empty():
 		# Une première acquisition équipée n'est pas une première construction.
 		dest.energy_ready = true
@@ -248,7 +251,18 @@ static func transfer(rs: Ruleset, source: GameState, target: LocalAuthority, sal
 			"type":str(row[0]), "level":int(row[2]), "progress":0, "running":false, "lines":[],
 			"upgrade_to":0, "upgrade_left":0, "cycles":0}
 		dest.next_building_id += 1
+		var original := source.building_on(pid, int(b.slot))
+		if original.has("investment"):
+			b.investment = original.investment.duplicate(true)
+			b.investment.instance = ledger.identity(pid, int(plot.epoch), int(b.slot), str(b.type), int(b.id), str(sale.id))
+		ledger.progress(source.society, pid, str(int(b.slot)), int(b.level))
 		target._apply_site_effects(b, target._parcels[pid], str(rs.building(str(b.type)).family))
 		for i in rs.lines_for(rs.building(str(b.type)), int(b.level)):
 			b.lines.append({"queue":[], "acc":0, "running":false, "e_paid":0, "cyc":0})
 		dest.buildings.append(b)
+	# Le stock commun ne change pas. Une ancienne provenance ne redépose
+	# jamais chez l’acquéreur (StockRules.deposit vérifie le détenteur).
+	source.plot_stocks.erase(str(pid))
+	source.parcel_development.erase(str(pid))
+	source.owners.erase(pid)
+	source.buildings = source.buildings.filter(func(b): return int(b.parcel_id) != pid)

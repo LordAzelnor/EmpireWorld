@@ -7,6 +7,7 @@ extends Control
 signal activity_selected(slot: int)
 signal build_pressed(building_id: String)
 signal upgrade_pressed()
+signal demolish_pressed(slot: int, service: bool)
 signal parcel_upgrade_pressed()
 signal assign_pressed(employee_id: int, line: int)
 signal unassign_pressed(employee_id: int)
@@ -67,6 +68,7 @@ var _estimate_units := 100
 var _from_building_card := false
 var _show_other_activities := false
 var _show_service := false              # détail déplié sous la fiche d'un service
+var _vacancy := {}                      # reçu confirmé, uniquement tant que cet emplacement est libre
 var _screen: NightWindow = null         # production et employés, en grande fenêtre
 var _screen_layer: CanvasLayer = null
 var _desk: Node = null                  # onglet affiché dans cette fenêtre : LinesView, SaleDesk, FlowView ou TeamView
@@ -225,6 +227,16 @@ func set_section(id: String) -> void:
 
 func refresh(info: Dictionary) -> void:
 	var before := _info
+	if before.get("built", false) and before.id == info.id and before.activity_slot == info.activity_slot and (
+			not info.built or info.building.building_id != before.building.building_id):
+		# Une synchronisation peut arriver avant le reçu. Aucun contexte ne suit le nouveau bâtiment.
+		_hist.clear()
+		_from_building_card = false
+		_return_line = -1
+		_preview = ""
+		_apply_ctx({"section": "" if section in ["production", "team", "building_card", "building_upgrade"] else section,
+			"view": "prod", "prod": "", "line": 0, "flow": {"prod": "", "line": -1, "target": ""}, "lock": {}})
+		_add_recipe = 0
 	if info.id != before.get("id", -1) or info.activity_slot != before.get("activity_slot", -1):
 		_show_other_activities = false
 	if info.id != before.get("id", -1) or info.built:
@@ -233,6 +245,8 @@ func refresh(info: Dictionary) -> void:
 		section = "" if not before.is_empty() else section
 		_decor.look_at_point(info.get("longitude", 0.0), info.get("latitude", 0.0))
 	_info = info
+	if not _vacancy.is_empty() and not _vacant():
+		_vacancy = {}
 	# Après « Affecter un employé » : retour automatique à la ligne concernée dès que l'affectation a eu lieu.
 	if _return_line >= 0 and section == "team" and info.has("building"):
 		var lines: Array = (info["building"] as Dictionary).get("lines", [])
@@ -280,6 +294,8 @@ func _allowed(id: String) -> String:
 		return id if id == "zone" else ""
 	var site: Dictionary = _info.sites[_info.activity_slot]
 	match id:
+		"vacancy":
+			return id if _vacant() else ""
 		"production", "team", "building_card", "building_upgrade":
 			if _info.built:
 				return id
@@ -400,6 +416,13 @@ func _ghost(id: String) -> Dictionary:
 func _act(action: String) -> void:
 	var value := action.get_slice(":", 1)
 	match action.get_slice(":", 0):
+		"demolish":
+			if _can_demolish() and section in ["building_card", "hq"]:
+				demolish_pressed.emit(hq_slot if section == "hq" else int(_info.activity_slot), section == "hq")
+		"replace":
+			if section == "vacancy" and _vacant():
+				set_section("hqbuild" if _vacancy.service else "build")
+		"later": set_section("")
 		"manage":
 			open_activity()
 			_from_building_card = true
@@ -450,7 +473,48 @@ func _page_building_card() -> Array:
 		var next: Dictionary = b.upgrade
 		blocks.append(["rows", [["Niveau %d" % next.to_level, next.price_text], ["Durée", next.hours_text], ["Niveau de joueur", str(next.min_level)]]])
 		blocks.append(["button", "Améliorer le bâtiment", "building_upgrade", "dark", "upgrade_site"])
+	_demolition_footer(blocks)
 	return ["%s · Niveau %d/%d" % [b.name, b.level, b.max_level], blocks]
+
+
+func _can_demolish() -> bool:
+	return _info.owned and not _info.foreign_owner and not _scene.visit_only and not _info.get("read_only", false)
+
+
+func _demolition_footer(blocks: Array) -> void:
+	if _can_demolish():
+		blocks.append(["button", "Démolir", "demolish", "danger"])
+	elif _info.owned and _info.get("read_only", false):
+		blocks.append(["text", "Démolition indisponible pendant la vente. Retire l’annonce ou attends la fin de l’enchère."])
+
+
+func _vacant() -> bool:
+	if _vacancy.is_empty() or _vacancy.parcel_id != _info.id or not _can_demolish():
+		return false
+	if _vacancy.service:
+		return hq_slot == int(_vacancy.slot) and _info.hq_pads[hq_slot].is_empty()
+	return _info.activity_slot == int(_vacancy.slot) and not _info.built
+
+
+func show_vacancy(receipt: Dictionary) -> void:
+	_vacancy = receipt
+	if not _vacant():
+		return
+	_preview = ""
+	_show_other_activities = false
+	set_section("vacancy")
+
+
+func _page_vacancy() -> Array:
+	var place := "Service" if _vacancy.service else "Activité"
+	var rows := [["%s %d" % [place, int(_vacancy.slot) + 1], "Parcelle n° %d" % _info.id],
+		["Crédit reçu", Money.format_short(_vacancy.refund)]]
+	if int(_vacancy.estimated) > 0:
+		rows.append(["Part estimée", Money.format(_vacancy.estimated)])
+	if int(_vacancy.unknown) > 0:
+		rows.append(["Niveaux non chiffrables", str(int(_vacancy.unknown))])
+	return ["Emplacement libre", [["rows", rows], ["button", "Construire ici", "replace", "gold"],
+		["button", "Plus tard", "later", "dark"]]]
 
 
 func _works(note: String, ratio: float, action: String) -> Array:
@@ -530,14 +594,23 @@ func _hq_entry(kind: String) -> Dictionary:
 
 
 func _page_hqbuild() -> Array:
-	var entry := _hq_entry(Visuals.service_keys(_info.hq_pads)[hq_slot])
-	var row := {"image": Visuals.texture(Visuals.picture_path(entry.kind, 1).trim_prefix(Visuals.ROOT)), "name": entry.name, "note": entry.bonus_next, "detail": "Travaux · " + str(entry.hours_text),
-		"price": entry.short_price, "action": "hq_build:" + str(entry.kind) if entry.can else ""}
-	var blocks := [["build", row]]
-	if entry.short_of != "":
-		blocks.append(["text", str(entry.short_of) + "."])
+	# Le pad logique est conservé. Un service déjà installé n'est jamais proposé une deuxième fois.
+	var preferred := str(_vacancy.kind) if _vacant() and _vacancy.service else str(Visuals.service_keys(_info.hq_pads)[hq_slot])
+	var choices := [_hq_entry(preferred)]
+	for entry: Dictionary in _info.hq_list:
+		if entry.kind != preferred and entry.open and not entry.placed:
+			choices.append(entry)
+	var blocks := []
+	for entry: Dictionary in choices:
+		if entry.is_empty() or entry.placed:
+			continue
+		var row := {"image": Visuals.texture(Visuals.picture_path(entry.kind, 1).trim_prefix(Visuals.ROOT)), "name": entry.name, "note": entry.bonus_next, "detail": "Travaux · " + str(entry.hours_text),
+			"price": entry.short_price, "action": "hq_build:" + str(entry.kind) if entry.can else ""}
+		blocks.append(["build", row])
+		if entry.short_of != "":
+			blocks.append(["text", str(entry.short_of) + "."])
 	blocks.append(["text", "Tu as %s ducats." % _info.cash_text])
-	return ["Construire · " + str(entry.name), blocks]
+	return ["Construire · Service %d" % (hq_slot + 1), blocks]
 
 
 ## Service de la parcelle : la fiche de la maquette ; stock, production, énergie et niveaux se déplient dessous.
@@ -559,6 +632,7 @@ func _page_hq() -> Array:
 	blocks.append(["button", "Masquer le détail" if _show_service else str({"warehouse": "Stock et niveaux", "management": "Production et niveaux", "logistics": "Énergie et niveaux"}[d.kind]), "service", "dark"])
 	if _show_service:
 		blocks.append_array(_service_blocks(d))
+	_demolition_footer(blocks)
 	return ["%s · Niveau %d/%d" % [d.name, d.level, d.max], blocks]
 
 

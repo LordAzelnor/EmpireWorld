@@ -40,7 +40,90 @@ export async function loadWorldRows(db, worldId) {
   for (const r of o.rows) by.get(r.holding_id)?.owners.push({ parcel_id: r.parcel_id, enterprise_id: r.enterprise_id });
   for (const r of s.rows) by.get(r.holding_id)?.stocks.push({ enterprise_id: r.enterprise_id, product: r.product, qty: r.qty });
   for (const r of l.rows) by.get(r.holding_id)?.listings.push({ id: r.id, kind: r.kind, product: r.product, qty: r.qty, qty0: r.qty0, unit_cents: r.unit_cents, expires_tick: r.expires_tick, sold: r.sold, earned_cents: r.earned_cents, acc: r.acc, src: r.src, seller_name: r.seller_name, employee: r.employee });
+  // Pièces justificatives EW-071, lues une fois. Le journal normal de l'hôte
+  // ne contient que les écritures à insérer, jamais ces lignes déjà réglées.
+  const legacy = h.rows.filter(r => r.founded && !r.extra?.investment_schema).map(r => r.id);
+  if (legacy.length) {
+    const history = await db.query(
+      `SELECT holding_id, reason, source, net, details FROM cash_entries
+       WHERE world_id=$1 AND holding_id=ANY($2::bigint[])
+         AND reason IN ('Acquisition foncière','Acquisition aux enchères','Cession foncière',
+                        'Vente de parcelle','Construction','Amélioration','Travaux')
+       ORDER BY holding_id, seq`, [worldId, legacy]);
+    for (const { holding_id, ...row } of history.rows) {
+      (by.get(holding_id).extra.investment_history ??= []).push(row);
+    }
+    // Deux exemplaires du même type ne sont pas distinguables dans les
+    // anciennes écritures Finance. Le reçu privé, lui, désigne l'activité.
+    // Un service n'avait pas d'id. Exiger la preuve du titre le plus récent.
+    const receipts = await db.query(
+      `WITH titles AS (
+         SELECT DISTINCT ON (payload->>'parcel_id') payload->>'parcel_id' AS pid, payload->>'holding_id' AS owner, seq
+         FROM events WHERE world_id=$1 AND kind='ParcelOwnerChanged'
+         ORDER BY payload->>'parcel_id', seq DESC
+       )
+       SELECT c.holding_id, event->>'type' AS kind, event->'payload' AS data
+       FROM commands c JOIN holdings h ON h.world_id=c.world_id AND h.id=c.holding_id AND h.account_id=c.account_id
+       CROSS JOIN LATERAL jsonb_array_elements(c.result->'events') event
+       LEFT JOIN titles ON titles.pid=event->'payload'->>'parcel_id'
+       WHERE c.world_id=$1 AND c.holding_id=ANY($2::bigint[]) AND c.accepted
+         AND c.type IN ('BuildBuilding','UpgradeBuilding','UpgradeHq')
+         AND (event->>'type' IN ('BuildingBuilt','UpgradeStarted') OR
+            (event->>'type'='HqUpgradeStarted' AND titles.owner=c.holding_id::text AND titles.seq<c.first_seq))`, [worldId, legacy]);
+    for (const {holding_id, kind, data} of receipts.rows) {
+      if (!Number.isSafeInteger(data?.cost) || data.cost < 0) continue;
+      const extra = by.get(holding_id).extra;
+      let key;
+      if (kind === 'HqUpgradeStarted') {
+        if (!Object.hasOwn(extra.parcel_development?.[data.parcel_id]?.services ?? {}, data.kind)) continue;
+        key = `s:${data.parcel_id}:${data.kind}:${data.level}`;
+      } else {
+        const site = (extra.buildings ?? []).find(b => b.id === (data.building?.id ?? data.building_id));
+        if (!site || (data.building && ['parcel_id','type','slot'].some(k => site[k] !== data.building[k]))) continue;
+        key = `b:${site.id}:${kind === 'BuildingBuilt' ? 1 : data.level}`;
+      }
+      const book = extra.investment_receipts ??= {};
+      book[key] = Object.hasOwn(book,key) ? -1 : data.cost;
+    }
+  }
   return { holdings: [...by.values()], versions };
+}
+
+// Figer le coût historique dès la première lecture, même si aucun joueur ne se
+// connecte ensuite. Ne remplacer ni les stocks ni les autres champs du JSON.
+export async function saveInvestments(pool, worldId, versions, investments) {
+  const ids = Object.keys(investments).map(Number).sort((a,b) => a-b);
+  if (!ids.length) return;
+  const c = await pool.connect();
+  const saved = new Map();
+  try {
+    await c.query('BEGIN');
+    await c.query('SELECT id FROM worlds WHERE id=$1 FOR UPDATE', [worldId]);
+    for (const id of ids) {
+      const row = (await c.query('SELECT extra,version FROM holdings WHERE world_id=$1 AND id=$2 FOR UPDATE', [worldId,id])).rows[0];
+      if (!row || row.version !== versions.get(id)) throw new StaleState('migration des investissements');
+      const { extra } = row, source = investments[id];
+      for (const b of extra.buildings ?? []) {
+        b.investment = source.buildings[b.id];
+        if (!b.investment?.instance) throw new Desync('investissement de bâtiment absent');
+      }
+      for (const [pid,plot] of Object.entries(extra.parcel_development ?? {})) {
+        for (const [kind,task] of Object.entries(plot.services ?? {})) {
+          task.investment = source.services[pid]?.[kind];
+          if (!task.investment?.instance) throw new Desync('investissement de service absent');
+        }
+      }
+      if (source.site_progress) extra.society.site_progress = source.site_progress;
+      extra.investment_schema = 1;
+      const updated = await c.query('UPDATE holdings SET extra=$3,version=version+1 WHERE world_id=$1 AND id=$2 RETURNING version', [worldId,id,extra]);
+      saved.set(id, updated.rows[0].version);
+    }
+    await c.query('COMMIT');
+    for (const [id,version] of saved) versions.set(id,version);
+  } catch (e) {
+    await c.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally { c.release(); }
 }
 
 async function replaceHolding(c, worldId, hid, rows, tick, expectedVersion) {
@@ -84,6 +167,38 @@ async function replaceHolding(c, worldId, hid, rows, tick, expectedVersion) {
         FROM jsonb_to_recordset($3::jsonb) AS x(id int, kind text, product text, qty bigint, qty0 bigint, unit_cents bigint, expires_tick bigint, sold bigint, earned_cents bigint, acc int, src jsonb, seller_name text, employee jsonb)`, [worldId, hid, J(rows.listings)]);
   }
   return expectedVersion + 1;
+}
+
+// Le moteur décide du montant. Sous les verrous, vérifier que le bâtiment payé,
+// le propriétaire, le devis et le reçu sont bien ceux de la transaction.
+async function guardDemolition(c, {worldId, command, quote, rows}, locked) {
+  const hid = command.holdingId, pid = quote.parcel_id, after = rows[hid];
+  const receipt = command.result.events.filter(e => e.type === 'BuildingDemolished');
+  const event = receipt[0]?.payload;
+  if (!after || !locked.has(hid) || receipt.length !== 1 || !event ||
+      ['parcel_id','slot','service','instance','level'].some(k => event[k] !== quote[k]) ||
+      !Number.isSafeInteger(event.refund) || event.refund < 0)
+    throw new Desync('reçu de démolition incohérent');
+  const title = await c.query('SELECT holding_id FROM parcel_owners WHERE world_id=$1 AND parcel_id=$2 FOR UPDATE', [worldId,pid]);
+  const { extra } = (await c.query('SELECT extra FROM holdings WHERE world_id=$1 AND id=$2', [worldId,hid])).rows[0];
+  const plot = extra.parcel_development?.[pid];
+  const target = state => quote.service
+    ? Object.values(state.parcel_development?.[pid]?.services ?? {}).find(s => s.slot === quote.slot)
+    : state.buildings.find(b => b.parcel_id === pid && b.slot === quote.slot);
+  const old = target(extra);
+  if (title.rows[0]?.holding_id !== hid || !plot || (plot.epoch ?? 0) !== quote.epoch ||
+      extra.society.parcel_sales?.[pid] || old?.investment?.instance !== quote.instance || old.level !== quote.level)
+    throw new StaleState('emplacement ou vente modifié');
+  const rule = (await c.query(`SELECT version, value FROM admin_versions
+    WHERE world_id=$1 AND category='economy' AND item='world' ORDER BY version DESC LIMIT 1`,[worldId])).rows[0];
+  if (event.revision !== (rule?.value.demolition_percent == null ? 0 : rule.version))
+    throw new StaleState('taux de démolition modifié');
+  const entries = after.cash_entries.filter(e => e.reason === 'Remboursement de démolition');
+  if (entries.length !== 1 || entries[0].details.instance !== quote.instance || entries[0].net !== event.refund ||
+      entries[0].after_cents - entries[0].before_cents !== event.refund ||
+      after.cash_entries.reduce((cash,e) => cash + e.net, locked.get(hid).cash_cents) !== after.holding.cash_cents ||
+      !after.owners.some(o => o.parcel_id === pid) || target(after.extra))
+    throw new Desync('remboursement ou libération du site incohérent');
 }
 
 /**
@@ -206,6 +321,7 @@ export async function commitBatch(pool, batch) {
       if (r.rows[0].version !== batch.versions.get(hid)) throw new StaleState(`société ${hid} : version ${r.rows[0].version} en base, ${batch.versions.get(hid)} en mémoire`);
       locked.set(hid, r.rows[0]);
     }
+    if (batch.command?.accepted && batch.command.type === 'DemolishBuilding') await guardDemolition(c, batch, locked);
     if (batch.command?.accepted && batch.command.type === 'AcquireParcel') {
       const hid = batch.command.holdingId;
       const after = batch.rows[String(hid)];

@@ -285,7 +285,7 @@ func _show_receipt() -> void:
 	var figure := UiNight.label(FinanceReport.money(net, true), NightKit.px(32.0, 23.0) * k, _tint(net), UiNight.SEMI)
 	figure.name = "Net"
 	sum.add_child(figure)
-	var unit := UiNight.label("ducats encaissés" if net > 0 else "ducats dépensés", NightKit.px(15.0, 13.0) * k, UiNight.SOFT)
+	var unit := UiNight.label("ducats encaissés" if net >= 0 else "ducats dépensés", NightKit.px(15.0, 13.0) * k, UiNight.SOFT)
 	unit.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	sum.add_child(unit)
 	_w.side.add_child(NightKit.gap(NightKit.px(8.0, 2.0) * k))
@@ -297,6 +297,14 @@ func _show_receipt() -> void:
 	facts.add("Heure", date.substr(11, 5), UiNight.TEXT, null, "UTC")
 	facts.add("Mode", MODE_LABELS.get(str(tx.mode), "Manuelle"))
 	var details: Dictionary = tx.details
+	if tx.reason == "Remboursement de démolition":
+		facts.add("Construction", Money.amount(int(details.construction)), UiNight.TEXT, NightKit.DUCAT)
+		facts.add("Améliorations", Money.amount(int(details.upgrades)), UiNight.TEXT, NightKit.DUCAT)
+		if int(details.estimated) > 0:
+			facts.add("Dont estimation", Money.amount(int(details.estimated)), UiNight.SELL, NightKit.DUCAT)
+		if int(details.unknown) > 0:
+			facts.add("Niveaux non chiffrables", str(int(details.unknown)), UiNight.SELL)
+		facts.add("Taux", "%d %%" % int(details.percent))
 	if not _product(tx).is_empty():
 		facts.add("Produit", _product_name(_product(tx)))
 	for person: Dictionary in details.get("employees", []):

@@ -1,0 +1,311 @@
+{
+	"source": "EW-070 / 550c324",
+	"activity": {
+		"field_wheat": [
+			"Champ de blé",
+			150000
+		],
+		"orchard": [
+			"Verger",
+			220000
+		],
+		"corn_field": [
+			"Champ de maïs",
+			200000
+		],
+		"forestry": [
+			"Exploitation forestière",
+			300000
+		],
+		"livestock": [
+			"Élevage laitier",
+			400000
+		],
+		"potato_field": [
+			"Champ de pommes de terre",
+			250000
+		],
+		"cotton_farm": [
+			"Plantation de coton",
+			300000
+		],
+		"poultry": [
+			"Poulailler",
+			350000
+		],
+		"cattle": [
+			"Élevage de bétail",
+			550000
+		],
+		"greenhouse": [
+			"Serre",
+			700000
+		],
+		"quarry": [
+			"Carrière",
+			200000
+		],
+		"iron_mine": [
+			"Mine de fer",
+			500000
+		],
+		"sand_pit": [
+			"Sablière",
+			300000
+		],
+		"water_pump": [
+			"Station de pompage",
+			250000
+		],
+		"coal_mine": [
+			"Mine de charbon",
+			600000
+		],
+		"copper_mine": [
+			"Mine de cuivre",
+			700000
+		],
+		"bauxite_mine": [
+			"Mine de bauxite",
+			900000
+		],
+		"oil_well": [
+			"Puits de pétrole",
+			1500000
+		],
+		"bakery": [
+			"Boulangerie",
+			300000
+		],
+		"mill": [
+			"Moulin",
+			250000
+		],
+		"sawmill": [
+			"Scierie",
+			450000
+		],
+		"dairy": [
+			"Laiterie",
+			600000
+		],
+		"beverage_plant": [
+			"Usine de boissons",
+			1000000
+		],
+		"biscuit_plant": [
+			"Biscuiterie",
+			900000
+		],
+		"paper_mill": [
+			"Papeterie",
+			800000
+		],
+		"pasta_plant": [
+			"Fabrique de pâtes",
+			800000
+		],
+		"brickworks": [
+			"Briqueterie",
+			1000000
+		],
+		"cannery": [
+			"Conserverie",
+			900000
+		],
+		"carton_plant": [
+			"Cartonnerie",
+			900000
+		],
+		"glassworks": [
+			"Verrerie",
+			1200000
+		],
+		"meat_plant": [
+			"Atelier de charcuterie",
+			950000
+		],
+		"cement_plant": [
+			"Cimenterie",
+			1400000
+		],
+		"frozen_plant": [
+			"Usine de surgelés",
+			1100000
+		],
+		"packaging_plant": [
+			"Usine d'emballage",
+			1000000
+		],
+		"plaster_plant": [
+			"Usine de plâtre",
+			1100000
+		],
+		"steel_mill": [
+			"Aciérie",
+			2000000
+		],
+		"concrete_plant": [
+			"Centrale à béton",
+			1200000
+		],
+		"meals_plant": [
+			"Cuisine industrielle",
+			1200000
+		],
+		"petrochem": [
+			"Usine pétrochimique",
+			2200000
+		],
+		"refinery": [
+			"Affinerie",
+			1800000
+		],
+		"insulation_plant": [
+			"Usine d'isolants",
+			1300000
+		],
+		"textile": [
+			"Usine textile",
+			1200000
+		],
+		"workshop": [
+			"Atelier de pièces métalliques",
+			1200000
+		],
+		"yarn_mill": [
+			"Filature",
+			1000000
+		],
+		"clothing_plant": [
+			"Atelier de confection",
+			1400000
+		],
+		"joinery": [
+			"Menuiserie",
+			1600000
+		],
+		"furniture_plant": [
+			"Atelier d'ameublement",
+			1800000
+		],
+		"shoe_plant": [
+			"Fabrique de chaussures",
+			1500000
+		],
+		"components_plant": [
+			"Usine de composants",
+			3000000
+		],
+		"appliance_plant": [
+			"Usine d'électroménager",
+			3000000
+		],
+		"battery_plant": [
+			"Usine de batteries",
+			3500000
+		],
+		"screen_plant": [
+			"Usine d'écrans",
+			4000000
+		],
+		"tire_plant": [
+			"Usine de pneus",
+			3000000
+		],
+		"body_plant": [
+			"Usine de carrosseries",
+			5500000
+		],
+		"electronics_plant": [
+			"Usine électronique",
+			6000000
+		],
+		"engine_plant": [
+			"Usine de moteurs",
+			6000000
+		],
+		"pro_equipment_plant": [
+			"Usine d'équipements pro",
+			7000000
+		],
+		"car_plant": [
+			"Usine automobile",
+			12000000
+		],
+		"supermarket": [
+			"Supermarché",
+			600000
+		],
+		"clothes_store": [
+			"Magasin de vêtements",
+			1800000
+		],
+		"furniture_store": [
+			"Magasin de meubles",
+			2400000
+		],
+		"electronics_store": [
+			"Magasin électronique",
+			3500000
+		],
+		"car_dealer": [
+			"Concession automobile",
+			6000000
+		],
+		"office": [
+			"Bureau d'études",
+			300000
+		],
+		"studio": [
+			"Studio logiciel",
+			900000
+		],
+		"datacenter": [
+			"Centre de données",
+			2500000
+		]
+	},
+	"service": {
+		"management": [
+			"Bureau de gestion",
+			400000
+		],
+		"warehouse": [
+			"Entrepôt",
+			300000
+		],
+		"logistics": [
+			"Pôle logistique",
+			350000
+		]
+	},
+	"multipliers": [
+		0,
+		0,
+		1200,
+		1800,
+		2500,
+		3400,
+		4500,
+		6000,
+		8000,
+		10500,
+		14000
+	],
+	"service_multipliers": [
+		0,
+		1000,
+		1500,
+		2200,
+		3200,
+		4600,
+		6500,
+		9000,
+		12500,
+		17000,
+		23000
+	],
+	"min_factor_pct": 10,
+	"max_manager_discount_permille": 150
+}

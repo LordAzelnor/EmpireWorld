@@ -25,6 +25,14 @@ Comparer la vente unique et les ventes fractionnées. L’exemple démarre à z�
 3. Dans **Production → Recettes**, modifier les quantités, les intrants ou la durée. Basculer entre **Prix de référence** et **Cours actuels**. La comparaison par lot prend le rendement nominal. Les cours tiennent compte de la saturation de l’entreprise si un contexte d’entreprise a été choisi. La commande simulée affiche ses propres besoins et son énergie.
 4. Lire séparément les valeurs de sortie et de matières, la marge par lot, par heure réelle et par point d’énergie. Le nombre de lots pour couvrir la construction arrondit au supérieur le coût initial en Ducats divisé par la marge positive. Cette estimation exclut salaires, commissions et matériaux ponctuels de chantier. Une marge nulle ou négative ne couvre pas ce coût.
 
+## Régler les remboursements de démolition · EW-071
+
+Dans **Économie → Parcelles et travaux → Remboursement de démolition**, saisir un pourcentage entier de 0 à 100. Le taux initial est de 50 %. Comparer le taux en vigueur et le projet, puis utiliser **Vérifier et publier**. Les mêmes permissions, validations et versions que pour les autres réglages économiques s’appliquent.
+
+Le nouveau taux agit sur les prochaines démolitions, y compris pour les bâtiments déjà construits. Chaque publication économique actualise la version du devis. Les joueurs doivent relire et confirmer les devis encore ouverts. Une restauration depuis **Versions** crée également une nouvelle version. Une ancienne publication sans ce réglage reprend le taux initial.
+
+Le calcul utilise les Ducats nets de la construction et des améliorations terminées. Les matériaux, le terrain, les frais, les accélérations et les achats premium sont exclus. L’arrondi inférieur au centime se fait après addition. Avec 10 000 D et 4 000 D investis, 50 % rendent 7 000 D. Un taux nul laisse un reçu dans Finance sans crédit.
+
 ## Limiter les employés du monde
 
 Dans **Économie → Joueurs et progression → Employés du monde**, fixer le nombre d'employés par compagnie fondée. La limite du monde suit le nombre de compagnies. La baisser ne retire personne : le bureau cesse seulement de créer des débutants.

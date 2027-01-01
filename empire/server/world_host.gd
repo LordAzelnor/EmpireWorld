@@ -246,6 +246,10 @@ func process_command(hid: int, cmd: Dictionary, elapsed_ms: int = -1) -> Diction
 		_seq += 1
 		var gc := GameCommand.new()
 		gc.command_id = "srv-%d" % _seq
+		if type in ["BuildBuilding","UpgradeBuilding","UpgradeHq","DemolishBuilding"]:
+			# La séquence mémoire repart de zéro après redémarrage. L'identifiant
+			# persistant de la commande distingue aussi deux services réinstallés.
+			gc.command_id = str(cmd.get("command_id", gc.command_id))
 		gc.type = type
 		gc.payload = payload
 		var leaving: Dictionary = a.state.employee(int(payload.get("employee_id", -1))).duplicate(true) if type == "DismissEmployee" else {}
@@ -710,17 +714,28 @@ func public_bids() -> Dictionary:
 
 
 func _public_snapshot(hids: Array) -> Dictionary:
+	# Projection sans identifiants privés ni coûts, limitée aux sociétés touchées.
+	var displays := {}
+	for hid in hids:
+		displays[hid] = (engines[hid] as LocalAuthority).state.public_plots()
 	var listings: Dictionary = {}
 	for l in public_listings(0):
 		listings[int((l as Dictionary)["id"])] = l
 	var owners: Dictionary = owners_all.duplicate(true)
-	return {"listings": listings, "owners": owners, "bids":public_bids()}
+	return {"listings": listings, "owners": owners, "bids":public_bids(), "displays":displays}
 
 
 ## Événements publics (journal sans propriétaire) : différences d'annonces et de propriétaires de parcelles.
-func _public_events(_hids: Array, before: Dictionary) -> Array:
+func _public_events(hids: Array, before: Dictionary) -> Array:
 	_rebuild_owners()
 	var out: Array = []
+	# Un visiteur n'est pas dans la transaction. Un unique signal public suffit
+	# pour que la passerelle lui adresse sa vue après le COMMIT.
+	for hid in hids:
+		var display := (engines[hid] as LocalAuthority).state.public_plots()
+		if before.displays[hid] != display:
+			out.append({"holding_id":0, "type":"ParcelDisplayChanged", "payload":{}, "tick":tick})
+			break
 	var after_l: Dictionary = {}
 	for l in public_listings(0):
 		after_l[int((l as Dictionary)["id"])] = l

@@ -26,7 +26,10 @@ static func consume(rs: Ruleset, st: GameState, args: Dictionary, kind: String, 
 	if data.reason != "":
 		return data.reason
 	var plot := int(args.parcel_id)
-	if args.has("work_quote") or not data.needs.is_empty() or data.revision > 0:
+	var site_key := ("b" if rs.hq_kind(kind).is_empty() else "s") + str(int(args.get("slot", 0)))
+	# Une reconstruction demande toujours un nouveau devis, même sans intrants.
+	var replacement: bool = target == 1 and st.plot_state(plot).get("replacements", {}).has(site_key)
+	if replacement or args.has("work_quote") or not data.needs.is_empty() or data.revision > 0:
 		if args.get("work_quote", "") != data.stamp or args.get("epoch", -1) != st.plot_state(plot).get("epoch", 0):
 			return "quote_changed"
 	if st.cash() < cost:

@@ -133,7 +133,7 @@ func calendar() -> void:
 	check(dialog.selected == 5 and st.employees.size() == initial, "Explorer le calendrier sans attribuer le lot")
 	await snap("05-jour-replie")
 	await press(dialog.body.get_node("Days/Day7"))
-	dialog._scroll.ensure_control_visible(dialog.claim)
+	check(dialog.foot.is_ancestor_of(dialog.claim), "Réclamer reste accessible en pied de fenêtre")
 	await settle()
 	var claim: Button = dialog.claim
 	check(is_instance_valid(claim) and not claim.disabled and root.get_visible_rect().encloses(claim.get_global_rect()), "Action accessible")

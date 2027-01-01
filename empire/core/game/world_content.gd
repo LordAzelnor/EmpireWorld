@@ -194,6 +194,7 @@ static func apply(rs: Ruleset, records: Array, sync_land := false) -> void:
 	rs.recipe_revision = 0
 	rs.work_materials = {}
 	rs.work_revision = {}
+	rs.demolition_revision = 0
 	var land := DataLoader.load_json("res://empire/data/parcel_development.json")
 	for entry: Dictionary in records:
 		var v: Dictionary = entry.value

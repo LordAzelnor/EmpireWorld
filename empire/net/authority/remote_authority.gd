@@ -404,11 +404,15 @@ func _deliver(command: GameCommand) -> CommandResult:
 				if _ws_ready:
 					_set_status("online")
 				# Un refus de devis ou un reçu rejoué peut ne pas avancer le curseur.
-				var priced := command.type in ["BuyPremiumOffer", "AccelerateTask", "BuyMaterials", "BuildBuilding", "UpgradeBuilding", "UpgradeHq"]
+				var priced := command.type in ["BuyPremiumOffer", "AccelerateTask", "BuyMaterials", "BuildBuilding", "UpgradeBuilding", "UpgradeHq", "DemolishBuilding"]
 				var review := priced and (bool(j.get("replayed", false)) or not bool(j.accepted))
+				var synced := true
 				if review or int(j.get("cursor", 0)) > cursor or str(j.get("reason", "")) in ["land_price_changed", "parcel_taken", "bid_changed"]:
-					await _sync(cursor, true)   # l'écran reflète le dernier état validé avant d'annoncer le résultat
-				return _result_from(j)
+					synced = await _sync(cursor, true)
+				# Après une démolition, ne jamais rendre la main sur l'ancien site.
+				# Si la lecture a échoué, reprendre avec le même reçu et le même délai.
+				if synced or command.type != "DemolishBuilding":
+					return _result_from(j)
 			if st == 403:
 				verification_required.emit()
 				return CommandResult.rejected("verification_required")

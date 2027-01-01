@@ -60,7 +60,8 @@ func open(id: int, title: String, blocks: Array, right: bool) -> void:
 	_rebuild(title)
 	# Sur téléphone, deux boutons tiennent côte à côte sous la fiche ; au-delà ils suivent le texte.
 	var buttons := blocks.filter(func(block: Array) -> bool: return block[0] == "button").size()
-	_pin_buttons = _compact and buttons <= 2
+	_pin_buttons = _compact and buttons <= 2 and not blocks.any(func(block: Array) -> bool:
+		return block[0] == "button" and block[3] == "danger")
 	var above := ""
 	for block: Array in blocks:
 		match block[0]:
@@ -296,7 +297,9 @@ func _add_button(text: String, action: String, role: String, target: String) -> 
 	button.set_meta("atlas_action", action if not action.is_empty() else "locked")
 	if not target.is_empty():
 		button.set_meta("tut", target)
-	if role == "dark":
+	if role == "danger":
+		_dress(button, Color("#392833"), Color("#201921"), UiNight.ALERT, _px(21, 13), Color("#784548"))
+	elif role == "dark":
 		_dress(button, Color("#27354a"), Color("#172030"), TEXT, _px(21, 12), Color("#3b4a5c"))
 	else:
 		_dress(button, GOLD, Color("#a8905f"), INK, _px(21, 12))
@@ -305,7 +308,7 @@ func _add_button(text: String, action: String, role: String, target: String) -> 
 	if _pin_buttons:
 		_actions.add_child(button)
 	else:
-		_add(button, _px(10, 6), 0)
+		_add(button, _px(24, 14) if role == "danger" else _px(10, 6), 0)
 
 
 func _dress(button: Button, fill: Color, lip: Color, ink: Color, px: int, edge: Color = Color.TRANSPARENT) -> void:

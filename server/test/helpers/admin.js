@@ -9,18 +9,27 @@ export async function fixture(t,origin='https://console.test',tickMs=150000,extr
   const db=await startDb(),godot=await startGodot(await freePort()),letters=[];
   const data={db,godot,letters,now:Date.now(),origin,accounts:{}};
   const key=crypto.randomBytes(32).toString('base64');
-  godot.child.stderr.on('data',d=>{if(/ERROR|\.gd:/.test(d))console.error(String(d).slice(0,800));});
+  const trace=d=>{if(/ERROR|\.gd:/.test(d))console.error(String(d).slice(0,800));};
+  data.godot.child.stderr.on('data',trace);
   data.start=async()=>{
-    data.svc=await startNode(db.url,godot.port,{adminOrigin:origin,adminKey:key,adminEnvironment:'Recette locale',
+    data.svc=await startNode(db.url,data.godot.port,{adminOrigin:origin,adminKey:key,adminEnvironment:'Recette locale',
       accountNow:()=>new Date(data.now),tickMs,mailTransport:{sendMail:async m=>letters.push(m)},...extra});
     data.svc.server.listeners('request')[0].set('trust proxy','loopback');
     data.svc.world.log=(k,...args)=>{if(k==='administration')console.error(...args);};
     clearInterval(data.svc.world.adminTimer);
     for(const p of Object.values(data.accounts))p.game.base=data.svc.base;
   };
-  t.after(async()=>{for(const p of Object.values(data.accounts))p.game.closeWs();await data.svc?.stop();await godot.stop();await db.stop();});
+  t.after(async()=>{for(const p of Object.values(data.accounts))p.game.closeWs();await data.svc?.stop();await data.godot.stop();await db.stop();});
   await data.start();
-  data.restart=async()=>{await data.svc.stop();await data.start();};
+  data.restart=async({engine=false}={})=>{
+    await data.svc.stop();
+    if(engine){
+      await data.godot.stop();
+      data.godot=await startGodot(await freePort());
+      data.godot.child.stderr.on('data',trace);
+    }
+    await data.start();
+  };
   data.sql=async(q,args)=>(await data.svc.pool.query(q,args)).rows;
   data.register=async(name)=>{
     const game=new Player(data.svc.base,name);

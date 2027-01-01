@@ -3,6 +3,8 @@ extends GameAuthority
 ## Autorité locale (prototype solo) : valide les commandes, modifie l'état, émet des
 ## événements et sauvegarde. Commandes : Ping, FoundSociety, SetAvatar, AcquireParcel, BuildBuilding, UpgradeBuilding, StartProduction, StartSale, CancelSale, ProposeDeal, AnswerDeal, CancelDeal, ListProduct, ListEmployee, CancelListing, BuyListing, AssignEmployee, DismissEmployee, ResetGame.
 
+const Investment := preload("res://empire/core/game/investment.gd")
+const Demolition := preload("res://empire/core/game/demolition.gd")
 const Materials := preload("res://empire/core/game/work_materials.gd")
 const SAVE_VERSION: int = 6   # 2 : stocks par entreprise, énergie commune, formation ; 3 : production unité par unité (voir _migrate_state)
 const STARTER_ID: int = 1000000
@@ -60,7 +62,7 @@ var _saved_cash_commands: Dictionary = {}
 
 
 func _cash_entry(soc: Dictionary, entries: Array, delta: int, reason: String, source: String, details: Dictionary) -> void:
-	if delta == 0:
+	if delta == 0 and reason != Demolition.REASON:
 		return
 	var before := int(soc.get("cash", 0))
 	var stamp := cash_time_ms if cash_time_ms > 0 else roundi(Time.get_unix_time_from_system() * 1000)
@@ -111,7 +113,7 @@ func submit(command: GameCommand) -> CommandResult:
 		var site := state.building_by_id(int(payload.get("building_id",0)))
 		if not site.is_empty() and state.for_sale(int(site.parcel_id)):
 			return CommandResult.rejected("parcel_for_sale", "Cette parcelle est aux enchères.")
-	if command.type in ["BuyMaterials", "BuildBuilding", "BuyPremiumOffer", "AccelerateTask", "UpgradeBuilding", "UpgradeParcel", "UpgradeHq"] or (command.type == "StartProduction" and command.payload.has("team")):
+	if command.type in ["DemolishBuilding", "BuyMaterials", "BuildBuilding", "BuyPremiumOffer", "AccelerateTask", "UpgradeBuilding", "UpgradeParcel", "UpgradeHq"] or (command.type == "StartProduction" and command.payload.has("team")):
 		var replay := _premium_replay(command)
 		if replay != null:
 			return replay
@@ -167,6 +169,8 @@ func submit(command: GameCommand) -> CommandResult:
 			result = place_bid(command.payload, own_bid(int(command.payload.get("parcel_id", 0))))
 		"CedeParcel":
 			result = _cede_plot(command.payload)
+		"DemolishBuilding":
+			result = _demolish(command)
 		"BuildBuilding", "BuyMaterials":
 			result = _construction_order(command)
 		"StartProduction":
@@ -626,6 +630,38 @@ func _settle_bids() -> void:
 			event_emitted.emit(event)
 
 
+## Les modifications et le reçu restent privés jusqu'au remplacement atomique
+## du fichier solo. En ligne le lot de WorldHost passe ensuite en transaction.
+func _demolish(command: GameCommand) -> CommandResult:
+	var args := command.payload
+	if command.command_id.is_empty() or args.get("confirmed") != true or not args.get("service") is bool:
+		return CommandResult.rejected("quote_changed", "Confirme le nouveau devis de démolition.")
+	for key in ["parcel_id", "slot", "epoch", "level"]:
+		if typeof(args.get(key)) not in [TYPE_INT, TYPE_FLOAT] or args[key] != int(args[key]):
+			return CommandResult.rejected("quote_changed")
+	var after := GameState.new()
+	var q := Demolition.quote(_rs, state, int(args.parcel_id), int(args.slot), args.service, after)
+	if q.reason != "":
+		return CommandResult.rejected(q.reason, q.message)
+	if not _same_json(args, Demolition.confirmation(q)):
+		return CommandResult.rejected("quote_changed", "Les conditions ont changé. Vérifie le nouveau devis.")
+	var details := {}
+	for key in ["parcel_id","slot","service","instance","kind","level","construction","upgrades","estimated","unknown","revision","percent","refund"]:
+		details[key] = q[key]
+	var entries := state.cash_entries.duplicate()
+	_cash_entry(after.society, entries, int(q.refund), Demolition.REASON, q.name, details)
+	var cash := GameEvent.make("CashChanged", {"cash":after.cash()}, state.tick)
+	var receipt := _receipt(command, "BuildingDemolished", details, [cash])
+	var changes := {"society":after.society, "employees":after.employees, "buildings":after.buildings,
+		"parcel_development":after.parcel_development, "cash_entries":entries, "shop_receipts":receipt,
+		"energy_pool":after.energy_pool, "energy_ready":after.energy_ready}
+	if not _save(changes):
+		return CommandResult.rejected("save_failed", "Écriture impossible. Le bâtiment est conservé.")
+	for key in changes:
+		state.set(key, changes[key])
+	return CommandResult.ok([cash, GameEvent.make("BuildingDemolished", details, state.tick)])
+
+
 ## Le lot complet (ou le chantier) et le reçu sont écrits d'un seul bloc.
 ## En ligne WorldHost coordonne lui-même les vendeurs de BuyMaterials.
 func _construction_order(command: GameCommand) -> CommandResult:
@@ -649,7 +685,6 @@ func _construction_order(command: GameCommand) -> CommandResult:
 		result = _build_building(command.payload)
 		if not result.accepted:
 			return result
-		WorldRewards.progress(_rs, state, "BuildBuilding", 1)
 	var last: GameEvent = result.events.back()
 	state.shop_receipts = _receipt(command, last.type, last.payload, result.events.slice(0, -1))
 	if not _save():
@@ -689,8 +724,10 @@ func _build_building(payload: Dictionary) -> CommandResult:
 	var reason := Materials.consume(_rs, state, payload, def.id, 1, cost)
 	if reason != "":
 		return CommandResult.rejected(reason)
-	record_cash(-cost, "Construction", str(def.name), {"parcel_id": pid, "materials": _rs.work_materials.get("%s:1" % def.id, [])})
+	var instance := Investment.identity(pid, int(state.plot_state(pid).get("epoch",0)), slot, def.id, state.next_building_id, _cash_command.command_id)
+	record_cash(-cost, "Construction", str(def.name), {"parcel_id": pid, "instance":instance, "slot":slot, "materials": _rs.work_materials.get("%s:1" % def.id, [])})
 	var b: Dictionary = {"id": state.next_building_id, "parcel_id": pid, "slot": slot, "enterprise_id": eid, "type": str(def["id"]), "level": 1, "progress": 0, "running": false, "lines": [{"queue": [], "acc": 0, "running": false, "e_paid": 0, "cyc": 0}], "upgrade_to": 0, "upgrade_left": 0, "cycles": 0}
+	Investment.debit(b, 1, cost, instance)
 	var build_minutes := _rs.work_minutes(str(def.id), 1)
 	if build_minutes > 0:
 		b.level = 0
@@ -706,7 +743,9 @@ func _build_building(payload: Dictionary) -> CommandResult:
 		GameEvent.make("BuildingBuilt", {"building": b.duplicate(true), "cost": cost}, state.tick),
 		GameEvent.make("CashChanged", {"cash": state.cash()}, state.tick),
 	]
-	built_events.append_array(_gain_xp(_rs.xp_gain("build")))
+	if Investment.progress(state.society, pid, str(slot), 1):
+		WorldRewards.progress(_rs, state, "BuildBuilding", 1)
+		built_events.append_array(_gain_xp(_rs.xp_gain("build")))
 	return CommandResult.ok(built_events)
 
 
@@ -729,7 +768,8 @@ func _upgrade_building(payload: Dictionary) -> CommandResult:
 	var reason := Materials.consume(_rs, state, payload, str(b.type), to_level, cost)
 	if reason != "":
 		return CommandResult.rejected(reason)
-	record_cash(-cost, "Amélioration", str(_rs.building(str(b.type)).name), {"parcel_id": b.parcel_id, "level": to_level,
+	Investment.debit(b, to_level, cost)
+	record_cash(-cost, "Amélioration", str(_rs.building(str(b.type)).name), {"instance":b.investment.instance, "parcel_id": b.parcel_id, "level": to_level,
 		"materials": _rs.work_materials.get("%s:%d" % [b.type, to_level], [])})
 	# Travaux : le bâtiment ne produit plus pendant `upgrade_hours`, puis passe au niveau supérieur.
 	b["upgrade_to"] = to_level
@@ -878,6 +918,7 @@ func _remove_order(payload: Dictionary) -> CommandResult:
 		back = _refund_line(b, li)
 	q.remove_at(index)
 	_start_all(b)
+	_sync_building(b)
 	_save()
 	return CommandResult.ok([GameEvent.make("ProductionQueued", {"building_id": int(b["id"]), "line": li, "energy_back": back}, state.tick)])
 
@@ -1970,6 +2011,9 @@ func _start_plot_work(pid: int, plot: Dictionary, command: GameCommand) -> Comma
 		var reason := Materials.consume(_rs, state, args, kind, target, cost)
 		if reason != "":
 			return CommandResult.rejected(reason)
+		var instance := Investment.identity(pid, int(plot.get("epoch", 0)), int(task.slot), kind, 0, command.command_id)
+		Investment.debit(task, target, cost, instance)
+		details.merge({"kind":kind, "slot":int(task.slot), "parcel_id":pid, "instance":task.investment.instance})
 		details.materials = _rs.work_materials.get("%s:%d" % [kind, target], [])
 	record_cash(-cost, "Travaux", "Parcelle n° %d" % pid, details)
 	task.upgrade_to = target
@@ -2002,7 +2046,7 @@ func _advance_local_work(task: Dictionary, pid: int, kind: String, elapsed: int)
 	task.upgrade_to = 0
 	var events := [GameEvent.make("ParcelUpgraded" if kind.is_empty() else "HqUpgraded",
 		{"parcel_id": pid, "kind": kind, "level": task.level}, state.tick)]
-	if not kind.is_empty():
+	if not kind.is_empty() and Investment.progress(state.society, pid, kind, int(task.level)):
 		events.append_array(_gain_xp(_rs.xp_gain("upgrade")))
 	return events
 
@@ -2017,7 +2061,7 @@ func _advance_works(task: Dictionary, id: int, elapsed: int) -> Array:
 		task.lines.append({"queue": [], "acc": 0, "running": false, "e_paid": 0, "cyc": 0})
 	events.append(GameEvent.make("BuildingUpgraded", {"building_id": id, "level": to}, state.tick))
 	task.upgrade_to = 0
-	if to > 1:
+	if to > 1 and Investment.progress(state.society, int(task.parcel_id), str(int(task.slot)), to):
 		events.append_array(_gain_xp(_rs.xp_gain("upgrade")))
 	return events
 
@@ -2399,6 +2443,9 @@ func _complete_unit(b: Dictionary, li: int, done: Dictionary) -> void:
 		batches.append(batch)
 		by_line[key] = batch
 	by_line[key].units += 1
+	if state.society.has("cycle_credit"):
+		line.cyc = int(line.get("cyc", 0)) + int(state.society.cycle_credit)
+		state.society.erase("cycle_credit")
 	line["cyc"] = int(line.get("cyc", 0)) + (1000000 * int(recipe.get("reference_cycles",1)) + qu - 1) / qu   # un lot de référence = un « cycle » (XP, statistiques)
 	while int(line["cyc"]) >= 1000000:
 		line["cyc"] = int(line["cyc"]) - 1000000
@@ -2598,9 +2645,10 @@ func _load() -> void:
 		load_error = loaded.migration_error
 		return
 	var legacy_clock: bool = not d.get("state", {}).has("phase_ms")
-	if version < SAVE_VERSION or legacy_clock:
+	var legacy_investments: bool = not d.state.has("investment_schema")
+	if version < SAVE_VERSION or legacy_clock or legacy_investments:
 		var digest := FileAccess.get_sha256(save_path)
-		var backup := save_path + (".pre-ew045" if version < SAVE_VERSION else ".pre-ew066")
+		var backup := save_path + (".pre-ew045" if version < SAVE_VERSION else (".pre-ew066" if legacy_clock else ".pre-ew071"))
 		if FileAccess.file_exists(backup) and FileAccess.get_sha256(backup) != digest:
 			backup += "." + digest
 		if not FileAccess.file_exists(backup):
@@ -2644,8 +2692,9 @@ func _load() -> void:
 			_add_junior_offers()
 			_save()
 
-	if legacy_clock or version < SAVE_VERSION or (_world.has("retired") and not d.has("retired")):
-		_save()
+	if legacy_investments or legacy_clock or version < SAVE_VERSION or (_world.has("retired") and not d.has("retired")):
+		if not _save():
+			load_error = "Impossible d’enregistrer la migration de la sauvegarde."
 
 
 ## La production « en continu » n'existe plus (le joueur démarre une quantité) : les anciennes sont arrêtées, les unités déjà

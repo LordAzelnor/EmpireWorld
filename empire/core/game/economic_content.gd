@@ -29,6 +29,7 @@ static func economic_defaults(rs: Ruleset) -> Dictionary:
 		"listing_hours":rs.listing_hours(),
 		"training_minutes":rs.training_minutes(),
 		"staff_per_company":rs.staff_per_company(),
+		"demolition_percent":rs.demolition_percent(),
 		"offline_cap_real_hours":rs.retention.offline_cap_real_hours
 	}
 	for key: String in ENERGY:
@@ -45,6 +46,8 @@ static func economic_defaults(rs: Ruleset) -> Dictionary:
 
 ## Bornes d'un réglage : [minimum, maximum]. La passerelle et la console lisent les mêmes.
 static func economic_range(key: String) -> Array:
+	if key == "demolition_percent":
+		return [0,100]
 	if ENERGY.has(key):
 		return ENERGY[key].slice(1)
 	if key.begins_with("energy:"):
@@ -66,7 +69,10 @@ static func apply_economy(rs: Ruleset, data: Dictionary, version: int) -> void:
 	for key in ["weekly_hours","interval_hours"]:
 		if data.has(key):
 			rs.sales.deals[key] = int(data[key])
-	for key in ["training_minutes","listing_hours","staff_per_company"]:
+	# Même un aller-retour à l'ancien taux invalide un devis encore ouvert.
+	if data.has("demolition_percent"):
+		rs.demolition_revision = version
+	for key in ["training_minutes","listing_hours","staff_per_company","demolition_percent"]:
 		if data.has(key):
 			rs.world[key] = int(data[key])
 	if data.has("max_order_hours"):

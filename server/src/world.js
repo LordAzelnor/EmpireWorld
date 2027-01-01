@@ -9,7 +9,7 @@ import { initializeContent, policy, refresh, nextBatch, nextBoundary, projectAt 
 import crypto from 'node:crypto';
 import { atlasCount, atlasVersion, installAtlas } from './atlas.js';
 import { blocked } from './blocks.js';
-import { commitBatch, recordRejection, findCommand, eventsAfter, loadWorldRows, GuardFailed, StaleState, Desync } from './persist.js';
+import { commitBatch, recordRejection, findCommand, eventsAfter, loadWorldRows, saveInvestments, GuardFailed, StaleState, Desync } from './persist.js';
 
 class Mutex {
   constructor() { this.tail = Promise.resolve(); }
@@ -101,6 +101,7 @@ export class World {
     const { rows: freeStaff } = await this.pool.query('SELECT id, employee FROM free_employees WHERE world_id=$1 ORDER BY id DESC', [this.worldId]);   // du plus ancien au plus récent
     const r = await this.link.request('reset', { ...(records.length?{records}:{}), tick: this.tick, tick_ms: this.tickMs, holdings, atlas, junior_hires: w.junior_hires, free_staff: freeStaff });
     if (!r.ok) throw new Error(`Chargement du monde refusé · société ${r.holding_id ?? '?'} · ${r.detail ?? r.error}`);
+    await saveInvestments(this.pool, this.worldId, this.versions, r.investments ?? {});
     this.wakes.clear();
     this.rememberDeadlines(r.deadlines);
     this.atlas = atlas;
@@ -257,6 +258,15 @@ export class World {
             ? payload.confirmed !== true || typeof payload.quote !== 'string' || !/^[a-f0-9]{64}$/.test(payload.quote)
             : typeof payload.sale_id !== 'string' || !/^\d{1,16}-\d{1,16}$/.test(payload.sale_id)))
         throw new HttpError(400, 'bad_payload', 'Devis de vente invalide.');
+    }
+    if (type === 'DemolishBuilding') {
+      // La passerelle ne transporte aucun montant ni identifiant de propriétaire donné par le client.
+      const fields = ['parcel_id', 'slot', 'epoch', 'level', 'service', 'instance', 'stamp', 'confirmed'];
+      if (Object.keys(payload).some(k => !fields.includes(k)) || payload.confirmed !== true ||
+          typeof payload.service !== 'boolean' ||
+          ['instance', 'stamp'].some(k => typeof payload[k] !== 'string' || !/^[a-f0-9]{64}$/.test(payload[k])) ||
+          ['parcel_id', 'slot', 'epoch', 'level'].some(k => !Number.isSafeInteger(payload[k]) || payload[k] < 0))
+        throw new HttpError(400, 'bad_payload', 'Devis de démolition invalide.');
     }
     if (type === 'RenameSociety') companyName(payload.name);
     const requestHash = crypto.createHash('sha256').update(canonical({ type, payload })).digest('hex');

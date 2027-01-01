@@ -109,6 +109,18 @@ func pending_plots() -> Dictionary:
 	return result
 
 
+## Le récit des travaux et productions reste lisible après une démolition ou une cession.
+func sync_building_links(present: Dictionary) -> void:
+	var dirty := false
+	for item: Dictionary in items:
+		var target: Dictionary = item.target
+		if target.get("type") == "building" and not present.has(int(target.id)):
+			item.target = {}
+			dirty = true
+	if dirty:
+		changed.emit()
+
+
 func sync_idle(snapshot: Dictionary) -> void:
 	var dirty := false
 	for bid in _idle.keys():

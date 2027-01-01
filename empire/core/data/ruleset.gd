@@ -31,6 +31,7 @@ var live_effects: Array = []
 var recipe_revision := 0
 var work_materials := {}
 var work_revision := {}
+var demolition_revision := 0
 var land_rules: Dictionary = {}
 
 func scaled(value: int, field: String) -> int:
@@ -445,6 +446,11 @@ func work_minutes(kind: String, target: int) -> int:
 
 func training_minutes() -> int:
 	return maxi(1, int(world.get("training_minutes", EmployeeRules.training_hours(self) * 60)))
+
+
+## Les investissements enregistrés restent indépendants des tarifs en vigueur.
+func demolition_percent() -> int:
+	return clampi(int(world.get("demolition_percent", 50)), 0, 100)
 
 
 ## Employés du monde, par compagnie fondée. Au-delà, le bureau de recrutement ne crée plus personne.

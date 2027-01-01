@@ -61,6 +61,8 @@ var _search_layer: CanvasLayer = null
 var _search_parcel_index: Array = []   # index des données stables (types de parcelles), construit une fois
 var _emp_panel: EmployeesPanel = null
 const WorkOrder := preload("res://empire/ui/work_order.gd")
+const DemolitionOrder := preload("res://empire/ui/demolition_order.gd")
+var _demolitions_pending := {}   # un seul envoi par parcelle, catégorie et emplacement
 const ParcelAuction := preload("res://empire/core/game/parcel_auction.gd")
 const WorkMaterials := preload("res://empire/core/game/work_materials.gd")
 var _info_panel: InfoPanel = null
@@ -333,6 +335,9 @@ func _on_session_lost() -> void:
 	if not Authority.is_remote or _relogin_open or _verification_open:
 		return
 	_relogin_open = true
+	_demolitions_pending.clear()
+	if is_instance_valid(_info_panel) and _info_panel.has_meta("demolition_order"):
+		_close_info()
 	_notifications.reset_session()
 	if is_instance_valid(_reward_view):
 		_reward_view.hide()
@@ -1065,8 +1070,10 @@ func _idle_reason(rs: Ruleset, st: GameState, b: Dictionary, li: int, sales: boo
 func _refresh_idle(st: GameState) -> void:
 	var rs: Ruleset = DataRegistry.ruleset
 	var snapshot := {}
+	var present := {}
 	if st.has_society():
 		for b: Dictionary in st.buildings:
+			present[int(b.id)] = true
 			var pid := int(b.parcel_id)
 			if st.for_sale(pid) or not _parcels_by_id.has(pid) or int(st.owners.get(pid, -1)) != int(b.enterprise_id):
 				continue
@@ -1083,6 +1090,13 @@ func _refresh_idle(st: GameState) -> void:
 				snapshot[int(b.id)] = {"type": "idle", "id": int(b.id), "parcel": pid, "sales": sales,
 					"name": def.name, "place": str(_parcels_by_id[pid].name).get_slice(" · ", 0), "lines": inactive}
 	_notifications.sync_idle(snapshot)
+	_notifications.sync_building_links(present)
+	# Un chemin « Retour » est lié au bâtiment d'origine, jamais à son éventuel remplaçant.
+	for i in range(_return_stack.size() - 1, -1, -1):
+		if not present.has(_return_stack[i].building):
+			_return_stack.remove_at(i)
+			if is_instance_valid(_parcel_view):
+				_parcel_view.set_can_return(not _return_stack.is_empty())
 
 
 func _sync_invites(relations: Array) -> void:
@@ -2375,16 +2389,18 @@ func _info_host() -> Node:
 
 ## Petite fenêtre de devis ou de confirmation, à côté de la fiche d'où part l'action. `fill` pose son contenu ; il est rappelé quand la
 ## taille des textes change.
-func _open_form(title: String, subtitle: String, fill: Callable) -> void:
+func _open_form(title: String, subtitle: String, fill: Callable, centered_width := 0.0) -> void:
 	var near := Rect2()
 	var host := _info_host()
-	if not get_tree().get_nodes_in_group(NightWindow.GROUP).any(func(window: Control) -> bool: return window.is_visible_in_tree()):   # la fiche de la carte ou du bourg reste visible
+	if centered_width == 0.0 and not get_tree().get_nodes_in_group(NightWindow.GROUP).any(func(window: Control) -> bool: return window.is_visible_in_tree()):   # la fiche de la carte ou du bourg reste visible
 		for card: Control in [_hud._card, _parcel_view._plot_sheet if is_instance_valid(_parcel_view) else null]:
 			if card != null and card.is_visible_in_tree():
 				near = card.get_global_rect()
 	_close_info()
 	_info_panel = InfoPanel.new(title)
 	var dialog := _info_panel.dialog
+	if centered_width > 0.0:
+		dialog._wide = centered_width
 	dialog.set_heading(title, subtitle)
 	dialog.near = near
 	if near.has_area():
@@ -3625,6 +3641,9 @@ func _refresh_panels(st: GameState) -> void:
 			_emp_panel.update_picker(_assign_choices(st, _emp_panel.person))
 	if _parcel_view != null and is_instance_valid(_parcel_view):
 		_parcel_view.refresh(_parcel_view_info(st, _parcel_view_id, _activity_slot))
+		if _parcel_view._info.read_only and is_instance_valid(_info_panel) and _info_panel.has_meta("demolition_order"):
+			_close_info()
+			_hud.toast("Démolition indisponible. Retire l’annonce ou attends la fin de la vente." if st.owners.has(_parcel_view_id) else "Cette parcelle ne t’appartient plus.")
 		_update_parcel_nav(st)
 
 
@@ -3943,6 +3962,7 @@ func _parcel_view_info(st: GameState, pid: int, slot: int = 0) -> Dictionary:
 		info["action"] = act["action"]
 		info["blocked_text"] = act["blocked_text"]
 	_sale_status(st, pid, info)
+	info["read_only"] = eid < 0 or st.for_sale(pid) or info.sale_id != "" or st.society.get("land_bids", {}).has(str(pid))
 	info["activity_slot"] = slot
 
 	info["continent"] = str(parcel.continent)
@@ -4485,7 +4505,7 @@ func _open_shelf(parcel_id: int, building_id: int, line: int) -> void:
 		_parcel_view.focus_rack(line)
 		return
 	if _parcel_view != null and is_instance_valid(_parcel_view):
-		_return_stack.append({"parcel": _parcel_view_id, "slot": _activity_slot, "ctx": _parcel_view.context()})
+		_return_stack.append({"parcel": _parcel_view_id, "slot": _activity_slot, "building": _selected_building_id(), "ctx": _parcel_view.context()})
 	var keep: Array = _return_stack.duplicate()
 	_open_parcel_view(parcel_id, int(target.slot))
 	_return_stack = keep
@@ -4732,6 +4752,9 @@ func _open_parcel_view(pid: int, slot: int = -1) -> void:
 	_parcel_view.build_pressed.connect(func(bid: String) -> void:
 		WorkOrder.new().open(self, {"action":"BuildBuilding", "parcel_id":pid, "slot":_activity_slot, "building_id":bid}))
 	_parcel_view.upgrade_pressed.connect(func() -> void: _confirm_parcel_work(pid, "UpgradeBuilding"))
+	_parcel_view.demolish_pressed.connect(func(slot_index: int, service: bool) -> void:
+		if not is_instance_valid(_info_panel) and not _demolitions_pending.has([pid, slot_index, service]):
+			DemolitionOrder.new().open(self, pid, slot_index, service))
 	_parcel_view.parcel_upgrade_pressed.connect(func() -> void: _confirm_parcel_work(pid, "UpgradeParcel"))
 	_parcel_view.assign_pressed.connect(func(eid: int, line: int) -> void:
 		var b: Dictionary = _state().building_on(_parcel_view_id, _activity_slot)
@@ -4805,6 +4828,8 @@ func _confirm_parcel_work(pid: int, type: String, kind := "", pad := -1) -> void
 ## Quitte la vue détaillée. `to_map` : la carte montre le continent de la parcelle, centrée sur les terrains du joueur,
 ## ou sur la fiche d'une parcelle qui n'est pas à lui. La liste « Mes parcelles » se rouvre si elle avait servi.
 func _close_parcel_view(to_map: bool = false) -> void:
+	if is_instance_valid(_info_panel) and _info_panel.has_meta("demolition_order"):
+		_close_info()
 	var property_context := _return_to_properties
 	_return_to_properties = {}
 	var pid: int = _parcel_view_id

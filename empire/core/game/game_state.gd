@@ -99,6 +99,7 @@ func parcels_of(enterprise_id: int) -> Array:
 	return ids
 
 
+const Investment := preload("res://empire/core/game/investment.gd")
 const ACTIVITY_SLOTS := 3
 const Land := preload("res://empire/core/game/parcel_development.gd")
 const Migration := preload("res://empire/core/game/parcel_migration.gd")
@@ -264,6 +265,7 @@ func to_dict() -> Dictionary:
 		"enterprises": enterprises.duplicate(true),
 		"owners": o,
 		"parcel_schema": 1,
+		"investment_schema": 1,
 		"parcel_development": parcel_development.duplicate(true),
 		"plot_stocks": plot_stocks.duplicate(true),
 		"energy_pool": energy_pool,
@@ -289,7 +291,7 @@ static func from_dict(d: Dictionary, legacy_owner := "") -> GameState:
 		for key in ["seq", "at_ms", "net", "before_cents", "after_cents"]:
 			tx[key] = int(tx[key])
 		var details: Dictionary = tx.details
-		for key in ["qty", "unit_cents", "gross", "fees", "bonus", "level", "parcel_id", "listing_id", "contract_id"]:
+		for key in ["qty", "unit_cents", "gross", "fees", "bonus", "level", "parcel_id", "listing_id", "contract_id", "slot", "construction", "upgrades", "estimated", "unknown", "revision", "percent", "refund"]:
 			if details.has(key):
 				details[key] = int(details[key])
 		for person: Dictionary in details.get("employees", []):
@@ -297,6 +299,9 @@ static func from_dict(d: Dictionary, legacy_owner := "") -> GameState:
 			person.id = int(person.id)
 			if person.has("gross"):
 				person.gross = int(person.gross)
+	if int(d.get("investment_schema", 0)) > 1:
+		s.migration_error = "Version du registre des travaux incompatible"
+		return s
 	if int(d.get("parcel_schema", 0)) > 1:
 		s.migration_error = "Version des parcelles incompatible"
 		return s
@@ -333,7 +338,9 @@ static func from_dict(d: Dictionary, legacy_owner := "") -> GameState:
 	for k in soc:
 		s.society[k] = soc[k]
 	if s.has_society():
-		for k in ["cash_sequence", "cash_since_ms"]:
+		for site: String in s.society.get("site_progress", {}):
+			s.society.site_progress[site] = int(s.society.site_progress[site])
+		for k in ["cash_sequence", "cash_since_ms", "cycle_credit"]:
 			if s.society.has(k):
 				s.society[k] = int(s.society[k])
 		s.society["cash"] = int(s.society.get("cash", 0))
@@ -419,6 +426,7 @@ static func from_dict(d: Dictionary, legacy_owner := "") -> GameState:
 				s.buildings.back()[field] = int(bd[field])
 		# Un bâtiment existant (travaux payés compris) conserve sa place. Seul son niveau terminé ouvre la suivante.
 
+	Investment.restore(d, s.buildings, s.parcel_development)
 	var inv: Dictionary = d.get("inventory", {})   # ancienne sauvegarde : inventaire global
 	for k in inv:
 		s.legacy_inventory[str(k)] = int(inv[k])

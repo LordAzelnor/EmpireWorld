@@ -116,12 +116,16 @@ func _handle(line: String) -> void:
 				candidate.recruited_juniors.append(int(lid))
 			for row: Dictionary in req.get("free_staff", []):
 				candidate.free_staff[int(row.id)] = GameState._employee_from(row.employee)
+			var investments := {}
 			for rows in req.get("holdings", []):
 				var issue := candidate.load_holding(rows)
 				if not issue.is_empty():
 					_reply(rid, {"ok": false, "error": "migration_blocked", "detail": issue, "holding_id": rows.holding_id})
 					_migration_blocked = true
 					return
+				if rows.holding.founded and int(rows.extra.get("investment_schema", 0)) < 1:
+					var state: GameState = candidate.engines[int(rows.holding_id)].state
+					investments[str(int(rows.holding_id))] = HoldingCodec.investments(state)
 			if req.has("records") or not _host.rs.published.is_empty():
 				for a: LocalAuthority in candidate.engines.values():
 					AdminWorld.snapshot_orders(a)
@@ -130,7 +134,7 @@ func _handle(line: String) -> void:
 					WorldContent.reconcile_lines(rs,a.state)
 			_host = candidate
 			_migration_blocked = false
-			_reply(rid, {"ok": true, "holdings": candidate.engines.size(), "tick": candidate.tick, "deadlines":candidate._deadlines_of(candidate.holding_ids())})
+			_reply(rid, {"ok": true, "holdings": candidate.engines.size(), "investments":investments, "tick": candidate.tick, "deadlines":candidate._deadlines_of(candidate.holding_ids())})
 		"admin_catalog":
 			_reply(rid,{"ok":true,"catalog":AdminWorld.baseline(Ruleset.load_from_dir())})
 		"admin_staff":

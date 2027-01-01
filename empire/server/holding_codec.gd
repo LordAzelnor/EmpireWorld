@@ -68,6 +68,23 @@ static func to_rows(holding_id: int, st: GameState) -> Dictionary:
 	return {"cash_entries": st.cash_entries.duplicate(true), "holding_id": holding_id, "holding": holding, "enterprises": enterprises, "stocks": stocks, "owners": owners, "listings": listings, "extra": extra}
 
 
+## Au chargement d’une société antérieure à EW-071, le stockage complète
+## uniquement ces champs dans les enregistrements existants, sous verrou.
+static func investments(st: GameState) -> Dictionary:
+	var result := {"buildings": {}, "services": {}}
+	for b: Dictionary in st.buildings:
+		result.buildings[str(int(b.id))] = b.investment
+	for pid: String in st.parcel_development:
+		var tasks: Dictionary = st.parcel_development[pid].services
+		if not tasks.is_empty():
+			result.services[pid] = {}
+			for kind: String in tasks:
+				result.services[pid][kind] = tasks[kind].investment
+	if st.society.has("site_progress"):
+		result.site_progress = st.society.site_progress
+	return result
+
+
 static func from_rows(rows: Dictionary) -> GameState:
 	var h: Dictionary = rows["holding"]
 	var extra: Dictionary = (rows.get("extra", {}) as Dictionary).duplicate(true)

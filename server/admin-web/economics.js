@@ -41,7 +41,7 @@ const cadences={
   training_minutes:['Formation','min',525600,'Prochaines formations.'],
   offline_cap_real_hours:['Plafond de rattrapage','h',8760,'Prochains calculs de progression hors connexion.']
 };
-const extraNames={staff_per_company:'Employés par compagnie',sale_xp:'XP gagnée sur les ventes',cents_per_xp_sold:'Tranche brute cumulée',minutes:'Durée',materials:'Matériaux de chantier'};
+const extraNames={demolition_percent:'Remboursement de démolition',staff_per_company:'Employés par compagnie',sale_xp:'XP gagnée sur les ventes',cents_per_xp_sold:'Tranche brute cumulée',minutes:'Durée',materials:'Matériaux de chantier'};
 // Énergie : [intitulé, unité, valeur enregistrée pour une unité affichée, portée].
 const powers={
   energy_speed:['Vitesse de recharge','%',10,'Multiplie tout le regain d’énergie de tous les joueurs, bonus et pôles logistiques compris. À 100 %, la vitesse est normale. À 200 %, deux fois plus rapide. À 0 %, plus aucun regain.'],
@@ -78,6 +78,7 @@ function economicName(key,category){
   return powerOf(key)?.[0]||extraNames[key]||cadences[key]?.[0]||ecoInfo[ecoKeys.indexOf(key)]?.[0];
 }
 function economicCell(k,v){
+  if(k==='demolition_percent')return num(v)+' %';
   if(k==='sale_xp')return num(v)+' XP';
   if(k==='staff_per_company')return num(v)+' par compagnie';
   if(cadences[k])return durationLabel(v*(cadences[k][1]==='min'?1:60));
@@ -119,6 +120,8 @@ function economicSection(index){
     `<div id="xpPreview"></div><div class="wrap">${B('ecoHelp','Choisir une vente et son fractionnement','cash')}</div>`+
     '<h3 class="fabCap">Employés du monde</h3>'+ecoField('staff_per_company','Employés par compagnie','employés',...data.base.economy_ranges.staff_per_company,
       'Limite du monde : ce nombre multiplié par les compagnies fondées. Au-delà, le bureau de recrutement ne propose plus que des employés déjà existants. Les achats de la boutique et les récompenses restent livrés.');
+  if(index===3)return ecoField('demolition_percent',extraNames.demolition_percent,'%',...data.base.economy_ranges.demolition_percent,
+    'Part des Ducats investis dans le bâtiment et ses niveaux terminés, après remises. Hors terrain, matériaux et accélérations. Les devis ouverts devront être confirmés à nouveau.');
   if(index===4)return Object.entries(cadences).map(([k,[name,unit,max,scope]])=>ecoField(k,name,unit,1,max,scope)).join('')+
     `<p>Une heure de jeu vaut une heure réelle. Ces réglages s’appliquent après publication. Les échéances déjà promises sont conservées.</p>
     <small>Les minutes par recette et les chantiers par niveau se règlent dans Production.</small>`;

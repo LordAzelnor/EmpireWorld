@@ -130,6 +130,8 @@ static func preview(host: WorldHost, req: Dictionary) -> Dictionary:
 				if r.inputs.any(func(i): return i.product==current.out):
 					result.downstream.append(r.name)
 		if entry.category=="economy":
+			if host.rs.demolition_percent() != candidate.demolition_percent():
+				result.warnings.append("Les devis de démolition déjà ouverts devront être recalculés et confirmés.")
 			result.downstream=Economics.price_impacts(host.rs,candidate)
 			result.energy_before=Economics.energy_sample(host.rs)
 			result.energy_after=Economics.energy_sample(candidate)
