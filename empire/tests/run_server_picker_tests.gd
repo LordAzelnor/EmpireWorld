@@ -18,7 +18,7 @@ func run() -> void:
 	check(not picker.visible and chip.visible and chip.text == "Serveur 1 · changer", "le globe porte le nom du serveur")
 	await _open(picker, chip)
 	check(picker.visible and not game._hud.visible and not game._search_layer.visible and not game._missions_dock.visible, "le choix occupe tout l’écran")
-	check(not game._globe._hint.visible and game._globe._labels.all(func(l: Control) -> bool: return not l.visible), "globe sans étiquettes ni message")
+	check(game._globe.find_child("GlobeHint", true, false) == null and game._globe._labels.all(func(l: Control) -> bool: return not l.visible), "globe sans étiquettes ni message")
 	check(not game._map_only_view(), "le clavier ne déplace pas le globe derrière le choix")
 	check(picker.worlds.size() == 1 and picker.worlds[0].free == 4200 - game._state().owners.size() - game._state().world_owners.size(), "sans liste du serveur : le monde joué, avec ses vraies parcelles libres")
 	check(_labels(picker).has(ServerPicker.progress_text(game._this_world().me)), "progression réelle du joueur : %s" % str(_labels(picker)))

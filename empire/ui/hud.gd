@@ -87,6 +87,7 @@ func _ready() -> void:
 	_build_toast()
 	_build_connection_banner()
 	_build_shop_tab()
+	_parcel_filter.shop = _shop_tab
 	resized.connect(_fit_map_filter, CONNECT_DEFERRED)
 	get_viewport().size_changed.connect(_fit_parcel_safe_area)
 	_fit_parcel_safe_area()
@@ -264,7 +265,17 @@ func _process(_delta: float) -> void:
 		if _back_button.visible:
 			left = maxf(left, _server_chip.get_rect().end.x + UiTheme.sp(6))
 		var header := (get_viewport_rect().size.x + _parcel_filter._continent_row.size.x) * 0.5
-		_card.fit(size, top_inset() - global_position.y, nav_top() - global_position.y, header - global_position.x, left)
+		var space := size
+		var bottom := nav_top()
+		if _back_button.visible and not _card.on_right:
+			var mini := WorldMapView.mini_rect(get_viewport_rect().size, bottom)
+			if UiTheme.compact_mode():
+				left = maxf(left, mini.end.x - global_position.x + UiTheme.sp(6))
+			else:
+				bottom = mini.position.y
+		if _card.on_right and _parcel_filter.visible:
+			space.x = minf(space.x, _parcel_filter._button.global_position.x - global_position.x)
+		_card.fit(space, top_inset() - global_position.y, bottom - global_position.y, header - global_position.x, left)
 		_fit_map_filter()
 	if _toast.visible:
 		_place_toast()
@@ -918,6 +929,7 @@ var _parcel_mode: bool = false
 func _build_parcel_filter() -> void:
 	_parcel_filter = ParcelFilter.new()
 	_parcel_filter.top_provider = top_inset
+	_parcel_filter.bottom_provider = nav_top
 	_parcel_filter.set_available(true)
 	_parcel_filter.changed.connect(func(hidden: Dictionary) -> void: parcel_filter_changed.emit(hidden))
 	_parcel_filter.opened.connect(hide_card)
@@ -929,7 +941,7 @@ func _fit_map_filter() -> void:
 		return
 	var center_shift := get_viewport_rect().size.x * 0.5 - global_position.x - size.x * 0.5
 	if _card.visible and UiTheme.compact_mode():
-		var extent := maxf(_parcel_filter._continent_row.size.x, _parcel_filter._button.size.x) * 0.5 + UiTheme.sp(6)
+		var extent := _parcel_filter._continent_row.size.x * 0.5 + UiTheme.sp(6)
 		var room := size.x * 0.5 - extent
 		if _card.on_right:
 			center_shift = minf(center_shift, _card.position.x - size.x + room)
@@ -1034,12 +1046,6 @@ func _place_server_chip() -> void:
 		_back_button.position.x = 18.0 + area.position.x - safe.position.x
 		_server_chip.position = _back_button.position + Vector2(0, 0 if on_globe else UiTheme.sp(48))
 		var width := UiTheme.sp(172 if on_globe else 92)
-		if on_globe and is_instance_valid(_parcel_filter):
-			var filter_width := _parcel_filter._button.size.x
-			var room := (full.x - filter_width) / 2.0 - _server_chip.global_position.x - UiTheme.sp(6)
-			if room < width:
-				width = maxi(UiTheme.sp(92), floori(room))
-				_server_chip.text = _server_name
 		_server_chip.size = Vector2(width, UiTheme.sp(44))
 	else:
 		_server_chip.position = Vector2(18, 100) if on_globe else Vector2(18, 210)
@@ -1139,11 +1145,6 @@ func _build_shop_tab() -> void:
 func _update_shop_tab() -> void:
 	if _shop_tab != null:
 		_shop_tab.visible = not _parcel_mode and not (_card.visible and _card.on_right and UiTheme.compact_mode())
-
-
-## Bord droit de la fiche ouverte à gauche sur téléphone, sinon 0.
-func map_left() -> float:
-	return _card.get_global_rect().end.x if _card.visible and not _card.on_right and UiTheme.compact_mode() else 0.0
 
 
 ## Bord gauche de ce qui occupe le coin inférieur droit (boutique ou fiche), en coordonnées du viewport.

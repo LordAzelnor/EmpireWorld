@@ -468,8 +468,7 @@ func _process(_dt: float) -> void:
 	_search.visible = not _modal_over_search()
 	_search_layer.layer = 39 if NightWindow.between_bars(get_tree()) else 30   # ses résultats passent devant la fenêtre ouverte
 	_globe.fit_between(_hud.parcel_filter().button_bottom(), _hud.nav_top())
-	# Sur téléphone, la mini-carte se place à côté de la languette du tchat ou de la fiche.
-	_map.fit_between(_hud.parcel_filter().button_bottom(), _hud.nav_top(), maxf(_chat.tab_end(), _hud.map_left()) if UiTheme.compact_mode() else 0.0, _hud.map_right())
+	_map.fit_between(_hud.parcel_filter().button_bottom(), _hud.nav_top(), _hud.map_right())
 
 
 ## La recherche s'efface sous une fenêtre qui prend l'écran ; elle reste au-dessus des grandes fenêtres de bureau, hors de leur cadre,
@@ -825,6 +824,7 @@ func _start() -> void:
 	_setup_guide()
 	_missions_dock = MissionsDock.new(_hud)
 	add_child(_missions_dock)
+	_hud.parcel_filter().shortcuts = _missions_dock.shortcuts
 	_missions_dock.action_pressed.connect(_on_mission_action)
 
 	_build_picker()

@@ -99,7 +99,7 @@ func _run() -> void:
 	var initial := top_blocks()
 	var bar: Rect2 = hud._top_bar.get_global_rect()
 	var filter: ParcelFilter = hud.parcel_filter()
-	check(absf(filter._button.get_global_rect().get_center().x - bar.get_center().x) < 2, "filtre centré")
+	check(filter._button.global_position.x > bar.get_center().x and absf(filter._button.get_global_rect().get_center().y - UiTheme.safe_rect(root.get_visible_rect().size).get_center().y) < 2, "filtre à droite à mi-hauteur")
 	check(filter._button.global_position.y >= bar.end.y, "filtre sous la barre")
 	await press(filter._button)
 	check(filter.is_open(), "filtre au toucher")

@@ -16,6 +16,12 @@ var _mention_revision := 0
 var _shield := Button.new()
 var _rail := Control.new()
 var _drawer := PanelContainer.new()
+var _clip := Control.new()
+var _content := VBoxContainer.new()
+var _anchor := Vector2.ZERO
+var _safe_x := 0.0
+var _clip_left := false
+var _chevron := TextureRect.new()
 var _tab_general: Button
 var _tab_private: Button
 var _general_holder: VBoxContainer
@@ -31,6 +37,7 @@ var _drafts: Dictionary = {}
 var _open := false
 var _slide := 0.0
 var _tween: Tween
+var _held_tween: Tween
 var _pending := false
 var _refreshing := false
 var _generation := 0
@@ -114,7 +121,13 @@ func setup(authority: RemoteAuthority) -> void:
 	_tab_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_tab_icon.modulate = UiNight.GOLD_LIGHT
 	_tab_icon.mouse_filter = MOUSE_FILTER_IGNORE
+	_tab_icon.texture = ChatSkin.icon(ChatSkin.Glyph.CHAT)
 	_tab.add_child(_tab_icon)
+	_chevron.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_chevron.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_chevron.modulate = UiNight.GOLD_LIGHT
+	_chevron.mouse_filter = MOUSE_FILTER_IGNORE
+	_tab.add_child(_chevron)
 	_global_dot = Panel.new()
 	_global_dot.mouse_filter = MOUSE_FILTER_IGNORE
 	_tab.add_child(_global_dot)
@@ -123,6 +136,16 @@ func setup(authority: RemoteAuthority) -> void:
 	_mention_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_tab.add_child(_mention_badge)
 	_mention_badge.hide()
+	# Pendant un appui rapide, garder la cible sous le doigt jusqu’au relâchement.
+	# La validation standard du Button unifie toucher et clic émulé.
+	_tab.button_down.connect(func() -> void:
+		if _tween and _tween.is_running():
+			_held_tween = _tween
+			_held_tween.pause())
+	_tab.button_up.connect(func() -> void:
+		if _held_tween and _held_tween.is_valid():
+			_held_tween.play()
+		_held_tween = null)
 	_tab.pressed.connect(func() -> void: _toggle(not _open))
 	add_child(_tab)
 	_layout_tab()
@@ -197,13 +220,13 @@ func _update_tab() -> void:
 	_tab.visible = remote != null and remote.status != "offline"
 	_tab.disabled = _blocked or (not _open and remote != null and remote.status != "online")
 	_tab.modulate.a = 0.6 if _tab.disabled else 1.0
-	_tab.tooltip_text = "Replier le tchat" if _open else "Ouvrir le tchat"
+	_tab.tooltip_text = "Fermer le tchat" if _open else "Ouvrir le tchat"
 	_tab.accessibility_name = _tab.tooltip_text
 	if _mention_badge.visible:
 		_tab.accessibility_name += " · mention non lue"
 	elif _unread_total > 0 or _global_last > _global_seen:
 		_tab.accessibility_name += " · messages non lus"
-	_tab_icon.texture = ChatSkin.icon(ChatSkin.Glyph.FOLD if _open else ChatSkin.Glyph.CHAT)
+	_chevron.texture = ChatSkin.icon(ChatSkin.Glyph.BACK if _open else ChatSkin.Glyph.NEXT)
 	_global_dot.visible = (_global_last > _global_seen or _unread_total > 0) and not _mention_badge.visible
 	if _tab_general != null:
 		var fresh: bool = _page != "general" and _global_last > _global_seen
@@ -245,7 +268,8 @@ func _new_chat(parent: Control, channel: String, display_name: String) -> ChatTh
 
 ## Bord droit de la languette, en coordonnées du viewport.
 func tab_end() -> float:
-	return _tab.get_global_rect().end.x if _tab.is_visible_in_tree() else 0.0
+	# Les fenêtres sous le tiroir gardent la réservation de la languette fermée.
+	return _anchor.x + _tab.size.x if _tab.is_visible_in_tree() else 0.0
 
 
 func _can_open() -> bool:
@@ -289,16 +313,21 @@ func _toggle(open: bool) -> void:
 	_update_tab()
 	if _tween:
 		_tween.kill()
-	if UiNight.still() or not _tab.visible:
-		_set_slide(1.0 if open else 0.0)
+	var goal := 1.0 if open else 0.0
+	if UiNight.still() or not _tab.visible or is_equal_approx(_slide, goal):
+		_set_slide(goal)
 		_end_slide()
 		return
 	_tween = create_tween()
-	_tween.tween_method(_set_slide, _slide, 1.0 if open else 0.0, 0.18).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_tween.tween_method(_set_slide, _slide, goal, 0.18 * absf(goal - _slide)).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	_tween.tween_callback(_end_slide)
 
 
 func _end_slide() -> void:
+	if not _open:
+		_safe_x = _anchor.x
+		_tab.position.y = _anchor.y
+		_set_slide(0.0)
 	_drawer.visible = _open
 	_shield.visible = _open
 	if is_instance_valid(_global):
@@ -313,9 +342,16 @@ func _ensure_global() -> void:
 
 ## Tiroir : titre et état de la connexion, choix Général ou Privé, puis une page à la fois.
 func _build_drawer() -> void:
-	var box := VBoxContainer.new()
+	# La fenêtre de découpe protège le texte en mouvement sans recomposer les lignes.
+	var paper := Control.new()
+	_drawer.add_child(paper)
+	paper.add_child(_clip)
+	_clip.clip_contents = true
+	_clip.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	var box := _content
+	_clip.add_child(box)
+	box.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	box.add_theme_constant_override("separation", 0)
-	_drawer.add_child(box)
 	_header = ChatSkin.band(box, ChatSkin.box(Color.TRANSPARENT, 0, 14, 0))
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override("separation", 10)
@@ -328,15 +364,12 @@ func _build_drawer() -> void:
 	titles.add_child(_heading)
 	var status_row := HBoxContainer.new()
 	status_row.add_theme_constant_override("separation", 6)
-	titles.add_child(status_row)
+	header.add_child(status_row)
 	_status_dot = ChatSkin.label("●", 12)
 	status_row.add_child(_status_dot)
 	_status = ChatSkin.label("", 13)
 	status_row.add_child(_status)
 	_display_status(remote.status if remote != null else "solo")
-	var close := UiNight.round_button("x", "Replier le tchat", 44.0, 22.0)
-	close.pressed.connect(func() -> void: _toggle(false))
-	header.add_child(close)
 	var strip := ChatSkin.band(box, ChatSkin.box(Color.TRANSPARENT, 0, 14, 4))
 	_pages = HBoxContainer.new()
 	_pages.add_theme_constant_override("separation", 6)
@@ -419,7 +452,19 @@ func _release_edit(parent: Control) -> void:
 
 func _set_slide(value: float) -> void:
 	_slide = value
-	_drawer.position.x = lerpf(-_drawer.size.x - 1, 0.0, value) * _drawer.scale.x
+	var width := _drawer.size.x * _drawer.scale.x
+	var seam := value * width
+	_drawer.position.x = seam - width
+	_tab.position.x = maxf(seam, _safe_x)
+	# Seul le fond décoratif se prolonge sous la caméra. Le focus reste dans la cible.
+	var extension := _tab.position.x - seam
+	if not is_equal_approx(_tab.get_theme_stylebox("normal").expand_margin_left, extension):
+		for state in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+			_tab.get_theme_stylebox(state).expand_margin_left = extension
+	var hidden_width := -_drawer.position.x / _drawer.scale.x if _clip_left else 0.0
+	_clip.offset_left = minf(hidden_width, _drawer.size.x - _drawer.get_theme_stylebox("panel").get_minimum_size().x)
+	_content.offset_left = -_clip.offset_left
+
 
 func _process(delta: float) -> void:
 	_layout_in -= delta
@@ -468,10 +513,14 @@ func _layout_tab() -> void:
 	var band := UiTheme.row_area(size, safe, top, top + target.y)
 	_tab.custom_minimum_size = target
 	_tab.size = target
-	_tab.position = Vector2(band.position.x, top)
+	_anchor = Vector2(band.position.x, top)
+	_safe_x = _anchor.x
+	_tab.position.y = top
 	ChatSkin.tab_face(_tab, unit)
 	_tab_icon.size = Vector2.ONE * 32.0 * unit
-	_tab_icon.position = (target - _tab_icon.size) * 0.5
+	_tab_icon.position = (target - _tab_icon.size) * 0.5 - Vector2.RIGHT * 8 * unit
+	_chevron.size = Vector2.ONE * 16 * unit
+	_chevron.position = (target - _chevron.size) * 0.5 + Vector2.RIGHT * 16 * unit
 	_global_dot.add_theme_stylebox_override("panel", UiNight.box(UiNight.BADGE, 5.0 * unit))
 	_global_dot.size = Vector2.ONE * 9.0 * unit
 	_global_dot.position = Vector2(target.x - 16.0 * unit, 6.0 * unit)
@@ -479,15 +528,21 @@ func _layout_tab() -> void:
 	_mention_badge.add_theme_font_size_override("font_size", roundi(12.0 * unit))
 	_mention_badge.size = Vector2.ONE * 20.0 * unit
 	_mention_badge.position = Vector2(target.x - 24.0 * unit, 3.0 * unit)
+	_set_slide(_slide)
 	_layout_key = Rect2()   # le rail suit le déplacement du poinçon, même à taille constante
 
 
 func _layout(rect: Rect2) -> void:
 	if rect.size.x <= 0:
 		return
-	var left := maxf(rect.position.x, _tab.get_rect().end.x + GAP * UiNight.pixel())
-	_rail.position = Vector2(left, rect.position.y)
-	_rail.size = Vector2(maxf(1, rect.end.x - left), rect.size.y)
+	# Le clavier peut couvrir le bas du bouton. Ne corriger que le dépassement,
+	# sans modifier la réservation de la languette dans la vue sous-jacente.
+	if _open:
+		var y := clampf(_anchor.y, rect.position.y, maxf(rect.position.y, rect.end.y - _tab.size.y))
+		_tab.position.y = y
+		_safe_x = UiTheme.row_area(size, rect, y, y + _tab.size.y).position.x
+	_rail.position = Vector2(0, rect.position.y)
+	_rail.size = Vector2(rect.end.x, rect.size.y)
 	# Le papier est composé en pixels de référence, puis converti dans le canevas du jeu.
 	var unit := _canvas_units_per_pixel()
 	var area := rect.size / unit
@@ -499,15 +554,15 @@ func _layout(rect: Rect2) -> void:
 		area = rect.size / unit
 	var low := area.y < 566
 	var portrait := area.x < 566
-	var inset := 5.0 if low or portrait else 19.0
 	var top := 49.0 if low else (64.0 if portrait else 82.0)
 	var bottom := 4.0 if low else 16.0
 	var width := clampf(area.x * 0.32, 366.0, 520.0)
 	if portrait:
-		width = minf(430.0, area.x - 2 * inset)
+		width = minf(430.0, area.x)
 	elif UiTheme.narrow_layout():
-		width = area.x / 3.0
-		top = 2.0
+		width = minf(430.0, size.x * 0.45 / unit)
+		top = 8.0
+		bottom = 8.0
 	# Quand le clavier réduit la zone, la priorité revient au canal et à sa saisie.
 	if area.y < 275:
 		top = 2.0
@@ -519,7 +574,7 @@ func _layout(rect: Rect2) -> void:
 		if hud != null and hud.is_visible_in_tree():
 			top = (hud.status_bottom() - rect.position.y) / unit + 16.0
 			bottom = (rect.end.y - hud.nav_top()) / unit + 16.0
-	_heading.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS   # étroit (1/3 d'écran) : le titre ne force pas la largeur
+	_heading.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	if not is_equal_approx(_drawer.scale.x, unit):
 		_drawer.scale = Vector2.ONE * unit
 		_sharp = false
@@ -527,7 +582,11 @@ func _layout(rect: Rect2) -> void:
 		_drawer.oversampling_with_scale = OVERSAMPLING_WITH_SCALE_DISABLED
 		_drawer.oversampling_with_scale = OVERSAMPLING_WITH_SCALE_ENABLED
 		_sharp = true
-	width = minf(width, _rail.size.x / unit - inset)
+	# Fond bord à bord, mais marges intérieures calculées en unités du tiroir.
+	var face := _drawer.get_theme_stylebox("panel")
+	_clip_left = rect.position.x > 0
+	face.content_margin_left = maxf(6, rect.position.x / unit)
+	width = minf(width, (_rail.size.x - _tab.size.x) / unit)
 	_drawer.size = Vector2(maxf(1, width), minf(845, maxf(1, area.y - top - bottom)))
 	_drawer.position.y = top * unit
 	_set_slide(_slide)
@@ -702,7 +761,7 @@ func _inbox_row(entry: Dictionary) -> NightKit.Row:
 
 func close_top() -> bool:
 	if not _open:
-		return false
+		return _shield.visible
 	var dialog := _blocking_dialog()
 	if dialog != null:
 		if not is_ancestor_of(dialog):

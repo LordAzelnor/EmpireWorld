@@ -67,7 +67,8 @@ func labels() -> void:
 	var filter: Rect2 = game._hud.parcel_filter()._button.get_global_rect()
 	check(first.visible and not first.get_global_rect().intersects(filter), "Europe lisible sous le filtre")
 	check(not globe._labels[globe.names.find("Océanie")].visible, "continent de l’autre côté masqué")
-	check(globe._hint.get_global_rect().end.y <= game._hud.nav_top(), "message au-dessus de la barre du bas")
+	check(globe.find_child("GlobeHint", true, false) == null, "aucun bandeau d’aide")
+	check(is_equal_approx(globe._label_bottom, game._hud.nav_top() - UiTheme.sp(4)), "aucune hauteur réservée au bandeau")
 
 
 func gestures() -> void:

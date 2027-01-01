@@ -78,15 +78,11 @@ class ContinentLabel extends Button:
 
 var names: Array = []
 var covered := false                       # une fenêtre recouvre le globe : la rotation attend
-var bare := false:                         # choix du serveur : le globe seul, sans étiquettes ni message
-	set(value):
-		bare = value
-		_hint.visible = not value
+var bare := false                         # choix du serveur, globe seul sans étiquettes
 var keys_allowed: Callable = Callable()    # → vrai quand aucune fenêtre n'a la main
 var _centers: Array[Vector2] = []          # longitude, latitude de chaque continent
 var _labels: Array[ContinentLabel] = []
-var _hint := PanelContainer.new()
-var _hint_label: Label
+var _label_bottom := INF
 var _label_top := 0.0
 var _mask: Image
 var _surface := WorldSurface.new()
@@ -113,19 +109,7 @@ func _init() -> void:
 	mouse_default_cursor_shape = CURSOR_DRAG
 	clip_contents = true
 	add_child(_surface)
-	_build_hint()
 	_mask = WorldSurface.TEXTURES.continent_map.get_image()
-
-
-func _build_hint() -> void:
-	_hint.name = "GlobeHint"
-	_hint.mouse_filter = MOUSE_FILTER_IGNORE
-	_hint_label = UiTheme.label("Touche un continent pour y aller", 20, Color("#e9f1ff"))
-	_hint_label.add_theme_font_override("font", ScreenModal.POPPINS_MEDIUM)
-	_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_hint_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_hint.add_child(_hint_label)
-	add_child(_hint)
 
 
 func set_world(world: Dictionary) -> void:
@@ -330,10 +314,8 @@ func _place_labels() -> void:
 		var at := to_screen(_centers[i])
 		label.visible = at.z >= 0.2 and _fly.is_empty() and not bare
 		label.position = Vector2(at.x, at.y) + NUDGE.get(names[i], Vector2.ZERO) - label.size * 0.5
-		if UiTheme.compact_mode():   # téléphone : ni sous le filtre, ni sous le message
-			label.position.y = clampf(label.position.y, _label_top, maxf(_label_top, _hint.position.y - label.size.y - UiTheme.sp(4)))
-		elif _hint.visible and Rect2(label.position, label.size).intersects(_hint.get_rect().grow(6)):
-			label.position.y = _hint.position.y - label.size.y - 6
+		if UiTheme.compact_mode():
+			label.position.y = clampf(label.position.y, _label_top, maxf(_label_top, _label_bottom - label.size.y))
 		label.light(i == _highlight)
 	_spread_labels()
 
@@ -360,15 +342,10 @@ func _spread_labels() -> void:
 		placed.append(area)
 
 
-## `top` : bas du bouton de filtre ; `bottom` : haut de la barre du bas, au-dessus de laquelle se place le message.
+## Seules les barres du HUD délimitent la zone des étiquettes.
 func fit_between(top: float, bottom: float) -> void:
 	_label_top = top + UiTheme.sp(4)
-	var unit := UiTheme.fs(20, 13) / 20.0
-	if _hint.size.y != roundf(54.0 * unit):
-		_hint.add_theme_stylebox_override("panel", UiTheme.map_panel(unit))
-		_hint_label.add_theme_font_size_override("font_size", roundi(20 * unit))
-		_hint.size = Vector2(520, 54) * unit
-	_hint.position = Vector2((size.x - _hint.size.x) * 0.5, bottom - 20.0 - _hint.size.y).round()
+	_label_bottom = bottom - UiTheme.sp(4)
 
 
 func _gui_input(event: InputEvent) -> void:

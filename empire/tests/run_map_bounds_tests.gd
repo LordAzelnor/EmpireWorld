@@ -37,11 +37,13 @@ func _run() -> void:
 		var scale := map.continents.frames[name].scale.y / MapContinents.FLATTEN
 		check(absf(scale - expected[name]) < 0.001, "échelle de la maquette · %s · %.4f" % [name, scale])
 	check(map.continents.names == expected.keys(), "continents dans l’ordre alphabétique")
-	for window: Vector2i in [Vector2i(844, 390), Vector2i(1920, 1080)]:
+	for window: Vector2i in [Vector2i(740, 360), Vector2i(844, 390), Vector2i(1366, 768), Vector2i(1920, 1080)]:
 		root.size = window
 		await process_frame
 		map.size = root.get_visible_rect().size
-		map.fit_between(222, map.size.y - 90, 0, map.size.x)
+		map.fit_between(222, map.size.y - 90, map.size.x)
+		check(is_zero_approx(map._mini.position.x) and is_equal_approx(map._mini.get_rect().end.y, map.size.y - 90), "mini-carte au bord au-dessus de la navigation")
+		check(not map._mini.get_rect().intersects(map._legend.get_rect()), "légende dégagée")
 		for name: String in map.continents.names:
 			_edges(name)
 	map.show_continent("Europe")

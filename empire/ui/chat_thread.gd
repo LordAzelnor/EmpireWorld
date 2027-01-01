@@ -323,8 +323,7 @@ class MessageRow extends VBoxContainer:
 			divider.visible = new_day
 		var continued := not new_day and not mention and author == previous.author and absi(sent_at - previous.sent_at) <= 180
 		heading.visible = not continued
-		avatar.modulate.a = 0.0 if continued else 1.0
-		avatar.custom_minimum_size.y = 0 if continued else avatar.custom_minimum_size.x
+		avatar.visible = not continued
 		background.content_margin_top = 1 if continued else background.content_margin_bottom
 
 
@@ -342,45 +341,46 @@ func _message_row(msg: Dictionary, id: int) -> MessageRow:
 	var body := _body_label(str(msg.body))
 	var mentioned := not own and (bool(msg.get("mention_unread", false)) or body.text.contains("[b][color="))
 	var pad := MarginContainer.new()
-	pad.add_theme_constant_override("margin_left", 13)
-	pad.add_theme_constant_override("margin_right", 10)
+	pad.add_theme_constant_override("margin_left", 4)
+	pad.add_theme_constant_override("margin_right", 4)
 	group.add_child(pad)
-	var style := ChatSkin.box(Color(UiNight.GOLD, 0.1) if mentioned else Color.TRANSPARENT, 10, 6, 4 if UiTheme.compact_mode() else 8)
+	var style := ChatSkin.box(Color(UiNight.GOLD, 0.1) if mentioned else Color.TRANSPARENT, 10, 4, 4 if UiTheme.compact_mode() else 8)
 	group.mention = mentioned
 	group.background = style
 	if mentioned:
 		style.border_color = UiNight.GOLD
 		style.border_width_left = 3
 	var row := ChatSkin.band(pad, style)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 1)
+	row.add_child(col)
 	var line := HBoxContainer.new()
-	line.add_theme_constant_override("separation", 10)
-	row.add_child(line)
+	line.add_theme_constant_override("separation", 6)
+	col.add_child(line)
 	var side := 27.0 if UiTheme.compact_mode() else 34.0
 	var slot := Control.new()
 	slot.custom_minimum_size = Vector2(side, side)
-	slot.size_flags_vertical = SIZE_SHRINK_BEGIN
+	slot.size_flags_vertical = SIZE_SHRINK_CENTER
 	group.avatar = slot
 	line.add_child(slot)
 	_badges.append({"slot": slot, "author": int(msg.author_id), "name": author, "side": side})
 	_paint_badge(_badges.back())
-	var col := VBoxContainer.new()
-	col.size_flags_horizontal = SIZE_EXPAND_FILL
-	col.add_theme_constant_override("separation", 1)
-	line.add_child(col)
 	var head := HBoxContainer.new()
 	group.heading = head
-	col.add_child(head)
+	head.size_flags_horizontal = SIZE_EXPAND_FILL
+	line.add_child(head)
 	head.add_theme_constant_override("separation", 6)
 	var who := ChatSkin.label(author, 14, ChatSkin.INK, UiNight.SEMI)
 	who.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	who.custom_minimum_size.x = minf(160, ceilf(UiNight.font(UiNight.SEMI).get_string_size(author, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x) + 1)
+	who.clip_text = true
+	who.size_flags_horizontal = SIZE_EXPAND_FILL
+	who.tooltip_text = author
 	head.add_child(who)
 	if own:
 		head.add_child(ChatSkin.label("toi", 12))
 	var stamp := ChatSkin.label("%02d:%02d" % [local.hour, local.minute], 12)
-	stamp.size_flags_horizontal = SIZE_EXPAND_FILL
-	stamp.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	head.add_child(stamp)
+	line.alignment = BoxContainer.ALIGNMENT_END
+	line.add_child(stamp)
 	col.add_child(body)
 	if not own and is_instance_valid(remote):
 		var report := Button.new()
@@ -388,7 +388,7 @@ func _message_row(msg: Dictionary, id: int) -> MessageRow:
 		report.text="⋯"
 		report.tooltip_text="Signaler ou bloquer"
 		report.accessibility_name=report.tooltip_text
-		report.custom_minimum_size.x=36
+		report.custom_minimum_size = Vector2(44, 36)
 		report.size_flags_vertical=Control.SIZE_SHRINK_BEGIN
 		report.add_theme_color_override("font_color",ChatSkin.MUTED)
 		report.pressed.connect(preload("res://empire/ui/block_dialog.gd").menu.bind(self,remote,int(msg.author_id),author,id))

@@ -11,7 +11,7 @@ func check_header(title: String, counts: String) -> void:
 	var row := strip.get_global_rect()
 	var filter := panel._button.get_global_rect()
 	check(absf(row.get_center().x - map.size.x * 0.5) <= 1, "cartouche centré")
-	check(absf(filter.get_center().x - row.get_center().x) <= 1 and filter.position.y >= row.end.y, "filtre centré sous le cartouche")
+	check(filter.position.x > row.end.x and not filter.intersects(row) and absf(filter.get_center().y - map.size.y * 0.5) <= 1, "filtre latéral, sélecteur dégagé")
 	check(row.position.y >= game._hud.top_inset(), "séparation du HUD")
 	check(panel._continent_title.get_minimum_size().x <= panel._continent_title.size.x + 1, "titre entier")
 	var left: Rect2 = strip.get_node("Previous").get_global_rect()

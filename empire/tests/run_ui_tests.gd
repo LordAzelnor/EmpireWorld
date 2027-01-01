@@ -28,7 +28,7 @@ func _map_filter(scene: Node, tag: String) -> void:
 	var map: WorldMapView = scene.get("_map")
 	map.show_continent("Europe")
 	var pf: ParcelFilter = scene.get("_hud").call("parcel_filter")
-	check(pf.visible and pf._continent_row.visible, tag + "filtre de parcelles : sur le continent, sous le sélecteur")
+	check(pf.visible and pf._continent_row.visible, tag + "filtre de parcelles : sur le continent")
 	var scale := map._scale()
 	var window_pos: Vector2 = root.get_final_transform() * (map.get_global_transform_with_canvas() * (map.size * 0.5))
 	_click(window_pos, MOUSE_BUTTON_WHEEL_UP)
@@ -60,7 +60,7 @@ func _map_filter(scene: Node, tag: String) -> void:
 	check(pf.is_open(), tag + "filtre : la liste se déroule")
 	check(scene.call("_go_back") and not pf.is_open(), tag + "filtre : Retour referme la liste d'abord")
 	map.go_home()
-	check(pf.visible and not pf._continent_row.visible, tag + "filtre de parcelles : aussi présent sur le globe (sous la barre du haut)")
+	check(pf.visible and not pf._continent_row.visible, tag + "filtre de parcelles : aussi présent sur le globe")
 
 
 func _find_action(n: Node, tag: String) -> Button:
@@ -323,7 +323,7 @@ func _shop_tab(scene: Node, hud: Control, chat: Node, tag: String) -> void:
 	check(is_equal_approx(ChatDock.shrink_for(Vector2(800, 600), true), 800.0 / 1100.0) and ChatDock.shrink_for(Vector2(620, 700), true) == 0.6 and ChatDock.shrink_for(Vector2(500, 700), true) == 1.0 and ChatDock.shrink_for(Vector2(844, 390), true) == 1.0, tag + "tchat : rétrécit avec la fenêtre étroite, pas sur téléphone ni en portrait")
 	if UiTheme.compact_mode():
 		chat.call("_layout", UiTheme.available_rect(chat.size))
-		check(chat._drawer.size.x * chat._drawer.scale.x <= UiTheme.view_size().x / 3.0 + 2.0, tag + "tchat : un tiers de l'écran au plus sur téléphone")
+		check(chat._drawer.size.x * chat._drawer.scale.x <= UiTheme.view_size().x * 0.45 + 2.0, tag + "tchat : au plus 45 % en paysage")
 		check(chat._drawer.position.y <= 8.0 * chat._drawer.scale.y and chat._drawer.size.y * chat._drawer.scale.y >= UiTheme.view_size().y * 0.9, tag + "tchat : toute la hauteur sur téléphone")
 
 

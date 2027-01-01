@@ -667,8 +667,16 @@ func _mini_input(event: InputEvent) -> void:
 		_mini.accept_event()
 
 
-## `top` : bas du filtre ; `bottom` : haut de la barre du bas ; `left`, `right` : place libre dans les coins du bas.
-func fit_between(top: float, bottom: float, left: float, right: float) -> void:
+static func mini_rect(view: Vector2, bottom: float) -> Rect2:
+	var extent := MapContinents.MINI_SIZE
+	if UiTheme.compact_mode():
+		extent *= UiTheme.sp(124) / extent.x
+	var band := UiTheme.row_area(view, UiTheme.safe_rect(view), bottom - extent.y, bottom)
+	return Rect2(Vector2(band.position.x, bottom - extent.y), extent)
+
+
+## La légende évite les commandes de droite. La mini-carte suit sa propre bande sûre.
+func fit_between(top: float, bottom: float, right: float) -> void:
 	var unit := UiTheme.fs(15, 9) / 15.0
 	if unit != _unit or _legend.get_child_count() == 0:
 		_unit = unit
@@ -680,15 +688,16 @@ func fit_between(top: float, bottom: float, left: float, right: float) -> void:
 		_name_bottom = bottom - 30.0 * _unit
 		if _frame != null:
 			_set_limits()
-	_mini.position = Vector2(left + 18.0, bottom - 15.0 - _mini.size.y).round()
+	var mini := mini_rect(size, bottom)
+	_mini.position = mini.position
+	_mini.size = mini.size
 	_legend.position = Vector2(right - 22.0 - _legend.size.x, bottom - 14.0 - _legend.size.y).round()
 	if _mini.get_rect().intersects(_legend.get_rect()):
-		_mini.position.y = floorf(_legend.position.y - _mini.size.y - 6.0 * _unit)
+		_legend.position.y = floorf(_mini.position.y - _legend.size.y - 6.0 * _unit)
 
 
 func _dress() -> void:
 	var compact := UiTheme.compact_mode()
-	_mini.size = MapContinents.MINI_SIZE * (1.0 if not compact else UiTheme.sp(124) / MapContinents.MINI_SIZE.x)
 	_mini.add_theme_stylebox_override("panel", UiTheme.map_panel())
 	for child in _legend.get_children():
 		child.free()

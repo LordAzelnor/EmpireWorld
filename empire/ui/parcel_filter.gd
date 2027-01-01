@@ -1,6 +1,6 @@
 class_name ParcelFilter
 extends Control
-## Bouton « Filtrer » sous le sélecteur continental : liste déroulante à trois onglets (État, Type, Rareté) qui choisit
+## Filtre latéral, indépendant du sélecteur continental. Panneau à trois onglets (État, Type, Rareté) qui choisit
 ## ce qui reste affiché sur la carte. Ne décide de rien : émet `changed` avec ce qui est masqué, la carte le cache.
 ## filtres = {"state": {id: true}, "family": {id: true}, "rarity": {id: true}} (seuls les éléments masqués sont présents).
 
@@ -26,17 +26,23 @@ var _continent_row := HBoxContainer.new()
 var _continent_title: Label
 var _possessions: Label
 var _list_box := VBoxContainer.new()
+var _choices := VBoxContainer.new()
+var _scroll := ScrollContainer.new()
 var _button: Button
-var _catcher: Control
+var _catcher: Button
 var _panel: PanelContainer
 var _tab_buttons: Dictionary = {}   # onglet -> Button
 var _pages: Dictionary = {}         # onglet -> GridContainer
 var _rows: Dictionary = {}          # "onglet:id" -> {"button", "mark", "label", "text"}
 var _all: Button
 var _h: float = 52.0
-var _w: float = 300.0
-var _last_layout := Vector4(-1, -1, -1, -1)
-var top_provider: Callable = Callable()   # → bas (px écran) de la barre du haut du HUD : le bouton ne passe jamais dessous
+var shortcuts: Control
+var shop: Control
+var _badge := Label.new()
+var _header_bottom := 0.0
+var _last_layout := []
+var top_provider: Callable
+var bottom_provider: Callable
 
 
 ## Une parcelle est-elle masquée par ces filtres ? Règle unique, partagée par la carte (dessin, toucher) et main.gd (compteurs).
@@ -97,43 +103,38 @@ func _init() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	visible = false
-	var compact: bool = UiTheme.compact_mode()
 	_h = maxf(52.0, UiTheme.tap())
-	_w = maxf(300.0, UiTheme.fs(300, 190))
 	_button = Button.new()
 	_button.name = "ParcelFilterButton"
 	_button.focus_mode = Control.FOCUS_ALL
-	_button.custom_minimum_size = Vector2(_w, _h)
-	UiTheme.atlas_button(_button, "secondary", _h, UiTheme.fs(22, 14))
-	_button.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_button.anchor_left = 0.5
-	_button.anchor_right = 0.5
-	_button.offset_left = -_w * 0.5
-	_button.offset_right = _w * 0.5
-	_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_button.toggle_mode = true
+	_button.mouse_default_cursor_shape = CURSOR_POINTING_HAND
+	_button.tooltip_text = "Filtrer les parcelles"
+	_button.draw.connect(_draw_funnel)
+	_badge.mouse_filter = MOUSE_FILTER_IGNORE
+	_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_badge.add_theme_font_override("font", UiNight.font(UiNight.SEMI))
+	_badge.add_theme_color_override("font_color", UiNight.INK)
+	_button.add_child(_badge)
 	_button.pressed.connect(func() -> void:
 		if _empty_results:
+			_button.set_pressed_no_signal(_panel.visible)
 			show_all()
 		else:
 			toggle())
 	add_child(_button)
-	var chevron: UiIcon = UiIcon.make(UiIcon.Kind.DOWN, _h * 0.5)   # pictogramme dessiné, pas un glyphe de police
-	chevron.name = "Chevron"
-	chevron.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
-	chevron.offset_left = -_h * 0.5 - 12.0
-	chevron.offset_right = -12.0
-	chevron.offset_top = -_h * 0.25
-	chevron.offset_bottom = _h * 0.25
-	_button.add_child(chevron)
 	# Fond transparent : un appui à côté de la liste la ferme sans rien faire d'autre.
-	_catcher = Control.new()
+	_catcher = Button.new()
 	_catcher.name = "FilterCatcher"
 	_catcher.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_catcher.mouse_filter = Control.MOUSE_FILTER_STOP
-	_catcher.gui_input.connect(func(ev: InputEvent) -> void:
-		if (ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed) or (ev is InputEventScreenTouch and (ev as InputEventScreenTouch).pressed):
-			close()
-			accept_event())
+	_catcher.mouse_force_pass_scroll_events = false
+	_catcher.focus_mode = FOCUS_NONE
+	# Attendre la fin du geste, y compris si un toucher génère un clic émulé.
+	_catcher.flat = true
+	for state in ["normal", "hover", "pressed", "hover_pressed"]:
+		_catcher.add_theme_stylebox_override(state, StyleBoxEmpty.new())
+	_catcher.pressed.connect(close)
 	_catcher.hide()
 	add_child(_catcher)
 	move_child(_catcher, 0)   # sous le bouton : il reste cliquable (ouvre / referme)
@@ -141,24 +142,16 @@ func _init() -> void:
 	_panel.name = "ParcelFilterList"
 	var face := UiTheme.window_frame(UiTheme.fs(10, 6) / 10.0)
 	face.set_content_margin_all(UiTheme.fs(14, 8))
+	if UiTheme.compact_mode():
+		face.content_margin_top = UiTheme.sp(4)
+		face.content_margin_bottom = UiTheme.sp(4)
 	_panel.add_theme_stylebox_override("panel", face)
-	_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_panel.anchor_left = 0.5
-	_panel.anchor_right = 0.5
-	var pw: float = 2.0 * UiTheme.fs(300, 128) + UiTheme.sp(12) if compact else 780.0
-	_panel.offset_left = -pw * 0.5
-	_panel.offset_right = pw * 0.5
-	_panel.grow_vertical = Control.GROW_DIRECTION_END
 	_panel.hide()
 	add_child(_panel)
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	UiTheme.touch_scroll(scroll)
-	_panel.add_child(scroll)
 	var box := _list_box
-	box.size_flags_horizontal = SIZE_EXPAND_FILL
-	box.add_theme_constant_override("separation", UiTheme.sp(4))
-	scroll.add_child(box)
+	var gap := UiTheme.sp(2 if UiTheme.compact_mode() else 4)
+	box.add_theme_constant_override("separation", gap)
+	_panel.add_child(box)
 	var tabs := HBoxContainer.new()
 	tabs.add_theme_constant_override("separation", UiTheme.sp(4))
 	box.add_child(tabs)
@@ -171,12 +164,19 @@ func _init() -> void:
 		tb.pressed.connect(func() -> void: _show_tab(tab_id))
 		tabs.add_child(tb)
 		_tab_buttons[tab_id] = tb
+	# Dans une région basse, seules les options défilent. Onglets et actions restent accessibles.
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll.size_flags_vertical = SIZE_EXPAND_FILL
+	UiTheme.touch_scroll(_scroll)
+	box.add_child(_scroll)
+	_choices.size_flags_horizontal = SIZE_EXPAND_FILL
+	_scroll.add_child(_choices)
 	for t: Array in TABS:
 		var grid := GridContainer.new()
 		grid.columns = 5 if str(t[0]) == "rarity" else 2   # raretés : simples badges (S…H) sur deux rangées
 		grid.add_theme_constant_override("h_separation", UiTheme.sp(4))
-		grid.add_theme_constant_override("v_separation", UiTheme.sp(4))
-		box.add_child(grid)
+		grid.add_theme_constant_override("v_separation", gap)
+		_choices.add_child(grid)
 		_pages[str(t[0])] = grid
 	for s: Array in STATES:
 		_add_row("state", str(s[0]), str(s[1]), s[2], "")
@@ -198,6 +198,7 @@ func _init() -> void:
 		action.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		actions.add_child(action)
 	_build_continent_row()
+	move_child(_continent_row, 0)
 	_show_tab("state")
 	_refresh()
 
@@ -270,7 +271,6 @@ func set_continent(title: String, parcels: int, companies: int) -> void:
 	var show_selector := not title.is_empty()
 	if _continent_row.visible != show_selector:
 		_continent_row.visible = show_selector
-		_size_filter_button()
 	_place()
 
 
@@ -329,6 +329,7 @@ func _add_row(tab: String, id: String, text: String, color: Color, letter: Strin
 
 func _show_tab(tab: String) -> void:
 	_tab = tab
+	_scroll.scroll_vertical = 0
 	for t: String in _pages:
 		(_pages[t] as GridContainer).visible = t == tab
 	_refresh()
@@ -441,32 +442,51 @@ func show_empty_results(empty: bool) -> void:
 
 func _refresh_caption() -> void:
 	var n: int = hidden_count()
-	_button.text = "Filtrer les parcelles" if n == 0 else "Filtre actif · %d masqué%s" % [n, "s" if n > 1 else ""]
-	_button.add_theme_color_override("font_color", UiTheme.A_TEXT if n == 0 else UiTheme.A_FOCUS)
-	_button.accessibility_name = "Filtrer les parcelles" + ("" if n == 0 else ", filtre actif")
-	if n > 0 and _empty_results:
-		_button.text = "Aucun résultat · Effacer"
-		_button.accessibility_name = "Aucun résultat. Effacer le filtre"
+	_badge.visible = n > 0
+	_badge.text = str(n) if n else ""
+	_button.accessibility_name = "Filtrer les parcelles"
+	if n:
+		_button.accessibility_name += ", %d critères masqués" % n
+		if _empty_results:
+			_button.accessibility_name += ". Aucun résultat. Effacer le filtre"
 	_all.disabled = n == 0
-	_size_filter_button()
 
 
-func _size_filter_button() -> void:
-	var font_size := UiTheme.fs(18, 13) if _continent_row.visible else UiTheme.fs(22, 14)
-	var width := _w
-	var height := _h
-	if _continent_row.visible:
-		var text_width := UiTheme.bold_font().get_string_size(_button.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-		width = maxf(UiTheme.fs(178, 136), text_width + _h * 0.5 + 44.0)
-		height = maxf(40.0, UiTheme.tap())
-	_button.add_theme_font_size_override("font_size", font_size)
-	_button.custom_minimum_size = Vector2(width, height)
-	_button.offset_left = -width * 0.5
-	_button.offset_right = width * 0.5
+func _draw_funnel() -> void:
+	var points := PackedVector2Array([Vector2(12, 13), Vector2(32, 13), Vector2(32, 15),
+		Vector2(24, 24), Vector2(24, 30), Vector2(20, 32), Vector2(20, 24), Vector2(12, 15), Vector2(12, 13)])
+	var k := _button.size.x / 44.0
+	for i in points.size():
+		points[i] *= k
+	_button.draw_polyline(points, UiNight.INK if _button.button_pressed else UiNight.GOLD_LIGHT, 2 * k, true)
 
 
+func _dress_button(unit: float) -> void:
+	var side := 44 * unit
+	_button.custom_minimum_size = Vector2.ONE * side
+	_button.size = _button.custom_minimum_size
+	for state in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
+		var shape := UiNight.box(UiNight.BAR_TOP[0], 8 * unit)
+		shape.set_border_width_all(maxi(1, roundi(unit)))
+		shape.border_color = UiNight.FRAME
+		if state == "focus":
+			shape = UiNight.focus(unit, 8 * unit)
+			shape.set_expand_margin_all(0)
+		elif state == "hover":
+			shape.bg_color = UiNight.BAR_TOP[0].lerp(UiNight.GOLD, 0.1)
+			shape.border_color = UiNight.GOLD_LIGHT
+		elif state != "normal":
+			shape.bg_color = UiNight.GOLD_LIGHT
+		_button.add_theme_stylebox_override(state, shape)
+	_badge.add_theme_stylebox_override("normal", UiNight.box(UiNight.GOLD_LIGHT, 9 * unit))
+	_badge.add_theme_font_size_override("font_size", roundi(10 * unit))
+	_badge.size = Vector2.ONE * 16 * unit
+	_badge.position = Vector2(side - _badge.size.x, 0)
+
+
+## Limite haute de la carte, indépendante du bouton latéral.
 func button_bottom() -> float:
-	return _button.get_global_rect().end.y
+	return _header_bottom
 
 
 ## Bord droit du sélecteur de continent, en coordonnées du viewport.
@@ -483,6 +503,7 @@ func toggle() -> void:
 		close()
 	else:
 		_panel.show()
+		_button.set_pressed_no_signal(true)
 		_place()
 		_catcher.show()
 		opened.emit()
@@ -497,6 +518,7 @@ func close() -> bool:
 	if not _panel.visible:
 		return false
 	_panel.hide()
+	_button.set_pressed_no_signal(false)
 	_catcher.hide()
 	return true
 
@@ -516,26 +538,52 @@ func _process(_dt: float) -> void:
 
 
 func _place() -> void:
-	var top := 8.0
-	if top_provider.is_valid():
-		top += maxf(0.0, float(top_provider.call()) - global_position.y + UiTheme.sp(6))
-	var row_size := _continent_row.get_combined_minimum_size() if _continent_row.visible else Vector2.ZERO
-	var button_height := _button.get_combined_minimum_size().y
-	var layout := Vector4(top, row_size.x, row_size.y, button_height)
+	if not is_inside_tree():
+		return
+	var view := get_viewport_rect().size
+	var safe := UiTheme.safe_rect(view)
+	var unit := maxf(UiNight.pixel(), UiTheme.tap() / 44.0)
+	var top := float(top_provider.call()) if top_provider.is_valid() else safe.position.y
+	var row := _continent_row.get_combined_minimum_size() if _continent_row.visible else Vector2.ZERO
+	var obstacles := []
+	if is_instance_valid(shortcuts) and shortcuts.is_visible_in_tree():
+		for item: Control in shortcuts.get_children():
+			if item.visible:
+				obstacles.append(item.get_global_rect())
+	if is_instance_valid(shop) and shop.is_visible_in_tree():
+		obstacles.append(shop.get_global_rect())
+	var layout := [view, safe, UiTheme.window_cutouts(), unit, global_position, top, row, obstacles]
 	if layout != _last_layout:
-		_last_layout = layout
+		if _last_layout.is_empty() or _last_layout[3] != unit:
+			_dress_button(unit)
+		_last_layout = layout.duplicate(true)
+		_header_bottom = top
 		if _continent_row.visible:
-			_continent_row.offset_left = -row_size.x * 0.5
-			_continent_row.offset_right = row_size.x * 0.5
-			_continent_row.offset_top = top
-			_continent_row.offset_bottom = top + row_size.y
-			top += row_size.y + UiTheme.sp(5)
-		_button.offset_top = top
-		_button.offset_bottom = top + button_height
+			var y := top + UiTheme.sp(6) + 8.0
+			_continent_row.offset_left = -row.x * 0.5
+			_continent_row.offset_right = row.x * 0.5
+			_continent_row.offset_top = y - global_position.y
+			_continent_row.offset_bottom = _continent_row.offset_top + row.y
+			_header_bottom = y + row.y
+		var cy := safe.get_center().y
+		var band := UiTheme.row_area(view, safe, cy - _button.size.y / 2, cy + _button.size.y / 2)
+		var right := minf(view.x - 6 * unit, band.end.x)
+		var target := Rect2(Vector2(right - _button.size.x, cy - _button.size.y / 2), _button.size)
+		for obstacle: Rect2 in obstacles:
+			if target.intersects(obstacle):
+				target.position.x = obstacle.position.x - target.size.x - 6 * unit
+		_button.global_position = target.position
 	if _panel.visible:
-		var list_top := _button.offset_bottom + UiTheme.sp(4)
-		var content_height := _list_box.get_combined_minimum_size().y + _panel.get_theme_stylebox("panel").get_minimum_size().y
-		var list_bottom := minf(size.y - UiTheme.sp(6), list_top + content_height)
-		if _panel.offset_top != list_top or _panel.offset_bottom != list_bottom:
-			_panel.offset_top = list_top
-			_panel.offset_bottom = list_bottom
+		var margin := 6 * unit
+		var right := _button.global_position.x - margin
+		var first := maxf(safe.position.y + margin, _header_bottom + 2 * unit)
+		var last := minf(safe.end.y - margin, float(bottom_provider.call()) - 2 * unit) if bottom_provider.is_valid() else safe.end.y - margin
+		var preferred := _list_box.get_combined_minimum_size().y + _choices.get_combined_minimum_size().y
+		var height := minf(last - first, preferred + _panel.get_theme_stylebox("panel").get_minimum_size().y)
+		var y := clampf(safe.get_center().y - height * 0.5, first, last - height)
+		for obstacle: Rect2 in obstacles:
+			if obstacle.end.y > y and obstacle.position.y < y + height:
+				right = minf(right, obstacle.position.x - margin)
+		var width := minf(right - safe.position.x - margin, 342 * unit if UiTheme.compact_mode() else 780.0)
+		_panel.size = Vector2(width, height)
+		_panel.global_position = Vector2(right - width, y)
