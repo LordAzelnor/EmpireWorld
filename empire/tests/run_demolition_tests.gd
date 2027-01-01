@@ -26,6 +26,7 @@ func _initialize() -> void:
 	world = {"parcels":[p]}
 	_activity()
 	_services()
+	_energy_loss()
 	_refusals()
 	_history()
 	_sale()
@@ -196,13 +197,50 @@ func _services() -> void:
 			check(st.plot_bonus(rs, PID, kind,"production_permille_per_level") == 0, "bonus gestion retiré")
 
 
+func _energy_loss() -> void:
+	var a := setup()
+	var st := a.state
+	work(a, "field_wheat")
+	var single := EnergyRules.total_cap_milli(rs, st)
+	var last := quote(a)
+	check(last.reason == "" and last.energy_lost_milli == single, "dernier bâtiment démolissable à pleine charge")
+	st.energy_pool = 1
+	refuse(a, command(last), "quote_changed")
+	last = quote(a)
+	check(EnergyRules.exact_amount(last.energy_lost_milli) == "0,001", "perte au millième")
+	var before := st.cash()
+	a.save_path = base + "/inexistant/perte.json"
+	refuse(a, command(last), "save_failed")
+	a.save_path = base + "-perte.json"
+	var cmd := command(last)
+	check(a.submit(cmd).accepted, "démolition vers un plafond nul")
+	check(st.energy_pool == 0 and st.energy_ready and st.buildings.is_empty(), "solde nul après le dernier bâtiment")
+	check(st.cash() == before + last.refund and st.cash_entries.back().details.energy_lost_milli == 1, "Ducats seuls et perte au reçu")
+	var loaded := LocalAuthority.new()
+	loaded.setup(rs, 2026, a.save_path, world)
+	check(loaded.load_error.is_empty() and loaded.submit(cmd).replayed and loaded.state.energy_pool == 0, "redémarrage sans restitution")
+	work(loaded, "orchard")
+	check(loaded.state.energy_pool == 0, "reconstruction à vide sans énergie gratuite")
+	work(loaded, "field_wheat", 1)
+	st = loaded.state
+	st.energy_pool = single + 12345
+	var partial := quote(loaded)
+	check(partial.energy_lost_milli == 12345 and EnergyRules.exact_amount(partial.energy_lost_milli) == "12,345", "surplus de deux bâtiments")
+	st.energy_pool += 1
+	refuse(loaded, command(partial), "quote_changed")
+	var fresh := quote(loaded)
+	check(fresh.refund == partial.refund and fresh.energy_lost_milli == 12346, "aucune conversion en Ducats")
+	check(loaded.submit(command(fresh)).accepted and st.energy_pool == single, "seul le surplus disparaît")
+	work(loaded, "field_wheat")
+	st.energy_pool = single - 1
+	var low := quote(loaded)
+	check(not low.has("energy_lost_milli") and loaded.submit(command(low)).accepted and st.energy_pool == single - 1, "aucun prélèvement sous le plafond")
+
+
 func _refusals() -> void:
 	var a := setup()
 	var st := a.state
 	work(a,"field_wheat")
-	check(quote(a).reason == "energy_surplus", "aucune perte d’énergie")
-	st.energy_pool = 1
-	check("0,001" in quote(a).message, "surplus énergétique exact")
 	st.energy_pool = 0
 	var q := quote(a)
 	check(D.quote(rs,st,570,0,false).reason == "parcel_not_owned", "étranger")

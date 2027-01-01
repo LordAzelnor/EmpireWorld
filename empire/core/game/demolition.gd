@@ -146,9 +146,9 @@ static func quote(rs: Ruleset, st: GameState, pid: int, slot: int, service: bool
 			return _blocked("warehouse_full", "Écoule %d unité(s) en trop avant de démolir. Capacité future %d, dont %d place(s) réservées aux retours." % [excess, cap, returns])
 	var energy := EnergyRules.total_cap_milli(rs, after)
 	var balance := EnergyRules.now_milli(rs, st)
-	if energy < EnergyRules.total_cap_milli(rs, st) and balance > energy:
-		return _blocked("energy_surplus", "Consomme encore %s d’énergie avant de démolir. Plafond futur · %s." % [_energy(balance - energy), _energy(energy)])
-	after.energy_pool = balance
+	# Seuls les Ducats sont remboursés. N'écrêter le solde que si cette
+	# démolition réduit le plafond. Un service indépendant ne retire rien.
+	after.energy_pool = mini(balance, energy) if energy < EnergyRules.total_cap_milli(rs, st) else balance
 	after.energy_ready = st.energy_ready or not st.buildings.is_empty()
 	var contract := _contract(rs, st, after, cap, energy)
 	if not contract.is_empty():
@@ -163,8 +163,10 @@ static func quote(rs: Ruleset, st: GameState, pid: int, slot: int, service: bool
 		"revision":rs.demolition_revision, "percent":rate, "refund":refund, "balance":st.cash()+refund,
 		"employees":released.map(func(row): return row[1]), "effects":_effects(rs, st, after, pid, task, service),
 		"reason":"", "message":""})
-	# Le remplissage naturel d'une jauge n'annule pas un devis encore possible.
-	# La solvabilité et toutes les capacités sont revérifiées à la confirmation.
+	# Toute variation de la perte annoncée impose une nouvelle confirmation.
+	# Conserver l'empreinte des devis sans perte des clients EW-071.
+	if balance > after.energy_pool:
+		q.energy_lost_milli = balance - after.energy_pool
 	q.stamp = JSON.stringify([q, released, st.plot_level(pid)], "", true).sha256_text()
 	return q
 

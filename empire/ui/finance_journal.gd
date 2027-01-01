@@ -300,6 +300,8 @@ func _show_receipt() -> void:
 	if tx.reason == "Remboursement de démolition":
 		facts.add("Construction", Money.amount(int(details.construction)), UiNight.TEXT, NightKit.DUCAT)
 		facts.add("Améliorations", Money.amount(int(details.upgrades)), UiNight.TEXT, NightKit.DUCAT)
+		if int(details.get("energy_lost_milli", 0)) > 0:
+			facts.add("Énergie perdue", EnergyRules.exact_amount(int(details.energy_lost_milli)), UiNight.ALERT)
 		if int(details.estimated) > 0:
 			facts.add("Dont estimation", Money.amount(int(details.estimated)), UiNight.SELL, NightKit.DUCAT)
 		if int(details.unknown) > 0:

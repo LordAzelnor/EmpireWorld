@@ -67,8 +67,11 @@ func _fill(dialog: NightDialog) -> void:
 	var picture := Visuals.texture(Visuals.picture_path(q.kind, q.level).trim_prefix(Visuals.ROOT))
 	subject.add_child(NightKit.picture(picture, NightKit.px(88.0, 52.0) * k))
 	subject.add_child(NightKit.paragraph("%s\nNiveau %d" % [q.name, q.level], NightKit.px(18.0, 15.0) * k, UiNight.GOLD_LIGHT, UiNight.SEMI))
-	left.add_child(NightKit.paragraph("Tu perdras définitivement le bâtiment et tous ses niveaux.", size, UiNight.ALERT, UiNight.SEMI))
-	left.add_child(NightKit.paragraph("Site libéré. Parcelle et stocks conservés. Aucun matériau rendu.", size))
+	var warning := "Tu perdras définitivement le bâtiment et tous ses niveaux."
+	if q.has("energy_lost_milli"):
+		warning = "Perte définitive du bâtiment, de ses niveaux et de %s d’énergie en surplus." % EnergyRules.exact_amount(q.energy_lost_milli)
+	left.add_child(NightKit.paragraph(warning, size, UiNight.ALERT, UiNight.SEMI))
+	left.add_child(NightKit.paragraph("Parcelle et stocks conservés. Seuls les Ducats sont remboursés.", size))
 	if not _service:
 		var team := "Aucun employé affecté."
 		if not q.employees.is_empty():

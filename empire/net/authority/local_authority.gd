@@ -648,6 +648,8 @@ func _demolish(command: GameCommand) -> CommandResult:
 	var details := {}
 	for key in ["parcel_id","slot","service","instance","kind","level","construction","upgrades","estimated","unknown","revision","percent","refund"]:
 		details[key] = q[key]
+	if q.has("energy_lost_milli"):
+		details.energy_lost_milli = q.energy_lost_milli
 	var entries := state.cash_entries.duplicate()
 	_cash_entry(after.society, entries, int(q.refund), Demolition.REASON, q.name, details)
 	var cash := GameEvent.make("CashChanged", {"cash":after.cash()}, state.tick)

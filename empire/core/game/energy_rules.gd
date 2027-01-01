@@ -112,6 +112,11 @@ static func now_milli(rs: Ruleset, state: GameState) -> int:
 	return state.energy_pool if state.energy_ready else total_cap_milli(rs, state)
 
 
+## Une perte indiquée dans un devis ou un reçu doit rester exacte au millième.
+static func exact_amount(milli: int) -> String:
+	return String.num(milli / 1000.0, 3).trim_suffix(".0").replace(".", ",")
+
+
 ## Texte court « 85/140 · +3,5/h » pour l'interface.
 static func text(rs: Ruleset, state: GameState) -> String:
 	var regen: float = float(total_regen_milli(rs, state)) / 1000.0

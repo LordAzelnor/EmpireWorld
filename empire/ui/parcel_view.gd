@@ -509,6 +509,8 @@ func _page_vacancy() -> Array:
 	var place := "Service" if _vacancy.service else "Activité"
 	var rows := [["%s %d" % [place, int(_vacancy.slot) + 1], "Parcelle n° %d" % _info.id],
 		["Crédit reçu", Money.format_short(_vacancy.refund)]]
+	if int(_vacancy.get("energy_lost_milli", 0)) > 0:
+		rows.append(["Énergie perdue", EnergyRules.exact_amount(int(_vacancy.energy_lost_milli))])
 	if int(_vacancy.estimated) > 0:
 		rows.append(["Part estimée", Money.format(_vacancy.estimated)])
 	if int(_vacancy.unknown) > 0:

@@ -75,12 +75,17 @@ test('EW-071 · devis, publication, panne SQL, réponse perdue, visites et recon
   const initial = a.cash;
   await build();
   const price = initial-a.cash;
-  assert.equal((await client(a.state,pid)).quote.reason,'energy_surplus');
+  const solo = (await client(a.state,pid)).quote;
+  assert.equal(solo.reason,'');
+  assert.equal(solo.energy_lost_milli,a.state.energy_pool);
+  assert.ok(solo.energy_lost_milli>0);
+  assert.equal(solo.refund,Math.floor(price/2));
   await build(1);
   const first = a.state.buildings[0].id, second = a.state.buildings[1].id;
   await ok('AssignEmployee',{employee_id:1000000,building_id:first});
   const stale = (await client(a.state,pid));
   assert.equal(stale.quote.reason,'');
+  assert.equal(stale.quote.energy_lost_milli,undefined);
   assert.equal(stale.quote.refund, Math.floor(price/2));
   assert.equal(stale.quote.employees.length,1);
   const plan = {...base.economy,demolition_percent:37,upgrade:50,energy_speed:0};
@@ -170,6 +175,38 @@ test('EW-071 · devis, publication, panne SQL, réponse perdue, visites et recon
   assert.equal(double.filter(x=>x.accepted).length,1);
   assert.equal((await ledger(a)).length,2);
   assert.equal(plot().level,4);
+
+  // Dernier site, réserve pleine. Aucune restitution d'énergie au redémarrage
+  // ni lors de la reconstruction. Le crédit reste en Ducats uniquement.
+  await a.sync();
+  const last = await client(a.state,pid,1);
+  const energyBefore = a.state.energy_pool, cashBefore = a.cash;
+  assert.equal(last.quote.reason,'');
+  assert.ok(energyBefore>0);
+  assert.equal(last.quote.energy_lost_milli,energyBefore);
+  const lastId = newId();
+  f.svc.world.hooks = {beforeCommit: async()=>{throw new Error('Panne de recette');}};
+  assert.equal((await a.cmd(demolish,last.confirmation,lastId)).error,'persistence_failed');
+  f.svc.world.hooks = null;
+  await a.sync();
+  assert.equal(a.state.energy_pool,energyBefore);
+  assert.equal(a.cash,cashBefore);
+  assert.equal(a.state.buildings.length,1);
+  assertOk(await a.cmd(demolish,last.confirmation,lastId));
+  await f.restart({engine:true});
+  await a.login(); await a.sync();
+  assert.equal(a.state.buildings.length,0);
+  assert.equal(a.state.energy_pool,0);
+  assert.equal(a.state.energy_capacity,0);
+  assert.equal(a.cash,cashBefore+last.quote.refund);
+  assert.equal((await a.cmd(demolish,last.confirmation,lastId)).replayed,true);
+  const rows = await ledger(a);
+  assert.equal(rows.length,3);
+  assert.equal(rows.find(r=>r.details.instance===last.quote.instance).details.energy_lost_milli,energyBefore);
+  const fresh = {action:'BuildBuilding',parcel_id:pid,slot:1,building_id:'field_wheat'};
+  await ok('BuildBuilding',(await client(a.state,pid,1,false,fresh)).work);
+  assert.equal(a.state.energy_pool,0);
+  assert.equal(a.state.energy_capacity,100000);
 });
 
 test('EW-071 · historique PostgreSQL figé, service, taux nul, redémarrage et ancien ordre',async t=>{

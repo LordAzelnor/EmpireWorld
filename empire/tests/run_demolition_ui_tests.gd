@@ -112,8 +112,11 @@ func _run() -> void:
 	if _dialog() == null:
 		quit(1)
 		return
-	check(_confirm() == null and says(_dialog(), "Consomme"), "surplus d’énergie chiffré sans confirmation")
+	var energy_before := int(a.state.energy_pool)
+	var loss := energy_before - EnergyRules.cap_milli(a._rs, a.state.building_on(field_plot, 0))
+	check(_confirm() != null and says(_dialog(), EnergyRules.exact_amount(loss) + " d’énergie en surplus"), "surplus chiffré, confirmation possible")
 	await press(_dialog().close_button)
+	check(a.state.energy_pool == energy_before and a.state.cash() == before, "fermeture sans perte")
 	await _ask(view)
 	a.state.society.parcel_sales = {str(field_plot): "concurrent"}
 	game._refresh_all()
@@ -124,7 +127,6 @@ func _run() -> void:
 	await settle()
 	if output != "":
 		await create_timer(2.3).timeout
-	a.state.energy_pool = 1000
 	# Essai d'affichage de deux niveaux historiques, l'un estimé, l'autre inconnu.
 	var investment: Dictionary = a.state.building_by_id(bid).investment
 	var recorded: Dictionary = investment.levels
@@ -190,9 +192,13 @@ func _run() -> void:
 	a._rs.world.demolition_percent = 40
 	await press(_confirm())
 	check(a.state.cash() == before and _dialog() != null and says(_dialog(), "40 %"), "changement du taux, nouvelle confirmation obligatoire")
+	# Le nouveau texte agrandit la fenêtre. Attendre la mise en page de la
+	# nouvelle confirmation et distinguer ce geste d'un double appui.
+	await create_timer(0.35).timeout
 	a._rs.world.demolition_percent = 50
 	await press(_confirm())
-	check(a.state.cash() == before and _confirm() != null, "aucune validation automatique")
+	await create_timer(0.35).timeout
+	check(a.state.cash() == before and _confirm() != null and says(_dialog(), "50 %"), "nouveau devis à 50 % sans validation automatique")
 	var delayed := Delayed.new(game, "")
 	delayed.local = a
 	auth.current = delayed
@@ -224,6 +230,7 @@ func _run() -> void:
 	check(not view._scene.spot_data("activity:1").occupied and view._town.banner("activity:1").accessibility_name.contains("Construire"), "ancien dessin et étiquette retirés")
 	check(a.state.employee(LocalAuthority.STARTER_ID).assigned == 0 and int(a.state.building_on(field_plot, 0).id) == original, "employé libéré, autre verger inchangé")
 	check(game._notifications.items.all(func(n: Dictionary) -> bool: return not (n.target.get("type") == "building" and int(n.target.id) == bid)), "aucun lien périmé")
+	check(a.state.energy_pool == energy_before - loss and says(sheet, "Énergie perdue"), "surplus retiré et signalé")
 	await snap("02-emplacement-libre")
 	await press(sheet_button(sheet, "replace"))
 	check(view.section == "build" and game._activity_slot == 1 and a.state.cash() == int(q.balance), "catalogue sur Activité 2 sans débit")
@@ -241,7 +248,7 @@ func _run() -> void:
 	await press(_button(_dialog(), "Construire"))
 	var built := a.state.building_on(field_plot, 1)
 	check(built.get("type") == "field_wheat" and int(built.level) == 1 and int(built.id) != bid, "autre bâtiment neuf au même endroit")
-	check(a.state.energy_pool == 1000, "pas de remplissage d’énergie")
+	check(a.state.energy_pool == energy_before - loss, "pas de remplissage d’énergie")
 	await settle()
 	if output != "":
 		await create_timer(2.3).timeout
@@ -271,6 +278,7 @@ func _run() -> void:
 		journal._choose(int(refunds[1].seq))
 		await settle()
 		check(says(journal._w.side, "Améliorations") and says(journal._w.side, Money.amount(q.refund)), "montant et ventilation dans le reçu")
+		check(says(journal._w.side, "Énergie perdue"), "perte d’énergie dans le reçu")
 		await snap("06-finance")
 	game._close_panel()
 	var shared := Neighbour.new()
