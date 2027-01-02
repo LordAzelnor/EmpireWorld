@@ -14,11 +14,11 @@ const refund = 'Remboursement de démolition';
 
 // Le devis est entièrement calculé par un second processus Godot (client),
 // à partir du seul état public/privé reçu par ce joueur.
-async function client(state, pid, slot = 0, service = false, work, send) {
+async function client(state, pid, slot = 0, service = false, work, send, replacement) {
   const dir = mkdtempSync(path.join(tmpdir(), 'ew071-quote-'));
   const input = path.join(dir,'state.json'), output = path.join(dir,'quote.json');
   try {
-    writeFileSync(input, JSON.stringify({state,pid,slot,service,work,send}));
+    writeFileSync(input, JSON.stringify({state,pid,slot,service,work,send,replacement}));
     await promisify(execFile)(GODOT_BIN, ['--headless','--path',PROJECT,'--script','res://empire/tests/demolition_client.gd','--',input,output],
       {windowsHide:true, timeout:45000});
     return JSON.parse(readFileSync(output, 'utf8'));
@@ -143,8 +143,12 @@ test('EW-071 · devis, publication, panne SQL, réponse perdue, visites et recon
   assert.deepEqual(back.state.employees[0].skills,before.employees[0].skills);
   assert.equal(back.state.buildings[0].id,second);
   assert.equal(back.state.buildings.length,1);
-  assert.equal(back.state.energy_pool,before.energy_pool);
   assert.equal(back.state.energy_capacity,100000);
+  // Le temps passé au tarif précédent reste acquis à la publication.
+  // Les millièmes qui dépassent ce plafond doivent figurer au devis.
+  const afterRemoval = Math.min(before.energy_pool,100000);
+  assert.equal(q.energy_lost_milli ?? 0,before.energy_pool-afterRemoval);
+  assert.equal(back.state.energy_pool,afterRemoval);
   assert.equal(back.state.parcel_development[pid].level,4);
   const entries = await ledger(a);
   assert.equal(entries.length,1);
@@ -161,7 +165,7 @@ test('EW-071 · devis, publication, panne SQL, réponse perdue, visites et recon
   const replacement = a.state.buildings.find(x=>x.slot===0);
   assert.equal(replacement.level,1);
   assert.notEqual(replacement.investment.instance,p.instance);
-  assert.equal(a.state.energy_pool,before.energy_pool);
+  assert.equal(a.state.energy_pool,afterRemoval);
   assert.equal(a.state.society.xp,before.society.xp);
   const cash = a.cash;
   assert.equal((await a.cmd(demolish,p,id)).replayed,true);
@@ -331,4 +335,65 @@ test('EW-071 · vente concurrente et base reprise chez l’acquéreur sans le pr
   assert.equal(b.state.buildings.length,0);
   assert.equal(b.state.parcel_development[pid].level,3);
   assert.ok(b.state.owners[pid]);
+});
+
+test('EW-072 · remplacement atomique, refus concurrent et reprise du reçu net', async t => {
+  const {f, a, build, pid, ledger} = await setup(t);
+  await build(0,'orchard');
+  const before = a.cash, previous = a.state.buildings[0].investment.instance;
+  const {quote:q, confirmation:p} = await client(a.state,pid,0,false,undefined,undefined,'field_wheat');
+  assert.equal(q.reason,'');
+  assert.equal(q.net, -40000);
+  assert.equal((await a.cmd(demolish,{...p, new_cost:0})).error,'bad_payload');
+  assert.equal((await a.cmd(demolish,{...p,replacement:'orchard'})).reason,'quote_changed');
+  f.svc.world.hooks = {beforeCommit: async()=>{ throw new Error('D03'); }};
+  assert.equal((await a.cmd(demolish,p)).error,'persistence_failed');
+  f.svc.world.hooks = null;
+  await a.sync();
+  assert.equal(a.cash,before);
+  assert.equal(a.state.buildings[0].investment.instance,previous);
+  const ids = [newId(), newId()];
+  const replies = await Promise.all(ids.map(id => a.cmd(demolish,p,id)));
+  assert.equal(replies.filter(x=>x.accepted).length,1);
+  await f.restart({engine:true});
+  await a.login(); await a.sync();
+  assert.equal((await a.cmd(demolish,p,ids[replies.findIndex(x=>x.accepted)])).replayed,true);
+  assert.equal(a.cash,before+q.net);
+  assert.equal(a.state.buildings.length,1);
+  assert.equal(a.state.buildings[0].type,'field_wheat');
+  assert.notEqual(a.state.buildings[0].investment.instance,previous);
+  const entries = await ledger(a);
+  assert.equal(entries.length,1);
+  assert.equal(entries[0].details.new_instance,a.state.buildings[0].investment.instance);
+  assert.equal(entries[0].net,q.net);
+});
+
+test('EW-072 · centrale sur parcelle pleine et nouveau chantier de service', async t => {
+  const {f,a,ok,advance,plot,land,build,pid,ledger} = await setup(t);
+  await land(3);
+  await build();
+  const warehouse = {action:'UpgradeHq',kind:'warehouse',parcel_id:pid,slot:0,enterprise_id:a.state.owners[pid]};
+  await ok('UpgradeHq',(await client(a.state,pid,0,true,warehouse)).work);
+  await advance(plot().services.warehouse.upgrade_left);
+  const replace = async (service,kind) => {
+    const {quote:q,confirmation:p} = await client(a.state,pid,0,service,undefined,undefined,kind);
+    assert.equal(q.reason,'',q.message);
+    const before = a.cash;
+    await ok(demolish,p);
+    assert.equal(a.cash,before+q.net);
+    return q;
+  };
+  const solar = await replace(false,'solar_plant');
+  assert.equal(solar.work.cost,320000);
+  assert.equal(a.state.energy_pool,0);
+  assert.equal(a.state.buildings.length,1);
+  assert.equal(a.state.buildings[0].type,'solar_plant');
+  const service = await replace(true,'management');
+  await f.restart({engine:true});
+  await a.login(); await a.sync();
+  assert.equal(plot().services.warehouse,undefined);
+  assert.equal(plot().services.management.slot,0);
+  assert.equal(plot().services.management.upgrade_to,1);
+  assert.equal(plot().services.management.investment.levels['1'].cents,service.work.cost);
+  assert.deepEqual((await ledger(a)).map(row=>row.net),[solar.net,service.net]);
 });

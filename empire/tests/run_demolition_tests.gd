@@ -31,6 +31,7 @@ func _initialize() -> void:
 	_history()
 	_sale()
 	_loops()
+	_replacements()
 	print("EW-071 · %d vérifications · %d échecs" % [count, failures])
 	quit(int(failures != 0))
 
@@ -343,3 +344,81 @@ func _loops() -> void:
 	check(a.submit(command(quote(a))).accepted and a.state.cash() == before and a.state.cash_entries.back().net == 0, "reçu même au taux nul")
 	rs.missions.pop_back()
 	rs.world.demolition_percent = 50
+
+
+func _replacements() -> void:
+	var a := setup()
+	var st := a.state
+	work(a, "orchard")
+	work(a, "field_wheat", 1)
+	work(a, "orchard", 0, false, 2)
+	finish(a, st.building_on(PID, 0))
+	var former := st.building_on(PID, 0)
+	action(a, "AssignEmployee", {"employee_id":LocalAuthority.STARTER_ID, "building_id":former.id})
+	st.energy_pool = EnergyRules.total_cap_milli(rs, st)
+	st.solar_pool = 157000
+	StockRules.deposit(st, st.company_id(), "wheat", 21, PID)
+	st.society.cash = 100
+	var original := JSON.stringify(a.snapshot())
+	var q := D.quote(rs, st, PID, 0, false, null, "field_wheat")
+	check(original == JSON.stringify(a.snapshot()), "D03 devis sans débit ni mutation")
+	check(q.reason == "" and q.refund == 242000 and q.net == 92000 and q.balance == 92100, "D01 remboursement, chantier et solde net " + str(q))
+	check(q.energy_lost_milli == 140000 and q.solar_lost_milli == 57000 and q.final_capacity_milli == 200000, "D02 perte intermédiaire et nouvelle capacité chiffrées")
+	st.energy_pool -= 1
+	refuse(a, command(q), "quote_changed")
+	st.energy_pool += 1
+	var cmd := command(q)
+	st.building_on(PID, 0).investment.instance = "concurrent"
+	refuse(a, cmd, "quote_changed")
+	st.building_on(PID, 0).investment.instance = q.instance
+	cmd = command(q)
+	st.building_on(PID, 0).lines[0].queue.append(a._new_order(0, 3))
+	refuse(a, cmd, "production_active")
+	st.building_on(PID, 0).lines[0].queue.clear()
+	cmd = command(q)
+	rs.work_materials["field_wheat:1"] = [{"product":"wheat","qty":22}]
+	refuse(a, cmd, "materials_missing")
+	rs.work_materials["field_wheat:1"][0].qty = 8
+	refuse(a, command(q), "quote_changed")
+	q = D.quote(rs, st, PID, 0, false, null, "field_wheat")
+	cmd = command(q)
+	a.save_path = base + "/inexistant/remplacement.json"
+	refuse(a, cmd, "save_failed")
+	a.save_path = base + "-remplacement.json"
+	var seq := st.cash_entries.size()
+	var xp := int(st.society.xp)
+	check(a.submit(cmd).accepted, "D03 nouvelle tentative après échec disque")
+	check(st.cash_entries.size() == seq+1 and st.cash_entries.back().net == 92000 and st.cash() == q.balance, "D01 écriture unique")
+	check(st.energy_pool == 100000 and st.solar_pool == 100000 and st.stock("wheat") == 13, "D02 plafond et provenance après travaux")
+	check(st.employees[0].assigned == 0 and st.building_on(PID, 0).type == "field_wheat" and st.building_on(PID, 0).level == 1, "D01 emplacement conservé et équipe libérée")
+	check(int(st.society.xp) == xp and a.submit(cmd).replayed, "D03 rejeu local sans récompense")
+	var back := LocalAuthority.new()
+	back.setup(rs, 2026, a.save_path, world)
+	check(back.submit(cmd).replayed and back.state.cash() == q.balance and back.state.energy_pool == 100000, "D03 redémarrage sans double effet")
+	rs.work_materials.erase("field_wheat:1")
+	check(D.quote(rs, st, PID, 0, false, null, "orchard").reason == "insufficient_funds", "D03 fonds insuffisants")
+	st.plot_state(PID).level = 1
+	check(D.quote(rs, st, PID, 1, false, null, "field_wheat").reason == "slot_locked", "D04 emplacement verrouillé")
+	check(D.quote(rs, st, PID, 0, false, null, "warehouse").reason != "", "D04 catégorie incompatible")
+	a = setup()
+	st = a.state
+	work(a, "warehouse", 0, true)
+	finish(a, st.service(PID, "warehouse"), "warehouse")
+	q = D.quote(rs, st, PID, 0, true, null, "management")
+	check(q.reason == "" and a.submit(command(q)).accepted and st.service(PID, "warehouse").is_empty(), "D01 remplacement de service")
+	check(st.service(PID, "management").upgrade_to == 1 and st.service(PID, "management").slot == 0, "D01 nouveau chantier de service")
+	a = setup()
+	st = a.state
+	work(a, "orchard")
+	work(a, "field_wheat", 1)
+	work(a, "orchard", 2)
+	st.energy_pool = 31000
+	st.solar_pool = 12000
+	st.natural_remainder = 2473
+	st.solar_remainder = 829
+	q = D.quote(rs, st, PID, 0, false, null, EnergyRules.PLANT)
+	check(q.reason == "" and q.work.cost == 320000 and q.solar_gain_milli == 12000 and q.final_capacity_milli == 300000, "D01 devis solaire sans emplacement libre")
+	check(a.submit(command(q)).accepted and st.building_on(PID, 0).type == EnergyRules.PLANT, "D01 remplacement par une centrale")
+	check([st.energy_pool, st.solar_pool, st.natural_remainder, st.solar_remainder] == [31000, 12000, 2473, 829], "D02 énergie et fractions conservées sans remplissage offert")
+	check(D.quote(rs, st, PID, 1, false, null, EnergyRules.PLANT).reason == "solar_exists", "D04 pas de doublon solaire")
+	print("EW-072 D01–D04 · solde net, écrêtage intermédiaire, échec disque, redémarrage et services")

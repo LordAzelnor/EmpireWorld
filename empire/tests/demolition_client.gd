@@ -22,7 +22,7 @@ func _initialize() -> void:
 	var rs := Ruleset.load_from_dir()
 	WorldContent.apply(rs, body.state.get("published", []), true)
 	var st := GameState.from_dict(body.state)
-	var q := Demolition.quote(rs, st, int(body.pid), int(body.slot), body.service)
+	var q := Demolition.quote(rs, st, int(body.pid), int(body.slot), body.service, null, body.get("replacement", ""))
 	var sale := Auction.preview(rs, st, int(body.pid))
 	var result := {"quote":q, "confirmation":Demolition.confirmation(q), "sale":sale}
 	if body.has("work"):

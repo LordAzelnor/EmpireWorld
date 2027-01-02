@@ -156,6 +156,19 @@ func _run() -> void:
 		game._safe_poll = 0.0
 		game._chat._layout_in = 0.0
 		await settle()
+	await _ask(view)
+	await press(_dialog().find_child("ChooseReplacement", true, false))
+	check(_confirm() == null and a.state.cash() == before, "EW-072 catalogue avant démolition")
+	await snap("06-choix-avant-demolition")
+	await press(_dialog().find_child("ReplaceWith_field_wheat", true, false))
+	check(_confirm() != null and says(_dialog(), "Variation nette") and says(_dialog(), "Coût neuf"), "EW-072 un seul devis chiffré")
+	await snap("07-bilan-net")
+	if _dialog()._scroll.get_v_scroll_bar().visible:
+		_dialog()._scroll.scroll_vertical = 9999
+		await settle()
+		await snap("07b-apres-travaux")
+	await press(_dialog().find_child("CancelDemolition", true, false))
+	check(a.state.cash() == before and not a.state.building_by_id(bid).is_empty(), "EW-072 annuler conserve le bâtiment")
 	for method: String in ["Annuler", "Échap", "Android"]:
 		await _ask(view)
 		if _confirm() == null:
@@ -166,7 +179,16 @@ func _run() -> void:
 		check(says(_dialog(), str(q.employees[0])) and says(_dialog(), "Plafond d’énergie"), "employé et effets annoncés")
 		match method:
 			"Annuler":
-				check(not _dialog()._scroll.get_v_scroll_bar().visible, "les effets du verger tiennent sans défilement")
+				if root.size.y >= 360:
+					check(not _dialog()._scroll.get_v_scroll_bar().visible, "les effets du verger tiennent sans défilement")
+				else:
+					var scroll := _dialog()._scroll
+					var anchor := _confirm().global_position
+					scroll.scroll_vertical = 9999
+					await settle()
+					check(scroll.scroll_vertical > 0 and _confirm().global_position == anchor, "petit écran · tous les effets accessibles et actions fixes")
+					scroll.scroll_vertical = 0
+					await settle()
 				await snap("01-devis")
 				await press(_dialog().find_child("CancelDemolition", true, false))
 			"Échap":
@@ -253,6 +275,45 @@ func _run() -> void:
 	if output != "":
 		await create_timer(2.3).timeout
 	await snap("04-batiment-remplace")
+	view.set_section("building_card")
+	await settle()
+	await _ask(view)
+	await press(_dialog().find_child("ChooseReplacement", true, false))
+	await press(_dialog().find_child("ReplaceWith_orchard", true, false))
+	var cash := a.state.cash()
+	var expected := Demolition.quote(a._rs, a.state, field_plot, 1, false, null, "orchard")
+	check(expected.reason == "" and _confirm() != null and a.state.cash() == cash, "EW-072 devis prêt, aucun débit")
+	await create_timer(0.35).timeout
+	await press(_confirm())
+	check(_dialog() == null and a.state.cash() == expected.balance and a.state.building_on(field_plot, 1).type == "orchard", "EW-072 remplacement validé sur le bon site")
+	check(view.section == "building_card" and view._info.building.type == "orchard", "EW-072 fiche du nouveau bâtiment")
+	await snap("08-remplacement-direct")
+	var suspended := EmployeeRules.starter(a._rs, "agriculture", 1000002, "Camille")
+	suspended.suspended = true
+	a.state.employees.append(suspended)
+	game._refresh_all()
+	view.open_activity()
+	await settle()
+	await press(view._screen.left.find_child("AssignLineStaff", true, false))
+	check(view.section == "team" and view._info.building.free_count == 1, "U04 accès direct et nombre de personnes disponibles")
+	var row := view._screen.left.find_child("Person1000002", true, false) as NightKit.Row
+	if row != null:
+		await press(row.button)
+		var denied := view._screen.foot.find_child("Assign", true, false) as Button
+		check(denied != null and denied.disabled and says(view._screen.side, "salaire impayé"), "U04 raison d’indisponibilité")
+		var refusal := a.submit(GameCommand.make("AssignEmployee", {"employee_id":suspended.id, "building_id":view._info.building.building_id}))
+		check(not refusal.accepted and refusal.reason_code == "employee_unavailable", "U04 refus autorité")
+		if not output.is_empty():
+			await create_timer(2.3).timeout
+		await snap("09-personnel")
+		var free := view._screen.left.find_child("Person1000000", true, false) as NightKit.Row
+		await press(free.button)
+		await press(view._screen.foot.find_child("Assign", true, false))
+		check(view.section == "production" and a.state.employee(LocalAuthority.STARTER_ID).assigned == view._info.building.building_id, "U04 retour à la ligne après affectation")
+	else:
+		check(false, "U04 personne indisponible visible")
+	view.set_section("")
+	await settle()
 	await press(view._town.banner("hq:1"))
 	check(view.section == "hq", "fiche du service")
 	await _ask(view)
@@ -272,7 +333,13 @@ func _run() -> void:
 	game._open_panel("transactions")
 	await settle()
 	var journal: FinanceJournal = game._panel.journal
-	var refunds := journal.entries.filter(func(tx: Dictionary) -> bool: return tx.reason == Demolition.REASON)
+	var replacements := journal.entries.filter(func(tx: Dictionary) -> bool: return tx.reason == Demolition.REASON and tx.details.has("replacement"))
+	check(replacements.size() == 1 and replacements[0].net == int(expected.net), "EW-072 un reçu net par remplacement")
+	if not replacements.is_empty():
+		journal._choose(int(replacements[0].seq))
+		await settle()
+		check(says(journal._w.side, "Remboursement") and says(journal._w.side, "Verger"), "EW-072 détail du reçu net")
+	var refunds := journal.entries.filter(func(tx: Dictionary) -> bool: return tx.reason == Demolition.REASON and not tx.details.has("replacement"))
 	check(refunds.size() == 2 and refunds[1].net == int(q.refund), "un reçu Finance par démolition")
 	if refunds.size() == 2:
 		journal._choose(int(refunds[1].seq))
@@ -281,6 +348,38 @@ func _run() -> void:
 		check(says(journal._w.side, "Énergie perdue"), "perte d’énergie dans le reçu")
 		await snap("06-finance")
 	game._close_panel()
+	_command("BuildBuilding", {"parcel_id":field_plot, "slot":2, "building_id":"field_wheat"})
+	game._refresh_all()
+	var solar := Demolition.quote(a._rs, a.state, field_plot, 0, false, null, EnergyRules.PLANT)
+	cash = a.state.cash()
+	var reserve := a.state.energy_pool
+	game._energy_link("solar")
+	await settle()
+	var choose := _button(_dialog(), "Activité 1 ·")
+	check(choose != null and _button(_dialog(), "Activité 3 ·") != null, "EW-072 parcelle pleine · trois activités à remplacer")
+	await snap("10-solaire-choix")
+	await press(choose)
+	await create_timer(0.35).timeout
+	check(_confirm() != null and a.state.cash() == cash and game._activity_slot == 0, "EW-072 devis de centrale sur une case pleine sans débit")
+	await snap("11-solaire-devis")
+	await press(_confirm())
+	check(a.state.building_on(field_plot, 0).type == EnergyRules.PLANT and a.state.cash() == solar.balance, "EW-072 centrale au bon endroit et au prix net")
+	check(a.state.energy_pool == reserve and says(game._parcel_view._plot_sheet, "Solaire revendable"), "EW-072 fiche de centrale sans remplissage offert")
+	if not output.is_empty():
+		await create_timer(2.3).timeout
+	await snap("12-solaire-construite")
+	game._energy_link("solar")
+	await settle()
+	var find: Button
+	check(_button(_dialog(), "Activité 1 ·") == null, "EW-072 doublon solaire non proposé")
+	for child: Button in _dialog().body.find_children("*","Button",true,false):
+		if child.text.contains("Voir la centrale"):
+			find = child
+			break
+	check(find != null and find.text.contains("Voir la centrale"), "EW-072 retrouver la centrale depuis Énergie")
+	await press(find)
+	check(game._parcel_view_id == field_plot and game._activity_slot == 0 and _dialog() == null, "EW-072 retour à la centrale")
+	game._close_parcel_view()
 	var shared := Neighbour.new()
 	for property: Dictionary in a.get_property_list():
 		if property.usage & PROPERTY_USAGE_SCRIPT_VARIABLE:

@@ -41,7 +41,7 @@ func projection() -> void:
 		check(globe.continent_at(Vector2(2, 2)) == -1, "ciel sans continent")
 
 
-## Une parcelle placée face à nous désigne son continent, sauf sur un littoral plus fin que le masque.
+## Une parcelle placée face à nous désigne son continent, même sur un littoral plus fin que le masque.
 func plots() -> void:
 	var right := 0
 	for plot: Dictionary in map._index.parcels:
@@ -50,7 +50,19 @@ func plots() -> void:
 		if globe.continent_at(Vector2(at.x, at.y)) == globe.names.find(plot.continent):
 			right += 1
 	print("parcelles reconnues sur le globe : %d / %d" % [right, map._index.parcels.size()])
-	check(right >= map._index.parcels.size() * 0.97, "parcelles sur leur continent : %d / %d" % [right, map._index.parcels.size()])
+	check(right == map._index.parcels.size(), "parcelles sur leur continent : %d / %d" % [right, map._index.parcels.size()])
+
+
+	for id in [1123, 4986]:
+		var place: Dictionary = game._parcels_by_id[id]
+		var point := Vector2(place.get("display_x", place.x), -float(place.get("display_y", place.y)))
+		for distance in [GlobeView.NEAREST, GlobeView.FARTHEST]:
+			still(point.x + 3, point.y + 2, distance)
+			var screen := globe.to_screen(point)
+			check(globe.continent_at(Vector2(screen.x, screen.y)) == globe.names.find(place.continent), "îlot n° %d au zoom %s" % [id, distance])
+	for ocean: Vector2 in [Vector2(-140, 0), Vector2(179.99, -42), Vector2(-179.99, -42)]:
+		still(ocean.x, ocean.y)
+		check(globe.continent_at(globe.size * 0.5) == -1, "pleine mer, aucun continent %s" % ocean)
 
 
 func labels() -> void:

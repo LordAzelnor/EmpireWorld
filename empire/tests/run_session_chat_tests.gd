@@ -71,6 +71,9 @@ func _view(label: String, photo := false) -> void:
 	_measure(label + " · ouvert")
 	var panel := _physical(dock._drawer)
 	var tab := _physical(dock._tab)
+	if label == "filtre":
+		var pf: ParcelFilter = game._hud.parcel_filter()
+		check(not pf.is_open() or (not _physical(pf._panel).intersects(tab) and not _physical(pf._panel).intersects(panel)), "filtre puis tchat sans recouvrement actif")
 	measured[label + "-ouvert"] = [tab.position.x, tab.position.y, tab.size.x, tab.size.y]
 	check(absf(panel.position.x) <= 1 and absf(tab.position.x - panel.end.x) <= 1, label + " · fermeture dégagée")
 	check(UiTheme.safe_rect(dock.size).grow(2).encloses(dock._content.get_global_rect()), label + " · contenu dans la zone sûre")
@@ -230,6 +233,9 @@ func _messages() -> void:
 		check(keyboard.encloses(general._edit.get_global_rect()) and keyboard.encloses(general._send.get_global_rect()), "saisie au-dessus du clavier simulé")
 		check(keyboard.grow(1).encloses(dock._tab.get_global_rect()), "bouton de fermeture au-dessus du clavier simulé")
 		check(absf(_physical(dock._tab).position.x - opened.position.x) <= 1, "clavier · jonction stable")
+		var last: RichTextLabel = general._messages[102].find_children("*", "RichTextLabel", true, false)[0]
+		var clip := _physical(general._scroll)
+		check(_physical(last).end.y <= clip.end.y + 1 and _physical(last).end.y >= clip.position.y + 39, "fin du texte et deux dernières lignes lisibles · general")
 		await _capture("clavier-general")
 		dock._layout(UiTheme.available_rect(dock.size))
 	await press(dock._tab)
@@ -246,6 +252,9 @@ func _messages() -> void:
 		await settle()
 		check(keyboard.encloses(dm._edit.get_global_rect()) and keyboard.encloses(dm._send.get_global_rect()), "MP au-dessus du clavier simulé")
 		check(keyboard.grow(1).encloses(dock._tab.get_global_rect()), "fermeture du MP au-dessus du clavier")
+		var last: RichTextLabel = dm._messages[102].find_children("*", "RichTextLabel", true, false)[0]
+		var clip := _physical(dm._scroll)
+		check(_physical(last).end.y <= clip.end.y + 1 and _physical(last).end.y >= clip.position.y + 39, "fin du texte et deux dernières lignes lisibles · prive")
 		await _capture("clavier-prive")
 		dock._layout(UiTheme.available_rect(dock.size))
 	dm._scroll.scroll_vertical = 0
@@ -326,10 +335,31 @@ func run() -> void:
 	await _view("continent", true)
 	game._hud.parcel_filter()._button.pressed.emit()
 	check(game._hud.filter_open(), "filtre ouvert")
+	var pf: ParcelFilter = game._hud.parcel_filter()
+	pf._toggle("state", "owned")
+	var choices := pf.hidden()
+	var center: Vector2 = game._map._view
 	await _view("filtre")
+	check(pf.is_open() and pf.hidden() == choices, "filtre restauré après le tchat")
+	pf.close()
+	await press(dock._tab)
+	await press(pf._button)
+	check(pf.is_open() and not (dock._open and dock._crosses_filter()), "ouvrir le filtre depuis le tchat sans recouvrement actif")
+	await press(pf._button)
+	check(dock._open and not pf.is_open() and pf.hidden() == choices, "tchat restauré et critères conservés")
+	await press(dock._tab)
+	check(not pf.is_open() and not dock._open and game._map._view.is_equal_approx(center), "ni réouverture ni dérive de carte")
+	pf.show_all()
 	game._hud.close_filter()
 	await settle()
 	var land: Dictionary = game._parcels_by_id[pid]
+	game._map.focus_parcel_by_id(pid)
+	game._show_plot_sheet(land)
+	await settle()
+	var marker := Vector2(root.size) * 0.5
+	check(not _physical(game._hud._card).intersects(Rect2(marker - Vector2(17, 0), Vector2(34, 34))), "fiche réelle hors du marqueur À toi")
+	await _capture("fiche-centree")
+	game._hud.hide_card()
 	game._hud.show_parcel(pid, land.name, game._plot_sheet(authority.state, land), false)
 	await _view("fiche-carte", true)
 	for part: Control in [game._hud._back_button, game._hud._server_chip, game._hud.parcel_filter()._continent_row, game._hud.parcel_filter()._button]:

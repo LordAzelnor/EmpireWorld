@@ -121,6 +121,18 @@ func run() -> void:
 	active_search.text = ""
 	active_search.text_changed.emit("")
 	check(rows(panel) == sample, "recherche effacée")
+	var wheat := st.stock("wheat")
+	var price := MarketRules.price_cents(rs, st, 2026, "wheat")
+	var order := a.submit(GameCommand.make("ListProduct", {"product":"wheat", "qty":wheat, "unit_cents":price}))
+	check(order.accepted, "U04 tout le blé mis en réserve")
+	if order.accepted:
+		game._refresh_all()
+		await settle()
+		var sheet: Dictionary = panel._data.sale.sheets.wheat
+		check(rows(panel) == sample and sheet.stock == 0 and sheet.reserved_market == wheat, "U04 produit entièrement réservé toujours listé")
+		check(says(panel.window.left, "0 libres · %s réservés" % Money.grouped(wheat)), "U04 quantités libres et réservées")
+		await snap("07b-reserve")
+		check(a.submit(GameCommand.make("CancelListing", {"listing_id":order.events[0].payload.listing.id})).accepted and st.stock("wheat") == wheat, "U04 retour du stock commun")
 	await press(panel.window.tab_button("warehouses"))
 	check(panel.tab == "warehouses" and panel.window.left.find_children("Plot*", "PanelContainer", true, false).size() == ids.size(),"parcelles avec et sans entrepôt")
 	await snap("08_Entrepots")
