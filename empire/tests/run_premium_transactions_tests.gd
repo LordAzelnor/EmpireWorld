@@ -51,17 +51,21 @@ func purchase(offer: Dictionary) -> GameCommand:
 
 ## Un skin se garde, ne s'achète qu'une fois et ne se pose que s'il est à soi.
 func test_skins() -> void:
+	var initial := a.state.to_dict()
+	var pid := int(a._parcels.keys()[0])
+	a._grant_plot(pid, {"enterprise_id":a.state.company_id()}, 0)
 	a.state.empire_tokens = 1000
 	var hiver: Dictionary = rs.premium_offers.filter(func(o: Dictionary) -> bool: return o.id == "skin_hiver")[0]
 	var before := a.state.to_dict()
 	check(a.submit(purchase(hiver)).reason_code == "skin_owned" and a.state.to_dict() == before, "un second achat ne débite rien")
 	for skin: String in ["inconnu", "atelier_art_deco"]:
 		check(a.submit(GameCommand.make("ChooseSkin", {"skin": skin})).reason_code == "skin_missing", "skin refusé · " + skin)
-	check(a.submit(GameCommand.make("ChooseSkin", {"skin": "hiver"})).accepted and a.state.parcel_skin() == "hiver", "skin posé")
-	check(GameState.from_dict(a.state.to_dict()).parcel_skin() == "hiver", "skin sauvegardé")
+	check(a.submit(GameCommand.make("ChooseSkin", a.state.skin_request(pid,"hiver"))).accepted and a.state.parcel_skin(pid) == "hiver", "skin posé")
+	check(GameState.from_dict(a.state.to_dict()).parcel_skin(pid) == "hiver", "skin sauvegardé")
 	a.state.owned_skins.erase("cerisiers")
-	check(a.submit(GameCommand.make("ChooseSkin", {"skin": "cerisiers"})).reason_code == "skin_missing" and a.state.parcel_skin() == "hiver", "skin non acheté")
-	check(a.submit(GameCommand.make("ChooseSkin", {"skin": ""})).accepted and a.state.parcel_skin() == "", "retour à l’original")
+	check(a.submit(GameCommand.make("ChooseSkin", a.state.skin_request(pid,"cerisiers"))).reason_code == "skin_missing" and a.state.parcel_skin(pid) == "hiver", "skin non acheté")
+	check(a.submit(GameCommand.make("ChooseSkin", a.state.skin_request(pid,""))).accepted and a.state.parcel_skin(pid) == "", "retour à l’original")
+	a.state = GameState.from_dict(initial)
 
 
 func test_shop() -> GameCommand:

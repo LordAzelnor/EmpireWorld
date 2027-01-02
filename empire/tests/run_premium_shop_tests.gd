@@ -45,36 +45,77 @@ func _run() -> void:
 	quit(1 if errors else 0)
 
 
-## Onglet Skins : l'original et quatre décors ; un achat, sa pose sur toutes les parcelles, le retour à l'original.
+## EW-072 · achat indépendant, choix d’un terrain et confirmation explicite.
 func _check_skins(game: Node, auth: LocalAuthority, shop: PremiumShop, size_tag: String) -> void:
 	check(shop._buttons.keys() == ["skin_original", "skin_palais_dore", "skin_station_orbitale", "skin_hiver", "skin_cerisiers"], "l’original et quatre skins")
-	check(shop._buttons.skin_original.text == "Utilisé" and shop._buttons.skin_original.disabled, "l’original est posé au départ")
+	check(shop._buttons.skin_original.disabled, "sans terrain, pas de pose")
 	check(shop._buttons.values().slice(1).map(func(b: Button) -> String: return b.text) == ["350 jetons", "300 jetons", "200 jetons", "150 jetons"], "prix des skins")
-	check("toutes tes parcelles en forêt tempérée" in texts(shop.window).to_lower(), "le climat concerné est annoncé")
+	check("tous les biomes" in texts(shop.window).to_lower(), "tous les climats")
 	await snap("skins-" + size_tag)
 	await press(shop._buttons.skin_palais_dore)
 	check(shop._confirm.disabled and "insuffisant" in shop._notice.text, "skin trop cher")
 	await press(shop.find_child("CancelPurchase", true, false))
 	auth.state.empire_tokens += 200
+	auth.state.society.cash = 100000000
+	auth.submit(GameCommand.make("AcquireParcel", {"parcel_id": 570, "price_cents": auth._rs.purchase_price(auth._parcels[570], 0)}))
+	var ids := [570]
+	for climate: String in ["desert","ice"]:
+		for parcel: Dictionary in auth._parcels.values():
+			if str(parcel.get("biome_key","")) == climate and int(parcel.id) not in ids:
+				ids.append(int(parcel.id))
+				auth._grant_plot(int(parcel.id), {"enterprise_id":auth.state.company_id()}, 0)
+				break
+	check(auth.state.owners.size() == 3, "trois terrains")
+	for pid: int in ids:
+		auth.state.plot_state(pid).level = 10
 	game._refresh_all()
+	await settle()
 	await press(shop._buttons.skin_hiver)
 	check("sans aucun bonus" in texts(shop.dialog) and "Jetons après achat | 120" in texts(shop.dialog), "devis d’un skin")
 	await snap("skin-devis-" + size_tag)
 	await press(shop._confirm)
-	check(auth.state.owned_skins == ["hiver"] and auth.state.empire_tokens == 120 and auth.state.parcel_skin() == "", "acheté, débité une fois, pas encore posé")
-	check(shop._confirm.visible and shop._confirm.text == "Utiliser", "poser le skin depuis le reçu")
+	check(auth.state.owned_skins == ["hiver"] and auth.state.empire_tokens == 120 and auth.state.parcel_skin(570) == "", "acheté, débité une fois, pas encore posé")
+	check(shop._confirm.visible and shop._confirm.text == "Utiliser", "accès depuis le reçu")
 	await press(shop._confirm)
-	check(auth.state.parcel_skin() == "hiver" and shop.dialog == null, "skin posé")
-	check(shop._buttons.skin_hiver.text == "Utilisé" and shop._buttons.skin_original.text == "Utiliser", "onglet à jour")
-	auth.submit(GameCommand.make("AcquireParcel", {"parcel_id": 570, "price_cents": auth._rs.purchase_price(auth._parcels[570], 0)}))
-	check(auth.state.public_plots()[570].get("skin") == "hiver", "les visiteurs voient le skin")
-	# Retiré de la vente, un skin acheté reste utilisable.
+	check(shop.wardrobe.active and shop.dialog == null, "aperçu après achat")
+	var selected := shop.find_child("Look_hiver",true,false) as Button
+	check(shop.window._side_scroll.get_global_rect().grow(1.0).encloses(selected.get_global_rect()), "skin choisi entièrement visible")
+	await snap("skin-apercu-" + size_tag)
+	for i in 3:
+		var preview := shop.find_child("SkinPreview", true, false) as ParcelScene
+		check(preview != null and preview._worn == "hiver" and preview._plot_level == 10, "aperçu à niveau réel")
+		check(auth.state.parcel_skin(shop.wardrobe.pid) == "", "aperçu sans pose")
+		await press(shop.find_child("NextPlot", true, false))
+	await press(shop.find_child("NextPlot", true, false))
+	var second: int = shop.wardrobe.pid
+	await press(shop.find_child("ApplyHere", true, false))
+	check(auth.state.parcel_skin(second) == "hiver" and auth.state.public_plots().values().filter(func(p):return p.has("skin")).size() == 1, "pose locale uniquement")
 	var sold: Array = auth._rs.premium_offers
 	auth._rs.premium_offers = sold.filter(func(offer: Dictionary) -> bool: return offer.id != "skin_hiver")
 	game._refresh_all()
-	check(shop._buttons.has("skin_hiver") and shop._buttons.skin_hiver.text == "Utilisé", "hors saison, le skin acheté reste proposé")
+	await settle()
+	check(shop._buttons.has("skin_hiver"), "hors saison, le skin acheté reste proposé")
+	await press(shop._buttons.skin_hiver)
+	await press(shop.find_child("ApplyAll", true, false))
+	if output != "":
+		await create_timer(2.4).timeout
+	await snap("skin-toutes-" + size_tag)
+	await press(shop.find_child("CancelAll", true, false))
+	check(auth.state.public_plots().values().filter(func(p):return p.has("skin")).size() == 1, "annulation collective")
+	await press(shop.find_child("ApplyAll", true, false))
+	auth.state.plot_state(570).epoch += 1
+	game._refresh_all()
+	await settle()
+	await press(shop.find_child("ConfirmAll", true, false))
+	check(not shop.wardrobe.warning.is_empty() and auth.state.public_plots().values().filter(func(p):return p.has("skin")).size() == 1, "nouveau périmètre à confirmer")
+	await press(shop.find_child("ApplyAll", true, false))
+	await press(shop.find_child("ConfirmAll", true, false))
+	check(auth.state.public_plots()[570].get("skin") == "hiver" and auth.state.public_plots().values().all(func(p):return p.skin == "hiver"), "visiteurs à jour")
 	await press(shop._buttons.skin_original)
-	check(auth.state.parcel_skin() == "" and not auth.state.public_plots()[570].has("skin"), "retour à l’original")
+	var target: int = shop.wardrobe.pid
+	await press(shop.find_child("ApplyHere", true, false))
+	check(auth.state.parcel_skin(target) == "" and not auth.state.public_plots()[target].has("skin"), "retour individuel à l’original")
+	check(auth.state.empire_tokens == 120, "poses gratuites")
 	auth._rs.premium_offers = sold
 	auth.submit(GameCommand.make("ResetGame"))
 	auth.submit(GameCommand.make("FoundSociety", {"name":"Recette", "family":"agriculture"}))

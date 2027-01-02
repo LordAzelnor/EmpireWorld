@@ -24,7 +24,7 @@ func catalogue() -> void:
 	for item: Dictionary in DataLoader.load_json("res://empire/data/buildings.json").buildings + DataLoader.load_json("res://empire/data/hq.json").kinds:
 		ids[item.id] = true
 		check(Art._levels.has(item.id), "type " + item.id)
-		for level in range(1,11):
+		for level in range(1,2 if item.id == "solar_plant" else 11):
 			var record: Dictionary = Art._levels[item.id][level]
 			check(ResourceLoader.exists(Art.ROOT + record.texture), "import " + record.texture)
 			for key: String in Art.order:
@@ -32,7 +32,7 @@ func catalogue() -> void:
 				var extent := Vector2(entry.width,entry.height)
 				var rect := Rect2(Art.center(key)+Vector2(-extent.x/2,entry.anchor_dy-extent.y),extent)
 				check(Art.BOARD.encloses(rect) and absf(extent.aspect()-float(record.pixel_width)/record.pixel_height)<0.001, "géométrie " + record.texture)
-	check(ids.size()==69 and ids.size()==Art._levels.size(), "catalogue complet")
+	check(ids.size()==70 and ids.size()==Art._levels.size(), "catalogue complet")
 	var count := 0
 	for climate: Dictionary in DataLoader.load_json("res://empire/data/biomes.json").biomes:
 		if int(climate.id)==0:
@@ -43,7 +43,7 @@ func catalogue() -> void:
 	check(count==11, "climats terrestres")
 
 
-## EW-070 : un skin remplace ciel, sol et chemins en forêt tempérée, et teinte les bâtiments ; ailleurs, le décor d'origine reste.
+## EW-072 : un seul sol et un seul décor dans tous les climats.
 func check_skins(view: Vector2) -> void:
 	var town := display(5)
 	configure(town, false)
@@ -53,7 +53,7 @@ func check_skins(view: Vector2) -> void:
 		var worn := town.merged({"skin": skin.id})
 		for read_only: bool in [false, true]:
 			configure(worn, read_only)
-			check(scene._soil.texture.resource_path.ends_with("/%s/sol.webp" % skin.id) and scene._roads.resource_path.ends_with("/%s/decor.webp" % skin.id), "sol et décors · " + skin.id)
+			check(scene._soil.texture.resource_path.ends_with("/%s/sol.webp" % skin.id) and scene._roads == null and scene._park != null, "sol et décors · " + skin.id)
 			check(scene._soil.texture.get_size() == Art.BOARD.size and scene._soil.material == null, "calque entier · " + skin.id)
 			check(scene._sky.visible and not scene._paper.visible, "ciel à la place du fond · " + skin.id)
 			check(Rect2(scene._sky.position, scene._sky.size).grow(0.5).encloses(Rect2(Vector2.ZERO, scene.size)), "ciel sur toute la vue · " + skin.id)
@@ -65,11 +65,77 @@ func check_skins(view: Vector2) -> void:
 	scene.place(Rect2())
 	for biome: String in ["ice", "desert", "rainforest"]:
 		configure(town.merged({"skin": "hiver"}), false, biome)
-		check(scene._skin.is_empty() and not scene._sky.visible and scene._soil.material != null, "climat d’origine · " + biome)
+		check(not scene._skin.is_empty() and scene._sky.visible and scene._soil.material == null, "tous les climats · " + biome)
 	configure(town.merged({"skin": "inconnu"}), false)
 	check(scene._ground == ground and not scene._sky.visible, "skin inconnu : décor d’origine")
 	configure(town, true)
 	check(scene._ground == ground and scene._paper.visible, "retour à l’original")
+
+
+## V01 et V03 · les états se chargent à la demande, sans empilement.
+func check_decor() -> void:
+	var started := Time.get_ticks_msec()
+	var seen := {}
+	var count := 0
+	var looks := ["", "cerisiers", "hiver", "palais_dore", "station_orbitale"]
+	for climate: Dictionary in DataLoader.load_json("res://empire/data/biomes.json").biomes:
+		if int(climate.id) == 0:
+			continue
+		for look: String in looks:
+			var data := display(10)
+			data.skin = look
+			for level in range(1,11):
+				data.level = level
+				configure(data,true,climate.key)
+				count += 1
+				var key := Art.decor_key(climate.key,look,level)
+				var label := "%s %s %d" % [climate.key,look,level]
+				check(scene._sky.visible == (look != "") and (scene._roads == null) == (look != ""), "chemin unique · " + label)
+				check(scene._ground.get_size() == Art.BOARD.size and scene._plot_level == level, "cadrage · " + label)
+				check(scene._layers.size() == 6 and scene._layers.all(func(x): return x.center == Art.center(x.key) and x.tex != null and x.level == 10), "six ancres et niveaux distincts · " + label)
+				if level == 1:
+					check(key.is_empty() and scene._park == null,"sol naturel · " + label)
+				else:
+					seen[key] = true
+					check(key.begins_with("n%02d_" % level) and scene._park != null and scene._park.get_size() == Art.BOARD.size and scene._park.resource_path.ends_with(key+".png"), "palier exact · " + label)
+				check(Art._decor_textures.size() <= Art.DECOR_LIMIT and Art._textures.size() <= Art.CACHE_LIMIT,"caches bornés")
+				if climate.key == "temperate" and look == "" and level in [1,4,6,9,10]:
+					await snap("original-%02d" % level)
+				if level == 10 and [climate.key,look] in [["desert",""],["rainforest","cerisiers"],["mountain","hiver"],["semiarid","palais_dore"],["ice","station_orbitale"]]:
+					await snap("visite-%s-%s" % [climate.key,look])
+	check(count == 550 and seen.size() == 297, "550 variantes et 297 PNG mutualisés")
+	check(Art.decor_key("temperate","",10) == "n10_1a300360102e89e6","statue de référence")
+	check(Art.decor_key("semiarid","",3) == Art.decor_key("semi_arid","",3),"alias climat")
+	if output != "":
+		await reference_scenes()
+	var sample := {"level":10,"sites":[["solar_plant",1,1]],"pads":[["warehouse",0,10]]}
+	for i in 30:
+		plot.id += 1
+		sample.skin = looks[i % 5]
+		var climate := str(["rainforest","ice","temperate"][i%3])
+		configure(sample,false,climate)
+		check(scene._sites[1].tex.resource_path.ends_with("centrale_solaire.png") and not scene._sites[1].legacy, "illustration de la centrale")
+		check(scene._park.resource_path.ends_with(Art.decor_key(climate,sample.skin,10) + ".png"), "pas de réponse tardive")
+		if i % 5 == 0:
+			await process_frame
+	await snap("centrale-partielle")
+	check(Art._decor_textures.size() <= Art.DECOR_LIMIT and Art._textures.size() <= Art.CACHE_LIMIT,"cache après 30 changements")
+	print("EW-072 V01/V03 · ",count," variantes · ",seen.size()," PNG · 30 changements · cache décor ",Art._decor_textures.size()," · ",Time.get_ticks_msec()-started," ms")
+
+
+## Même occupation que sur le comparatif de la V2, en respectant les déblocages.
+func reference_scenes() -> void:
+	for pair: Array in [["temperate",""],["desert",""],["rainforest","cerisiers"],["mountain","hiver"]]:
+		for tier in [1,4,6,9,10]:
+			var sample := {"level":tier, "skin":pair[1],"sites":[["field_wheat",0,4]],"pads":[]}
+			if GameState.Land.sites(tier) >= 2:
+				sample.sites.append(["orchard",1,4])
+			for slot in Art.SERVICES.size():
+				var kind: String = Art.SERVICES[slot]
+				if int(GameState.Land.rules.service_levels[kind]) <= tier:
+					sample.pads.append([kind,slot,4])
+			configure(sample,true,pair[0])
+			await snap("comparatif-%s-%02d" % [pair[0],tier])
 
 
 func display(level: int) -> Dictionary:
@@ -235,11 +301,12 @@ func run() -> void:
 	tap(scene.pad_center(1))
 	check(n==actions.size(), "aucune interaction en lecture seule")
 	await check_skins(view)
+	await check_decor()
 	for i in 45:
 		plot.id += 1
 		configure(display(i%10+1),true,["temperate","ice","rainforest","desert"][i%4])
 		check(Art._textures.size()<=Art.CACHE_LIMIT,"cache borné")
 		if i%5==0:
 			await process_frame
-	print("EW-065 · ",root.size," · 69 types, 690 niveaux, 11 climats, 45 changements · cache ",Art._textures.size()," · ",errors," échec(s)")
+	print("EW-065 · ",root.size," · 70 types, 691 niveaux, 11 climats, 45 changements · cache ",Art._textures.size()," · ",errors," échec(s)")
 	quit(1 if errors else 0)
