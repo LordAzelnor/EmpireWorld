@@ -459,7 +459,7 @@ func _produce(rs: Ruleset, a: LocalAuthority, parcel_id: int, recipe: int = 0, l
 	var b: Dictionary = a.state.building_on(parcel_id)
 	var mult: int = maxi(a.production_mult(b, line), 1)
 	var rec: Dictionary = rs.recipe_at(rs.building(str(b["type"])), recipe)
-	var count: int = maxi(hours * 1000 / ProductionRules.unit_milli_hours(rec, mult), 1)
+	var count: int = maxi(ProductionRules.max_units_for_time(rec, mult, hours), 1)
 	# l'énergie de toute la commande doit être disponible : réserve pleine, commande réduite à ce qu'elle permet
 	a.state.energy_pool = EnergyRules.total_cap_milli(rs, a.state)
 	var cycle_milli: int = ProductionRules.crew_cycle_energy(rs, a.state, b, rec, a.state.team_of_line(int(b.id), line))
@@ -646,7 +646,7 @@ func test_recipes(rs: Ruleset) -> void:
 	var produced: Dictionary = {}
 	for b in rs.buildings:
 		var def: Dictionary = b
-		check(def["recipe"] != null or rs.is_sales(def), "recette (ou vente) définie : %s" % str(def["id"]))
+		check(def["recipe"] != null or rs.is_sales(def) or def.id == EnergyRules.PLANT, "recette, vente ou centrale définie : %s" % str(def["id"]))
 		if def["recipe"] == null:
 			continue
 		check(int(def["recipe"]["cycle_hours"]) > 0, "cycle > 0 : %s" % str(def["id"]))
@@ -1978,8 +1978,11 @@ func test_manual_orders(rs: Ruleset) -> void:
 	# énergie : toute la commande doit être payable au départ, sinon rien ne démarre
 	var cycle_milli := ProductionRules.crew_cycle_energy(rs, a.state, b, rec, a.state.team_of_line(int(b.id), 0))
 	var batch: int = ProductionRules.batch_units(rec)
+	# Avec une bonne équipe, la réserve pleine peut désormais couvrir 24 h.
+	var full_cost := ProductionRules.order_energy_milli(cycle_milli, batch, n_max)
+	a.state.energy_pool = mini(a.state.energy_pool, full_cost - 1)
 	var pool0: int = EnergyRules.now_milli(rs, a.state)
-	check(ProductionRules.order_energy_milli(cycle_milli, batch, n_max) > pool0, "24 h de blé coûtent plus d'énergie que la réserve")
+	check(pool0 > 0 and full_cost > pool0, "réserve entamée insuffisante pour la commande de 24 h")
 	check_eq(a.submit(GameCommand.make("StartProduction", {"parcel_id": int(field["id"]), "line": 0, "recipe": 0, "count": n_max})).reason_code, "no_energy", "pas assez d'énergie : la production ne démarre pas")
 	check_eq(EnergyRules.now_milli(rs, a.state), pool0, "refus : aucune énergie débitée")
 	check(((b["lines"] as Array)[0] as Dictionary)["queue"].is_empty(), "refus : rien en file")
@@ -1989,10 +1992,10 @@ func test_manual_orders(rs: Ruleset) -> void:
 	check(a.submit(GameCommand.make("StartProduction", {"parcel_id": int(field["id"]), "line": 0, "recipe": 0, "count": n_e})).accepted, "la plus grosse commande payable est acceptée")
 	a.advance(26)
 	check_eq(a.state.stock("wheat"), n_e, "la quantité demandée est exactement produite, puis la ligne s'arrête")
-	# énergie : coût doublé, recharge divisée par deux (blé : cycle de 4 h = 40 d'énergie ; 1 ligne recharge 3,5 → 1,75 par heure à 70 % de couverture)
-	check_eq(rs.energy_cycle_cost("agriculture", rec), 40, "énergie : un cycle de blé coûte 40")
-	check_eq(rs.energy_need_milli("agriculture", 1), 2500, "énergie : recharge de référence d'une ligne agricole = 2,5 par heure")
-	check_eq(rs.energy_sale_units_per_energy(), 10, "énergie : 10 unités livrées par point d'énergie")
+	# EW-072 : tarification, recharge et livraison de référence.
+	check_eq(rs.energy_cycle_cost("agriculture", rec), 24, "énergie · un cycle de blé coûte 24")
+	check_eq(rs.energy_need_milli("agriculture", 1), 3750, "énergie · référence par ligne agricole")
+	check_eq(rs.energy_sale_units_per_energy(), 20, "énergie · 20 unités livrées par point")
 	a.advance(3)
 	check_eq(a.state.stock("wheat"), n_e, "plus aucune production sans nouveau démarrage")
 	# vente : même plafond, et un prix où personne n'achète est refusé

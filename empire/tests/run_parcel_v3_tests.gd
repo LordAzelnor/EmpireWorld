@@ -144,8 +144,11 @@ func run() -> void:
 	StockRules.deposit(a.state,id,"wheat",5)
 	var src := StockRules.take(a.state,"wheat",69,id,plot_b)
 	check(src == [{"eid":id,"parcel":plot_b,"qty":20},{"eid":id,"parcel":plot_a,"qty":45},{"eid":id,"parcel":0,"qty":4}], "prélèvement B, A et reliquat")
-	var divisor := 10 * rs.energy_sale_units_per_energy()
-	check(EnergyRules.sale_cost(rs,a.state,src,69) == (69*10000-45*672+divisor-1)/divisor, "remise sur les seules 45 unités de A")
+	# EW-072 : l’arrondi au point entier se fait après la remise des seules unités de A.
+	var divisor := 10000 * rs.energy_sale_units_per_energy()
+	check(EnergyRules.sale_cost(rs,a.state,src,69) == (69*10000-45*672+divisor-1)/divisor*1000, "remise sur les seules 45 unités de A")
+	check(EnergyRules.sale_cost(rs,a.state,src,62) == 3000, "20 de B puis 42 de A tiennent dans trois points grâce au pôle")
+	check(EnergyRules.sale_cost(rs,a.state,src,63) == 4000, "la remise ne s’applique pas aux 20 de B")
 	StockRules.give_back(rs,a.state,"wheat",StockRules.consume(src,10))
 	check(StockRules.in_plot(a.state,plot_a,"wheat") == 45 and StockRules.in_plot(a.state,plot_b,"wheat") == 10 and a.state.stock("wheat") == 60, "annulation partielle par origine")
 	migration_fixture()

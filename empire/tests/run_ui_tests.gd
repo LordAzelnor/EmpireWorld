@@ -641,11 +641,17 @@ func _run(size: Vector2i) -> void:
 				check(" ".join(_texts(dlg.get("foot"))).contains("Trop long"), tag + "plus de 24 h : explication")
 				await _press(_btn(dlg, "Blé"))
 				oq = _line_edit(dlg, 0)
+				# EW-072 : au nouveau tarif la durée peut devenir limitante avant l’énergie.
+				var local: LocalAuthority = root.get_node("Authority").current
+				var previous_energy := local.state.energy_pool
+				local.state.energy_pool = 12000
+				dlg.call("validate")
 				var e_over: String = str(int(dlg.call("_cap")) + 1)   # une unité de plus que l'énergie disponible ne le permet
 				oq.text = e_over
 				oq.text_changed.emit(e_over)
 				check(_btn(dlg.get("foot"), "Lancer") == null, tag + "énergie insuffisante : lancement bloqué")
 				check(" ".join(_texts(dlg.get("foot"))).contains("Énergie insuffisante"), tag + "énergie insuffisante : explication")
+				local.state.energy_pool = previous_energy
 				oq.text = "40"
 				oq.text_changed.emit("40")
 			var cash_q: int = int(scene.call("_state").cash())

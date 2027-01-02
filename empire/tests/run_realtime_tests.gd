@@ -169,13 +169,16 @@ func old_save() -> void:
 func calendar() -> void:
 	var a := farm()
 	a.state.tick = 23
-	a.state.phase_ms = H-1
+	a.state.phase_ms = 0
 	a.state.energy_pool = 0
+	var hourly := EnergyRules.total_regen_milli(rs, a.state)
+	a.advance_ms(H-1)
+	check(a.state.energy_pool == 0, "versement naturel différé jusqu’à la borne horaire")
 	var pay := int(EmployeeRules.payroll(rs,a.state).total)
 	var before := a.state.cash()
 	a.advance_ms(1)
 	check(a.state.tick==24 and a.state.phase_ms==0 and a.state.cash()==before-pay,"paie à minuit")
-	check(a.state.energy_pool==EnergyRules.total_regen_milli(rs,a.state),"régénération unique")
+	check(a.state.energy_pool==hourly,"régénération unique au taux avant minuit")
 	a.advance_ms(7*M)
 	check(a.state.cash()==before-pay,"aucun second salaire")
 	check(a.submit(GameCommand.make("ClaimDaily",{"date":"2026-12-01"})).accepted,"récompense")

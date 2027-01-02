@@ -4,7 +4,7 @@ const Admin := preload("res://empire/server/admin_world.gd")
 const Economics := preload("res://empire/core/game/economic_content.gd")
 const H := GameTime.HOUR_MS
 
-## Équipe neutre : 100 blés en quatre heures pour 40 points d'énergie.
+## Équipe neutre : 100 blés en quatre heures pour 24 points d'énergie.
 class Neutral extends LocalAuthority:
 	func production_mult(_b: Dictionary, _li: int) -> int:
 		return 1000
@@ -181,14 +181,14 @@ func unshelve(a: Neutral) -> CommandResult:
 func sales() -> void:
 	var a := company()
 	stock(a, 200)
-	a.state.energy_pool = 3999
+	a.state.energy_pool = 1999
 	same(sell(a, 40).reason_code, "no_energy", "vente refusée sans énergie")
-	check(a.state.stock("vegetables") == 200 and a.state.energy_pool == 3999 and a.state.building_on(shop).lines[0].get("sale", {}).is_empty(), "refus sans rien prendre")
+	check(a.state.stock("vegetables") == 200 and a.state.energy_pool == 1999 and a.state.building_on(shop).lines[0].get("sale", {}).is_empty(), "refus sans rien prendre")
 	a.state.energy_pool = 20000
 	var started := sell(a, 40)
 	check(started.accepted, "mise en rayon")
-	same(a.state.energy_pool, 16000, "40 unités = 4 points, pris d'un coup")
-	same(int(started.events[0].payload.energy), 4000, "l'événement dit ce qui a été pris")
+	same(a.state.energy_pool, 18000, "40 unités = 2 points, pris d'un coup")
+	same(int(started.events[0].payload.energy), 2000, "l'événement dit ce qui a été pris")
 	for i in 60:
 		if int(a.state.building_on(shop).lines[0].sale.left) < 40:
 			break
@@ -196,20 +196,20 @@ func sales() -> void:
 	a = reload(a)
 	var sale: Dictionary = a.state.building_on(shop).lines[0].sale
 	var left := int(sale.left)
-	check(left > 0 and left < 40 and int(sale.energy_paid) == 4000, "vente entamée et sauvegardée")
+	check(left > 0 and left < 40 and int(sale.energy_paid) == 2000, "vente entamée et sauvegardée")
 	var before := a.state.energy_pool
 	var stopped := unshelve(a)
-	same(a.state.energy_pool - before, 4000 * left / 40, "retrait : la part des invendus revient")
-	same(int(stopped.events[0].payload.energy_back), 4000 * left / 40, "l'événement dit ce qui revient")
+	same(a.state.energy_pool - before, 2000 * left / 40, "retrait : la part des invendus revient")
+	same(int(stopped.events[0].payload.energy_back), 2000 * left / 40, "l'événement dit ce qui revient")
 	same(a.state.stock("vegetables"), 160 + left, "les invendus aussi")
 	# Annulée aussitôt : tout revient. Vendue en entier : rien.
 	before = a.state.energy_pool
 	sell(a, 25)
-	same(before - a.state.energy_pool, 2500, "coût proportionnel, sans arrondi au point")
+	same(before - a.state.energy_pool, 2000, "25 unités, arrondi supérieur au point")
 	unshelve(a)
 	same(a.state.energy_pool, before, "annulation immédiate : tout revient")
 	# Un contrat garde le même tarif, débité à chaque livraison.
-	same(a.deal_energy_cost({"product": "vegetables", "qty": 40}), 4, "livraison au même tarif")
+	same(a.deal_energy_cost({"product": "vegetables", "qty": 40}), 2, "livraison au même tarif")
 
 
 ## Le tarif montré au joueur est celui que l'autorité débite, avec ou sans pôle logistique.
@@ -238,8 +238,8 @@ func tariffs() -> void:
 
 func rules() -> void:
 	var base := WorldContent.economy(rs)
-	var known := {"energy_speed": 1000, "energy_cap": 100, "energy_cap_level": 40, "energy_regen": 2500, "energy_coverage": 700, "energy_age_day": 10, "energy_age_max": 200,
-		"energy_streak_day": 25, "energy_streak_max": 200, "energy_hour": 10, "energy_sale_units": 10, "energy:manufacturing": 1500}
+	var known := {"energy_speed": 1000, "energy_cap": 100, "energy_cap_level": 40, "energy_regen": 3750, "energy_coverage": 700, "energy_age_day": 10, "energy_age_max": 200,
+		"energy_streak_day": 25, "energy_streak_max": 200, "energy_hour": 6, "energy_sale_units": 20, "energy:manufacturing": 1500}
 	for key: String in known:
 		same(int(base[key]), known[key], "valeur du jeu · " + key)
 	check(base.keys().all(func(key: String) -> bool: return not key.begins_with("energy:") or rs.family_ids().has(key.get_slice(":", 1))), "une ligne par filière")
@@ -251,7 +251,7 @@ func rules() -> void:
 	check(shown.ok, "publication acceptée " + str(shown.get("error", "")))
 	var now: Dictionary = shown.energy_before
 	var then: Dictionary = shown.energy_after
-	same([now.small, now.large, now.regen, now.lot, now.sale], [100000, 460000, 1750, 40000, 10000], "repères en vigueur")
+	same([now.small, now.large, now.regen, now.lot, now.sale], [100000, 460000, 2625, 24000, 5000], "repères en vigueur")
 	same([then.small, then.large, then.regen, then.lot, then.sale], [250000, 250000, 4000, 160000, 0], "repères du projet")
 	check(host.rs.energy_cap(1) == 100, "l'aperçu ne touche pas au monde")
 	for bad: Array in [["energy_cap", 0], ["energy_hour", 0], ["energy_coverage", -1], ["energy_speed", -1], ["energy_speed", 10001], ["energy:agriculture", 99], ["energy_sale_units", 1.5], ["energy_regen", "2"]]:
@@ -272,7 +272,7 @@ func rules() -> void:
 		if key.begins_with("energy_") or key.begins_with("energy:"):
 			old.erase(key)
 	WorldContent.apply(tight, [{"category": "economy", "item": "world", "version": 1, "value": old}])
-	check(tight.energy_cap(2) == 140 and tight.energy_sale_units_per_energy() == 10 and tight.energy_need_milli("manufacturing", 1) == 3750, "ancienne publication : valeurs du jeu")
+	check(tight.energy_cap(2) == 140 and tight.energy_sale_units_per_energy() == 20 and tight.energy_need_milli("manufacturing", 1) == 5625, "ancienne publication : valeurs du jeu")
 
 
 ## Vitesse de recharge : multiplie tout le regain, bonus et pôle logistique compris, sans toucher à la réserve ni aux coûts.
