@@ -1,0 +1,142 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,readFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {freePort,startDb,startGodot,startNode,pickParcels,Player,assertOk,setupProducer,waitFor,newId} from './helpers/stack.js';
+import {planContracts,repairContracts} from '../scripts/ew072-contracts.js';
+import {createPool} from '../src/db.js';
+import {fixture} from './helpers/admin.js';
+
+test('EW-072 C05 · suspendre les miroirs ambigus, conserver les écritures et réparer une fin certaine',()=>{
+  const base = {id:1,peer_id:2,peer_deal:3,proposer:'player',role:'seller',product:'wheat',
+    qty:10,unit_cents:123,recurrence:'daily',delivered:10,balance:1230,status:'active',next:26};
+  const mirror = {...base,id:3,peer_id:1,peer_deal:1,proposer:'peer',role:'buyer',balance:-1230};
+  const row = (id,d)=>({id,version:4,name:'Etude'+id,society:{deals:[d]}});
+  const first = planContracts([row(1,base),row(2,{...mirror,balance:-1229})],2);
+  assert.equal(first.review.length,2);
+  assert.equal(first.changes[0].after.deals[0].balance,1230);
+  assert.equal(first.changes[1].after.deals[0].balance,-1229);
+  const closed = planContracts([row(1,base),row(2,{...mirror,status:'ended',end_reason:'resigned',ended_at:1})],2);
+  assert.equal(closed.changes[0].after.deals[0].end_reason,'resigned');
+  assert.equal(closed.review.length,0);
+  const missing = planContracts([row(1,base)],2);
+  assert.equal(missing.review.length,1);
+  assert.equal(missing.changes[0].after.deals.length,1);
+});
+
+test('EW-072 C01 C03 C05 C07 C09 · dernière place, reprise, refus privé, doubles requêtes et restauration',async t=>{
+  const db=await startDb(), pool=createPool(db.url);
+  let host,service;
+  const players=[];
+  t.after(async()=>{
+    for(const p of players)p.closeWs();
+    await service?.stop(); await host?.stop(); await pool.end(); await db.stop();
+  });
+  host=await startGodot(await freePort());
+  const [parcel]=await pickParcels(host.port,'agriculture',1);
+  service=await startNode(db.url,host.port);
+  for(const name of ['Ardennes','Bocage','Canal','Delta']){
+    const p=new Player(service.base,name);
+    players.push(p);
+    await p.register();
+    if(players.length===1)await setupProducer(p,'Verger Nord',parcel);
+    else assertOk(await p.cmd('FoundSociety',{name,family:'agriculture'}),'fondation');
+  }
+  const [a,b,c,d]=players;
+  await waitFor(async()=>{ await a.sync(); return a.stock('wheat')>=7; },{timeout:40000,what:'blé'});
+  await Promise.all([a.connectWs(),b.connectWs()]);
+  const offer={partner_id:b.holdingId,role:'seller',product:'wheat',qty:7,unit_cents:95,recurrence:'weekly'};
+  const deals = p=>(p.state.society.deals??[]).filter(x=>x.peer_id!=null);
+  const pending = p=>deals(p).filter(x=>x.status==='proposed');
+  assert.equal((await a.cmd('ProposeDeal',{...offer,qty:1.5})).reason,'bad_qty');
+  assert.equal((await a.cmd('ProposeDeal',{...offer,product:'energy'})).reason,'unknown_product');
+  assertOk(await a.cmd('ProposeDeal',offer),'première proposition');
+  await waitFor(()=>pending(a).length===1 && pending(b).length===1,{what:'deux mises à jour privées'});
+  const first=pending(b)[0], outgoing=pending(a)[0];
+  const result=await Promise.all([c,d].map(p=>p.cmd('ProposeDeal',offer)));
+  assert.equal(result.filter(x=>x.accepted).length,1);
+  const winner=result.findIndex(x=>x.accepted), lost=result[1-winner];
+  assert.equal(lost.reason,'peer_proposal_limit');
+  assert.equal(lost.deal_quota,undefined);
+  assert.equal((await [c,d][winner].cmd('ProposeDeal',offer,result[winner].sentId)).replayed,true);
+  await b.sync();
+  assert.equal(pending(b).length,2);
+  const localLimit=await b.cmd('ProposeDeal',{...offer,partner_id:a.holdingId});
+  assert.equal(localLimit.reason,'deal_proposal_limit');
+  assert.deepEqual([localLimit.deal_quota.active,localLimit.deal_quota.proposed],[0,2]);
+  const answer={id:first.id,accept:true}, id=newId(), before=b.cash;
+  service.world.hooks={beforeCommit:async()=>{throw Error('interruption de recette');}};
+  try { assert.equal((await b.cmd('AnswerDeal',answer,id)).error,'persistence_failed'); }
+  finally { service.world.hooks=null; }
+  await b.sync();
+  assert.equal(b.cash,before);
+  assert.equal(b.stock('wheat'),0);
+  assert.equal(pending(b).length,2);
+  const pair=await Promise.all([b.cmd('AnswerDeal',answer,id),b.cmd('AnswerDeal',answer,id)]);
+  assert.ok(pair.every(x=>x.accepted));
+  assert.equal(pair.filter(x=>x.replayed).length,1);
+  await waitFor(()=>deals(a)[0]?.status==='active' && deals(b)[0]?.status==='active',{what:'livraison privée'});
+  assert.equal(b.cash,before-665);
+  assert.equal(b.stock('wheat'),7);
+  assert.equal((await a.cmd('CancelDeal',{id:outgoing.id,withdraw:true})).accepted,false);
+  const {rows:entries}=await pool.query("SELECT net FROM cash_entries WHERE reason='Livraison de contrat' ORDER BY net");
+  assert.deepEqual(entries.map(x=>x.net),[-665,665]);
+  const last=pending(b)[0], sender=[c,d][winner];
+  a.closeWs(); b.closeWs();
+  await service.stop(); service=null; await host.stop(); host=null;
+  const load=async p=>(await pool.query("SELECT extra->'society' AS soc FROM holdings WHERE world_id=1 AND id=$1",[p.holdingId])).rows[0].soc;
+  const change=async(p,list)=>pool.query("UPDATE holdings SET extra=jsonb_set(extra,'{society,deals}',$2::jsonb) WHERE world_id=1 AND id=$1",[p.holdingId,JSON.stringify(list)]);
+  const source=(await load(sender)).deals;
+  await change(sender,[...source,source.find(x=>x.id===last.peer_deal)]);
+  await change(b,(await load(b)).deals.filter(x=>x.id!==last.id));
+  const corrupted=await load(b);
+  const dry=await repairContracts(pool,1);
+  assert.equal(dry.changed.length,2);
+  assert.equal(dry.review.length,0);
+  assert.deepEqual(await load(b),corrupted);
+  const dir=await mkdtemp(join(tmpdir(),'ew072-contrats-'));
+  const save=join(dir,'before.json');
+  await assert.rejects(repairContracts(pool,1,{apply:true}),/Sauvegarde/);
+  const repaired=await repairContracts(pool,1,{apply:true,backup:save});
+  assert.deepEqual(repaired.changed,dry.changed);
+  assert.equal(JSON.parse(await readFile(save,'utf8')).changes.length,2);
+  assert.equal((await repairContracts(pool,1,{apply:true})).changed.length,0);
+  await repairContracts(pool,1,{apply:true,restore:save,backup:join(dir,'rollback.json')});
+  assert.deepEqual(await load(b),corrupted);
+  await repairContracts(pool,1,{apply:true,backup:join(dir,'before2.json')});
+  await assert.rejects(repairContracts(pool,1,{restore:save}),/plus récent/);
+  host=await startGodot(await freePort());
+  service=await startNode(db.url,host.port);
+  for(const p of players){p.base=service.base;await p.login();await p.sync(0);}
+  assert.equal(b.stock('wheat'),7);
+  assert.equal(deals(b).length,2);
+  assert.equal(pending(b).length,1);
+  assert.equal((await b.cmd('AnswerDeal',answer,id)).replayed,true);
+  assertOk(await sender.cmd('CancelDeal',{id:last.peer_deal,withdraw:true}),'retrait');
+  await b.sync();
+  assert.equal(pending(b).length,0);
+  assert.equal(deals(b).find(x=>x.id===last.id).end_reason,'withdrawn');
+});
+
+test('EW-072 C10 · publication des plafonds du monde local, zéro volontaire et redémarrage',async t=>{
+  const f=await fixture(t),owner=await f.register('OwnerC10'),a=await f.register('PlayerC10'),b=await f.register('PartnerC10');
+  await owner.enroll(await f.provision(owner.id));
+  const {base}=await owner.get('data/economy');
+  const current=base.economy;
+  assert.deepEqual([current.max_active,current.max_proposals],[5,2]);
+  const invalid=await owner.request('preview',{category:'economy',item:'world',version:0,value:{...current,max_proposals:-1}});
+  assert.ok([400,422].includes(invalid.status));
+  const offer={partner_id:b.game.holdingId,role:'seller',product:'wheat',qty:7,unit_cents:95,recurrence:'daily'};
+  await owner.publish('economy','world',{...current,max_active:3,max_proposals:0});
+  await f.restart({engine:true});
+  await a.game.sync(0);
+  assert.deepEqual(a.game.state.society.deal_limits,{max_active:3,max_proposals:0});
+  assert.equal((await a.game.cmd('ProposeDeal',offer)).reason,'deal_proposal_limit');
+  const {records}=await owner.get('data/economy');
+  await owner.publish('economy','world',{...current,max_active:3,max_proposals:1},records[0].version);
+  assertOk(await a.game.cmd('ProposeDeal',offer),'place après publication');
+  await a.game.sync();
+  assert.deepEqual(a.game.state.society.deal_limits,{max_active:3,max_proposals:1});
+  assert.equal((await a.game.cmd('ProposeDeal',offer)).reason,'deal_proposal_limit');
+});
