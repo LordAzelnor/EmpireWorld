@@ -102,7 +102,7 @@ func _show_left() -> void:
 		var item: NightKit.Row = _items.get(str(row.id))
 		if item != null:
 			var ref := int(_sale.sheets[row.id].ref_cents)
-			item.show_detail("%s en stock%s" % [Money.grouped(int(row.stock)), ", %s en vente" % Money.grouped(int(row.reserved)) if int(row.reserved) > 0 else ""])
+			item.show_detail("%s libres · %s réservés" % [Money.grouped(int(row.stock)), Money.grouped(int(row.reserved))])
 			item.show_value(Money.amount(int(row.stock) * ref), "%s l’unité" % ProductSheet.cents_text(ref), UiNight.TEXT, true)
 	for row: Dictionary in tracks:
 		var item: NightKit.Row = _items[row.id]
@@ -133,7 +133,10 @@ func _build_left(tracks: Array) -> void:
 		if not _offered().has(str(row.id)):
 			continue
 		var medal := NightMedallion.make(NightKit.px(54.0, 42.0) * k, 0.0, k)
-		medal.show_product(ParcelArtCatalog.texture(str(row.id)))
+		if row.id == "energy":
+			(medal as NightMedallion).show_energy()
+		else:
+			medal.show_product(ParcelArtCatalog.texture(str(row.id)))
 		_add(list, str(row.id), medal, str(row.name), tracked == "" and product == str(row.id), func() -> void: _choose(str(row.id), ""))
 	if list.get_child_count() > 0:
 		(list.get_child(0) as NightKit.Row).button.set_meta("tut", "sell_product")
@@ -173,6 +176,9 @@ func _choose(pid: String, track: String) -> void:
 
 # --- Fiche ---------------------------------------------------------------------------------------------------
 
+var energy_form: Control
+
+
 func _show_right() -> void:
 	var key := [_w.k, _w.small, product, tracked, lock, form]
 	if key == _right_key and (product != "" or tracked != ""):
@@ -180,6 +186,8 @@ func _show_right() -> void:
 			return
 		if tracked != "":
 			_update_track()
+		elif product == "energy" and is_instance_valid(energy_form):
+			energy_form.refresh(_sale.sheets.energy)
 		elif is_instance_valid(sheet):
 			sheet.refresh(_sale.sheets[product])
 		return
@@ -195,6 +203,10 @@ func _show_right() -> void:
 	elif tracked != "":
 		_build_track(_track(tracked))
 		_update_track()
+	elif product == "energy":
+		energy_form = preload("res://empire/ui/energy_trade.gd").new(_w, false)
+		_w.side.add_child(energy_form)
+		energy_form.refresh(_sale.sheets.energy)
 	elif product == "":
 		_w.side.add_child(NightKit.empty(_w.k, "stocks", "Rien en stock", "Lance une production, ou achète ce qu’il te faut au marché."))
 		_w.foot.add_child(UiNight.button("Aller au marché", "gold", _w.k, asked.emit.bind("market", [])))

@@ -231,6 +231,7 @@ static func apply(host: WorldHost, req: Dictionary) -> Dictionary:
 					a.record_cash(int(result.after)-int(result.before),"Ajustement administratif","Administration",{"reference":req.reference})
 				elif data.currency=="energy":
 					a.state.energy_pool=int(result.after)
+					a.state.solar_pool=mini(a.state.solar_pool,a.state.energy_pool)
 					a.state.energy_ready=true
 				else:
 					a.state.empire_tokens=int(result.after)

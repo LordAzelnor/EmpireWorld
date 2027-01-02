@@ -66,13 +66,17 @@ static func site(rs: Ruleset, st: GameState, p: Dictionary) -> Dictionary:
 				return {"reason":"slot_locked"}
 			if not st.building_on(pid, slot).is_empty():
 				return {"reason":"parcel_built"}
-			if st.level() < rs.building_required_level(def) or not rs.family_unlocked(st.level(), str(def.family)):
+			if def.id == EnergyRules.PLANT and not EnergyRules.plant(st, pid).is_empty():
+				return {"reason":"solar_exists"}
+			if st.level() < rs.building_required_level(def):
 				return {"reason":"level_too_low"}
 			return terms(rs, def.id, 1, int(def.cost_cents))
 		"UpgradeBuilding":
 			var b := st.building_by_id(int(p.get("building_id", -1)))
 			if b.is_empty() or int(b.parcel_id) != pid:
 				return {"reason":"no_building"}
+			if b.type == EnergyRules.PLANT:
+				return {"reason":"max_building_level"}
 			var target := int(b.level) + 1
 			if int(b.upgrade_to) != 0:
 				return {"reason":"upgrading"}

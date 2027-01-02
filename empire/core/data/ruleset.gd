@@ -211,11 +211,13 @@ func site_bonus_text(parcel: Dictionary, family: String) -> String:
 
 
 func building_required_level(def: Dictionary) -> int:
+	if def.id == EnergyRules.PLANT:
+		return int(def.unlock_level)
 	return maxi(family_unlock_level(str(def.family)), int(def.unlock_level))
 
 
 func is_activity_building(def: Dictionary) -> bool:
-	return def.get("recipe") != null or is_sales(def)
+	return def.get("id") == EnergyRules.PLANT or def.get("recipe") != null or is_sales(def)
 
 
 ## Les bâtiments de gestion ont leur propre catalogue et leurs propres emplacements.
@@ -226,7 +228,9 @@ func parcel_catalogue(parcel: Dictionary, level: int) -> Dictionary:
 	for def: Dictionary in buildings:
 		if not is_activity_building(def):
 			continue
-		if def.family == parcel.family:
+		if def.id == EnergyRules.PLANT:
+			others.append(def)
+		elif def.family == parcel.family:
 			primary.append(def)
 		elif def.family == parcel.get("family2", ""):
 			secondary.append(def)
@@ -387,14 +391,20 @@ func product_name(id: String) -> String:
 
 
 func product_depth(id: String) -> int:
+	if id == "energy":
+		return int(levels.energy.solar_market.market_depth)
 	return int(product(id).get("market_depth", 2000))
 
 
 func product_volatility(id: String) -> int:
+	if id == "energy":
+		return int(levels.energy.solar_market.volatility_permille)
 	return int(product(id).get("volatility_permille", 80))
 
 
 func product_price_cents(id: String) -> int:
+	if id == "energy":
+		return int(levels.energy.solar_market.base_price_cents)
 	return int(product(id).get("base_price_cents", 0))
 
 
@@ -520,7 +530,7 @@ func unlocks_at(level: int) -> PackedStringArray:
 	var result := PackedStringArray()
 	for b in buildings:
 		if building_required_level(b) == level and level > 1:
-			result.append("Bâtiment : %s%s" % [str((b as Dictionary)["name"]), "" if (b as Dictionary)["recipe"] != null or is_sales(b) else " (bientôt)"])
+			result.append("Bâtiment : %s%s" % [str((b as Dictionary)["name"]), "" if is_activity_building(b) else " (bientôt)"])
 	for r in rarities:
 		if int((r as Dictionary).get("min_level_to_acquire", 1)) == level and level > 1:
 			result.append("Parcelles de rareté %s" % str((r as Dictionary)["id"]))
@@ -587,7 +597,7 @@ func energy_cap(building_level: int) -> int:
 	return _energy("cap_base") + _energy("cap_per_level") * maxi(building_level - 1, 0)
 
 
-## Base de recharge horaire d'une ligne (millièmes d'unité), indépendante du coût d'un cycle : le coût a été doublé alors que la recharge a été divisée par deux.
+## Base de recharge horaire d’une ligne, indépendante du coût d’un cycle.
 func energy_regen_base_milli() -> int:
 	var e: Dictionary = levels.get("energy", {})
 	return int(e.get("regen_milli_per_line_hour", _energy("per_cycle_hour") * 1000))
@@ -751,6 +761,8 @@ func building_sells(def: Dictionary, product_id: String) -> bool:
 
 ## Nombre d'emplacements (références) : table commune pour la production, spécifique pour la vente.
 func lines_for(def: Dictionary, level: int) -> int:
+	if def.get("id") == EnergyRules.PLANT:
+		return 0
 	if is_sales(def):
 		return 1 + (level - 1) / maxi(int((def["sales"] as Dictionary).get("lines_every", 1)), 1)
 	return building_lines(level)
@@ -764,8 +776,11 @@ func sales_tolerance_permille(def: Dictionary) -> int:
 	return maxi(int((def["sales"] as Dictionary).get("tolerance_permille", 1000)), 1)
 
 
+const DEAL_LIMITS := {"max_active":5, "max_proposals":2}
+
+
 func deal_param(key: String) -> int:
-	return int((sales.get("deals", {}) as Dictionary).get(key, 0))
+	return int((sales.get("deals", {}) as Dictionary).get(key, DEAL_LIMITS.get(key, 0)))
 
 
 # --- Missions ------------------------------------------------------------------------------------------------------

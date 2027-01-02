@@ -12,14 +12,17 @@ var _slot: int
 var _service: bool
 var _last: Dictionary
 var _note := ""
+var _replacement := ""
+var _selecting := false
 
 
-func open(game: Node, pid: int, slot: int, service: bool) -> void:
+func open(game: Node, pid: int, slot: int, service: bool, replacement := "") -> void:
 	_game = game
 	_view = game._parcel_view
 	_pid = pid
 	_slot = slot
 	_service = service
+	_replacement = replacement
 	_last = _quote()
 	_game._open_form("Démolir ce bâtiment ?", "", _fill, 736.0)
 	_panel = game._info_panel
@@ -27,7 +30,7 @@ func open(game: Node, pid: int, slot: int, service: bool) -> void:
 
 
 func _quote() -> Dictionary:
-	return Demolition.quote(DataRegistry.ruleset, _game._state(), _pid, _slot, _service)
+	return Demolition.quote(DataRegistry.ruleset, _game._state(), _pid, _slot, _service, null, _replacement)
 
 
 func _valid() -> bool:
@@ -42,12 +45,20 @@ func _fill(dialog: NightDialog) -> void:
 	var size := NightKit.px(15.0, 13.0) * k
 	var place := "Parcelle n° %d · %s %d · %s" % [_pid, "Service" if _service else "Activité", _slot + 1,
 		str(_view._info.place_name).get_slice(" · ", 0)]
-	dialog.set_heading("Démolir ce bâtiment ?" if q.reason == "" else "Démolition impossible", place)
+	if _selecting:
+		_catalog(dialog, place)
+		return
+	var title := "Démolir ce bâtiment ?" if _replacement.is_empty() else "Remplacer ce bâtiment ?"
+	if q.reason != "":
+		title = "Démolition impossible" if _replacement.is_empty() else "Remplacement impossible"
+	dialog.set_heading(title, place)
 	if _note != "":
 		dialog.body.add_child(NightKit.paragraph(_note, size, UiNight.SELL, UiNight.SEMI))
 	if q.reason != "":
 		dialog.body.add_child(NightKit.paragraph(str(q.message), size, UiNight.ALERT))
 		dialog.add_action("Fermer", "neutral", _game._close_info)
+		if not _replacement.is_empty():
+			dialog.add_action("Changer de choix", "neutral", _choose)
 		return
 	# Les réserves sur les archives restent en tête, même si les détails nécessitent un défilement.
 	if int(q.estimated) > 0:
@@ -83,6 +94,14 @@ func _fill(dialog: NightDialog) -> void:
 	facts.add("Améliorations", Money.amount(q.upgrades, true), UiNight.TEXT, NightKit.DUCAT)
 	facts.add("Taux", "%d %%" % q.percent)
 	facts.add("Tu récupéreras", Money.amount(q.refund, true), UiNight.MAKE, NightKit.DUCAT)
+	if q.has("replacement"):
+		var duration := GameTime.duration(int(q.work.minutes) * GameTime.MINUTE_MS) if int(q.work.minutes) else "Immédiat"
+		facts.add("Coût neuf", Money.amount(q.work.cost, true), UiNight.SELL, NightKit.DUCAT)
+		facts.add("Variation nette", FinanceReport.money(q.net, true), UiNight.MAKE if q.net >= 0 else UiNight.ALERT, NightKit.DUCAT)
+		left.add_child(NightKit.paragraph("Nouveau · %s · niveau 1 · %s" % [q.replacement_name, duration], size, UiNight.GOLD_LIGHT, UiNight.SEMI))
+		for product: String in q.work.needs:
+			left.add_child(NightKit.paragraph("Matériaux · %d × %s" % [q.work.needs[product], DataRegistry.ruleset.product(product).name], size))
+		dialog.body.add_child(NightKit.paragraph("Effets à la démolition, avant les nouveaux travaux. Aucune énergie restituée.", size))
 	facts.add("Solde après", Money.amount(q.balance), UiNight.GOLD_LIGHT, NightKit.DUCAT)
 	if not q.effects.is_empty():
 		var effects := NightKit.grid(k, 2)
@@ -92,14 +111,34 @@ func _fill(dialog: NightDialog) -> void:
 		for effect: String in q.effects:
 			effects.add_child(NightKit.paragraph(effect, size))
 
+	if q.has("replacement"):
+		var complete := "Stockage après travaux · %d" % q.final_storage if _service else "Plafond après travaux · %s" % EnergyRules.exact_amount(q.final_capacity_milli)
+		if q.has("solar_gain_milli"):
+			complete += " · +%s solaire/h" % EnergyRules.exact_amount(q.solar_gain_milli)
+		dialog.body.add_child(NightKit.paragraph(complete, size, UiNight.TEXT, UiNight.SEMI))
+
 	var pending := bool(_game._demolitions_pending.has([_pid, _slot, _service]))
 	if pending:
 		dialog.add_action("Démolition en cours…", "neutral", _game._close_info).disabled = true
 		return
-	dialog.add_action("Annuler", "neutral", _game._close_info).name = "CancelDemolition"
+	var cancel := dialog.add_action("Annuler", "neutral", _game._close_info)
+	cancel.name = "CancelDemolition"
 	var label := "Démolir et récupérer %s Ducats" % Money.amount(q.refund, true)
+	var swap := dialog.add_action("Changer" if q.has("replacement") else "Remplacer…", "neutral", _choose)
+	swap.name = "ChooseReplacement"
+	swap.size_flags_stretch_ratio = 1.4
+	if q.has("replacement"):
+		label = "Remplacer · %s Ducats" % FinanceReport.money(q.net, true)
 	var accept := dialog.add_action(label, "sure", _submit.bind(q.stamp))
 	accept.name = "ConfirmDemolition"
+	if UiNight.phone():
+		# Trois choix et une caméra à gauche. Conserver les cibles de 44 px
+		# en reprenant uniquement les marges intérieures du pied du devis.
+		for button: Button in [cancel, swap, accept]:
+			for state in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+				var face := button.get_theme_stylebox(state)
+				face.content_margin_left = 5 * k
+				face.content_margin_right = 5 * k
 	accept.size_flags_stretch_ratio = 3.2
 	accept.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	accept.gui_input.connect(func(event: InputEvent) -> void:
@@ -107,8 +146,58 @@ func _fill(dialog: NightDialog) -> void:
 			accept.accept_event())
 
 
+func _choose() -> void:
+	if not _valid():
+		return
+	_selecting = true
+	_panel.dialog._scroll.scroll_vertical = 0
+	_panel.dialog.rebuild()
+
+
+func _pick(kind: String) -> void:
+	if not _valid() or not _selecting:
+		return
+	_selecting = false
+	_replacement = kind
+	_review(_quote(), "")
+
+
+func _catalog(dialog: NightDialog, place: String) -> void:
+	dialog.set_heading("Choisir un remplaçant", place)
+	dialog.add_action("Annuler", "neutral", _game._close_info)
+	dialog.add_action("Démolir seul…", "neutral", _pick.bind("")).name = "OnlyDemolition"
+	var rs: Ruleset = DataRegistry.ruleset
+	var after := GameState.new()
+	var q := Demolition.quote(rs, _game._state(), _pid, _slot, _service, after)
+	if q.reason != "":
+		dialog.body.add_child(NightKit.paragraph(q.message, 14 * dialog.k, UiNight.ALERT))
+		return
+	var choices := NightKit.grid(dialog.k, 2)
+	dialog.body.add_child(choices)
+	var defs := rs.hq_kinds() if _service else rs.buildings
+	for item: Dictionary in defs:
+		if not _service and not rs.is_activity_building(item):
+			continue
+		var kind := str(item.id)
+		var terms := Demolition.replacement_terms(rs, after, q, kind)
+		var reason := str(terms.reason)
+		var detail := str(terms.get("message", ""))
+		if reason == "":
+			detail = Money.format(terms.cost) + " · net " + FinanceReport.money(int(q.refund) - int(terms.cost), true)
+		elif reason == "level_too_low" and not _service:
+			detail = "Dès le niveau %d" % rs.building_required_level(item)
+		var picture := Visuals.texture(Visuals.picture_path(kind, 1).trim_prefix(Visuals.ROOT))
+		var choice := NightKit.choice(dialog.k, picture, str(item.name), detail, kind == _replacement, _pick.bind(kind))
+		choice.name = "ReplaceWith_" + kind
+		choice.disabled = reason != ""
+		if choice.disabled:
+			choice.tooltip_text = detail
+			choice.modulate.a = 0.65
+		choices.add_child(choice)
+
+
 func _review(q: Dictionary, note: String) -> void:
-	if q.reason == "" and _last.instance != q.instance:
+	if q.reason == "" and _last.has("instance") and _last.instance != q.instance:
 		note = "Le bâtiment d’origine a été remplacé. Ce nouveau devis concerne son remplaçant."
 	_last = q
 	_note = note
@@ -148,5 +237,9 @@ func _done(result: CommandResult) -> void:
 	_game._refresh_all()
 	for event: GameEvent in result.events:
 		if event.type == "BuildingDemolished" and event.payload.get("instance") == _last.instance:
-			_view.show_vacancy(event.payload)
+			if event.payload.has("replacement"):
+				_view.set_section("hq" if _service else "building_card")
+				_game._hud.toast("Remplacement confirmé · %s Ducats" % FinanceReport.money(event.payload.net, true))
+			else:
+				_view.show_vacancy(event.payload)
 			return

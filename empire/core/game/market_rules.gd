@@ -58,7 +58,7 @@ static func register_sale(state: GameState, product_id: String, qty: int) -> voi
 
 ## Une heure passe : la saturation se résorbe et le prix du moment est ajouté à l'historique.
 static func hourly(rs: Ruleset, state: GameState, seed_value: int) -> void:
-	for p in rs.products:
+	for p in rs.products + [{"id":"energy"}]:
 		var id: String = str((p as Dictionary)["id"])
 		var m: Dictionary = state.market.get(id, {"sat": 0, "hist": []})
 		m["sat"] = int(m.get("sat", 0)) * DECAY_PERMILLE / 1000

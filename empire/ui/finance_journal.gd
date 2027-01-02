@@ -130,6 +130,8 @@ static func _tint(cents: int) -> Color:
 
 
 func _title(tx: Dictionary) -> String:
+	if tx.details.has("replacement"):
+		return "Remplacement de bâtiment"
 	return str(tx.reason).replace(" · ", ", ")
 
 
@@ -145,7 +147,10 @@ func _product(tx: Dictionary) -> String:
 func _medal(tx: Dictionary, side: float) -> Control:
 	if not _product(tx).is_empty():
 		var medal := NightMedallion.make(side, 0.0, _w.k)
-		medal.show_product(ParcelArtCatalog.texture(_product(tx)))
+		if _product(tx) == "energy":
+			medal.show_energy()
+		else:
+			medal.show_product(ParcelArtCatalog.texture(_product(tx)))
 		return medal
 	var reason := str(tx.reason)
 	return NightKit.disc(_w.k, "people" if reason in PEOPLE else ("training" if reason == "Formation" else "coin"), side)
@@ -254,6 +259,8 @@ func _list(k: float) -> void:
 
 
 func _product_name(id: String) -> String:
+	if id == "energy":
+		return "Énergie"
 	return str(get_node("/root/DataRegistry").ruleset.product_name(id))
 
 
@@ -302,11 +309,16 @@ func _show_receipt() -> void:
 		facts.add("Améliorations", Money.amount(int(details.upgrades)), UiNight.TEXT, NightKit.DUCAT)
 		if int(details.get("energy_lost_milli", 0)) > 0:
 			facts.add("Énergie perdue", EnergyRules.exact_amount(int(details.energy_lost_milli)), UiNight.ALERT)
+		if int(details.get("solar_lost_milli", 0)) > 0:
+			facts.add("Dont solaire", EnergyRules.exact_amount(int(details.solar_lost_milli)), UiNight.ALERT)
 		if int(details.estimated) > 0:
 			facts.add("Dont estimation", Money.amount(int(details.estimated)), UiNight.SELL, NightKit.DUCAT)
 		if int(details.unknown) > 0:
 			facts.add("Niveaux non chiffrables", str(int(details.unknown)), UiNight.SELL)
 		facts.add("Taux", "%d %%" % int(details.percent))
+		if details.has("replacement"):
+			facts.add("Remboursement", Money.amount(int(details.refund)), UiNight.MAKE, NightKit.DUCAT)
+			facts.add(str(details.replacement_name), FinanceReport.money(-int(details.new_cost)), UiNight.SELL, NightKit.DUCAT)
 	if not _product(tx).is_empty():
 		facts.add("Produit", _product_name(_product(tx)))
 	for person: Dictionary in details.get("employees", []):

@@ -27,7 +27,9 @@ var _sky := TextureRect.new()              # ciel d’un skin, à la place du pa
 var _fade := ShaderMaterial.new()
 var _cutout := ShaderMaterial.new()
 var _frame_at := Rect2()                   # place du plateau à l'écran, donnée par la vue parcelle
-var _roads: Texture2D                     # chemins ; avec un skin, ses décors : ses chemins sont déjà sur le sol
+var _roads: Texture2D
+var _park: Texture2D
+var _plot_level := 0
 var _skin := {}
 var _worn := ""                           # skin demandé, même si ce climat garde le décor d’origine
 var _biome := ""
@@ -116,8 +118,8 @@ static func level_frame(level: int) -> Rect2:
 	var n := clampi(level, 1, 10) - 1
 	return Rect2(Vector2(n % 5, floori(n / 5.0)) * FRAME, FRAME)
 
-func _set_terrain(biome: String, skin: String) -> void:
-	if _biome == biome and _worn == skin and _ground != null:
+func _set_terrain(biome: String, skin: String, level: int, force: bool) -> void:
+	if not force and _biome == biome and _worn == skin and _plot_level == level and _ground != null:
 		return
 	_biome = biome
 	_worn = skin
@@ -140,7 +142,9 @@ func _set_terrain(biome: String, skin: String) -> void:
 		_soil.texture = _skin.sol
 		_soil.material = null
 		_ground = _skin.sol
-		_roads = _skin.decor
+		_roads = null
+	_plot_level = level
+	_park = null if _legacy else Visuals.decor(biome, "" if _skin.is_empty() else skin, level)
 	_sky.texture = _skin.get("ciel")
 	_sky.visible = not _skin.is_empty()
 	if _ground:
@@ -157,8 +161,9 @@ func configure(info: Dictionary, selected: int, preview: String = "") -> void:
 	if _pid != int(info.id):
 		_elapsed = float(int(info.id) % 17)
 		_highlight("")
+	var changed := _pid != int(info.id) or (_soil.material == _fade) != (visit_only and _skin.is_empty())
 	_pid = int(info.id)
-	_set_terrain(str(info.get("biome_key", "")), str(info.get("skin", "")))
+	_set_terrain(str(info.get("biome_key", "")), str(info.get("skin", "")), maxi(1, int(info.get("plot_level", 1))), changed)
 	_paper.visible = visit_only and _skin.is_empty()
 	_built = bool(info.built)
 	var building: Dictionary = info.get("building", {})
@@ -400,6 +405,8 @@ func _paint() -> void:
 		_art.draw_texture_rect(_foreground, LEGACY_BOARD, false)
 	if _roads:
 		_art.draw_texture_rect(_roads, BOARD, false)
+	if _park:
+		_art.draw_texture_rect(_park, BOARD, false)
 	for data: Dictionary in _layers:
 		if data.has("decor"):
 			_art.draw_texture_rect(data.tex, data.rect, false)

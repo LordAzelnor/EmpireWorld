@@ -3,6 +3,7 @@ extends GameAuthority
 ## Autorité locale (prototype solo) : valide les commandes, modifie l'état, émet des
 ## événements et sauvegarde. Commandes : Ping, FoundSociety, SetAvatar, AcquireParcel, BuildBuilding, UpgradeBuilding, StartProduction, StartSale, CancelSale, ProposeDeal, AnswerDeal, CancelDeal, ListProduct, ListEmployee, CancelListing, BuyListing, AssignEmployee, DismissEmployee, ResetGame.
 
+const DealRules := preload("res://empire/core/game/deal_rules.gd")
 const Investment := preload("res://empire/core/game/investment.gd")
 const Demolition := preload("res://empire/core/game/demolition.gd")
 const Materials := preload("res://empire/core/game/work_materials.gd")
@@ -111,9 +112,11 @@ func submit(command: GameCommand) -> CommandResult:
 		return CommandResult.rejected("parcel_for_sale", "Cette parcelle est aux enchères.")
 	if command.type == "AssignEmployee":
 		var site := state.building_by_id(int(payload.get("building_id",0)))
+		if site.get("type") == EnergyRules.PLANT:
+			return CommandResult.rejected("solar_passive", "Une centrale fonctionne sans employé.")
 		if not site.is_empty() and state.for_sale(int(site.parcel_id)):
 			return CommandResult.rejected("parcel_for_sale", "Cette parcelle est aux enchères.")
-	if command.type in ["DemolishBuilding", "BuyMaterials", "BuildBuilding", "BuyPremiumOffer", "AccelerateTask", "UpgradeBuilding", "UpgradeParcel", "UpgradeHq"] or (command.type == "StartProduction" and command.payload.has("team")):
+	if command.type in ["ProposeDeal", "AnswerDeal", "CancelDeal", "DemolishBuilding", "TradeEnergy", "BuyMaterials", "BuildBuilding", "BuyPremiumOffer", "ChooseSkin", "AccelerateTask", "UpgradeBuilding", "UpgradeParcel", "UpgradeHq"] or (command.type == "StartProduction" and command.payload.has("team")):
 		var replay := _premium_replay(command)
 		if replay != null:
 			return replay
@@ -150,15 +153,7 @@ func submit(command: GameCommand) -> CommandResult:
 				_save()
 				result = CommandResult.ok([GameEvent.make("AvatarChanged", {"avatar": avatar}, state.tick)])
 		"ChooseSkin":
-			var skin := str(command.payload.get("skin", ""))
-			if not state.has_society():
-				result = CommandResult.rejected("no_society")
-			elif skin != "" and (skin not in state.owned_skins or _rs.skin(skin).is_empty()):
-				result = CommandResult.rejected("skin_missing")
-			else:
-				state.society.parcel_skin = skin
-				_save()
-				result = CommandResult.ok([GameEvent.make("SkinChosen", {"skin": skin}, state.tick)])
+			result = _choose_skin(command)
 		"AccelerateTask":
 			result = _accelerate(command)
 		"BuyPremiumOffer":
@@ -193,12 +188,8 @@ func submit(command: GameCommand) -> CommandResult:
 			result = _start_sale(command.payload)
 		"CancelSale":
 			result = _cancel_sale(command.payload)
-		"ProposeDeal":
-			result = _propose_deal(command.payload)
-		"AnswerDeal":
-			result = _answer_deal(command.payload)
-		"CancelDeal":
-			result = _cancel_deal(command.payload)
+		"ProposeDeal","AnswerDeal","CancelDeal":
+			result = _deal_command(command)
 		"ListProduct":
 			result = _list_product(command.payload)
 		"ListEmployee":
@@ -207,6 +198,8 @@ func submit(command: GameCommand) -> CommandResult:
 			result = _relist(command.payload)
 		"CancelListing":
 			result = _cancel_listing(command.payload)
+		"TradeEnergy":
+			result = _trade_energy(command)
 		"BuyListing":
 			result = _buy_listing(command.payload)
 		"AssignEmployee":
@@ -290,6 +283,40 @@ func _receipt(command: GameCommand, kind: String, data: Dictionary, effects: Arr
 	return receipts
 
 
+func _choose_skin(command: GameCommand) -> CommandResult:
+	var args := command.payload
+	if not state.has_society():
+		return CommandResult.rejected("no_society")
+	if state.skin_rights_pending:
+		return CommandResult.rejected("skin_rights_pending")
+	if not args.get("skin") is String:
+		return CommandResult.rejected("skin_missing")
+	var skin := str(args.skin)
+	if skin != "" and (skin not in state.owned_skins or _rs.skin(skin).is_empty()):
+		return CommandResult.rejected("skin_missing")
+	var group: bool = args.get("scope") == "all"
+	var pid := -1
+	if not group:
+		if typeof(args.get("parcel_id")) not in [TYPE_INT, TYPE_FLOAT]:
+			return CommandResult.rejected("skin_scope_changed")
+		pid = int(args.parcel_id)
+		if args.parcel_id != pid or not state.owners.has(pid):
+			return CommandResult.rejected("not_owner")
+	if state.owners.is_empty() or not _same_json(args, state.skin_request(pid, skin)):
+		return CommandResult.rejected("skin_scope_changed")
+	var plots := state.parcel_development.duplicate()
+	var targets := state.owners.keys() if group else [pid]
+	for target: int in targets:
+		plots[str(target)] = state.plot_state(target).merged({"skin":skin}, true)
+	var data := {"skin":skin, "parcel_id":pid, "count":targets.size()}
+	var receipts := _receipt(command, "SkinChosen", data)
+	if not _save({"parcel_development":plots, "shop_receipts":receipts}):
+		return CommandResult.rejected("save_failed")
+	state.parcel_development = plots
+	state.shop_receipts = receipts
+	return CommandResult.ok([GameEvent.make("SkinChosen", data, state.tick)])
+
+
 func _buy_premium_offer(command: GameCommand) -> CommandResult:
 	var offer_id := str(command.payload.get("offer_id", ""))
 	if not state.has_society():
@@ -342,6 +369,8 @@ func _buy_premium_offer(command: GameCommand) -> CommandResult:
 				tokens += qty
 			"skin":   # gardé définitivement : un second achat ne débite rien
 				var skin := str(reward.get("skin", ""))
+				if state.skin_rights_pending:
+					return CommandResult.rejected("skin_rights_pending")
 				if _rs.skin(skin).is_empty():
 					return CommandResult.rejected("offer_unavailable")
 				if skin in skins:
@@ -505,6 +534,9 @@ func _accelerate(command: GameCommand) -> CommandResult:
 	state.enterprises = sim.state.enterprises
 	state.stocks = sim.state.stocks
 	state.energy_pool = sim.state.energy_pool
+	state.solar_pool = sim.state.solar_pool
+	state.solar_remainder = sim.state.solar_remainder
+	state.natural_remainder = sim.state.natural_remainder
 	state.energy_ready = sim.state.energy_ready
 	state.parcel_development = sim.state.parcel_development
 	state.plot_stocks = sim.state.plot_stocks
@@ -640,7 +672,9 @@ func _demolish(command: GameCommand) -> CommandResult:
 		if typeof(args.get(key)) not in [TYPE_INT, TYPE_FLOAT] or args[key] != int(args[key]):
 			return CommandResult.rejected("quote_changed")
 	var after := GameState.new()
-	var q := Demolition.quote(_rs, state, int(args.parcel_id), int(args.slot), args.service, after)
+	if not args.get("replacement", "") is String:
+		return CommandResult.rejected("quote_changed")
+	var q := Demolition.quote(_rs, state, int(args.parcel_id), int(args.slot), args.service, after, args.get("replacement", ""))
 	if q.reason != "":
 		return CommandResult.rejected(q.reason, q.message)
 	if not _same_json(args, Demolition.confirmation(q)):
@@ -650,18 +684,74 @@ func _demolish(command: GameCommand) -> CommandResult:
 		details[key] = q[key]
 	if q.has("energy_lost_milli"):
 		details.energy_lost_milli = q.energy_lost_milli
+	if q.has("solar_lost_milli"):
+		details.solar_lost_milli = q.solar_lost_milli
+	if q.has("replacement"):
+		return _replace_site(command, q, after, details)
 	var entries := state.cash_entries.duplicate()
 	_cash_entry(after.society, entries, int(q.refund), Demolition.REASON, q.name, details)
 	var cash := GameEvent.make("CashChanged", {"cash":after.cash()}, state.tick)
 	var receipt := _receipt(command, "BuildingDemolished", details, [cash])
 	var changes := {"society":after.society, "employees":after.employees, "buildings":after.buildings,
 		"parcel_development":after.parcel_development, "cash_entries":entries, "shop_receipts":receipt,
-		"energy_pool":after.energy_pool, "energy_ready":after.energy_ready}
+		"energy_pool":after.energy_pool, "energy_ready":after.energy_ready, "solar_pool":after.solar_pool,
+		"natural_remainder":after.natural_remainder, "solar_remainder":after.solar_remainder}
 	if not _save(changes):
 		return CommandResult.rejected("save_failed", "Écriture impossible. Le bâtiment est conservé.")
 	for key in changes:
 		state.set(key, changes[key])
 	return CommandResult.ok([cash, GameEvent.make("BuildingDemolished", details, state.tick)])
+
+
+## Construire dans un moteur isolé, sans sauvegarde ni publication partielle.
+## La construction ordinaire décide du niveau, du chantier et des matériaux.
+## Seuls le reçu net et les changements vérifiés sont ensuite rendus visibles.
+func _replace_site(command: GameCommand, q: Dictionary, after: GameState, details: Dictionary) -> CommandResult:
+	var sim := boost_simulator(_rs, state, tick_milliseconds)
+	sim._parcels = _parcels
+	sim._cash_command = command
+	var temp := sim.state
+	temp.buildings = after.buildings.duplicate(true)
+	temp.society = after.society
+	temp.employees = after.employees
+	temp.parcel_development = after.parcel_development.duplicate(true)
+	temp.energy_pool = after.energy_pool
+	temp.energy_ready = after.energy_ready
+	temp.solar_pool = after.solar_pool
+	temp.natural_remainder = after.natural_remainder
+	temp.solar_remainder = after.solar_remainder
+	temp.society.cash = state.cash() + int(q.refund)
+	var plot := temp.plot_state(q.parcel_id)
+	var args := {"parcel_id":q.parcel_id, "slot":q.slot, "building_id":q.replacement, "kind":q.replacement,
+		"epoch":plot.epoch, "work_quote":q.work.stamp, "target":1, "cost":q.work.cost}
+	var result: CommandResult
+	if q.service:
+		var task := GameCommand.make("UpgradeHq", args)
+		task.command_id = command.command_id
+		result = sim._start_plot_work(q.parcel_id, plot, task)
+	else:
+		result = sim._build_building(args)
+	if not result.accepted:
+		return result
+	if temp.cash() != int(q.balance):
+		return CommandResult.rejected("quote_changed")
+	var built := temp.service(q.parcel_id, q.replacement) if q.service else temp.building_on(q.parcel_id, q.slot)
+	details.merge({"replacement":q.replacement, "replacement_name":q.replacement_name, "new_instance":built.investment.instance,
+		"new_cost":q.work.cost, "materials":q.work.needs, "net":q.net})
+	# La ligne de chantier n'a existé que dans la projection. Une seule écriture,
+	# même quand le remboursement est exactement égal au prix neuf.
+	temp.cash_entries = state.cash_entries.duplicate()
+	temp.society.cash_sequence = int(state.society.get("cash_sequence", 0))
+	temp.society.cash = state.cash()
+	_cash_entry(temp.society, temp.cash_entries, q.net, Demolition.REASON, "%s → %s" % [q.name, q.replacement_name], details)
+	temp.shop_receipts = _receipt(command, "BuildingDemolished", details, result.events)
+	if not _save(temp.to_dict()):
+		return CommandResult.rejected("save_failed", "Écriture impossible. Le bâtiment est conservé.")
+	for key in ["society", "employees", "buildings", "parcel_development", "cash_entries", "shop_receipts",
+			"energy_pool", "energy_ready", "solar_pool", "natural_remainder", "solar_remainder", "stocks", "plot_stocks", "next_building_id"]:
+		state.set(key, temp.get(key))
+	result.events.append(GameEvent.make("BuildingDemolished", details, state.tick))
+	return result
 
 
 ## Le lot complet (ou le chantier) et le reçu sont écrits d'un seul bloc.
@@ -716,7 +806,9 @@ func _build_building(payload: Dictionary) -> CommandResult:
 	if not _rs.is_activity_building(def):
 		return CommandResult.rejected("building_unavailable")
 	var eid: int = int(state.owners[pid])
-	if not _rs.family_unlocked(state.level(), str(def["family"])):
+	if def.id == EnergyRules.PLANT and not EnergyRules.plant(state, pid).is_empty():
+		return CommandResult.rejected("solar_exists", "Une centrale fonctionne déjà sur cette parcelle.")
+	if def.id != EnergyRules.PLANT and not _rs.family_unlocked(state.level(), str(def["family"])):
 		return CommandResult.rejected("family_locked")
 	if state.level() < _rs.building_required_level(def):
 		return CommandResult.rejected("level_too_low")
@@ -737,6 +829,10 @@ func _build_building(payload: Dictionary) -> CommandResult:
 		GameTime.begin_work(b, build_minutes)
 	_apply_site_effects(b, _parcels[pid], str(def.family))
 	state.next_building_id += 1
+	if def.id == EnergyRules.PLANT:
+		# Même la toute première centrale ne crédite aucune énergie à la pose.
+		_init_energy()
+		b.lines = []
 	state.buildings.append(b)
 	WorldContent.reconcile_lines(_rs, state)
 	_init_energy()
@@ -760,7 +856,7 @@ func _upgrade_building(payload: Dictionary) -> CommandResult:
 	var to_level: int = int(b["level"]) + 1
 	if int(b.get("upgrade_to", 0)) > 0:
 		return CommandResult.rejected("upgrading")
-	if to_level > _rs.building_max_level():
+	if b.type == EnergyRules.PLANT or to_level > _rs.building_max_level():
 		return CommandResult.rejected("max_building_level")
 	if state.level() < _rs.upgrade_min_player_level(to_level):
 		return CommandResult.rejected("level_too_low")
@@ -888,7 +984,9 @@ func _start_production(command: GameCommand) -> CommandResult:
 	order.energy_paid = energy
 	order.recipe_snapshot = _rs.recipe_at(_rs.building(str(b.type)),idx).duplicate(true)
 	order.recipe_revision = _rs.recipe_revision
+	var previous_solar := state.solar_pool
 	_energy_take(energy)
+	order.solar_paid = previous_solar - state.solar_pool
 	q.append(order)
 	_pay_unit(b, li)
 	var data := {"building_id": int(b.id), "line": li, "energy": energy}
@@ -923,6 +1021,46 @@ func _remove_order(payload: Dictionary) -> CommandResult:
 	_sync_building(b)
 	_save()
 	return CommandResult.ok([GameEvent.make("ProductionQueued", {"building_id": int(b["id"]), "line": li, "energy_back": back}, state.tick)])
+
+
+## Débit, crédit, cours, reçu et Finance sont enregistrés dans la même sauvegarde.
+## En ligne, la transaction et le rejeu sont ceux de WorldHost et du journal SQL.
+func _trade_energy(command: GameCommand) -> CommandResult:
+	var args := command.payload
+	if not state.has_society():
+		return CommandResult.rejected("no_society")
+	if args.get("side") not in ["buy", "sell"] or not WorldContent.whole(args.get("qty"), _rs.product_depth("energy")):
+		return CommandResult.rejected("bad_quantity", "Choisis une quantité entière dans le volume disponible.")
+	var buy: bool = args.side == "buy"
+	var qty := int(args.qty)
+	var q := TradeRules.energy_quote(_rs, state, _seed, buy, qty)
+	if not _same_json(args, q.request):
+		return CommandResult.rejected("quote_changed", "Le cours ou les frais ont changé. Vérifie le nouveau devis.")
+	if q.reason != "":
+		return CommandResult.rejected("energy_unavailable", q.reason)
+	var soc := state.society.duplicate()
+	var entries := state.cash_entries.duplicate()
+	var market := state.market.duplicate()
+	var book: Dictionary = market.get("energy", {"sat":0, "hist":[]}).duplicate()
+	book.hour = state.tick
+	book.volume = int(q.used) + qty
+	if not buy:
+		book.sat = int(book.sat) + qty
+	market.energy = book
+	var balance := int(q.now) + (qty if buy else -qty) * 1000
+	var green := state.solar_pool - (0 if buy else qty * 1000)
+	var details := {"product":"energy", "qty":qty, "gross":q.gross, "fees":q.fee, "net":q.delta,
+		"side":args.side, "unit_cents":q.price, "energy_pool":balance, "solar_pool":green}
+	_cash_entry(soc, entries, int(q.delta), "Achat d’énergie" if buy else "Vente d’énergie solaire", "Marché", details)
+	var cash := GameEvent.make("CashChanged", {"cash":soc.cash}, state.tick)
+	var changes := {"energy_pool":balance, "solar_pool":green, "energy_ready":true,
+		"society":soc, "market":market, "cash_entries":entries,
+		"shop_receipts":_receipt(command, "EnergyTraded", details, [cash])}
+	if not _save(changes):
+		return CommandResult.rejected("save_failed", "Échange annulé, sauvegarde impossible.")
+	for key in changes:
+		state.set(key, changes[key])
+	return CommandResult.ok([cash, GameEvent.make("EnergyTraded", details, state.tick)])
 
 
 func _ref_price(product_id: String) -> int:
@@ -1060,6 +1198,8 @@ func _buy_listing(payload: Dictionary, persist := true) -> CommandResult:
 			qty = int(l["qty"])
 		var payment := TradeRules.settlement(_rs, qty * int(l["unit_cents"]))
 		var cost: int = payment.debit
+		if int(payload.get("expected_debit",cost)) != cost:
+			return CommandResult.rejected("quote_changed", "Le total frais inclus a changé. Vérifie le devis.")
 		var dest: int = int(payload.get("enterprise_id", 0))   # sans destination explicite : famille du produit, sinon entreprise la plus ancienne
 		if state.enterprise(dest).is_empty():
 			dest = StockRules.default_enterprise(_rs, state, str(l["product"]))
@@ -1268,6 +1408,10 @@ func _assign_employee(payload: Dictionary) -> CommandResult:
 			return busy
 	if bid != 0 and EmployeeRules.is_manager(e):
 		return CommandResult.rejected("manager_not_worker")
+	if bid != 0 and EmployeeRules.is_training(e):
+		return CommandResult.rejected("employee_unavailable", "Attends la fin de la formation avant l’affectation.")
+	if bid != 0 and bool(e.suspended):
+		return CommandResult.rejected("employee_unavailable", "Employé suspendu · salaire impayé.")
 	if bid != 0:
 		var target: Dictionary = {}
 		for b in state.buildings:
@@ -1318,12 +1462,8 @@ func energy_regen_milli(b: Dictionary) -> int:
 	return EnergyRules.regen_milli(_rs, state, b)
 
 
-## Une heure de jeu : la réserve commune se recharge une seule fois, de la somme des contributions des bâtiments.
 func _regen_energy_pool() -> void:
-	if not state.energy_ready:
-		return
-	var cap: int = EnergyRules.total_cap_milli(_rs, state)
-	state.energy_pool = maxi(state.energy_pool, mini(state.energy_pool + EnergyRules.total_regen_milli(_rs, state), cap))
+	EnergyRules.recharge(_rs, state, GameTime.HOUR_MS)
 
 
 ## Dépense `milli` sur la réserve commune ; false (rien débité) si le solde ne suffit pas.
@@ -1334,14 +1474,16 @@ func _energy_take(milli: int) -> bool:
 	if _energy_now() < milli:
 		return false
 	state.energy_pool = _energy_now() - milli
+	state.solar_pool = mini(state.solar_pool, state.energy_pool)
 	return true
 
 
 ## Rend de l'énergie (annulation) sans dépasser le plafond commun : ce qui est réellement revenu.
-func _energy_give(milli: int) -> int:
+func _energy_give(milli: int, solar := 0) -> int:
 	_init_energy_if_built()
 	var back := EnergyRules.refund_room(_rs, state, milli)
 	state.energy_pool += back
+	state.solar_pool += clampi(solar, 0, back)
 	return back
 
 
@@ -1538,10 +1680,11 @@ func _start_sale(payload: Dictionary) -> CommandResult:
 	if (qty * 1000000 + rate - 1) / rate > _rs.max_order_hours() * 1000:
 		return CommandResult.rejected("too_long")
 	var energy := EnergyRules.tariff_cost(EnergyRules.sale_tariff(_rs, state, pid, int(b.enterprise_id), int(b.parcel_id)), qty)
+	var previous_solar := state.solar_pool
 	if not _energy_take(energy):
 		return CommandResult.rejected("no_energy")
 	var src: Array = StockRules.take(state, pid, qty, int(b["enterprise_id"]), int(b.parcel_id))   # l'entrepôt de l'entreprise du magasin passe en premier
-	line["sale"] = {"product": pid, "qty": qty, "left": qty, "unit_cents": unit, "acc": 0, "earned": 0, "src": src, "energy_paid": energy}
+	line["sale"] = {"product": pid, "qty": qty, "left": qty, "unit_cents": unit, "acc": 0, "earned": 0, "src": src, "energy_paid": energy, "solar_paid": previous_solar - state.solar_pool}
 	_save()
 	return CommandResult.ok([GameEvent.make("SaleStarted", {"building_id": int(b.id), "parcel_id": int(b["parcel_id"]), "line": li, "product": pid, "qty": qty, "energy": energy}, state.tick)])
 
@@ -1558,7 +1701,7 @@ func _cancel_sale(payload: Dictionary) -> CommandResult:
 	if sale.is_empty():
 		return CommandResult.rejected("no_sale")
 	StockRules.give_back(_rs, state, str(sale["product"]), sale.get("src", []), int(sale["left"]))
-	var back := _energy_give(EnergyRules.sale_refund(sale))
+	var back := _energy_give(EnergyRules.sale_refund(sale), int(sale.get("solar_paid", 0)) * int(sale.left) / maxi(1, int(sale.qty)))
 	line["sale"] = {}
 	_save()
 	return CommandResult.ok([GameEvent.make("SaleCancelled", {"building_id": int(b.id), "parcel_id": int(b["parcel_id"]), "line": li, "energy_back": back}, state.tick)])
@@ -1629,22 +1772,47 @@ func _deals() -> Array:
 
 
 func _deal(id: int) -> Dictionary:
-	for d in _deals():
-		if int((d as Dictionary)["id"]) == id:
+	for d: Dictionary in DealRules.canonical(_deals()):
+		if int(d.id) == id:
 			return d
 	return {}
 
 
 func _count_deals(status: String) -> int:
-	var n: int = 0
-	for d in _deals():
-		if str((d as Dictionary)["status"]) == status:
-			n += 1
-	return n
+	return int(DealRules.totals(state, DealRules.limits(_rs)).get(status, 0))
+
+
+## La sauvegarde solo est la frontière de validation. Les événements issus de la
+## première livraison restent privés jusqu’à l’écriture atomique du reçu.
+func _deal_command(command: GameCommand) -> CommandResult:
+	var saving := not save_path.is_empty()
+	var engine := boost_simulator(_rs, state, tick_milliseconds) if saving else self
+	var events := []
+	if saving:
+		engine._cash_command = command
+		engine._seed = _seed
+		engine.event_emitted.connect(func(event: GameEvent) -> void: events.append(event))
+	var result: CommandResult
+	match command.type:
+		"ProposeDeal": result = engine._propose_deal(command.payload)
+		"AnswerDeal": result = engine._answer_deal(command.payload)
+		_: result = engine._cancel_deal(command.payload)
+	if not saving or not result.accepted:
+		return result
+	var update: GameEvent = result.events.front()
+	engine.state.shop_receipts[command.command_id] = {"type":command.type,"request":command.payload.duplicate(true),
+		"tick":engine.state.tick,"event":update.type,"data":update.payload}
+	if not _save(engine.state.to_dict()):
+		return CommandResult.rejected("save_failed")
+	state = engine.state
+	result.events = events + result.events
+	return result
 
 
 func _new_deal(role: String, partner: String, product: String, qty: int, unit: int, status: String, proposer: String, recurrence: String = "daily") -> Dictionary:
 	var id: int = int(state.society.get("next_deal_id", 1))
+	for old: Dictionary in _deals():
+		id = maxi(id, int(old.id) + 1)
 	state.society["next_deal_id"] = id + 1
 	var d: Dictionary = {"id": id, "role": role, "partner": partner, "product": product, "qty": qty, "unit_cents": unit, "status": status, "proposer": proposer, "delivered": 0, "balance": 0, "fails": 0, "recurrence": recurrence}
 	var list: Array = _deals()
@@ -1688,7 +1856,7 @@ func _deal_pool(outputs: bool) -> Array:
 
 ## Chaque jour, une société simulée peut proposer un contrat au joueur.
 func _refresh_deals() -> void:
-	if not state.has_society() or _count_deals("proposed") >= _rs.deal_param("max_proposals"):
+	if not state.has_society() or DealRules.check(_rs, state, true) != null:
 		return
 	var h: int = absi(hash([_seed, state.tick, "deal"]))
 	var role: String = "seller" if h % 2 == 0 else "buyer"
@@ -1714,17 +1882,18 @@ func _propose_deal(payload: Dictionary) -> CommandResult:
 	if role != "seller" and role != "buyer":
 		return CommandResult.rejected("bad_role")
 	var pid: String = str(payload.get("product", ""))
-	if _rs.product(pid).is_empty():
+	if pid == "energy" or _rs.product(pid).is_empty():
 		return CommandResult.rejected("unknown_product")
 	var qty: int = int(payload.get("qty", 0))
 	var unit: int = int(payload.get("unit_cents", 0))
-	if qty <= 0:
+	if qty <= 0 or qty > 9007199254740991 / maxi(1,unit):
 		return CommandResult.rejected("bad_qty")
 	var ref: int = _ref_price(pid)
 	if unit < 1 or unit > ref * ListingRules.MAX_PRICE_FACTOR:
 		return CommandResult.rejected("bad_price")
-	if _count_deals("active") >= _rs.deal_param("max_active"):
-		return CommandResult.rejected("too_many_deals")
+	var limit := DealRules.check(_rs, state, true)
+	if limit != null:
+		return limit
 	var ratio: int = unit * 1000 / maxi(ref, 1)
 	# la société simulée répond tout de suite : un acheteur refuse un prix trop haut, un vendeur un prix trop bas
 	if role == "seller" and ratio > _rs.deal_param("buyer_max_ratio_permille"):
@@ -1749,41 +1918,41 @@ func _propose_deal(payload: Dictionary) -> CommandResult:
 	var fail: String = _activate_deal(d)   # la société simulée accepte aussitôt : première livraison immédiate
 	if fail != "":
 		_deals().erase(d)   # refus immédiat : rien n'est enregistré
-		_save()
 		return CommandResult.rejected(fail)
-	_save()
 	return CommandResult.ok([GameEvent.make("DealUpdated", {"id": int(d["id"])}, state.tick)])
 
 
 func _answer_deal(payload: Dictionary) -> CommandResult:
 	var d: Dictionary = _deal(int(payload.get("id", -1)))
-	if d.is_empty() or str(d["status"]) != "proposed":
+	if d.is_empty() or d.status != "proposed" or d.proposer == "player" or DealRules.expired(state,d) or not payload.get("accept") is bool:
 		return CommandResult.rejected("unknown_deal")
 	if bool(payload.get("accept", false)):
-		if _count_deals("active") >= _rs.deal_param("max_active"):
-			return CommandResult.rejected("too_many_deals")
+		var limit := DealRules.check(_rs, state, false)
+		if limit != null:
+			return limit
 		var lack: String = deal_resources_missing(d)
 		if lack != "":
 			return CommandResult.rejected(lack)   # la proposition reste en attente
 		var fail: String = _activate_deal(d)
 		if fail != "":
-			_save()
 			return CommandResult.rejected(fail)
 	else:
-		_deals().erase(d)
-	_save()
+		_end_deal(d, "refused")
 	return CommandResult.ok([GameEvent.make("DealUpdated", {"id": int(d["id"])}, state.tick)])
 
 
 func _cancel_deal(payload: Dictionary) -> CommandResult:
 	var d: Dictionary = _deal(int(payload.get("id", -1)))
-	if d.is_empty():
+	if d.is_empty() or DealRules.expired(state,d):
 		return CommandResult.rejected("unknown_deal")
-	if str(d["status"]) == "active":
+	if payload.get("withdraw", d.status == "proposed") != (d.status == "proposed"):
+		return CommandResult.rejected("unknown_deal")
+	if d.status == "active":
 		_end_deal(d, "resigned")
+	elif d.status == "proposed" and d.proposer == "player":
+		_end_deal(d, "withdrawn")
 	else:
-		_deals().erase(d)
-	_save()
+		return CommandResult.rejected("unknown_deal")
 	return CommandResult.ok([GameEvent.make("DealUpdated", {"id": int(d["id"])}, state.tick)])
 
 
@@ -1815,8 +1984,9 @@ func _deliver_deal(d: Dictionary) -> String:
 		if _energy_now() < need:
 			return "no_energy"
 		_energy_take(need)
+		d["last_energy_milli"] = need
 		StockRules.take(state, pid, qty, deal_eid)   # d'abord l'entreprise de la famille, puis les autres
-		record_cash(total, "Livraison de contrat", str(d.partner), {"product": pid, "qty": qty, "unit_cents": d.unit_cents, "contract_id": d.id})
+		record_cash(total, "Livraison de contrat", str(d.partner), {"product": pid, "qty": qty, "unit_cents": d.unit_cents, "contract_id": d.id, "energy_milli":need})
 		state.society["sales_total"] = int(state.society.get("sales_total", 0)) + total
 		WorldRewards.progress(_rs, state, "sell", qty, pid)
 		d["balance"] = int(d["balance"]) + total
@@ -1831,7 +2001,7 @@ func _deliver_deal(d: Dictionary) -> String:
 		d["balance"] = int(d["balance"]) - total
 	d["delivered"] = int(d["delivered"]) + qty
 	GameTime.schedule(state, d, "next", deal_interval_hours(d) * GameTime.HOUR_MS)
-	event_emitted.emit(GameEvent.make("DealDelivered", {"id": int(d["id"]), "qty": qty, "product": pid, "role": str(d["role"]), "total": total}, state.tick))
+	event_emitted.emit(GameEvent.make("DealDelivered", {"id": int(d["id"]), "qty": qty, "product": pid, "role": str(d["role"]), "total": total, "energy_milli":d.get("last_energy_milli",0)}, state.tick))
 	event_emitted.emit(GameEvent.make("CashChanged", {"cash": state.cash()}, state.tick))
 	if str(d["role"]) == "seller":
 		for e in _sale_xp(total):
@@ -1867,8 +2037,10 @@ func _activate_deal(d: Dictionary) -> String:
 ## Échéance des contrats actifs (selon la récurrence choisie). Un manque de stock, d'énergie ou d'argent ne casse pas
 ## le contrat : la livraison est reportée à la prochaine échéance.
 func _run_deals() -> void:
-	for dv in _deals().duplicate():
-		var d: Dictionary = dv
+	for d: Dictionary in DealRules.canonical(_deals()):
+		if DealRules.expired(state,d):
+			_end_deal(d, "expired")
+			continue
 		if d.has("peer_id") or str(d["status"]) != "active" or not GameTime.due(state, d, "next"):
 			continue
 		var fail: String = _deliver_deal(d)
@@ -2166,7 +2338,9 @@ func next_delay() -> int:
 		if item.seller == "player":
 			delay = mini(delay, GameTime.deadline(item, "expires") - now)
 	for deal: Dictionary in _deals():
-		if deal.status == "active" and not deal.has("peer_id"):
+		if deal.status in DealRules.LIVE and DealRules.expiry(deal) >= 0 and not deal.has("review"):
+			delay = mini(delay, DealRules.expiry(deal) - now)
+		if deal.status == "active" and not deal.has("peer_id") and not deal.has("review"):
 			delay = mini(delay, GameTime.deadline(deal, "next") - now)
 	for employee: Dictionary in state.employees:
 		var training: Dictionary = employee.get("training", {})
@@ -2199,7 +2373,6 @@ func _hour_boundary() -> void:
 		_refresh_npc_listings()
 		_refresh_deals()
 	_npc_buyers()
-	_regen_energy_pool()
 
 
 func advance_ms(elapsed: int) -> void:
@@ -2217,6 +2390,7 @@ func advance_ms(elapsed: int) -> void:
 				_start_all(b)
 		var step := mini(remaining, next_delay())
 		remaining -= step
+		EnergyRules.recharge(_rs, state, step)
 		if cash_mode == "away" and npc_employee_market and cash_time_ms > 0:
 			cash_time_ms += step * tick_milliseconds / GameTime.HOUR_MS
 		# La tranche écoulée est imputée à l’équipe et aux bonus qui étaient
@@ -2408,7 +2582,9 @@ func _pay_unit(b: Dictionary, li: int, progress: Dictionary = {}) -> bool:
 	for i in needs:
 		for f in StockRules.take(state, str((i as Dictionary)["product"]), int((i as Dictionary)["qty"]), int(b["enterprise_id"]), int(b.parcel_id)):
 			taken.append({"parcel": int(f.get("parcel", 0)), "product": str((i as Dictionary)["product"]), "eid": int((f as Dictionary)["eid"]), "qty": int((f as Dictionary)["qty"])})
+	var previous_solar := state.solar_pool
 	_energy_take(e_cost)
+	line.g_paid = previous_solar - state.solar_pool
 	line["taken"] = taken
 	line["e_paid"] = e_cost
 	line["running"] = true
@@ -2486,7 +2662,7 @@ func _sync_building(b: Dictionary) -> void:
 		if bool((ln as Dictionary)["running"]):
 			any = true
 	b["running"] = any
-	b["progress"] = line_progress_permille(b, 0)
+	b["progress"] = line_progress_permille(b, 0) if not b.lines.is_empty() else 0
 
 
 ## Avancement (0..1000) de l'unité en cours sur une ligne.
@@ -2500,7 +2676,10 @@ func _refund_line(b: Dictionary, li: int) -> int:
 	b.lines[li].erase("work_remainder")
 	b.lines[li].erase("legacy_elapsed_ms")
 	var line: Dictionary = (b["lines"] as Array)[li]
-	var back := _energy_give(EnergyRules.line_refund(line))
+	var order: Dictionary = line.queue[0] if not line.queue.is_empty() else {}
+	var solar := int(order.get("solar_paid", 0)) * int(order.get("left", 0)) / maxi(1, int(order.get("qty0", 1))) if order.has("energy_paid") else int(line.get("g_paid", 0))
+	var back := _energy_give(EnergyRules.line_refund(line), solar)
+	line.erase("g_paid")
 	if bool(line["running"]) and not (line["queue"] as Array).is_empty():
 		for t in line.get("taken", []):   # chaque intrant retourne à l'entrepôt d'où il a été pris
 			StockRules.deposit(state, int((t as Dictionary)["eid"]), str((t as Dictionary)["product"]), int((t as Dictionary)["qty"]), int(t.get("parcel", 0)))
@@ -2647,10 +2826,18 @@ func _load() -> void:
 		load_error = loaded.migration_error
 		return
 	var legacy_clock: bool = not d.get("state", {}).has("phase_ms")
+	var clean_deals := DealRules.unique(loaded.society.get("deals", []))
+	var legacy_deals: bool = clean_deals.size() != loaded.society.get("deals", []).size()
+	if legacy_deals:
+		loaded.society.deals = clean_deals
 	var legacy_investments: bool = not d.state.has("investment_schema")
-	if version < SAVE_VERSION or legacy_clock or legacy_investments:
+	var legacy_ew072 := int(d.state.get("energy_schema", 0)) == 0 or int(d.state.get("appearance_schema", 0)) == 0
+	var migrate := version < SAVE_VERSION or legacy_clock or legacy_deals or legacy_investments or legacy_ew072
+	if migrate:
 		var digest := FileAccess.get_sha256(save_path)
 		var backup := save_path + (".pre-ew045" if version < SAVE_VERSION else (".pre-ew066" if legacy_clock else ".pre-ew071"))
+		if version == SAVE_VERSION and not legacy_clock and not legacy_investments:
+			backup = save_path + (".pre-ew072-contracts" if legacy_deals else ".pre-ew072")
 		if FileAccess.file_exists(backup) and FileAccess.get_sha256(backup) != digest:
 			backup += "." + digest
 		if not FileAccess.file_exists(backup):
@@ -2694,7 +2881,7 @@ func _load() -> void:
 			_add_junior_offers()
 			_save()
 
-	if legacy_investments or legacy_clock or version < SAVE_VERSION or (_world.has("retired") and not d.has("retired")):
+	if migrate or (_world.has("retired") and not d.has("retired")):
 		if not _save():
 			load_error = "Impossible d’enregistrer la migration de la sauvegarde."
 
@@ -2721,7 +2908,7 @@ func _drop_continuous_orders() -> void:
 
 
 func _apply_site_effects(b: Dictionary, parcel: Dictionary, family: String) -> void:
-	b.effects = _rs.site_effects(parcel, family)
+	b.effects = {} if b.type == EnergyRules.PLANT else _rs.site_effects(parcel, family)
 	b.favored = not b.effects.is_empty()
 
 

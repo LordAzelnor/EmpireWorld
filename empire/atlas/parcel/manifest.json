@@ -16481,6 +16481,36 @@
           }
         }
       ]
+    },
+    {
+      "id": "solar_plant",
+      "name": "Centrale solaire",
+      "sector": "services_tech",
+      "levels": [
+        {
+          "level": 1,
+          "texture": "centrale_solaire.png",
+          "pixel_width": 360,
+          "pixel_height": 280,
+          "by_size": {
+            "rear": {
+              "width": 250.8,
+              "height": 195.066667,
+              "anchor_dy": 62.106
+            },
+            "middle": {
+              "width": 280.896,
+              "height": 218.474667,
+              "anchor_dy": 62.106
+            },
+            "front": {
+              "width": 250.8,
+              "height": 195.066667,
+              "anchor_dy": 62.106
+            }
+          }
+        }
+      ]
     }
   ]
 }

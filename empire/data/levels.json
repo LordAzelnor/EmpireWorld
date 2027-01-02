@@ -96,8 +96,9 @@
 		"manager_min_level": 5
 	},
 	"energy": {
-		"per_cycle_hour": 10,
-		"regen_milli_per_line_hour": 2500,
+		"per_cycle_hour": 6,
+		"regen_milli_per_line_hour": 3750,
+		"solar_market": { "base_price_cents": 100, "market_depth": 2000, "volatility_permille": 80 },
 		"regen_speed_permille": 1000,
 		"cap_base": 100,
 		"cap_per_level": 40,
@@ -106,7 +107,7 @@
 		"longevity_max_permille": 200,
 		"retention_permille_per_day": 25,
 		"retention_max_permille": 200,
-		"sale_units_per_energy": 10,
+		"sale_units_per_energy": 20,
 		"family_mult_permille": {
 			"agriculture": 1000,
 			"extraction": 1200,

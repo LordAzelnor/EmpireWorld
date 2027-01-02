@@ -241,6 +241,31 @@ func receive(event: Dictionary) -> void:
 		if _events_since_page >= 30 and not _loading:
 			_reconnect()
 
+var _keyboard_scroll := -1
+
+
+func follow_keyboard(typing: bool) -> void:
+	if typing:
+		if _keyboard_scroll == -1:
+			_keyboard_scroll = _scroll.scroll_vertical if not _at_bottom() else -2
+		_latest.hide()
+	elif _keyboard_scroll == -1:
+		return
+	var anchor := _keyboard_scroll
+	if not typing:
+		_keyboard_scroll = -1
+	await get_tree().process_frame
+	if not is_inside_tree():
+		return
+	await get_tree().process_frame
+	if not is_inside_tree():
+		return
+	if typing or anchor == -2:
+		_bottom()
+	else:
+		_scroll.scroll_vertical = anchor
+
+
 func _at_bottom() -> bool:
 	var bar := _scroll.get_v_scroll_bar()
 	return bar.max_value - bar.page - bar.value <= 2.0

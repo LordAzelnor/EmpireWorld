@@ -404,14 +404,14 @@ func _deliver(command: GameCommand) -> CommandResult:
 				if _ws_ready:
 					_set_status("online")
 				# Un refus de devis ou un reçu rejoué peut ne pas avancer le curseur.
-				var priced := command.type in ["BuyPremiumOffer", "AccelerateTask", "BuyMaterials", "BuildBuilding", "UpgradeBuilding", "UpgradeHq", "DemolishBuilding"]
-				var review := priced and (bool(j.get("replayed", false)) or not bool(j.accepted))
+				var priced := command.type in ["TradeEnergy", "BuyPremiumOffer", "AccelerateTask", "BuyMaterials", "BuildBuilding", "UpgradeBuilding", "UpgradeHq", "DemolishBuilding"]
+				var review := (priced or command.type in ["ProposeDeal","AnswerDeal","CancelDeal"]) and (bool(j.get("replayed", false)) or not bool(j.accepted))
 				var synced := true
 				if review or int(j.get("cursor", 0)) > cursor or str(j.get("reason", "")) in ["land_price_changed", "parcel_taken", "bid_changed"]:
 					synced = await _sync(cursor, true)
 				# Après une démolition, ne jamais rendre la main sur l'ancien site.
 				# Si la lecture a échoué, reprendre avec le même reçu et le même délai.
-				if synced or command.type != "DemolishBuilding":
+				if synced or command.type not in ["DemolishBuilding","TradeEnergy"]:
 					return _result_from(j)
 			if st == 403:
 				verification_required.emit()
@@ -433,6 +433,7 @@ func _result_from(j: Dictionary) -> CommandResult:
 	res.accepted = bool(j.get("accepted", false))
 	res.reason_code = str(j.get("reason", ""))
 	res.detail = str(j.get("detail", ""))
+	res.deal_quota = j.get("deal_quota", {})
 	res.replayed = bool(j.get("replayed", false))
 	for e in j.get("events", []):
 		var ed: Dictionary = e

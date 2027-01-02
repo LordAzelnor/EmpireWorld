@@ -6,7 +6,7 @@ const D := 3   # dessinés trois fois plus grands, puis réduits : textes et tra
 signal action_pressed(id: String)
 
 var _hud: Hud
-var shortcuts := VBoxContainer.new()
+var shortcuts := Control.new()
 var _gift: Button
 var _other: Button
 var _tab: Button
@@ -19,7 +19,7 @@ func _init(hud: Hud = null) -> void:
 	_hud = hud
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	shortcuts.add_theme_constant_override("separation", 6 * D)
+	shortcuts.mouse_filter = MOUSE_FILTER_IGNORE
 	add_child(shortcuts)
 	_tab = _shortcut("Récompenses\nquotidiennes", preload("res://empire/ui/daily_calendar.svg"), "daily")
 	_tab.set_meta("tut", "missions_tab")
@@ -65,7 +65,18 @@ func _layout_shortcuts() -> void:
 	var bottom := safe.position.y + (50 if UiTheme.narrow_layout() else 64) * unit
 	if is_instance_valid(_hud):
 		bottom = maxf(safe.position.y, _hud.status_bottom() - global_position.y)
-	shortcuts.position = Vector2(safe.end.x - 56 * unit, bottom + 12 * unit)
+	# Conserver le filtre centré sur le bord droit, même avec le cadeau.
+	# La rangée déborde vers la gauche uniquement si la colonne ne tient pas.
+	var first := bottom + 12 * unit
+	var band := UiTheme.row_area(size, safe, first, safe.get_center().y - 22 * unit)
+	shortcuts.position = Vector2(band.end.x - 56 * unit, first)
+	var rows := maxi(1, floori((safe.get_center().y - 17 * unit - first) / (50 * unit)))
+	var index := 0
+	for button: Button in [_tab, _gift, _other]:
+		if button.visible:
+			button.size = Vector2.ONE * 44 * D
+			button.position = Vector2(-floori(float(index) / rows), index % rows) * 50 * D
+			index += 1
 
 
 static func _box(fill: Color, edge: Color, radius: int, x: int, y := 0) -> StyleBoxFlat:
@@ -138,8 +149,11 @@ func is_open() -> bool:
 
 ## sections = [{title, rows: [[libellé, valeur], …], buttons: [[id, texte, couleur, désactivé?], …]}] ; pending = nombre de récompenses à récupérer.
 func refresh(sections: Array, pending: int, gift_available: bool) -> void:
+	var changed := _gift.visible != gift_available or _other.visible == sections.is_empty()
 	_gift.visible = gift_available
 	_other.visible = not sections.is_empty()
+	if changed:
+		_layout_shortcuts()
 	_badge.visible = pending > 0
 	_badge.text = str(pending)
 	if str(sections) == str(_sections):

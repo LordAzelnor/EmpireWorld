@@ -17,6 +17,54 @@ static func settlement(rs: Ruleset, gross: int) -> Dictionary:
 	return {"gross":gross, "buyer_fee":buy, "seller_fee":sell, "debit":gross + buy, "credit":gross - sell}
 
 
+## Plus grande quantité achetable, frais au centime par opération compris.
+static func affordable(rs: Ruleset, price: int, cash: int, volume: int) -> int:
+	if price <= 0 or cash <= 0:
+		return 0
+	var lo := 0
+	var hi := mini(volume, cash / price)
+	while lo < hi:
+		var n := (lo + hi + 1) / 2
+		if settlement(rs, n * price).debit <= cash:
+			lo = n
+		else:
+			hi = n - 1
+	return lo
+
+
+## La contrepartie est le marché du jeu. L’énergie ne figure jamais dans rs.products
+## (stock, achat d’intrants et contrats). Une vente subit la saturation du marché.
+static func energy_quote(rs: Ruleset, st: GameState, seed_value: int, buy: bool, qty: int) -> Dictionary:
+	var price := MarketRules.price_cents(rs, st, seed_value, "energy")
+	var cap := EnergyRules.total_cap_milli(rs, st)
+	var now := EnergyRules.now_milli(rs, st)
+	var free := maxi(0, cap - now) / 1000 if buy else mini(st.solar_pool, now) / 1000
+	var book: Dictionary = st.market.get("energy", {})
+	var used := int(book.get("volume", 0)) if int(book.get("hour", -1)) == st.tick else 0
+	var volume := maxi(0, rs.product_depth("energy") - used)
+	var limit := mini(volume, free)
+	var most := affordable(rs, price, st.cash(), limit) if buy else limit
+	var n := clampi(qty, 0, rs.product_depth("energy"))
+	var gross := n * price if buy else MarketRules.sale_cents(rs, st, seed_value, "energy", n)
+	var bill := settlement(rs, gross)
+	var delta := -int(bill.debit) if buy else int(bill.credit)
+	var fee := int(bill.buyer_fee if buy else bill.seller_fee)
+	var why := ""
+	if qty <= 0:
+		why = "Choisis une quantité entière positive."
+	elif qty > volume:
+		why = "Volume du marché épuisé. Attends la prochaine heure de jeu." if not volume else "Volume restant · %d" % volume
+	elif qty > free:
+		why = "Place disponible · %d. Consomme de l’énergie." % free if buy else "Seule l’énergie solaire en réserve est revendable · %d." % free
+	elif st.cash() + delta < 0:
+		why = "Il te manque %s ducats, frais compris." % Money.amount(-st.cash() - delta)
+	elif st.cash() + delta > Ruleset.MAX_SAFE_CENTS or delta == 0:
+		why = "Ce montant dépasse les limites de la trésorerie."
+	return {"price":price, "gross":gross, "fee":fee, "delta":delta, "free":free, "most":most, "used":used,
+		"volume":volume, "now":now, "cap":cap, "reason":why, "balance":st.cash()+delta,
+		"request":{"side":"buy" if buy else "sell", "qty":qty, "unit":price, "gross":gross, "fee":fee}}
+
+
 static func quote_text(amounts: Dictionary, buyer: bool) -> String:
 	return "Brut %s · frais %s · %s %s" % [Money.format_short(amounts.gross),
 		Money.format_short(amounts.buyer_fee if buyer else amounts.seller_fee),

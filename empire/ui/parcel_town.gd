@@ -131,6 +131,29 @@ func arrange(scene: ParcelScene, safe: Rect2) -> void:
 		banner_node.fit(scene.on_screen(foot), scene._scale_factor())
 		if compact:
 			banner_node.position.y = maxf(banner_node.position.y, top + tall + 3.0 * unit)
+	if compact and safe.size.x > safe.size.y and _banners.has("activity:0"):
+		_separate_banners(safe, unit)
+
+
+## Sur un terrain très court, les six cibles de 44 points dépassent parfois
+## l’espacement des toits. Garder les deux repères centraux d’activité,
+## puis écarter seulement les étiquettes qui se touchent, vers leur bord.
+func _separate_banners(safe: Rect2, unit: float) -> void:
+	var placed: Array[Rect2] = []
+	var left := safe.position.x + UiTheme.sp(76)
+	for id: String in ["activity:0","activity:2","hq:0","hq:2","activity:1","hq:1"]:
+		var tag := banner(id)
+		if tag == null or not tag.visible:
+			continue
+		var bounds := tag.get_rect()
+		var outward := bounds.get_center().x >= safe.get_center().x
+		for other: Rect2 in placed:
+			if not other.intersects(bounds):
+				continue
+			var x := other.end.x + unit*2 if outward else other.position.x - bounds.size.x - unit*2
+			bounds.position.x = clampf(x, left, safe.end.x - bounds.size.x)
+		tag.position = bounds.position.round()
+		placed.append(tag.get_rect())
 
 
 func _lay(control: Control, rect: Rect2) -> void:

@@ -80,7 +80,7 @@ static func _now() -> float:
 
 ## Ce qui change la liste ; les temps et les jauges avancent sur place.
 static func _shape(plot: Dictionary) -> Array:
-	return [plot.id, plot.name, plot.region, plot.level, plot.sale, plot.regen, plot.warehouse_slot, plot.warehouse_level, plot.units,
+	return [plot.id, plot.name, plot.region, plot.get("skin",""), plot.get("biome_key",""), plot.level, plot.sale, plot.regen, plot.warehouse_slot, plot.warehouse_level, plot.units,
 		(plot.rows as Array).map(func(row: Dictionary) -> Array: return [row.building_id, row.line, row.kind, row.get("product", ""), row.left < 0.0 and not row.endless]),
 		(plot.works as Array).map(func(job: Dictionary) -> Array: return [job.name, job.action])]
 
@@ -118,6 +118,9 @@ func _build() -> void:
 	pills.get_child(0).name = "AllFilter"
 	pills.get_child(1).name = "AttentionFilter"
 	bar.add_child(pills)
+	var looks := NightKit.link(k,"Skins",asked.emit.bind("appearance",[plots[0].id]))
+	looks.name = "PlotSkins"
+	bar.add_child(looks)
 	if not _w.small:
 		var company := NightKit.line(str(_info.company), 15.0 * k, UiNight.SOFT)
 		company.name = "Company"
@@ -217,7 +220,10 @@ func _plot_row(plot: Dictionary) -> Control:
 		var path := Visuals.picture_path(str(plot.units[slots[0]].type), int(plot.units[slots[0]].level))
 		if ResourceLoader.exists(path):
 			picture = load(path)
-	line.add_child(NightKit.Vignette.new(k, Vector2(NightKit.px(128.0, 74.0), NightKit.px(84.0, 54.0)), picture, "plus"))
+	var art := NightKit.Vignette.new(k, Vector2(NightKit.px(128.0, 74.0), NightKit.px(84.0, 54.0)), picture, "plus")
+	if plot.has("biome_key") and (plot.get("skin","") != "" or int(plot.level) > 1):
+		art.landscape = Visuals.thumbnail(plot.biome_key,plot.get("skin",""),int(plot.level))
+	line.add_child(art)
 	var words := NightKit.column()
 	words.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	words.alignment = BoxContainer.ALIGNMENT_CENTER

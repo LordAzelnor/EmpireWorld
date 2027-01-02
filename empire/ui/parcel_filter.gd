@@ -6,6 +6,7 @@ extends Control
 
 signal changed(filters: Dictionary)
 signal continent_step(direction: int)
+signal closed
 signal opened()
 
 ## [id d'état (celui de la carte), libellé, couleur du repère] — mêmes couleurs que la légende de la carte.
@@ -208,7 +209,8 @@ func _build_continent_row() -> void:
 	_continent_row.mouse_filter = MOUSE_FILTER_IGNORE
 	_continent_row.set_anchors_preset(PRESET_CENTER_TOP)
 	_continent_row.grow_horizontal = GROW_DIRECTION_BOTH
-	_continent_row.add_theme_constant_override("separation", UiTheme.fs(18, 8))
+	var tight := UiTheme.compact_mode() and UiTheme.window_size().x <= 720
+	_continent_row.add_theme_constant_override("separation", UiTheme.sp(3) if tight else UiTheme.fs(18, 8))
 	add_child(_continent_row)
 	_continent_row.hide()
 	_continent_row.add_child(_continent_arrow(-1))
@@ -219,7 +221,7 @@ func _build_continent_row() -> void:
 	face.content_margin_top = UiTheme.sp(2)
 	face.content_margin_bottom = UiTheme.sp(2)
 	plaque.add_theme_stylebox_override("panel", face)
-	plaque.custom_minimum_size = Vector2(UiTheme.fs(344, 195), UiTheme.fs(82, 46))
+	plaque.custom_minimum_size = Vector2(UiTheme.sp(174), UiTheme.sp(44)) if tight else Vector2(UiTheme.fs(344, 195), UiTheme.fs(82, 46))
 	_continent_row.add_child(plaque)
 	var lines := VBoxContainer.new()
 	lines.mouse_filter = MOUSE_FILTER_IGNORE
@@ -238,9 +240,9 @@ func _build_continent_row() -> void:
 	globe.custom_minimum_size = Vector2.ONE * UiTheme.fs(44, 25)
 	globe.mouse_filter = MOUSE_FILTER_IGNORE
 	heading.add_child(globe)
-	_continent_title = UiTheme.a_label("", UiTheme.fs(32, 18), UiTheme.A_TEXT, true)
+	_continent_title = UiTheme.a_label("", UiTheme.sp(14) if tight else UiTheme.fs(32, 18), UiTheme.A_TEXT, true)
 	heading.add_child(_continent_title)
-	_possessions = UiTheme.a_label("", UiTheme.fs(19, 11), UiTheme.A_TEXT)
+	_possessions = UiTheme.a_label("", UiTheme.sp(11) if tight else UiTheme.fs(19, 11), UiTheme.A_TEXT)
 	_possessions.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lines.add_child(_possessions)
 	_continent_row.add_child(_continent_arrow(1))
@@ -258,6 +260,9 @@ func _continent_arrow(direction: int) -> Button:
 		var face := button.get_theme_stylebox(state) as StyleBoxFlat
 		face.set_corner_radius_all(UiTheme.fs(16, 10))
 	button.icon = preload("res://empire/atlas/pictogrammes/left.svg") if direction < 0 else preload("res://empire/atlas/pictogrammes/right.svg")
+	if UiTheme.compact_mode() and UiTheme.window_size().x <= 720:
+		button.expand_icon = true
+		button.custom_minimum_size = Vector2.ONE * UiTheme.tap()
 	button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	button.add_theme_constant_override("icon_max_width", UiTheme.fs(52, 29))
 	button.pressed.connect(continent_step.emit.bind(direction))
@@ -520,6 +525,7 @@ func close() -> bool:
 	_panel.hide()
 	_button.set_pressed_no_signal(false)
 	_catcher.hide()
+	closed.emit()
 	return true
 
 
@@ -559,7 +565,7 @@ func _place() -> void:
 		_last_layout = layout.duplicate(true)
 		_header_bottom = top
 		if _continent_row.visible:
-			var y := top + UiTheme.sp(6) + 8.0
+			var y: float = top + (UiTheme.sp(2) if UiTheme.compact_mode() and UiTheme.window_size().y <= 320 else UiTheme.sp(6) + 8.0)
 			_continent_row.offset_left = -row.x * 0.5
 			_continent_row.offset_right = row.x * 0.5
 			_continent_row.offset_top = y - global_position.y
@@ -569,15 +575,13 @@ func _place() -> void:
 		var band := UiTheme.row_area(view, safe, cy - _button.size.y / 2, cy + _button.size.y / 2)
 		var right := minf(view.x - 6 * unit, band.end.x)
 		var target := Rect2(Vector2(right - _button.size.x, cy - _button.size.y / 2), _button.size)
-		for obstacle: Rect2 in obstacles:
-			if target.intersects(obstacle):
-				target.position.x = obstacle.position.x - target.size.x - 6 * unit
 		_button.global_position = target.position
 	if _panel.visible:
 		var margin := 6 * unit
 		var right := _button.global_position.x - margin
-		var first := maxf(safe.position.y + margin, _header_bottom + 2 * unit)
-		var last := minf(safe.end.y - margin, float(bottom_provider.call()) - 2 * unit) if bottom_provider.is_valid() else safe.end.y - margin
+		var gap := unit if UiTheme.compact_mode() and UiTheme.window_size().y <= 320 else 2 * unit
+		var first := maxf(safe.position.y + margin, _header_bottom + gap)
+		var last := minf(safe.end.y - margin, float(bottom_provider.call()) - gap) if bottom_provider.is_valid() else safe.end.y - margin
 		var preferred := _list_box.get_combined_minimum_size().y + _choices.get_combined_minimum_size().y
 		var height := minf(last - first, preferred + _panel.get_theme_stylebox("panel").get_minimum_size().y)
 		var y := clampf(safe.get_center().y - height * 0.5, first, last - height)

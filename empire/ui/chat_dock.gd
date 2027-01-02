@@ -13,7 +13,20 @@ var remote: RemoteAuthority
 var _tab := Button.new()
 var _mention_badge: Label
 var _mention_revision := 0
-var _shield := Button.new()
+# Le voile ne laisse traverser que les contrôles du filtre accessibles.
+# Tous les autres gestes restent consommés, y compris pendant la translation.
+class ChatShield extends Button:
+	var allow_filter: Callable
+
+	func _has_point(point: Vector2) -> bool:
+		return Rect2(Vector2.ZERO, size).has_point(point) and not (allow_filter.is_valid() and allow_filter.call(point))
+
+
+var _shield := ChatShield.new()
+var _filter: ParcelFilter
+var _return_filter := false
+var _return_chat := false
+var _switching := false
 var _rail := Control.new()
 var _drawer := PanelContainer.new()
 var _clip := Control.new()
@@ -28,6 +41,7 @@ var _general_holder: VBoxContainer
 var _private_holder: VBoxContainer
 var _page := "general"
 var _thread: ChatThread
+var _thread_banner: PanelContainer
 var _global: ChatThread
 var _inbox_scroll: ScrollContainer
 var _inbox_y := 0
@@ -296,6 +310,58 @@ func _sync_blocker() -> void:
 	_update_tab()
 
 
+func link_filter(control: ParcelFilter) -> void:
+	_filter = control
+	_filter.opened.connect(_filter_opened)
+	_filter.closed.connect(_filter_closed)
+	_shield.allow_filter = _filter_hit
+
+
+func _filter_available() -> bool:
+	return is_instance_valid(_filter) and _filter.is_visible_in_tree() and not _blocked and not get_tree().get_nodes_in_group(&"modal_backdrops").any(func(node: Node) -> bool:
+		return node.is_visible_in_tree() and not node.is_queued_for_deletion())
+
+
+func _filter_hit(point: Vector2) -> bool:
+	if not _open or not _filter_available():
+		return false
+	return _filter._button.get_global_rect().has_point(point) or (_filter.is_open() and _filter._panel.get_global_rect().has_point(point))
+
+
+func _crosses_filter() -> bool:
+	if not is_instance_valid(_filter) or not _filter.is_open() or not _filter_available():
+		return false
+	var panel := _filter._panel.get_global_rect()
+	var drawer := _drawer.get_global_rect()
+	drawer.position.x = 0
+	var tab := _tab.get_global_rect()
+	tab.position.x = maxf(drawer.end.x, _safe_x)
+	return panel.intersects(drawer) or panel.intersects(tab)
+
+
+func _fold_filter() -> void:
+	_switching = true
+	_filter.close()
+	_switching = false
+	_return_filter = true
+
+
+func _filter_opened() -> void:
+	if not _open or not _crosses_filter():
+		return
+	# Attendre la fin du mouvement pour révéler le panneau de droite.
+	_return_chat = not _return_filter
+	_fold_filter()
+	_toggle(false)
+
+
+func _filter_closed() -> void:
+	if not _switching and _return_chat:
+		_return_chat = false
+		if _filter_available():
+			_toggle(true)
+
+
 func _toggle(open: bool) -> void:
 	if open == _open or (open and not _can_open()):
 		return
@@ -305,6 +371,12 @@ func _toggle(open: bool) -> void:
 		_drawer.show()
 		_show_page(_page)
 		_layout(UiTheme.available_rect(size))
+		if _crosses_filter():
+			var returning := _return_chat
+			_return_chat = false
+			_fold_filter()
+			if returning:
+				_return_filter = false
 		_tab.grab_focus(true)
 	else:
 		_release_edit(_drawer)
@@ -330,6 +402,12 @@ func _end_slide() -> void:
 		_set_slide(0.0)
 	_drawer.visible = _open
 	_shield.visible = _open
+	if not _open and _return_filter:
+		_return_filter = false
+		if _filter_available() and not _filter.is_open():
+			_filter.toggle()
+		else:
+			_return_chat = false
 	if is_instance_valid(_global):
 		_global.set_process(_open)
 
@@ -471,6 +549,8 @@ func _process(delta: float) -> void:
 	if not is_visible_in_tree():
 		return
 	_sync_blocker()
+	if _open and _crosses_filter():
+		_fold_filter()
 	if _layout_in > 0:
 		return
 	_layout_in = 0.10
@@ -566,7 +646,14 @@ func _layout(rect: Rect2) -> void:
 	# Quand le clavier réduit la zone, la priorité revient au canal et à sa saisie.
 	if area.y < 275:
 		top = 2.0
+	var typing := rect.end.y + unit < UiTheme.safe_rect(size).end.y
 	_header.visible = area.y >= 240
+	# Le bandeau du canal privé comporte déjà son propre retour et son auteur.
+	# Pendant la saisie, rendre aux messages la hauteur des deux onglets.
+	_pages.get_parent().visible = not (typing and (area.y < 186 or (area.y < 240 and _page == "private" and is_instance_valid(_thread))))
+	if is_instance_valid(_thread_banner):
+		# Sur une vue encore plus courte, le destinataire reste dans la saisie.
+		_thread_banner.visible = not typing or area.y >= 186
 	_header.custom_minimum_size.y = 46 if low else 66
 	_heading.add_theme_font_size_override("font_size", 19 if low else 23)
 	if not low and not portrait and not UiTheme.narrow_layout():   # sur PC, entre les deux barres
@@ -590,11 +677,15 @@ func _layout(rect: Rect2) -> void:
 	_drawer.size = Vector2(maxf(1, width), minf(845, maxf(1, area.y - top - bottom)))
 	_drawer.position.y = top * unit
 	_set_slide(_slide)
+	var current := _thread if _page == "private" else _global
+	if _open and is_instance_valid(current):
+		current.follow_keyboard(typing)
 
 
 func _clear_private() -> void:
 	_release_edit(_private_holder)
 	_thread = null
+	_thread_banner = null
 	_inbox_scroll = null
 	_list = null
 	for child in _private_holder.get_children():
@@ -660,6 +751,7 @@ func _avatar_of(peer: int) -> int:
 
 func _open_thread_view(peer: int, display_name: String) -> void:
 	var band := ChatSkin.band(_private_holder, ChatSkin.box(Color.TRANSPARENT, 0, 8, 2))
+	_thread_banner = band
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 8)
 	band.add_child(head)
@@ -774,6 +866,8 @@ func close_top() -> bool:
 
 
 func reset_session() -> void:
+	_return_filter = false
+	_return_chat = false
 	_admin_messages.clear()
 	_generation += 1
 	_mention_revision += 1

@@ -99,7 +99,7 @@ func _read() -> void:
 
 func _show_left() -> void:
 	var b: Dictionary = _info.building
-	var key := [_w.k, _w.small, line, _back, b.type, b.level, b.upgrading, _rows.map(func(row: Dictionary) -> Array: return [row.kind, row.get("product", ""), row.cause == ""])]
+	var key := [_w.k, _w.small, line, _back, _info.get("read_only", false), b.type, b.level, b.upgrading, _rows.map(func(row: Dictionary) -> Array: return [row.kind, row.get("product", ""), row.cause == ""])]
 	if key != _left_key:
 		_left_key = key
 		_build_left()
@@ -141,6 +141,11 @@ func _build_left() -> void:
 		list.add_child(item)
 		item.pick(int(row.line) == line)
 		_items[int(row.line)] = {"row": item, "medal": medal}
+	if not b.upgrading and not _info.get("read_only", false) and not _info.get("foreign_owner", false):
+		var action := NightKit.small_button(k, "Personnel · Affecter à la ligne %d" % (line + 1), "", asked.emit.bind("team", [line]))
+		action.name = "AssignLineStaff"
+		action.custom_minimum_size.y = maxf(UiTheme.tap(), action.custom_minimum_size.y)
+		_w.left.add_child(action)
 	for closed: Array in _closed_lines():
 		var lock := NightMedallion.make(NightKit.px(44.0, 34.0) * k, NightKit.px(3.0, 2.0) * k, k)
 		lock.show_locked()

@@ -252,6 +252,17 @@ func show_parcel(id: int, title: String, blocks: Array, right: bool) -> void:
 	card_changed.emit()
 
 
+## Sur un écran très court, le bouton du serveur partage la rangée du
+## tchat. Ouvrir la fiche du côté libre pour que « À toi » reste lisible.
+func card_divider() -> float:
+	var middle := get_viewport_rect().size.x * 0.5
+	if UiTheme.compact_mode() and _back_button.visible and _parcel_filter.visible:
+		var chip := _server_chip.get_global_rect()
+		if chip.position.x > _back_button.global_position.x:
+			return (chip.end.x + _parcel_filter._button.global_position.x) * 0.5
+	return middle
+
+
 ## Fiche déjà ouverte sur cette parcelle : elle reste du même côté pendant une mise à jour.
 func card_side(id: int, right: bool) -> bool:
 	return _card.on_right if _card.visible and _card.plot == id else right
@@ -1047,6 +1058,11 @@ func _place_server_chip() -> void:
 		_server_chip.position = _back_button.position + Vector2(0, 0 if on_globe else UiTheme.sp(48))
 		var width := UiTheme.sp(172 if on_globe else 92)
 		_server_chip.size = Vector2(width, UiTheme.sp(44))
+		if not on_globe and _server_chip.get_global_rect().end.y > safe.get_center().y - UiTheme.sp(ChatDock.TARGET.y * 0.5 + 2):
+			# À faible hauteur, dégager la languette en conservant la cible du serveur.
+			var y := maxf(_server_chip.global_position.y, top + UiTheme.sp(55))
+			var chat := UiTheme.row_area(full, safe, y, y + UiTheme.tap())
+			_server_chip.global_position = Vector2(chat.position.x + UiTheme.sp(ChatDock.TARGET.x + 5), y)
 	else:
 		_server_chip.position = Vector2(18, 100) if on_globe else Vector2(18, 210)
 		_server_chip.size = Vector2(300, 56) if on_globe else Vector2(190, 52)
@@ -1098,7 +1114,7 @@ func _build_connection_banner() -> void:
 ## Même Boutique que le compteur premium du bandeau.
 func _build_shop_tab() -> void:
 	var square := UiTheme.compact_mode()
-	var w: float = UiTheme.sp(68) if square else UiTheme.fs(164, 60)
+	var w: float = UiTheme.sp(56 if UiTheme.window_size().y <= 320 else 68) if square else UiTheme.fs(164, 60)
 	var h: float = w if square else UiTheme.fs(68, 58)
 	_shop_tab = Button.new()
 	_shop_tab.custom_minimum_size = Vector2(w, h)

@@ -23,6 +23,8 @@ static func economic_defaults(rs: Ruleset) -> Dictionary:
 	var values := {
 		"sale_xp":rs.levels.xp.get("sale_xp",1),
 		"cents_per_xp_sold":rs.levels.xp.get("cents_per_xp_sold",1000),
+		"max_active":rs.deal_param("max_active"),
+		"max_proposals":rs.deal_param("max_proposals"),
 		"interval_hours":rs.sales.deals.interval_hours,
 		"weekly_hours":rs.sales.deals.weekly_hours,
 		"max_order_hours":rs.sales.max_order_hours,
@@ -46,6 +48,8 @@ static func economic_defaults(rs: Ruleset) -> Dictionary:
 
 ## Bornes d'un réglage : [minimum, maximum]. La passerelle et la console lisent les mêmes.
 static func economic_range(key: String) -> Array:
+	if key in ["max_active","max_proposals"]:
+		return [0,100000]
 	if key == "demolition_percent":
 		return [0,100]
 	if ENERGY.has(key):
@@ -66,7 +70,7 @@ static func apply_economy(rs: Ruleset, data: Dictionary, version: int) -> void:
 	for key in ["sale_xp","cents_per_xp_sold"]:
 		if data.has(key):
 			rs.levels.xp[key] = int(data[key])
-	for key in ["weekly_hours","interval_hours"]:
+	for key in ["weekly_hours","interval_hours","max_active","max_proposals"]:
 		if data.has(key):
 			rs.sales.deals[key] = int(data[key])
 	# Même un aller-retour à l'ancien taux invalide un devis encore ouvert.
@@ -112,7 +116,9 @@ static func work_catalog(rs: Ruleset) -> Dictionary:
 	var catalog := {}
 	for b: Dictionary in rs.buildings + rs.hq.kinds + [{"id":"plot","name":"Parcelle"}]:
 		var limit := rs.hq_max_level() if b.has("base_cost_cents") else rs.building_max_level()
-		if b.id == "plot":
+		if b.id == EnergyRules.PLANT:
+			limit = 1
+		elif b.id == "plot":
 			limit = int(GameState.Land.rules.max_level)
 		for target in range(2 if b.id=="plot" else 1,limit+1):
 			catalog["work:%s:%d" % [b.id,target]] = {

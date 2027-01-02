@@ -266,3 +266,4 @@ static func transfer(rs: Ruleset, source: GameState, target: LocalAuthority, sal
 	source.parcel_development.erase(str(pid))
 	source.owners.erase(pid)
 	source.buildings = source.buildings.filter(func(b): return int(b.parcel_id) != pid)
+	EnergyRules.clamp_pool(rs, source)

@@ -5,6 +5,7 @@ extends Control
 ## Affichage pur : main.gd fournit les données (refresh, voir `_parcel_view_info`) et traite les signaux.
 
 signal activity_selected(slot: int)
+signal solar_market(mode: String)
 signal build_pressed(building_id: String)
 signal upgrade_pressed()
 signal demolish_pressed(slot: int, service: bool)
@@ -56,6 +57,7 @@ var _lock: Dictionary = {}          # rayon imposé (arrivée depuis un emplacem
 var _flow_sel: Dictionary = {"prod": "", "line": -1, "target": ""}
 var _hist: Array = []               # contextes précédents pour « Retour »
 var _can_return: bool = false       # ouvert depuis le flux d'une autre parcelle
+var _staff_before := []
 var _return_line: int = -1          # ligne à retrouver après l'affectation d'un employé
 var _shown_line := -1               # ligne ou rayon ouvert dans la fenêtre ; -1 : le premier libre
 var _add_recipe: int = 0              # recette proposée en premier au lancement
@@ -250,7 +252,8 @@ func refresh(info: Dictionary) -> void:
 	# Après « Affecter un employé » : retour automatique à la ligne concernée dès que l'affectation a eu lieu.
 	if _return_line >= 0 and section == "team" and info.has("building"):
 		var lines: Array = (info["building"] as Dictionary).get("lines", [])
-		if _return_line < lines.size() and not ((lines[_return_line] as Dictionary)["staff"] as Array).is_empty() and not _hist.is_empty():
+		if _return_line < lines.size() and not _hist.is_empty() and (lines[_return_line].staff as Array).any(func(person: Dictionary) -> bool:
+			return not _staff_before.has(int(person.id))):
 			_back_context()
 			return
 	_render()
@@ -298,7 +301,7 @@ func _allowed(id: String) -> String:
 			return id if _vacant() else ""
 		"production", "team", "building_card", "building_upgrade":
 			if _info.built:
-				return id
+				return "building_card" if _info.building.get("type") == EnergyRules.PLANT else id
 			return "build" if id == "production" and site.open else ""
 		"build":
 			return "" if _info.built or not site.open else id
@@ -359,7 +362,7 @@ func _spots() -> Array:
 		var site: Dictionary = _info.sites[i]
 		var spot := "activity:%d" % i
 		if site.has("id"):
-			rows.append(_built_spot(spot, str(site.name), int(site.level), best, float(site.get("work_ratio", -1.0)), str(site.get("idle", "")), built_target))
+			rows.append(_built_spot(spot, str(site.name), int(site.level), 1 if site.get("type") == EnergyRules.PLANT else best, float(site.get("work_ratio", -1.0)), str(site.get("idle", "")), built_target))
 			built_target = ""
 		elif owned and _preview != "" and i == int(_info.activity_slot):
 			rows.append(_ghost(spot))
@@ -434,6 +437,8 @@ func _act(action: String) -> void:
 		"hq_go": hq_upgrade_pressed.emit(value)
 		"hq_build": hq_build_pressed.emit(hq_slot, value)
 		"hq_boost": boost_requested.emit({"kind": "hq", "epoch": _info.plot_epoch, "id": _info.id, "hq_kind": value, "level": _hq_entry(value).upgrade_to})
+		"solar_market": solar_market.emit("sell")
+		"solar_find": _pick("activity:" + value)
 		"build": build_pressed.emit(value)
 		"look":
 			_preview = "" if _preview == value else value
@@ -452,6 +457,18 @@ func _act(action: String) -> void:
 ## Bâtiment d'activité : la fiche de la maquette. Les travaux en cours remplacent l'amélioration.
 func _page_building_card() -> Array:
 	var b: Dictionary = _info.building
+	if b.get("type") == EnergyRules.PLANT:
+		var e: Dictionary = b.energy
+		var facts := [["Production solaire", "+%s/h" % EnergyRules.exact_amount(b.rate)],
+			["Recharge naturelle", "+%s/h" % EnergyRules.exact_amount(b.natural)],
+			["Capacité ajoutée", "+%d" % b.capacity],
+			["Réserve commune", "%s / %s" % [EnergyRules.exact_amount(e.now), EnergyRules.exact_amount(e.cap)]],
+			["Solaire revendable", Money.grouped(int(e.green)/1000)]]
+		var solar := [["text", "En construction" if b.upgrading else "Production automatique, sans employé."], ["rows",facts]]
+		if _can_demolish():
+			solar.append(["button","Vendre de l’énergie","solar_market","gold"])
+		_demolition_footer(solar)
+		return [b.name,solar]
 	var shop := _info.has("sales_lines")
 	var rows := []
 	if not shop:
@@ -567,8 +584,19 @@ func _constructions(build: bool) -> Array:
 	var others := []
 	for item: Dictionary in _info.adapted:
 		(near if item.level_ok else others).append(item)
-	others.append_array(_info.others)
 	var blocks := []
+	for item: Dictionary in _info.others:
+		if item.id != EnergyRules.PLANT:
+			others.append(item)
+			continue
+		var existing := -1
+		for i in _info.sites.size():
+			if _info.sites[i].get("type") == EnergyRules.PLANT:
+				existing = i
+		if existing >= 0 and build:
+			blocks.append(["button","Voir la centrale · Activité %d" % (existing + 1),"solar_find:%d" % existing,"dark"])
+		else:
+			near.append(item)
 	if near.is_empty() and _info.recommendation != "":
 		blocks.append(["text", "Bâtiment conseillé : %s." % _info.recommendation])
 	for item: Dictionary in near:
@@ -705,6 +733,11 @@ func _page_upgrade() -> Array:
 	if str(p.next_bonus) != "":
 		bonus += " → " + str(p.next_bonus)
 	var blocks := [["rows", [["Niveau", "%d / %d" % [_info.plot_level, p.max]], ["Productivité globale", bonus]]]]
+	if int(_info.plot_level) < int(p.max):
+		var preview := {"id": _info.id, "skin": _info.get("skin",""), "biome_key": _info.biome_key, "plot_level": int(p.target),
+			"sites": _info.sites, "hq_pads": _info.hq_pads, "built": false}
+		blocks.append(["heading", "Niveau %d · %s" % [p.target, Visuals.DECOR_NAMES[int(p.target)-1]]])
+		blocks.append(["land_preview", preview])
 	blocks.append_array(_plot_step())
 	if not p.unlocks.is_empty():
 		blocks.append(["heading", "Accès aux emplacements"])
@@ -718,6 +751,8 @@ func _page_upgrade() -> Array:
 ## Titre de la parcelle : son terrain et ce qu'on peut en faire.
 func _page_details() -> Array:
 	var blocks := _land_blocks()
+	if _info.owned:
+		blocks.append(["button", "Apparence", "appearance", "dark"])
 	blocks.append(["button", "Statistiques de la parcelle", "stats", "gold"])
 	blocks.append(["button", "Devis de travaux", "quote", "dark"])
 	if _info.get("sale_id", "") != "":
@@ -961,6 +996,7 @@ func _on_line(kind: String, args: Array) -> void:
 		"team":
 			_push()
 			_return_line = args[0]
+			_staff_before = (b.lines[_return_line].staff as Array).map(func(person: Dictionary) -> int: return int(person.id))
 			section = "team"
 			_render()
 			section_changed.emit()

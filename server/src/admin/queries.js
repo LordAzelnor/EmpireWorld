@@ -156,7 +156,7 @@ export async function readSection(w,req,services={}){
     const history=await sql('SELECT kind,created_at,tick FROM events WHERE world_id=$1 AND holding_id=$2 ORDER BY seq DESC LIMIT 100',[wid,p.holding]);
     return {...profile,buildings:s.buildings,employees:s.employees,stocks:s.stocks,energy:s.energy_ready?s.energy_pool:s.energy_capacity,energy_capacity:s.energy_capacity,
       capacity:s.storage_capacity,parcel_development:s.parcel_development,history,products:base.products,
-      skins:base.skins.filter(x=>s.owned_skins?.includes(x.id)).map(x=>({name:x.name,worn:x.id===s.society?.parcel_skin}))};
+      skins:base.skins.filter(x=>s.owned_skins?.includes(x.id)).map(x=>({name:x.name,worn:Object.values(s.parcel_development ?? {}).some(plot=>plot.skin===x.id)}))};
   }
   if(k==='market'){
     requireRight(a,k);

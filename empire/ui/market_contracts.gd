@@ -26,6 +26,8 @@ var _right_key := []
 var _qty: NightKit.Stepper
 var _unit: NightKit.Stepper
 var _total: Label
+var _power: Label
+var _resume := {}
 var _hint: Label
 var _submit: Button
 
@@ -94,20 +96,21 @@ func draw() -> void:
 
 func _draw_left(deals: Array) -> void:
 	var k := _w.k
-	var key := [k, _w.small, tab, selected, proposing, target.get("id", 0), target.get("name", ""), model.deals]
+	var key := [k, _w.small, tab, selected, proposing, target.get("id", 0), target.get("name", ""), model.deals, model.get("quota",{}), _resume]
 	if key == _left_key:
 		return
 	_left_key = key.duplicate(true)
 	var kept := _w._left_scroll.scroll_vertical
 	NightWindow.clear_box(_w.left)
 	var all: Array = model.deals.filter(_matches)
-	if all.is_empty() and not proposing:
+	if all.is_empty() and not proposing and tab == "all":
 		if not target.is_empty():
 			var bar_top := HBoxContainer.new()
 			_who(bar_top)
 			_w.left.add_child(bar_top)
 		_w.left.add_child(_filler())
 		_w.left.add_child(NightKit.empty(k, "contract", "Aucun contrat" if target.is_empty() else "Aucun contrat avec %s" % target.name, "Un contrat livre des marchandises à un autre joueur, ou en reçoit, à un prix convenu d’avance.", _propose_button("gold")))
+		_quota_bar()
 		_w.left.add_child(_filler())
 		return
 	var bar := HBoxContainer.new()
@@ -127,8 +130,10 @@ func _draw_left(deals: Array) -> void:
 	_who(tools)
 	if not proposing:
 		tools.add_child(_propose_button("neutral"))
+	_quota_bar()
 	_w.left.add_child(NightKit.gap(NightKit.px(12.0, 6.0) * k))
 	var rows := NightKit.Rows.new(k)
+	rows.name = "DealRows"
 	_w.left.add_child(rows)
 	for d: Dictionary in deals:
 		var medal := NightMedallion.make(NightKit.px(54.0, 42.0) * k, 0.0, k)
@@ -148,6 +153,55 @@ func _draw_left(deals: Array) -> void:
 	await _w.get_tree().process_frame
 	if active:
 		_w._left_scroll.scroll_vertical = kept
+
+
+## Ces compteurs ne suivent ni le filtre d’état ni le partenaire choisi.
+func _quota_bar() -> void:
+	var q: Dictionary = model.get("quota", {})
+	if q.is_empty():
+		return
+	if not q.available:
+		_w.left.add_child(NightKit.paragraph("Limites de contrats indisponibles.", 13 * _w.k, UiNight.ALERT))
+		return
+	var entries := [["active","Actifs %d/%d" % [q.active,q.max_active]],
+		["proposed","En attente %d/%d" % [q.proposed,q.max_proposals]]]
+	var pills := NightKit.pills(_w.k, entries, tab if target.is_empty() else "", _open_quota)
+	pills.name = "Quotas"
+	for i in entries.size():
+		pills.get_child(i).name = "Quota" + str(entries[i][0]).capitalize()
+	pills.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if model.deals.is_empty() and not proposing:
+		pills.alignment = FlowContainer.ALIGNMENT_CENTER
+	_w.left.add_child(pills)
+	if q.get("review", false):
+		_w.left.add_child(NightKit.paragraph("Un contrat est isolé pour vérification. Contacte l’assistance.", 13 * _w.k, UiNight.ALERT))
+	if not _resume.is_empty() and not proposing:
+		var resume := NightKit.small_button(_w.k, "Reprendre la proposition", "", func() -> void:
+			target = _resume
+			_resume = {}
+			if model.quota.proposed < model.quota.max_proposals and model.quota.active < model.quota.max_active:
+				_error = ""
+			proposing = true
+			_right_key = []
+			_w.scroll_to_top(true)
+			draw())
+		resume.name = "ResumeProposal"
+		_w.left.add_child(resume)
+
+
+func _open_quota(key: String) -> void:
+	if proposing:
+		_resume = target
+	target = {}
+	selected = -1
+	_set_tab(key)
+	# Quand les filtres prennent plusieurs lignes, faire apparaître la
+	# première ligne demandée au lieu de laisser toute la liste sous le pli.
+	await _w.get_tree().process_frame
+	if active and tab == key:
+		var first := _w.left.find_child("Deal%d" % selected,true,false) as Control
+		if first != null:
+			_w._left_scroll.ensure_control_visible(first)
 
 
 ## Avec qui : tous les joueurs, ou celui choisi dans le classement et sa croix.
@@ -247,21 +301,24 @@ func _build_deal(d: Dictionary) -> void:
 			made.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			pair_box.add_child(made)
 		_w.foot.add_child(pair_box)
-	elif d.status == "active":
-		var stop := UiNight.button("Résilier le contrat", "danger", k, _confirm.bind(d, true))
-		stop.name = "Cancel"
+	elif d.status == "active" or (d.status == "proposed" and d.badge == "Envoyée"):
+		var withdrawing: bool = d.status == "proposed"
+		var stop := UiNight.button("Retirer la demande" if withdrawing else "Résilier le contrat", "danger", k, _confirm.bind(d, true))
+		stop.name = "Withdraw" if withdrawing else "Cancel"
 		stop.disabled = waiting
 		_w.foot.add_child(stop)
 
 
 func _confirm(d: Dictionary, cancel: bool) -> void:
 	_dismiss()
-	_dialog = NightDialog.new("Résilier le contrat ?" if cancel else "Refuser la proposition ?", "", 480.0, func(box: NightDialog) -> void:
-		box.body.add_child(NightKit.paragraph("%s, %s. %s" % [d.partner, ActivityFeed.amount(int(d.qty), str(d.product_name)), "Les livraisons s’arrêtent tout de suite." if cancel else "Ton partenaire en sera averti."], NightKit.px(15.0, 13.0) * box.k))
+	var withdraw: bool = cancel and d.status == "proposed"
+	var title := "Retirer la demande ?" if withdraw else ("Résilier le contrat ?" if cancel else "Refuser la proposition ?")
+	_dialog = NightDialog.new(title, "", 480.0, func(box: NightDialog) -> void:
+		box.body.add_child(NightKit.paragraph("%s, %s. %s" % [d.partner, ActivityFeed.amount(int(d.qty), str(d.product_name)), "Les livraisons s’arrêtent tout de suite." if cancel and not withdraw else "Ton partenaire en sera averti."], NightKit.px(15.0, 13.0) * box.k))
 		box.add_action("Garder" if cancel else "Annuler", "neutral", _dismiss)
-		box.add_action("Résilier" if cancel else "Refuser", "sure", func() -> void:
+		box.add_action("Retirer" if withdraw else ("Résilier" if cancel else "Refuser"), "sure", func() -> void:
 			_dismiss()
-			action_pressed.emit(("cancel:%d" if cancel else "ans:%d:0") % d.id)).name = "Confirm")
+			action_pressed.emit(("withdraw:%d" if withdraw else ("cancel:%d" if cancel else "ans:%d:0")) % d.id)).name = "Confirm")
 	_dialog.dismissed.connect(_dismiss)
 	_w.get_parent().add_child(_dialog)
 
@@ -281,6 +338,7 @@ func open_form() -> void:
 	if target.is_empty() or (not model.is_empty() and model.products.is_empty()):
 		return
 	proposing = true
+	_resume = {}
 	_sending = false
 	_error = ""
 	_draft = {"role": "seller", "product": "", "times": "daily", "qty": "1", "unit": ""}
@@ -365,6 +423,8 @@ func _build_form() -> void:
 	_w.side.add_child(facts)
 	_total = facts.add("", "–", UiNight.GOLD_LIGHT, NightKit.DUCAT)
 	_total.set_meta("caption", _total.get_parent().get_child(0))
+	_power = NightKit.paragraph("", NightKit.px(14.0, 12.0) * k)
+	_w.side.add_child(_power)
 	_w.side.add_child(NightKit.gap(6.0 * k))
 	_w.side.add_child(NightKit.paragraph(("Première livraison dès que %s accepte. Rien ne part à l’envoi." if not target.simulated else "%s évalue le prix et les ressources à l’envoi.") % target.name, NightKit.px(14.0, 12.0) * k))
 	_hint = NightKit.paragraph("", NightKit.px(14.0, 12.0) * k, UiNight.ALERT)
@@ -412,6 +472,9 @@ func _update_form() -> void:
 	_unit.note("cours %s" % ProductSheet.cents_text(int(p.price)))
 	(_total.get_meta("caption") as Label).text = "Reçu par livraison" if _draft.role == "seller" else "Payé par livraison"
 	_total.text = Money.amount(qty * cents) if why.is_empty() else "–"
+	_power.visible = why.is_empty() and _draft.role == "seller" and model.has("energy_cost")
+	if _power.visible:
+		_power.text = "Énergie par livraison · %d" % model.energy_cost.call(p.id, qty)
 	_hint.text = _error if why.is_empty() else why
 	_hint.visible = not _hint.text.is_empty()
 	_submit.disabled = _sending or not why.is_empty()
@@ -435,6 +498,8 @@ func _send() -> void:
 func proposal_completed(accepted: bool, error: String) -> void:
 	_sending = false
 	_error = error
+	if accepted:
+		_resume = {}
 	if not proposing:
 		return
 	if accepted:

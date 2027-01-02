@@ -19,6 +19,7 @@ var contracts: MarketContracts
 var tools: ListTools
 var picked := 0                                    # annonce ou employé montré à droite
 var form: PriceForm
+var confirmed_debit := 0
 var confirmed_unit := 0                            # prix affiché au moment de l'achat
 var _info := {}
 var _state := ListTools.fresh()
@@ -33,6 +34,7 @@ var _step: NightKit.Stepper
 var _facts := {}
 var _hint: Label
 var _go: Button
+var energy_form: Control
 
 
 func _init() -> void:
@@ -232,6 +234,8 @@ func _build_head(mine: int) -> void:
 	else:
 		for entry: Dictionary in _info.get("filters", []):
 			groups.append([str(entry.id), str(entry.name)])
+		if tab == "products":
+			groups.append(["energy","Énergie"])
 		if tab == "employees":
 			groups.append(["manager", "Managers"])
 	var price := "value_cents" if mode == "sell" and tab == "employees" else "price_cents"
@@ -297,7 +301,10 @@ func _row(item: Dictionary) -> NightKit.Row:
 		medal = NightKit.Head.new(item, side, true)
 	else:
 		medal = NightMedallion.make(side, 0.0, k)
-		(medal as NightMedallion).show_product(ParcelArtCatalog.texture(str(item.get("product", ""))))
+		if item.get("product") == "energy":
+			(medal as NightMedallion).show_energy()
+		else:
+			(medal as NightMedallion).show_product(ParcelArtCatalog.texture(str(item.get("product", ""))))
 	var row := NightKit.Row.new(k, medal, str(item.get("name", item.get("title", ""))), " ")
 	var price := int(item.get("price_cents", item.get("value_cents", 0)))
 	if tab == "listings":
@@ -343,7 +350,9 @@ func _show_right() -> void:
 	var goods: bool = mode == "buy" and tab == "products"
 	var key := [window.k, window.small, mode, tab, picked, form] + ([item.is_empty()] if goods else [item.duplicate(true), _busy])
 	if key == _right_key:
-		if goods and not item.is_empty() and form == null:
+		if goods and item.get("product") == "energy" and is_instance_valid(energy_form):
+			energy_form.refresh(_info.energy)
+		elif goods and not item.is_empty() and form == null:
 			_update_buy()
 		return
 	if _right_key.is_empty() or _right_key[4] != picked:
@@ -360,6 +369,10 @@ func _show_right() -> void:
 		window.foot.add_child(form.foot)
 	elif item.is_empty():
 		return
+	elif goods and item.get("product") == "energy":
+		energy_form = preload("res://empire/ui/energy_trade.gd").new(window, true)
+		window.side.add_child(energy_form)
+		energy_form.refresh(_info.energy)
 	elif goods:
 		_build_buy(item)
 		_update_buy()
@@ -387,7 +400,7 @@ func _build_buy(item: Dictionary) -> void:
 	medal.show_product(ParcelArtCatalog.texture(str(item.product)))
 	window.side.add_child(NightKit.hero(k, medal, str(item.name), str(item.seller)))
 	window.side.add_child(NightKit.gap(NightKit.px(18.0, 6.0) * k))
-	_step = NightKit.Stepper.new(k, "Quantité", NightKit.px(38.0, 24.0), true)
+	_step = NightKit.Stepper.new(k, "Quantité", NightKit.px(38.0, 24.0), true, UiNight.phone() and size.x < 800*k)
 	_step.edited.connect(_set_qty)
 	_step.stepped.connect(func(way: int) -> void: _set_qty(str(clampi(int(_qty) + way, 1, maxi(_most(_item()), 1)))))
 	window.side.add_child(_step)
@@ -400,7 +413,7 @@ func _build_buy(item: Dictionary) -> void:
 	var facts := NightKit.Facts.new(k)
 	window.side.add_child(facts)
 	var bps := int(_rules().sales.buyer_fee_bps)
-	_facts = {"total": facts.add("Total", "–", UiNight.GOLD_LIGHT, NightKit.DUCAT), "room": facts.add("Place restante après achat", "–"), "unit": facts.add("Prix à l’unité", "–", UiNight.TEXT, NightKit.DUCAT),
+	_facts = {"gross": facts.add("Sous-total", "–", UiNight.TEXT, NightKit.DUCAT), "total": facts.add("Total à payer", "–", UiNight.GOLD_LIGHT, NightKit.DUCAT), "room": facts.add("Place restante après achat", "–"), "unit": facts.add("Prix à l’unité", "–", UiNight.TEXT, NightKit.DUCAT),
 		"gap": facts.add("Par rapport au cours", "–"), "fees": facts.add("Frais de marché, %s %%" % Money.amount(bps, true), "–", UiNight.TEXT, NightKit.DUCAT), "cash": facts.add("Solde après achat", "–", UiNight.TEXT, NightKit.DUCAT),
 		"lot": facts.add("Tout le lot, frais compris", "–", UiNight.TEXT, NightKit.DUCAT), "left": facts.add("Offre", "–")}
 	_hint = NightKit.paragraph("", NightKit.px(14.0, 12.0) * k, UiNight.ALERT)
@@ -425,10 +438,7 @@ func _most(item: Dictionary) -> int:
 		return 0
 	var price := int(item.price_cents)
 	var most := mini(int(item.qty), _room())
-	most = mini(most, int(_info.cash) / maxi(price, 1))
-	while most > 0 and int(TradeRules.settlement(_rules(), price * most).debit) > int(_info.cash):
-		most -= maxi(1, (int(TradeRules.settlement(_rules(), price * most).debit) - int(_info.cash)) / maxi(price, 1))
-	return maxi(most, 0)
+	return TradeRules.affordable(_rules(),price,_info.cash,most)
 
 
 func _set_qty(text: String) -> void:
@@ -460,15 +470,17 @@ func _update_buy() -> void:
 		why = "Ton stock est plein : vends, ou agrandis un entrepôt." if _room() == 0 else "Il reste %s dans ton stock." % ActivityFeed.unit(_room(), "place", "places")
 		short = "Stock plein" if _room() == 0 else "Baisse la quantité"
 	elif int(bill.debit) > int(_info.cash):
-		why = "Il te manque %s ducats." % Money.amount(int(bill.debit) - int(_info.cash))
+		why = "Total %s d · Il te manque %s d." % [Money.amount(bill.debit),Money.amount(int(bill.debit) - int(_info.cash))]
 		short = "Pas assez de ducats"
 	var ok := why.is_empty()
 	_facts.unit.text = Money.amount(price)
 	_facts.gap.text = _gap(float(item.delta_pct), "cours")
-	_facts.fees.text = Money.amount(int(bill.buyer_fee)) if ok else "–"
-	_facts.total.text = Money.amount(int(bill.debit)) if ok else "–"
+	var priced := qty > 0 and qty <= int(item.qty)
+	_facts.gross.text = Money.amount(bill.gross) if priced else "–"
+	_facts.fees.text = Money.amount(int(bill.buyer_fee)) if priced else "–"
+	_facts.total.text = Money.amount(int(bill.debit)) if priced else "–"
 	_facts.room.text = Money.grouped(_room() - qty) if ok else "–"
-	_facts.cash.text = Money.amount(int(_info.cash) - int(bill.debit)) if ok else "–"
+	_facts.cash.text = Money.amount(int(_info.cash) - int(bill.debit)) if priced else "–"
 	_facts.lot.text = Money.amount(int(item.total_cents))
 	_facts.left.text = str(item.left_text).to_lower()
 	_hint.text = why
@@ -476,6 +488,7 @@ func _update_buy() -> void:
 	_go.disabled = not ok or _busy
 	_go.text = "Achat en cours…" if _busy else ("Acheter %s" % ActivityFeed.amount(qty, str(item.name)) if ok else short)
 	confirmed_unit = price
+	confirmed_debit = int(bill.debit)
 
 
 ## Employé à recruter ou à vendre, ou annonce à moi : ce que c'est, puis l'action.

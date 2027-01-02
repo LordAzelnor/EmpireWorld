@@ -10,6 +10,7 @@ extends RefCounted
 ##   revert(jeton)   -> la transaction a échoué : la mémoire revient EXACTEMENT au dernier état validé.
 ## Un seul jeton à la fois (Node sérialise les écritures d'un monde).
 
+const DealRules := preload("res://empire/core/game/deal_rules.gd")
 const Exchange = preload("res://empire/server/parcel_exchange.gd")
 const MAX_CATCHUP_TICKS: int = 24
 const FREE_STAFF_SHOWN := 50   # au-delà, les anciens employés attendent leur tour
@@ -68,6 +69,8 @@ func load_holding(rows: Dictionary) -> String:
 		return restored.migration_error
 	var a: LocalAuthority = ensure_holding(hid)
 	a.state = restored
+	if restored.society.has("deals"):
+		restored.society.deals = DealRules.unique(restored.society.deals)
 	a.restore_holding()
 	a.purge_npc_employees()
 	a.state.world_owners = owners_all
@@ -273,6 +276,8 @@ func process_command(hid: int, cmd: Dictionary, elapsed_ms: int = -1) -> Diction
 		res_events.append({"type": (e as GameEvent).type, "payload": (e as GameEvent).payload, "tick": (e as GameEvent).tick})
 	var out: Dictionary = {"token": token, "result": {"accepted": result.accepted, "reason": result.reason_code, "detail": result.detail, "events": res_events}, "rows": rows, "events": events, "tick": tick,
 		"deadlines": _deadlines_of(rows.keys())}
+	if not result.deal_quota.is_empty():
+		out.result.deal_quota = result.deal_quota
 	if result.accepted and not _trade.is_empty():
 		out["trade"] = _trade
 	return out
@@ -297,7 +302,7 @@ func _bilateral_command(hid: int, peer_id: int, type: String, payload: Dictionar
 		var frequency := str(payload.get("recurrence", "daily"))
 		if role not in ["seller", "buyer"]:
 			return CommandResult.rejected("bad_role")
-		if rs.product(pid).is_empty():
+		if pid == "energy" or rs.product(pid).is_empty():
 			return CommandResult.rejected("unknown_product")
 		if unit < 1 or unit > a._ref_price(pid) * ListingRules.MAX_PRICE_FACTOR:
 			return CommandResult.rejected("bad_price")
@@ -307,8 +312,9 @@ func _bilateral_command(hid: int, peer_id: int, type: String, payload: Dictionar
 		if frequency not in ["once", "daily", "weekly"]:
 			return CommandResult.rejected("bad_recurrence")
 		for authority: LocalAuthority in [a, b]:
-			if authority._count_deals("proposed") >= rs.deal_param("max_proposals") or authority._count_deals("active") >= rs.deal_param("max_active"):
-				return CommandResult.rejected("too_many_deals")
+			var limit := DealRules.check(rs, authority.state, true, authority == b)
+			if limit != null:
+				return limit
 		d = a._new_deal(role, holding_name(peer_id), pid, qty, unit, "proposed", "player", frequency)
 		mirror = b._new_deal("buyer" if role == "seller" else "seller", holding_name(hid), pid, qty, unit, "proposed", "peer", frequency)
 		d.merge({"peer_id": peer_id, "peer_deal": mirror.id})
@@ -316,14 +322,18 @@ func _bilateral_command(hid: int, peer_id: int, type: String, payload: Dictionar
 	else:
 		d = a._deal(int(payload.get("id", -1)))
 		mirror = b._deal(int(d.get("peer_deal", -1)))
-		if mirror.is_empty() or int(mirror.get("peer_id", 0)) != hid or int(mirror.get("peer_deal", -1)) != int(d.id) or str(mirror.status) != str(d.status):
+		if d.is_empty() or DealRules.expired(a.state, d) or DealRules.expired(b.state, mirror):
 			return CommandResult.rejected("unknown_deal")
+		if not DealRules.pair(hid, d, mirror):
+			return CommandResult.rejected("deal_review")
 		if type == "AnswerDeal":
 			if d.status != "proposed" or d.proposer != "peer" or typeof(payload.get("accept")) != TYPE_BOOL:
 				return CommandResult.rejected("unknown_deal")
 			if payload.accept:
-				if a._count_deals("active") >= rs.deal_param("max_active") or b._count_deals("active") >= rs.deal_param("max_active"):
-					return CommandResult.rejected("too_many_deals")
+				for authority: LocalAuthority in [a, b]:
+					var limit := DealRules.check(rs, authority.state, false, authority == b)
+					if limit != null:
+						return limit
 				var lack := _pair_delivery(a, d, b, mirror)
 				if lack != "":
 					return CommandResult.rejected(lack)
@@ -331,10 +341,12 @@ func _bilateral_command(hid: int, peer_id: int, type: String, payload: Dictionar
 				a._end_deal(d, "refused")
 				b._end_deal(mirror, "refused")
 		else:
-			if d.status != "active":
+			var withdrawal: bool = d.status == "proposed" and d.proposer == "player"
+			if (not withdrawal and d.status != "active") or payload.get("withdraw", withdrawal) != withdrawal:
 				return CommandResult.rejected("unknown_deal")
-			a._end_deal(d, "resigned")
-			b._end_deal(mirror, "resigned")
+			var reason := "withdrawn" if withdrawal else "resigned"
+			a._end_deal(d, reason)
+			b._end_deal(mirror, reason)
 	a.event_emitted.emit(GameEvent.make("DealUpdated", {"id": d.id}, tick))
 	b.event_emitted.emit(GameEvent.make("DealUpdated", {"id": mirror.id}, tick))
 	return CommandResult.ok([])
@@ -345,6 +357,8 @@ func _pair_delivery(a: LocalAuthority, d: Dictionary, b: LocalAuthority, mirror:
 	var lack := a.deal_resources_missing(d)
 	if lack.is_empty():
 		lack = b.deal_resources_missing(mirror)
+		if d.status == "proposed" and not lack.is_empty():
+			return "peer_" + lack
 	if not lack.is_empty():
 		return lack
 	d.status = "active"
@@ -357,14 +371,14 @@ func _pair_delivery(a: LocalAuthority, d: Dictionary, b: LocalAuthority, mirror:
 func _advance_bilateral(all: Array) -> void:
 	for hid: int in all:
 		var a: LocalAuthority = engines[hid]
-		for d: Dictionary in a._deals().duplicate():
+		for d: Dictionary in DealRules.canonical(a._deals()):
 			if not d.has("peer_id") or d.proposer != "player" or d.status != "active" or not GameTime.due(a.state, d, "next"):
 				continue
 			var b: LocalAuthority = engines.get(int(d.peer_id))
 			if b == null:
 				continue
 			var mirror := b._deal(int(d.peer_deal))
-			if mirror.is_empty() or mirror.status != "active":
+			if not DealRules.pair(hid, d, mirror) or not GameTime.due(b.state, mirror, "next"):
 				continue
 			var lack := _pair_delivery(a, d, b, mirror)
 			if not lack.is_empty():
@@ -519,6 +533,9 @@ func _buy_player_listing(buyer: int, seller: int, payload: Dictionary) -> Comman
 	var cost: int = int(chk["cost"])
 	_trade = {"seller": seller, "buyer": buyer, "listing_id": int(l["id"]), "product": pid, "qty": qty, "cost": cost, "unit_cents": int(chk["unit_cents"]), "dest": int(chk["dest"])}
 	var amounts := TradeRules.settlement(rs, cost)
+	if int(payload.get("expected_debit",amounts.debit)) != int(amounts.debit):
+		_trade = {}
+		return CommandResult.rejected("quote_changed", "Le total frais inclus a changé. Vérifie le devis.")
 	_trade.merge(amounts)
 	var sale_events: Array = s.apply_player_sale(int(l["id"]), qty, int(amounts.credit), cost, holding_name(buyer))
 	var buy_events: Array = b.apply_player_purchase(view_id, pid, qty, int(amounts.debit), int(chk["dest"]), cost, holding_name(seller))
@@ -549,7 +566,7 @@ func _advance_group(ids: Array, target: int) -> bool:
 	if tick_milliseconds == GameTime.HOUR_MS:
 		for hid in ids:
 			var a: LocalAuthority = engines[hid]
-			for d: Dictionary in a._deals():
+			for d: Dictionary in DealRules.canonical(a._deals()):
 				if d.status == "active" and d.has("peer_id"):
 					var due := GameTime.deadline(d, "next")
 					if due <= target:
@@ -580,8 +597,10 @@ func advance_partial(ids: Array, elapsed_ms: int) -> Dictionary:
 	var i := 0
 	while i < touched.size():
 		var a: LocalAuthority = engines[touched[i]]
-		for d: Dictionary in a._deals():
-			if d.status == "active" and d.has("peer_id") and GameTime.deadline(d, "next") <= elapsed_ms:
+		for d: Dictionary in DealRules.canonical(a._deals()):
+			var expiry := DealRules.expiry(d)
+			var due: bool = d.status == "active" and GameTime.deadline(d, "next") <= elapsed_ms
+			if d.has("peer_id") and d.status in DealRules.LIVE and (due or (expiry >= 0 and expiry <= elapsed_ms)):
 				var peer := int(d.peer_id)
 				if engines.has(peer) and not touched.has(peer):
 					touched.append(peer)
@@ -688,6 +707,12 @@ func view(hid: int) -> Dictionary:
 	d["world_sales"] = Exchange.view(self, hid)
 	# Le client utilise exclusivement la projection publique du catalogue.
 	d.society.erase("sale_history")
+	if a.state.has_society():
+		d.society.deal_limits = DealRules.limits(rs)
+		var shown := DealRules.visible(a.state)
+		if shown.size() < a._deals().size():
+			d.society.deal_review = true
+		d.society.deals = shown.duplicate(true)
 	for sale: Dictionary in d.society.get("parcel_sales",{}).values():
 		sale.erase("leader")
 	d["world_owners"] = wo
@@ -808,9 +833,15 @@ func deadlines_of(hid: int) -> Array:
 		var tr: Dictionary = e.get("training", {})
 		if not tr.is_empty():
 			out.append(_deadline("training", "e%d" % int(e.id), GameTime.deadline(tr, "end")))
-	for deal: Dictionary in a._deals():
+	for deal: Dictionary in DealRules.canonical(a._deals()):
+		if deal.status not in DealRules.LIVE:
+			continue
+		var due := DealRules.expiry(deal)
 		if deal.status == "active":
-			out.append(_deadline("deal", str(deal.id), GameTime.deadline(deal, "next")))
+			var delivery := GameTime.deadline(deal, "next")
+			due = delivery if due < 0 else mini(delivery, due)
+		if due >= 0:
+			out.append(_deadline("deal", str(deal.id), due))
 	return out
 
 

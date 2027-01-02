@@ -49,6 +49,18 @@ func show_locked() -> void:
 
 
 ## Image seule, sans anneau.
+func show_energy() -> void:
+	show_product(null)
+	var bolt := UiNight.icon("bolt", custom_minimum_size.x * 0.60, UiNight.INK)
+	add_child(bolt)
+	bolt.set_anchors_preset(Control.PRESET_CENTER)
+	var half := bolt.custom_minimum_size * 0.5
+	bolt.offset_left = -half.x
+	bolt.offset_top = -half.y
+	bolt.offset_right = half.x
+	bolt.offset_bottom = half.y
+
+
 func show_product(image: Texture2D) -> void:
 	_show(Mode.BARE, image, 0.0, UiNight.GOLD)
 

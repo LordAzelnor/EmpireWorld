@@ -112,6 +112,16 @@ func _init() -> void:
 	_mask = WorldSurface.TEXTURES.continent_map.get_image()
 
 
+# Le masque est plus grossier que les îles. Seuls les pixels de l'atlas
+# contenant un repère canonique reçoivent ce complément, jamais leurs voisins.
+var _plot_cells := {}
+
+
+func _cell(place: Vector2) -> Vector2i:
+	return Vector2i(posmod(floori((place.x + 180.0) / 360.0 * _mask.get_width()), _mask.get_width()),
+		clampi(floori((90.0 - place.y) / 180.0 * _mask.get_height()), 0, _mask.get_height() - 1))
+
+
 func set_world(world: Dictionary) -> void:
 	var sums := {}
 	for plot: Dictionary in world.parcels:
@@ -121,6 +131,14 @@ func set_world(world: Dictionary) -> void:
 			sums[title] = sums.get(title, Vector3.ZERO) + at
 	names = sums.keys()
 	names.sort()   # l'ordre du masque des continents
+	_plot_cells.clear()
+	for plot: Dictionary in world.parcels:
+		var region := names.find(str(plot.get("continent", "")))
+		if region < 0:
+			continue
+		for point: Vector2 in [Vector2(plot.x, -plot.y), Vector2(plot.get("display_x", plot.x), -float(plot.get("display_y", plot.y)))]:
+			var cell := _cell(point)
+			_plot_cells.get_or_add(cell, []).append(Vector3(point.x, point.y, region))
 	_centers.clear()
 	for label in _labels:
 		label.queue_free()
@@ -242,9 +260,15 @@ func continent_at(at: Vector2) -> int:
 	var place := to_world(at)
 	if place == Vector2.INF:
 		return -1
-	var x := posmod(floori((place.x + 180.0) / 360.0 * _mask.get_width()), _mask.get_width())
-	var y := clampi(floori((90.0 - place.y) / 180.0 * _mask.get_height()), 0, _mask.get_height() - 1)
-	return roundi(_mask.get_pixel(x, y).r8 / 40.0) - 1
+	var cell := _cell(place)
+	var hit := roundi(_mask.get_pixelv(cell).r8 / 40.0) - 1
+	var closest := INF
+	for marker: Vector3 in _plot_cells.get(cell, []):
+		var distance := place.distance_squared_to(Vector2(marker.x, marker.y))
+		if distance < closest:
+			closest = distance
+			hit = int(marker.z)
+	return hit
 
 
 func _light(i: int) -> void:

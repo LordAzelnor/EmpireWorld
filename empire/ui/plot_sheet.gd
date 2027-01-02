@@ -67,6 +67,10 @@ func open(id: int, title: String, blocks: Array, right: bool) -> void:
 		match block[0]:
 			"rows": _add_rows(block[1], _px(14, 4) if above == "button" and not _pin_buttons else (_px(-4, 0) if above == "text" else 0))
 			"heading": _add(_text(block[1], 19, 12, GOLD, UiTheme.bold_font(), 29, 18), _px({"": 4}.get(above, 14), 6), _px(2, 1))
+			"land_preview":
+				var board := preload("res://empire/ui/social_parcels.gd")._board(block[1], _px(190, 82 if _tight else 115))
+				board.name = "NextPlotLevel"
+				_add(board, 0, _px(8, 3))
 			"bar": _add_bar(block[1])
 			"build": _add_construction(block[1], _px(12 if above == "" else 8, 5))
 			"number": _add_number(block[1], block[2])

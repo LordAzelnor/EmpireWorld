@@ -261,7 +261,9 @@ export class World {
     }
     if (type === 'DemolishBuilding') {
       // La passerelle ne transporte aucun montant ni identifiant de propriétaire donné par le client.
-      const fields = ['parcel_id', 'slot', 'epoch', 'level', 'service', 'instance', 'stamp', 'confirmed'];
+      const fields = ['parcel_id', 'slot', 'epoch', 'level', 'service', 'instance', 'stamp', 'confirmed', 'replacement'];
+      if ('replacement' in payload && (typeof payload.replacement !== 'string' || !/^[a-z][a-z0-9_]{0,79}$/.test(payload.replacement)))
+        throw new HttpError(400, 'bad_payload', 'Remplaçant invalide.');
       if (Object.keys(payload).some(k => !fields.includes(k)) || payload.confirmed !== true ||
           typeof payload.service !== 'boolean' ||
           ['instance', 'stamp'].some(k => typeof payload[k] !== 'string' || !/^[a-f0-9]{64}$/.test(payload[k])) ||
@@ -285,13 +287,21 @@ export class World {
       const now = Date.now();
       if (this.tickMs === 3600000) await this.advanceLocked(now);
       if(this.timed)await projectAt(this,this.config.accountNow());
+      if (['ProposeDeal', 'AnswerDeal', 'CancelDeal'].includes(type)) {
+        const checks = type === 'ProposeDeal'
+          ? [['partner_id', 'unknown_partner'], ['qty', 'bad_qty'], ['unit_cents', 'bad_price']]
+          : [['id', 'unknown_deal']];
+        const invalid = checks.find(([field]) => !Number.isSafeInteger(payload[field]) || payload[field] <= 0);
+        if (invalid) return this.reject(account, { accountId: account.accountId, commandId, holdingId: account.holdingId,
+          type, requestHash, tick: this.tick }, invalid[1]);
+      }
       if (type === 'ProposeDeal' && Number.isSafeInteger(payload.partner_id) && await blocked(this.pool, this.worldId, payload.partner_id, account.holdingId)) {
         return this.reject(account, { accountId: account.accountId, commandId, holdingId: account.holdingId, type, requestHash, tick: this.tick }, 'unknown_partner');
       }
       const out = await this.link.request('command', { online_since: this.onlineSince(), holding_id: account.holdingId, elapsed_ms: now - this.epochMs, command: { command_id: commandId, type, payload } });
       if (!out.ok) throw new HttpError(503, 'game_error', out.error || 'erreur du serveur de jeu');
       const result = out.result;
-      const cmd = { accountId: account.accountId, commandId, holdingId: account.holdingId, type, requestHash, accepted: result.accepted, reason: result.reason || '', result: { accepted: result.accepted, reason: result.reason || '', detail: result.detail || '', events: result.events, tick: out.tick }, tick: out.tick };
+      const cmd = { accountId: account.accountId, commandId, holdingId: account.holdingId, type, requestHash, accepted: result.accepted, reason: result.reason || '', result: { accepted: result.accepted, reason: result.reason || '', detail: result.detail || '', ...(result.deal_quota && {deal_quota:result.deal_quota}), events: result.events, tick: out.tick }, tick: out.tick };
       let res;
       try {
         res = await commitBatch(this.pool, { worldId: this.worldId, rows: out.rows, versions: this.versions, events: out.events, deadlines: out.deadlines, tick: out.tick, command: cmd, quote: payload, trade: out.trade, hooks: this.hooks });

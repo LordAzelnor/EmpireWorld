@@ -3403,6 +3403,16 @@
 				],
 				"cycle_hours": 6
 			}
+		},
+		{
+			"id": "solar_plant",
+			"name": "Centrale solaire",
+			"family": "services_tech",
+			"unlock_level": 1,
+			"cost_cents": 320000,
+			"recipe": null,
+			"solar_milli_hour": 12000,
+			"capacity": 100
 		}
 	]
 }

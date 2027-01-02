@@ -33,8 +33,9 @@ func refresh(info: Dictionary, back: bool, return_line: int) -> void:
 		person = 0
 	if person == 0:   # une personne à affecter d'abord, sinon la première en poste
 		var pool := _pool()
-		if int(info.building.free_slots) > 0 and not pool.is_empty():
-			person = int(pool[0].id)
+		var ready := pool.filter(func(card: Dictionary) -> bool: return card.get("unavailable", "") == "")
+		if int(info.building.free_slots) > 0 and not ready.is_empty():
+			person = int(ready[0].id)
 		elif not _posted().is_empty():
 			person = int(_posted()[0].id)
 		elif not pool.is_empty():
@@ -103,7 +104,8 @@ func _show_left() -> void:
 		here.add_child(empty)
 	_w.left.add_child(NightKit.gap(NightKit.px(16.0, 6.0) * k))
 	var head := HBoxContainer.new()
-	head.add_child(NightKit.heading(k, "Disponibles", ""))
+	var has_unavailable := _pool().any(func(card: Dictionary) -> bool: return card.get("unavailable", "") != "")
+	head.add_child(NightKit.heading(k, "Personnel" if has_unavailable else "Disponibles", ""))
 	var jobs := [["", "Tous les métiers"]]
 	for entry: Dictionary in _info.get("filters", []):
 		jobs.append([str(entry.id), str(entry.name)])
@@ -121,7 +123,10 @@ func _show_left() -> void:
 		var row := _person_row(card, side, ("Spécialiste, " if bool(card.star) else "%s, " % str(card.spec_name)) + where)
 		free.add_child(row)
 		row.pick(int(card.id) == person)
-		row.show_value("%d %%" % int(card.yield_pct), "de rendement", UiNight.GOLD_LIGHT)
+		if card.get("unavailable", "") != "":
+			row.show_detail(str(card.unavailable), UiNight.ALERT)
+		else:
+			row.show_value("%d %%" % int(card.yield_pct), "de rendement", UiNight.GOLD_LIGHT)
 	if free.get_child_count() == 0:
 		_w.left.add_child(NightKit.paragraph("Personne de disponible%s. Recrute au marché." % (" dans ce métier" if family != "" else ""), NightKit.px(15.0, 13.0) * k))
 	_w.left.add_child(NightKit.gap(NightKit.px(12.0, 6.0) * k))
@@ -199,6 +204,9 @@ func _show_right() -> void:
 		if int(_info.building.free_slots) <= 0:
 			go.text = "Tous les postes sont pris"
 			go.disabled = true
+	if card.get("unavailable", "") != "" or card.get("suspended", false):
+		go.disabled = true
+		go.text = "Indisponible"
 	if go.disabled:
 		go.remove_meta("tut")
 	if here:

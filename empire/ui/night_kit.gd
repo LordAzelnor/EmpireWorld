@@ -355,6 +355,7 @@ class Chip extends PanelContainer:
 ## Petite image d'un bâtiment sur fond de prairie ; sans bâtiment, un pictogramme.
 class Vignette extends Control:
 	static var _meadow: GradientTexture2D
+	var landscape: Texture2D
 	var _k := 1.0
 
 	func _init(k: float, room: Vector2, image: Texture2D, icon: String) -> void:
@@ -394,7 +395,7 @@ class Vignette extends Control:
 		var spots := PackedVector2Array()
 		for point in outline:
 			spots.append(point / size)
-		draw_polygon(outline, PackedColorArray([Color.WHITE]), spots, _meadow)
+		draw_polygon(outline, PackedColorArray([Color.WHITE]), spots, landscape if landscape != null else _meadow)
 
 
 ## Image qui remplit un rectangle aux coins arrondis.
@@ -979,7 +980,7 @@ class Stepper extends VBoxContainer:
 	var _quiet := false
 	var _step := 1
 
-	func _init(k: float, caption: String, digits_px: float, with_slide: bool) -> void:
+	func _init(k: float, caption: String, digits_px: float, with_slide: bool, separate_caption := false) -> void:
 		size_flags_horizontal = SIZE_EXPAND_FILL
 		var small := UiNight.phone()
 		add_theme_constant_override("separation", roundi((0.0 if small else 6.0) * k))
@@ -988,12 +989,13 @@ class Stepper extends VBoxContainer:
 		_note.name = "Note"
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 0)
-		var words: BoxContainer = VBoxContainer.new() if small else HBoxContainer.new()
+		var inline := small and not separate_caption
+		var words: BoxContainer = VBoxContainer.new() if inline else HBoxContainer.new()
 		words.mouse_filter = MOUSE_FILTER_IGNORE
 		words.add_theme_constant_override("separation", 0)
 		words.add_child(title)
 		words.add_child(_note)
-		if small:
+		if inline:
 			words.alignment = BoxContainer.ALIGNMENT_CENTER
 			words.size_flags_horizontal = SIZE_EXPAND_FILL
 			title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -1016,7 +1018,7 @@ class Stepper extends VBoxContainer:
 		middle.alignment = BoxContainer.ALIGNMENT_CENTER
 		middle.add_theme_constant_override("separation", roundi((-8.0 if small else 2.0) * k))
 		middle.custom_minimum_size.x = (88.0 if small else 0.0) * k
-		if not small:
+		if not inline:
 			middle.size_flags_horizontal = SIZE_EXPAND_FILL
 		row.add_child(middle)
 		field.name = "Field"

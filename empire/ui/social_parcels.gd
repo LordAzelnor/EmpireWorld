@@ -23,7 +23,7 @@ static func layout(rs: Ruleset, display: Dictionary) -> Dictionary:
 			continue
 		pads[slot] = {"kind":kind,"level":int(row[2])}
 		buildings.append([SERVICES[kind],int(row[2])])
-	return {"sites":sites,"hq_pads":pads,"buildings":buildings,"skin":str(display.get("skin",""))}
+	return {"plot_level":maxi(1,int(display.get("level",1))),"sites":sites,"hq_pads":pads,"buildings":buildings,"skin":str(display.get("skin",""))}
 
 
 static func describe(rs: Ruleset, p: Dictionary, region: String, coords: String, display: Dictionary) -> Dictionary:
@@ -64,6 +64,10 @@ static func show_list(w: NightWindow, profile: Dictionary, idx: int, go: Callabl
 	w.left.add_child(rows)
 	for q: Dictionary in plots:
 		var art := NightKit.Shot.new(load("res://empire/atlas/paysages/%s_%02d.svg" % [q.biome_key, int(q.id) % 3 + 1]), Vector2(NightKit.px(84.0, 62.0), NightKit.px(52.0, 40.0)) * k, NightKit.px(10.0, 8.0) * k)
+		if q.get("skin","") != "" or int(q.level) > 1:
+			var preview := preload("res://empire/ui/parcel_visuals.gd").thumbnail(q.biome_key,q.get("skin",""),int(q.level))
+			if preview != null:
+				art.image = preview
 		var row := NightKit.Row.new(k, art, _place(q), "N° %d, %s" % [int(q.id), str(q.region).replace(" · ", ", ")])
 		row.button.name = "Parcel_%d" % int(q.id)
 		row.show_value("Rang " + str(q.rarity), "niveau %d" % int(q.level) if int(q.level) > 0 else "")

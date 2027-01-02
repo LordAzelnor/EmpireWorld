@@ -289,7 +289,7 @@ func _update() -> void:
 	if _go == null:
 		return
 	var reserved := int(_info.reserved_market) + int(_info.reserved_shelf)
-	_stock.text = "%s en stock%s" % [Money.grouped(int(_info.stock)), ", %s en vente" % Money.grouped(reserved) if reserved > 0 else ""]
+	_stock.text = "%s libres · %s réservés" % [Money.grouped(int(_info.stock)), Money.grouped(reserved)]
 	var r := validate()
 	var pending := bool(_info.get("pending", false))
 	if _quantity != null:

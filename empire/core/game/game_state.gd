@@ -29,6 +29,9 @@ var hired_candidates: Array = []   # ids de candidats déjà embauchés (retiré
 var listings: Array = []           # annonces du marché (voir ListingRules)
 var next_listing_id: int = 1
 var energy_pool: int = 0           # réserve d'énergie commune au joueur, en millièmes d'unité (voir EnergyRules)
+var solar_pool: int = 0            # inclus dans energy_pool, jamais une seconde réserve
+var natural_remainder: int = 0     # millièmes × ms conservés entre tranches
+var solar_remainder: int = 0
 var energy_ready: bool = false     # la réserve a-t-elle été initialisée ? (ensuite, plus de capacité ne crée pas d'énergie)
 var legacy_energy: Dictionary = {} # ancienne énergie par parcelle (migration)
 var phase_ms: int = 0
@@ -227,9 +230,55 @@ func hq_at(parcel_id: int, slot: int) -> String:
 	return ""
 
 
-## Skin posé sur toutes les parcelles. "" : le décor d'origine.
-func parcel_skin() -> String:
-	return str(society.get("parcel_skin", ""))
+## EW-072 · Le titre, son niveau et son apparence ont la même durée de vie.
+## Une propriété fraîche ne lit jamais un ancien équipement de société.
+var skin_rights_pending := false
+static var _skin_defs: Dictionary = DataLoader.load_json("res://empire/data/skins.json")
+
+
+func parcel_skin(pid: int) -> String:
+	if not owners.has(pid) or skin_rights_pending:
+		return ""
+	var chosen := str(plot_state(pid).get("skin", ""))
+	return chosen if chosen in owned_skins else ""
+
+
+## Le périmètre est celui que le joueur a vu. L’époque distingue même une
+## vente suivie d’un rachat du même terrain par la même personne.
+func skin_scope() -> String:
+	var keys := owners.keys()
+	keys.sort()
+	var entries := PackedStringArray()
+	for pid: int in keys:
+		entries.append("%d/%d/%s" % [pid, int(plot_state(pid).get("epoch",0)), parcel_skin(pid)])
+	return "|".join(entries).sha256_text()
+
+
+func skin_request(pid: int, id: String) -> Dictionary:
+	if pid == -1:
+		return {"skin":id, "scope":"all", "holdings":skin_scope()}
+	return {"skin":id, "parcel_id":pid, "epoch":int(plot_state(pid).get("epoch",0)), "previous":parcel_skin(pid)}
+
+
+func _restore_skins(data: Dictionary) -> void:
+	var legacy := str(society.get("parcel_skin", "")) if int(data.get("appearance_schema",0)) == 0 else ""
+	society.erase("parcel_skin")
+	var rights_loaded := data.get("owned_skins") is Array
+	for pid: int in owners:
+		var plot := plot_state(pid)
+		# La présence de la clé distingue Original explicite d’un terrain sans choix.
+		if legacy.is_empty() and not plot.has("skin"):
+			continue
+		var candidate := str(plot.get("skin", legacy))
+		if candidate == "original":
+			candidate = ""
+		if not candidate.is_empty():
+			if not rights_loaded:
+				# Sauvegarder la demande sur le seul titre concerné, en attente du profil.
+				skin_rights_pending = true
+			elif candidate not in owned_skins or not _skin_defs.skins.any(func(s): return s.id == candidate):
+				candidate = ""
+		plot.skin = candidate
 
 
 ## Données strictement visuelles. Aucun identifiant de bâtiment, cycle, stock ou salarié.
@@ -243,8 +292,9 @@ func public_plots() -> Dictionary:
 			if int(service_data.level) > 0:
 				pads.append([kind, int(service_data.slot), int(service_data.level)])
 		out[int(pid)] = {"level":int(plot.level), "sites":[], "pads":pads}
-		if parcel_skin() != "":
-			out[int(pid)].skin = parcel_skin()
+		var chosen := parcel_skin(pid)
+		if not chosen.is_empty():
+			out[int(pid)].skin = chosen
 	for b: Dictionary in buildings:
 		var pid := int(b.parcel_id)
 		if out.has(pid) and int(b.level) > 0:
@@ -260,7 +310,9 @@ func to_dict() -> Dictionary:
 		"society": society.duplicate(true),
 		"cash_entries": cash_entries.duplicate(true),
 		"empire_tokens": empire_tokens,
-		"owned_skins": owned_skins.duplicate(),
+		"owned_skins": null if skin_rights_pending else owned_skins.duplicate(),
+		"appearance_schema": 1,
+		"energy_schema": 1,
 		"shop_receipts": shop_receipts.duplicate(),
 		"enterprises": enterprises.duplicate(true),
 		"owners": o,
@@ -269,6 +321,9 @@ func to_dict() -> Dictionary:
 		"parcel_development": parcel_development.duplicate(true),
 		"plot_stocks": plot_stocks.duplicate(true),
 		"energy_pool": energy_pool,
+		"solar_pool": solar_pool,
+		"natural_remainder": natural_remainder,
+		"solar_remainder": solar_remainder,
 		"energy_ready": energy_ready,
 		"next_enterprise_id": next_enterprise_id,
 		"buildings": buildings.duplicate(true),
@@ -329,7 +384,14 @@ static func from_dict(d: Dictionary, legacy_owner := "") -> GameState:
 		for product in d.plot_stocks[key]:
 			amounts[product] = int(d.plot_stocks[key][product])
 		s.plot_stocks[str(key)] = amounts
-	s.owned_skins = d.get("owned_skins", []).duplicate()
+	if int(d.get("energy_schema",0)) > 1:
+		s.migration_error = "Version du registre d’énergie incompatible"
+		return s
+	if int(d.get("appearance_schema",0)) > 1:
+		s.migration_error = "Version des apparences incompatible"
+		return s
+	if d.get("owned_skins") is Array:
+		s.owned_skins = d.owned_skins.duplicate()
 	s.shop_receipts = d.get("shop_receipts", {}).duplicate()
 	s.empire_tokens = int(d.get("empire_tokens", 0))
 	var soc: Dictionary = d.get("society", {})
@@ -369,8 +431,11 @@ static func from_dict(d: Dictionary, legacy_owner := "") -> GameState:
 	var energy_in: Dictionary = d.get("energy", {})   # ancienne sauvegarde : énergie par parcelle
 	for k in energy_in:
 		s.legacy_energy[int(k)] = int(energy_in[k])
-	s.energy_pool = int(d.get("energy_pool", 0))
+	s.energy_pool = maxi(0, int(d.get("energy_pool", 0)))
 	s.energy_ready = bool(d.get("energy_ready", false))
+	s.solar_pool = clampi(int(d.get("solar_pool", 0)), 0, s.energy_pool) if s.energy_ready else 0
+	s.natural_remainder = maxi(0, int(d.get("natural_remainder", 0)))
+	s.solar_remainder = maxi(0, int(d.get("solar_remainder", 0)))
 	var owners_in: Dictionary = d.get("owners", {})
 	for k in owners_in:
 		if int(owners_in[k]) != s.company_id():
@@ -379,6 +444,7 @@ static func from_dict(d: Dictionary, legacy_owner := "") -> GameState:
 		s.owners[int(k)] = int(owners_in[k])
 		if not s.parcel_development.has(str(k)):
 			s.parcel_development[str(k)] = Land.fresh()
+	s._restore_skins(d)
 	s.next_enterprise_id = int(d.get("next_enterprise_id", s.enterprises.size() + 1))
 	for b in d.get("buildings", []):
 		var bd: Dictionary = b
@@ -392,7 +458,7 @@ static func from_dict(d: Dictionary, legacy_owner := "") -> GameState:
 				if o.has("recipe_snapshot"):
 					q.back()["recipe_snapshot"] = o.recipe_snapshot.duplicate(true)
 					q.back()["recipe_revision"] = int(o.get("recipe_revision", 0))
-				for field in ["cycle_energy_milli", "energy_paid"]:
+				for field in ["cycle_energy_milli", "energy_paid", "solar_paid"]:
 					if o.has(field):
 						q.back()[field] = int(o[field])
 			var line_out: Dictionary = {"queue": q, "acc": int((ln as Dictionary).get("acc", 0)), "running": bool((ln as Dictionary).get("running", false)),
@@ -407,15 +473,17 @@ static func from_dict(d: Dictionary, legacy_owner := "") -> GameState:
 				for t in ((ln as Dictionary)["taken"] as Array):
 					taken_in.append({"parcel": int(t.get("parcel", 0)), "product": str((t as Dictionary)["product"]), "eid": int((t as Dictionary)["eid"]), "qty": int((t as Dictionary)["qty"])})
 				line_out["taken"] = taken_in
+			if ln.has("g_paid"):
+				line_out.g_paid = int(ln.g_paid)
 			var sale_in: Dictionary = (ln as Dictionary).get("sale", {})
 			if not sale_in.is_empty():
 				line_out["sale"] = {"product": str(sale_in["product"]), "qty": int(sale_in["qty"]), "left": int(sale_in["left"]), "unit_cents": int(sale_in["unit_cents"]),
 					"acc": int(sale_in.get("acc", 0)), "earned": int(sale_in.get("earned", 0)), "src": _src_from(sale_in.get("src", []))}
-				for field in ["energy_paid", "time_remainder", "legacy_tick_ms", "legacy_elapsed_ms", "manager_remainder", "level_remainder"]:
+				for field in ["energy_paid", "solar_paid", "time_remainder", "legacy_tick_ms", "legacy_elapsed_ms", "manager_remainder", "level_remainder"]:
 					if sale_in.has(field):
 						line_out.sale[field] = int(sale_in[field])
 			lines.append(line_out)
-		if lines.is_empty():   # ancienne sauvegarde : une seule ligne en continu
+		if lines.is_empty() and bd.type != EnergyRules.PLANT:   # ancienne sauvegarde : une seule ligne en continu
 			lines.append({"queue": [{"recipe": int(bd.get("recipe_idx", 0)), "left": -1, "made": 0, "qty0": 0}], "acc": 0, "legacy_progress": int(bd.get("progress", 0)), "running": bool(bd.get("running", false))})
 		s.buildings.append({"id": int(bd["id"]), "parcel_id": int(bd["parcel_id"]), "enterprise_id": int(bd["enterprise_id"]),
 			"slot": int(bd.get("slot", 0)), "effects": bd.get("effects", {}), "favored": bool(bd.get("favored", false)),
@@ -479,6 +547,9 @@ static func from_dict(d: Dictionary, legacy_owner := "") -> GameState:
 		for v in (mk[k] as Dictionary).get("hist", []):
 			hist.append(int(v))
 		s.market[str(k)] = {"sat": int((mk[k] as Dictionary).get("sat", 0)), "hist": hist}
+		if str(k) == "energy":
+			s.market.energy.volume = maxi(0, int(mk[k].get("volume", 0)))
+			s.market.energy.hour = int(mk[k].get("hour", -1))
 	return s
 
 

@@ -194,10 +194,25 @@ async function guardDemolition(c, {worldId, command, quote, rows}, locked) {
   if (event.revision !== (rule?.value.demolition_percent == null ? 0 : rule.version))
     throw new StaleState('taux de démolition modifié');
   const entries = after.cash_entries.filter(e => e.reason === 'Remboursement de démolition');
-  if (entries.length !== 1 || entries[0].details.instance !== quote.instance || entries[0].net !== event.refund ||
-      entries[0].after_cents - entries[0].before_cents !== event.refund ||
+  const current = target(after.extra);
+  if (quote.replacement) {
+    const kind = quote.service ? after.extra.parcel_development[pid].services[quote.replacement] : current;
+    if (event.replacement !== quote.replacement || !current || kind !== current ||
+        (!quote.service && current.type !== quote.replacement) || event.new_instance === quote.instance ||
+        !event.new_instance || current.investment?.instance !== event.new_instance ||
+        !Number.isSafeInteger(event.new_cost) || event.new_cost < 0 ||
+        current.investment.levels?.['1']?.cents !== event.new_cost ||
+        current.level + current.upgrade_to !== 1 || event.net !== event.refund - event.new_cost ||
+        entries[0]?.details.new_instance !== event.new_instance || entries[0]?.details.new_cost !== event.new_cost)
+      throw new Desync('chantier de remplacement incohérent');
+  } else if (current || event.replacement) {
+    throw new Desync('emplacement encore occupé');
+  }
+  const net = quote.replacement ? event.net : event.refund;
+  if (entries.length !== 1 || entries[0].details.instance !== quote.instance || entries[0].net !== net ||
+      entries[0].details.refund !== event.refund || entries[0].after_cents - entries[0].before_cents !== net ||
       after.cash_entries.reduce((cash,e) => cash + e.net, locked.get(hid).cash_cents) !== after.holding.cash_cents ||
-      !after.owners.some(o => o.parcel_id === pid) || target(after.extra))
+      !after.owners.some(o => o.parcel_id === pid))
     throw new Desync('remboursement ou libération du site incohérent');
 }
 

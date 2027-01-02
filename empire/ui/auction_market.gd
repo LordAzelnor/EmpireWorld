@@ -582,7 +582,18 @@ func _confirm() -> void:
 	if _sale.status == "ready":
 		var payload := {"parcel_id": int(p.id), "price_cents": cents, "quote": _q.quote, "confirmed": true}
 		lines.append_array([["Prix de départ", Money.amount(cents), UiNight.GOLD_LIGHT, NightKit.DUCAT], ["Durée", "%d h, hors prolongation" % int(rs.atelier.bid_hours)]])
-		_popup("Publier l’annonce ?", _staff_text() + " Il restera disponible même sans vente. Le stock reste dans ton entreprise. Le lot sera immobilisé : tu ne pourras plus le retirer dès la première offre.", lines, "Publier", _send.bind("PublishParcelSale", payload))
+		var cap := EnergyRules.total_cap_milli(rs,st)
+		var future := cap
+		for b: Dictionary in st.buildings:
+			if int(b.parcel_id) == int(p.id):
+				future -= EnergyRules.cap_milli(rs,b)
+		if future < cap:
+			lines.append(["Plafond d’énergie après vente",EnergyRules.exact_amount(future)])
+			var loss := maxi(0,EnergyRules.now_milli(rs,st) - future)
+			lines.append(["Perte au solde actuel",EnergyRules.exact_amount(loss),UiNight.ALERT if loss > 0 else UiNight.TEXT])
+			if st.solar_pool > future:
+				lines.append(["Dont solaire",EnergyRules.exact_amount(st.solar_pool - future),UiNight.ALERT])
+		_popup("Publier l’annonce ?", ("À la vente, ton énergie au-delà du plafond sera perdue. " if future < cap else "") + _staff_text() + " Il restera disponible même sans vente. Le stock reste dans ton entreprise. Le lot sera immobilisé : tu ne pourras plus le retirer dès la première offre.", lines, "Publier", _send.bind("PublishParcelSale", payload))
 	else:
 		lines.append_array([["Total réservé", Money.amount(cents), UiNight.GOLD_LIGHT, NightKit.DUCAT], ["Solde après l’offre", Money.amount(st.cash() - cents), UiNight.TEXT, NightKit.DUCAT]])
 		_popup("Confirmer ton offre ?", "Ton offre t’engage. Une surenchère te rend ta mise.", lines, "Confirmer mon offre", _send.bind("BidParcelSale", Rules.bid_payload(_sale, _q, cents)))

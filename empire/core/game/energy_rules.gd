@@ -9,6 +9,60 @@ extends RefCounted
 ## (jours de connexion consécutifs), plus le bonus du pôle logistique de l'entreprise, le tout multiplié par la vitesse générale.
 
 
+const PLANT := "solar_plant"
+
+
+static func plant(st: GameState, pid: int) -> Dictionary:
+	for b: Dictionary in st.buildings:
+		if int(b.parcel_id) == pid and b.type == PLANT:
+			return b
+	return {}
+
+
+static func solar_rate(rs: Ruleset, st: GameState) -> int:
+	var n := 0
+	for b: Dictionary in st.buildings:
+		if b.type == PLANT and int(b.level) > 0:
+			n += 1
+	return n * int(rs.building(PLANT).solar_milli_hour) if n else 0
+
+
+## Toute tranche est liquidée avant ses échéances. Le temps de jeu est déjà accéléré.
+static func recharge(rs: Ruleset, st: GameState, elapsed: int) -> void:
+	if not st.energy_ready or elapsed <= 0:
+		return
+	var room := total_cap_milli(rs, st) - st.energy_pool
+	if room <= 0:
+		st.solar_remainder = 0
+		st.natural_remainder = 0
+		return
+	var sun := solar_rate(rs, st) * elapsed + st.solar_remainder
+	var base := total_regen_milli(rs, st) * elapsed + st.natural_remainder
+	# Les versements restent horaires. Une pose en fin d’heure ne rapporte
+	# que la tranche écoulée. On ne réserve jamais de surplus hors plafond.
+	var limit := room * GameTime.HOUR_MS
+	sun = mini(sun, limit)
+	base = mini(base, limit - sun)
+	if st.phase_ms + elapsed < GameTime.HOUR_MS:
+		st.solar_remainder = sun
+		st.natural_remainder = base
+		return
+	var green := sun / GameTime.HOUR_MS
+	st.energy_pool += green + base / GameTime.HOUR_MS
+	st.solar_pool += green
+	st.solar_remainder = sun % GameTime.HOUR_MS
+	st.natural_remainder = base % GameTime.HOUR_MS
+
+
+static func clamp_pool(rs: Ruleset, st: GameState) -> void:
+	var cap := total_cap_milli(rs, st)
+	st.energy_pool = clampi(st.energy_pool, 0, cap)
+	st.solar_pool = clampi(st.solar_pool, 0, st.energy_pool)
+	var space := (cap - st.energy_pool) * GameTime.HOUR_MS
+	st.solar_remainder = mini(space, st.solar_remainder)
+	st.natural_remainder = mini(space - st.solar_remainder, st.natural_remainder)
+
+
 ## Couverture (‰ du besoin) rechargée chaque heure pour une entreprise.
 static func coverage(rs: Ruleset, state: GameState, enterprise_id: int) -> int:
 	return rs.energy_coverage_permille(state.tick / 24, int(state.society.get("streak", 0)), 0)
@@ -39,15 +93,15 @@ static func tariff_cost(tariff: Dictionary, qty: int) -> int:
 		weighted += n * int(step[1])
 		qty -= n
 	weighted += qty * 10000
-	var divisor := 10 * int(tariff.units)
-	return (weighted + divisor - 1) / divisor
+	var divisor := 10000 * int(tariff.units)
+	return (weighted + divisor - 1) / divisor * 1000
 
 
 ## Plus grande quantité, au plus `qty`, que `available` millièmes d'énergie permettent de vendre.
 static func tariff_max(tariff: Dictionary, available: int, qty: int) -> int:
 	if int(tariff.units) <= 0:
 		return qty
-	var room := maxi(available, 0) * 10 * int(tariff.units)
+	var room := maxi(available, 0) / 1000 * 10000 * int(tariff.units)
 	var total := 0
 	for step: Array in tariff.steps + [[qty, 10000]]:
 		var n := mini(mini(qty - total, int(step[0])), room / int(step[1]))
@@ -83,11 +137,16 @@ static func refund_room(rs: Ruleset, state: GameState, milli: int) -> int:
 static func regen_milli(rs: Ruleset, state: GameState, b: Dictionary) -> int:
 	var family: String = str(rs.building(str(b["type"]))["family"])
 	var local := state.plot_bonus(rs, int(b.parcel_id), "logistics", "energy_regen_permille_per_level")
-	return rs.energy_recharge_milli(family, int(b["level"]), coverage(rs, state, int(b.enterprise_id)) * 10 + local)
+	var share := coverage(rs, state, int(b.enterprise_id)) * 10 + local
+	if b.type == PLANT:
+		return rs.energy_regen_base_milli() * share / 10000 * int(rs.levels.energy.regen_speed_permille) / 1000 if int(b.level) > 0 else 0
+	return rs.energy_recharge_milli(family, int(b["level"]), share)
 
 
 ## Contribution d'un bâtiment au plafond (millièmes).
 static func cap_milli(rs: Ruleset, b: Dictionary) -> int:
+	if b.get("type") == PLANT:
+		return int(rs.building(PLANT).capacity) * 1000 if int(b.level) > 0 else 0
 	return rs.energy_cap(int(b["level"])) * 1000
 
 
@@ -119,7 +178,7 @@ static func exact_amount(milli: int) -> String:
 
 ## Texte court « 85/140 · +3,5/h » pour l'interface.
 static func text(rs: Ruleset, state: GameState) -> String:
-	var regen: float = float(total_regen_milli(rs, state)) / 1000.0
+	var regen: float = float(total_regen_milli(rs, state) + solar_rate(rs, state)) / 1000.0
 	return "%d/%d · +%s/h" % [now_milli(rs, state) / 1000, total_cap_milli(rs, state) / 1000, ("%.1f" % regen).replace(".", ",")]
 
 

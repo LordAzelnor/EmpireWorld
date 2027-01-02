@@ -102,6 +102,11 @@ func _show_inventory() -> void:
 		if not _data.products.is_empty():
 			tools = ListTools.new(k, _state, "Rechercher un produit", [["", "Catégories"]] + names.map(func(id: String) -> Array: return [id, id]), SORTS)
 			tools.changed.connect(_show)
+			if UiNight.phone() and UiTheme.window_size().x < 840:
+				# Deux rangées lisibles dans le défilement existant de l’inventaire.
+				tools.remove_child(tools.search)
+				window.left.add_child(tools.search)
+				window.left.add_child(NightKit.gap(4 * k))
 			window.left.add_child(tools)
 			window.left.add_child(NightKit.gap(NightKit.px(14.0, 6.0) * k))
 		_list = NightKit.column()
@@ -185,18 +190,24 @@ class Capacity extends HBoxContainer:
 		words.add_child(UiNight.label("Stock commun", NightKit.px(16.0, 14.0) * k, UiNight.TEXT, UiNight.SEMI))
 		_meter = NightKit.Meter.new(NightKit.px(9.0, 7.0) * k, UiNight.GOLD)
 		words.add_child(_meter)
-		var pair := HBoxContainer.new()
+		var narrow := UiNight.phone() and UiTheme.window_size().x < 840
+		var pair: Container = HFlowContainer.new() if narrow else HBoxContainer.new()
+		pair.add_theme_constant_override("h_separation" if narrow else "separation", roundi(10 * k))
 		words.add_child(pair)
-		_used = NightKit.line("", NightKit.px(14.0, 12.0) * k, UiNight.SOFT)
+		_used = UiNight.label("", 12 * k, UiNight.SOFT) if narrow else NightKit.line("", NightKit.px(14.0, 12.0) * k, UiNight.SOFT)
 		_used.name = "Used"
 		pair.add_child(_used)
 		_free = UiNight.label("", NightKit.px(14.0, 12.0) * k, UiNight.SOFT)
 		_free.name = "Free"
 		pair.add_child(_free)
-		var worth := NightKit.column()
+		var worth: BoxContainer = HBoxContainer.new() if narrow else NightKit.column()
 		worth.alignment = BoxContainer.ALIGNMENT_CENTER
-		worth.size_flags_horizontal = SIZE_SHRINK_END
-		add_child(worth)
+		if narrow:
+			worth.size_flags_horizontal = SIZE_SHRINK_BEGIN
+			words.add_child(worth)
+		else:
+			worth.size_flags_horizontal = SIZE_SHRINK_END
+			add_child(worth)
 		var caption := UiNight.label("Valeur au cours", NightKit.px(14.0, 12.0) * k, UiNight.SOFT)
 		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		worth.add_child(caption)

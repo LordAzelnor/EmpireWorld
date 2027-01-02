@@ -320,9 +320,9 @@ func reselect(id: int) -> void:
 	_select(_ranks[id])
 
 
-## Vrai si la parcelle est dans la moitié gauche de l'écran : sa fiche s'ouvre alors à droite.
-func is_left(id: int) -> bool:
-	return _frame == null or _world_to_screen(_points[_ranks[id]]).x < size.x * 0.5
+## Comparer à l’espace laissé par les commandes, en coordonnées du viewport.
+func is_left(id: int, divider: float) -> bool:
+	return _frame == null or global_position.x + _world_to_screen(_points[_ranks[id]]).x < divider
 
 
 func deselect() -> void:
@@ -542,7 +542,6 @@ func _paint_plots(layer: Layer) -> void:
 			"owned":
 				_mark(layer, Mark.MINE, at)
 				_building(layer, i, at, 106.0)
-				_mark(layer, Mark.MINE_FLAG, at)
 			"taken":
 				_mark(layer, Mark.SHADOW, at)
 				_building(layer, i, at, 88.0)
@@ -557,6 +556,9 @@ func _paint_plots(layer: Layer) -> void:
 				layer.draw_texture_rect_region(MARKERS, Rect2(at + RANK_AT * _unit, source.size * _unit), Rect2(source.position * DENSITY, source.size * DENSITY))
 		if i == _hovered or i == _selected:
 			_mark(layer, Mark.HOT, at)
+		if state == "owned":
+			# Le liseré de survol ou de sélection traversait « À toi ».
+			_mark(layer, Mark.MINE_FLAG, at)
 
 
 func _mark(layer: Layer, mark: Mark, at: Vector2, tint: Color = Color.WHITE) -> void:
@@ -671,6 +673,8 @@ static func mini_rect(view: Vector2, bottom: float) -> Rect2:
 	var extent := MapContinents.MINI_SIZE
 	if UiTheme.compact_mode():
 		extent *= UiTheme.sp(124) / extent.x
+		var room := bottom - UiTheme.safe_rect(view).get_center().y - UiTheme.sp(ChatDock.TARGET.y * 0.5 + 4)
+		extent *= clampf(room / extent.y, UiTheme.tap() / extent.y, 1.0)
 	var band := UiTheme.row_area(view, UiTheme.safe_rect(view), bottom - extent.y, bottom)
 	return Rect2(Vector2(band.position.x, bottom - extent.y), extent)
 
